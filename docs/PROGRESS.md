@@ -73,7 +73,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **565 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **568 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -131,9 +131,11 @@ snapshots and UI country badge/aggregate summary are now active too. Dynamic
 client-service add/remove control and Slint Services-page form are implemented
 (UI-03 partial; edit/start/stop retention and destination management remain).
 UI-04 config validate/apply with daemon-owned file write/rollback and the Slint
-Settings editor are implemented; remaining UI-01 actions/deltas, UI-03
-destination/service edit-stop retention, remaining config/tunnel schemas and
-UI-05..07 polish stay active; packaging plan is in `docs/PACKAGING.md`.
+Settings editor are implemented; UI-03 destination list/create/publish/remove
+and the Slint Destinations page are implemented. Remaining UI-01 actions/deltas,
+UI-03 destination import/withdraw and service edit-stop retention, remaining
+config/tunnel schemas and UI-05..07 polish stay active; packaging plan is in
+`docs/PACKAGING.md`.
 
 ## Next two-module batch
 
@@ -2159,6 +2161,23 @@ Java I2P comparison remain external gates pending explicit network authorization
   plus subsequent Reload success, client validate/apply request/response, UI
   model apply-note formatting. Workspace **565 passed, 3 ignored, 0 failed**;
   strict Clippy, fmt, doctests and release build pass.
+
+## 2026-12-17 — destination management control and Slint destinations page
+
+- Added `DestinationAction` and `Destinations` JSON-RPC actions `list`,
+  `create`, `publish`, `remove`, with a bounded queue drained by the live poll
+  loop. Live actions persist new destinations, publish LeaseSets to connected
+  peers, reject removal when streams or services use the destination, remove
+  unused destinations and clean local aliases, and log outcomes.
+- `DaemonClient` parses destination snapshots (aliases, LeaseSet metadata,
+  stream sent/received counters) and adds `create_destination`,
+  `publish_destination`, `remove_destination`.
+- UI model formats destination/stream summaries; Slint Destinations page has
+  alias/b32 input plus Create/Publish/Remove controls and a live list view.
+- Tests: control destination action validation/queue, live create/publish/
+  remove plus in-use removal rejection and alias/list updates, client
+  destination snapshot parsing and action requests. Workspace **568 passed,
+  3 ignored, 0 failed**; strict Clippy, fmt, doctests and release build pass.
 
 ## Future session template
 
