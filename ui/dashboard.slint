@@ -294,6 +294,9 @@ export component Dashboard inherits Window {
     in property <string> config-apply-note: "";
     in property <string> config-editor-note: "Edit supported settings; Port/IPv4/IPv6 require restart. Validate before Apply.";
     in property <string> control-note: "";
+    in property <bool> toast-show: false;
+    in property <string> toast-text: "";
+    in property <int> toast-tone: 0;
     in-out property <string> cfg-log-level-input: "info";
     in-out property <string> cfg-bandwidth-input: "64";
     in-out property <string> cfg-share-input: "100";
@@ -701,6 +704,22 @@ export component Dashboard inherits Window {
                 root.confirm-kind = 2;
                 root.confirm-show = true;
             } }
+        }
+    }
+
+    // Transient command feedback toast (auto-dismissed by the UI worker timer).
+    if root.toast-show: Rectangle {
+        x: parent.width - 376px; y: 78px; width: 352px; height: 44px;
+        background: root.toast-tone == 2 ? #3a1d29 : Theme.surface-hi;
+        border-color: root.toast-tone == 2 ? #74364d : Theme.border;
+        border-width: 1px; border-radius: 10px;
+        accessible-role: region;
+        accessible-label: root.toast-text;
+        Rectangle { x: 0px; y: 8px; width: 3px; height: 28px; background: root.toast-tone == 2 ? Theme.danger : Theme.good; border-radius: 2px; }
+        Text {
+            x: 14px; y: 0px; width: parent.width - 28px; height: 100%;
+            text: root.toast-text; color: root.toast-tone == 2 ? #ffd4dd : Theme.text;
+            font-size: 12px; vertical-alignment: center; overflow: elide;
         }
     }
 

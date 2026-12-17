@@ -416,6 +416,30 @@ fn save_diagnostics_file(socket: Option<&Path>, state_home: &Path) -> Result<Pat
     write_diagnostics_file(state_home, now, std::process::id(), &report)
 }
 
+fn toast_tone(note: &str) -> i32 {
+    let lower = note.to_ascii_lowercase();
+    if lower.is_empty() {
+        return 0;
+    }
+    if [
+        "failed",
+        "error",
+        "rejected",
+        "invalid",
+        "no runtime",
+        "cannot",
+        "required",
+        "unavailable",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+    {
+        2
+    } else {
+        1
+    }
+}
+
 fn main() {
     let mut minimized = false;
     let mut benchmark = None;
@@ -534,6 +558,42 @@ fn main() {
         .unwrap_or_else(|| "No runtime socket".to_owned());
     dashboard.set_socket_text(socket_text.into());
     dashboard.set_control_note("Ready. Commands run in a background thread.".into());
+    let toast_state = Arc::new(Mutex::new((dashboard.get_control_note().to_string(), 0u8)));
+    let toast_timer = slint::Timer::default();
+    {
+        let weak = dashboard.as_weak();
+        let state = toast_state.clone();
+        toast_timer.start(
+            slint::TimerMode::Repeated,
+            Duration::from_millis(200),
+            move || {
+                let Some(dashboard) = weak.upgrade() else {
+                    return;
+                };
+                let note = dashboard.get_control_note().to_string();
+                let Ok(mut state) = state.lock() else {
+                    return;
+                };
+                if state.0 != note {
+                    state.0 = note.clone();
+                    if note.is_empty() {
+                        state.1 = 0;
+                        dashboard.set_toast_show(false);
+                    } else {
+                        dashboard.set_toast_text(note.into());
+                        dashboard.set_toast_tone(toast_tone(&state.0));
+                        dashboard.set_toast_show(true);
+                        state.1 = 12;
+                    }
+                } else if state.1 > 0 {
+                    state.1 -= 1;
+                    if state.1 == 0 {
+                        dashboard.set_toast_show(false);
+                    }
+                }
+            },
+        );
+    }
     let log_filter = Arc::new(Mutex::new(LogFilter::default()));
     let peer_filter = Arc::new(Mutex::new(PeerFilter::default()));
 
@@ -1596,6 +1656,14 @@ mod tests {
         io::{Read, Write},
         os::unix::net::UnixListener,
     };
+
+    #[test]
+    fn toast_tone_classifies_feedback() {
+        assert_eq!(toast_tone(""), 0);
+        assert_eq!(toast_tone("Command succeeded."), 1);
+        assert_eq!(toast_tone("Apply failed: no runtime socket"), 2);
+        assert_eq!(toast_tone("Validation rejected"), 2);
+    }
 
     #[test]
     fn save_diagnostics_file_queries_daemon_and_writes_private_report() {

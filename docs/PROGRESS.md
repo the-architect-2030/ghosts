@@ -73,7 +73,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **594 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **595 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -146,7 +146,7 @@ RSS metrics. Keyboard shortcuts (`Ctrl+1..7`, `Ctrl+R`, `Escape`), country
 summary bars, explicit GeoIP dataset status, Logs pause/resume, bounded Lookup
 and Reseed actions, scrollable selectable/copyable list panes with scrollbars,
 focusable keyboard buttons/nav, tray page navigation, inline info buttons/hover
-tooltips and UI CLI help/version are implemented. Rust `xtask` packaging now builds validated reproducible Arch
+tooltips, command feedback toasts and UI CLI help/version are implemented. Rust `xtask` packaging now builds validated reproducible Arch
 `.pkg.tar.zst`, Debian/Ubuntu `.deb`, Fedora/RHEL/openSUSE `.rpm` and generic
 Linux `.tar.gz` packages (`docs/PACKAGING.md`), including an idempotent
 packaged-unit `--prepare-live` pre-start and unpublished/local-UI daemon
@@ -2497,6 +2497,16 @@ Java I2P comparison remain external gates pending explicit network authorization
 - Verified workspace **594 passed, 3 ignored, 0 failed**; 6 doctests; strict
   Clippy, fmt, release build and headless Slint check. Packages were not
   rebuilt.
+
+## 2026-12-17 — auto-dismiss command feedback toast
+
+- Added top-right toast overlay with tone styling (neutral/good vs danger),
+  bound to changes in control-note via a 200 ms Slint Rust timer that shows for
+  ~2.4 s then hides. Empty notes dismiss immediately; startup note is
+  suppressed. Added `toast_tone` unit test.
+- Verified workspace **595 passed, 3 ignored, 0 failed**; 6 doctests; strict
+  Clippy, fmt, release build, headless Slint check and toast screenshot.
+  Packages were not rebuilt.
 
 ## Future session template
 
