@@ -2197,6 +2197,14 @@ Java I2P comparison remain external gates pending explicit network authorization
   listener retention, client lifecycle request test. Workspace **570 passed,
   3 ignored, 0 failed**; strict Clippy, fmt, doctests and release build pass.
 
+## 2026-12-17 — connected peer table in Network page
+
+- Added `DashboardModel::peers_list_text` formatting transport endpoint/router
+  prefix/local country rows and wired it into the Slint Network page beside the
+  country summary; updated the UI model test.
+- Workspace **570 passed, 3 ignored, 0 failed**; strict Clippy, fmt, doctests
+  and release build pass.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

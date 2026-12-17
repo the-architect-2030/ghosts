@@ -50,6 +50,7 @@ struct ViewData {
     streams_spark: String,
     services_list: String,
     destinations_list: String,
+    peers_list: String,
     logs: String,
     config_log_level: String,
     config_share: String,
@@ -100,6 +101,7 @@ impl ViewData {
             streams_spark: "M 0 24 L 100 24".into(),
             services_list: "No daemon snapshot loaded.".into(),
             destinations_list: "No daemon snapshot loaded.".into(),
+            peers_list: "No daemon snapshot loaded.".into(),
             logs: "No log entries yet.".into(),
             config_log_level: "—".into(),
             config_share: "—".into(),
@@ -167,6 +169,7 @@ impl ViewData {
             streams_spark: model.sparkline(Series::Streams),
             services_list: model.services_list_text(),
             destinations_list: model.destinations_list_text(),
+            peers_list: model.peers_list_text(),
             logs: model.logs_text(),
             config_log_level: config.log_level.clone(),
             config_share: format!("{}%", config.share),
@@ -225,6 +228,7 @@ fn publish(dashboard: &Dashboard, view: ViewData, init_editor: bool) {
     dashboard.set_streams_spark(view.streams_spark.into());
     dashboard.set_services_list_text(view.services_list.into());
     dashboard.set_destinations_list_text(view.destinations_list.into());
+    dashboard.set_peers_list_text(view.peers_list.into());
     dashboard.set_logs_text(view.logs.into());
     dashboard.set_config_log_level(view.config_log_level.into());
     dashboard.set_config_share(view.config_share.into());

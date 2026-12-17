@@ -199,6 +199,7 @@ export component Dashboard inherits Window {
     in-out property <string> service-port-input: "0";
     in property <string> service-note: "Kind: socks/http/sam/i2cp/tcp-client/tcp-server/udp";
     in property <string> destinations-list-text: "";
+    in property <string> peers-list-text: "";
     in-out property <string> destination-input: "";
     in property <string> destination-note: "Enter a destination alias/b32, or create a new one.";
 
@@ -337,13 +338,25 @@ export component Dashboard inherits Window {
             StatCard { title: "ADDRESS BOOK"; value: root.live ? root.hosts-text : "—"; subtitle: "local hosts entries"; spark: root.tunnels-spark; stroke: Theme.good; }
         }
         Card {
-            y: 154px; width: 100%; height: parent.height - 158px; heading: "Peer and transport overview";
-            hint: "RouterInfo detail, per-peer actions and country mapping arrive with the UI-05 network slice";
-            KeyValue { y: 70px; width: 100%; label: "NTCP2 connections"; value: root.ntcp-text; }
-            KeyValue { y: 108px; width: 100%; label: "SSU2 listener"; value: root.ssu2-text; }
-            KeyValue { y: 146px; width: 100%; label: "Known routers"; value: root.netdb-text; }
-            KeyValue { y: 184px; width: 100%; label: "Country attribution"; value: root.country-text; }
-            Text { x: 20px; y: 232px; width: parent.width - 40px; wrap: word-wrap; text: root.country-summary-text; color: Theme.muted; font-size: 12px; }
+            y: 154px; width: 100%; height: parent.height - 158px; heading: "Peers & local country attribution";
+            hint: "Transport sessions, RouterInfo prefixes and optional offline country attribution";
+            Rectangle {
+                x: 20px; y: 64px; width: parent.width * 0.55; height: parent.height - 84px; clip: true; background: transparent;
+                Text {
+                    width: 100%; height: 100%;
+                    text: root.peers-list-text; color: Theme.text; font-size: 11px; font-family: "monospace";
+                    wrap: word-wrap; vertical-alignment: top;
+                }
+            }
+            Rectangle { x: parent.width * 0.55 + 10px; y: 64px; width: 1px; height: parent.height - 84px; background: Theme.border; }
+            Rectangle {
+                x: parent.width * 0.55 + 22px; y: 64px; width: parent.width * 0.45 - 42px; height: parent.height - 84px; clip: true; background: transparent;
+                Text {
+                    width: 100%; height: 100%;
+                    text: root.country-summary-text; color: Theme.muted; font-size: 11px;
+                    wrap: word-wrap; vertical-alignment: top;
+                }
+            }
         }
     }
 

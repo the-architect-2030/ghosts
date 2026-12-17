@@ -293,6 +293,41 @@ impl DashboardModel {
         }
     }
 
+    pub fn peers_list_text(&self) -> String {
+        let Some(snapshot) = &self.snapshot else {
+            return "No daemon snapshot loaded.".to_owned();
+        };
+        if snapshot.peers.is_empty() {
+            return "No established peers.\n\nConnected NTCP2/SSU2 sessions appear here with transport, endpoint, router hash prefix and local-only country attribution.".to_owned();
+        }
+        let mut lines = vec![format!(
+            "{:<6} {:<22} {:<14} {}",
+            "TYPE", "ENDPOINT", "ROUTER", "COUNTRY"
+        )];
+        for peer in &snapshot.peers {
+            let router: String = peer.router.chars().take(12).collect();
+            let country = if peer.country == "Unknown" || peer.country.is_empty() {
+                "Unknown".to_owned()
+            } else if peer.country_name == "Unknown" || peer.country_name.is_empty() {
+                peer.country.clone()
+            } else {
+                format!("{} · {}", peer.country, peer.country_name)
+            };
+            lines.push(format!(
+                "{:<6} {:<22} {:<14} {}",
+                peer.transport.to_uppercase(),
+                if peer.endpoint.is_empty() {
+                    "—"
+                } else {
+                    peer.endpoint.as_str()
+                },
+                router,
+                country
+            ));
+        }
+        lines.join("\n")
+    }
+
     pub fn country_summary_text(&self) -> String {
         let Some(snapshot) = &self.snapshot else {
             return "No daemon snapshot loaded.".to_owned();
@@ -499,6 +534,10 @@ mod tests {
             "Apply OK · configuration applied and saved"
         );
         assert_eq!(model.country_badge_text(), "US");
+        let peers = model.peers_list_text();
+        assert!(peers.contains("SSU2"), "{peers}");
+        assert!(peers.contains("8.8.8.8:4567"), "{peers}");
+        assert!(peers.contains("US · United States"), "{peers}");
         let countries = model.country_summary_text();
         assert!(countries.contains("US"), "{countries}");
         assert!(countries.contains("United States"), "{countries}");
