@@ -97,10 +97,17 @@ until their full UI-03/05 slices; Client services and Logs render snapshot
 service details and bounded log lines; Settings exposes config snapshot,
 reload, bandwidth apply, restart and shutdown actions. A pure `model.rs` holds
 history/formatting with unit tests; Slint compile and headless screenshot
-rendering pass. Remaining UI slices: full service/destination actions (UI-03),
-schema config editor (UI-04), peer/tunnel tables and offline GeoIP/country
-map (UI-05), logs filtering/accessibility polish (UI-06), and perf/packaging
-benchmarks (UI-07).
+rendering pass. **UI-05 progress (2026-12-17):** added pure-Rust offline GeoLite2 Country CSV
+loading (`src/geoip.rs`) with bounded file/line/prefix limits, longest-prefix
+IPv4/IPv6 lookup, public-address-only filtering (private/loopback/reserved stay
+`Unknown`), CLI `--geoip DIR`, `GeoIPStatus` control method, and peer snapshot
+`country`/`countryName`. The UI parses `PeerList` and shows a local-only country
+badge plus aggregate country summary on the Network page. Full peer/tunnel
+tables, flags/vector map and large-list virtualization remain UI-05 work.
+Remaining UI slices: full service/destination actions (UI-03), schema config
+editor (UI-04), remaining peer/tunnel/GeoIP UI-05, logs
+filtering/accessibility polish (UI-06), and perf/packaging benchmarks (UI-07).
+See `docs/PACKAGING.md` for the CachyOS/Arch packaging plan.
 
 ## Full-control desktop product workstream (user decision, 2026-12-17)
 

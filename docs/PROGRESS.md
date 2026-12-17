@@ -73,7 +73,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **556 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **559 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -126,7 +126,10 @@ and ~200 ms cached Slint polling. `ui/dashboard.slint` now has a Theme design
 system, sidebar navigation, status strip, dashboard sparkline cards,
 services/logs/settings panels and worker-thread bandwidth/reload/restart/
 shutdown controls; a pure `model.rs` tests history/sparklines/formatting.
-Remaining UI-01 actions/deltas and UI-03..07 stay active.
+Offline local-only GeoIP loading (`--geoip DIR`), `GeoIPStatus`, peer country
+snapshots and UI country badge/aggregate summary are now active too. Remaining
+UI-01 actions/deltas, UI-03 service/destination management, UI-04 config editor
+and UI-05..07 polish stay active; packaging plan is in `docs/PACKAGING.md`.
 
 ## Next two-module batch
 
@@ -2085,6 +2088,25 @@ Java I2P comparison remain external gates pending explicit network authorization
   (820x660 minimum layout) with sample state.
 - Workspace **556 passed, 3 ignored, 0 failed**; strict Clippy, fmt, doctests and
   release build pass.
+
+## 2026-12-17 — offline GeoIP country attribution and UI country summary
+
+- Added pure-Rust `src/geoip.rs`: bounded MaxMind GeoLite2 Country CSV loader
+  (locations + IPv4/IPv6 blocks), longest-prefix lookup, public-address-only
+  filtering (private/loopback/reserved always Unknown), no DNS/HTTP/external
+  lookups. Unit tests cover longest-prefix, private rejection and malformed or
+  missing dataset fail-closed diagnostics.
+- Live daemon: `--geoip DIR` (`LiveSettings.geoip_dir`) loads the dataset;
+  failures log a redacted warning and never block routing. `GeoIPStatus`
+  control method and `StateSnapshot.GeoIP` expose configured/loaded/prefix/
+  country counts; peer snapshots include `country`/`countryName`.
+- Client/UI: `DaemonClient` parses `PeerList`; UI model computes a country badge
+  and aggregate country summary; Network page renders it with the privacy note.
+- Added CachyOS/Arch packaging plan in `docs/PACKAGING.md`.
+- Tests: geoip unit tests, live GeoIP load/missing diagnostic test, control
+  status/peer fields, client peer parsing, UI model country summary. Workspace
+  **559 passed, 3 ignored, 0 failed**; strict Clippy, fmt, doctests and release
+  build pass.
 
 ## Future session template
 

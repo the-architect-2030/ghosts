@@ -5,6 +5,7 @@ pub mod control;
 pub mod daemon;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub mod engine;
+pub mod geoip;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub mod live;
 pub mod nat;

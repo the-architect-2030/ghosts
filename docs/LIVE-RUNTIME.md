@@ -421,6 +421,15 @@ and serves bounded Unix control requests inside the poll loop.
   selection checks the remote SSU2 testing capability. The opt-in local i2pd
   loopback reference test additionally validates PeerTest msg1/msg4 NoCharlie
   and RelayRequest/RelayResponse code 5 against `/usr/bin/i2pd`.
-- Remaining: UI-02..07 full-control/rich-presentation desktop slices (config
-  editor, service/destination actions, country GeoIP, logs UI), actual
-  systemd/KDE user-session installation, and public-network validation.
+- Offline GeoIP country attribution: `--geoip DIR` loads an operator-supplied
+  MaxMind GeoLite2 Country CSV directory locally (locations + IPv4/IPv6 blocks)
+  with bounded parsing and longest-prefix lookup. Private/loopback/reserved
+  addresses always report `Unknown`; no DNS/HTTP lookup occurs. Peer snapshots
+  carry `country` (ISO) and `countryName`; `GeoIPStatus` reports configured/
+  loaded/prefix/country counts and unavailability never blocks routing. The UI
+  parses peers and shows a country badge plus aggregate country summary on the
+  Network page.
+- Remaining: UI-03..07 full-control/rich-presentation desktop slices (service/
+  destination actions, config editor, peer/tunnel tables and map polish,
+  accessibility/log filtering, perf/packaging), actual systemd/KDE user-session
+  installation, and public-network validation.

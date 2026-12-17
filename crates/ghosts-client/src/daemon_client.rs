@@ -64,6 +64,15 @@ pub struct NetworkSetting {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeerSnapshot {
+    pub router: String,
+    pub transport: String,
+    pub endpoint: String,
+    pub country: String,
+    pub country_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServiceSnapshot {
     pub name: String,
     pub kind: String,
@@ -89,6 +98,7 @@ pub struct StateSnapshot {
     pub runtime: RuntimeStatus,
     pub config: ConfigSnapshot,
     pub services: Vec<ServiceSnapshot>,
+    pub peers: Vec<PeerSnapshot>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -179,6 +189,7 @@ impl DaemonClient {
             runtime: parse_runtime_status(&response)?,
             config: parse_config_snapshot(&response)?,
             services: parse_services(&response)?,
+            peers: parse_peers(&response)?,
         }))
     }
     pub fn config_get(&self) -> Result<ConfigSnapshot, Error> {
@@ -250,6 +261,21 @@ impl DaemonClient {
             Err(Error::Malformed)
         }
     }
+}
+
+fn parse_peers(response: &str) -> Result<Vec<PeerSnapshot>, Error> {
+    let mut peers = Vec::new();
+    for object in array_objects(response, "\"PeerList\":") {
+        peers.push(PeerSnapshot {
+            router: extract_string(&object, "\"router\":").ok_or(Error::Malformed)?,
+            transport: extract_string(&object, "\"transport\":").ok_or(Error::Malformed)?,
+            endpoint: extract_string(&object, "\"endpoint\":").unwrap_or_default(),
+            country: extract_string(&object, "\"country\":").unwrap_or_else(|| "Unknown".into()),
+            country_name: extract_string(&object, "\"countryName\":")
+                .unwrap_or_else(|| "Unknown".into()),
+        });
+    }
+    Ok(peers)
 }
 
 fn parse_services(response: &str) -> Result<Vec<ServiceSnapshot>, Error> {

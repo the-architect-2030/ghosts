@@ -250,6 +250,16 @@ pub struct PeerStatus {
     pub transport: String,
     pub endpoint: String,
     pub country: String,
+    pub country_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct GeoIpView {
+    pub configured: bool,
+    pub loaded: bool,
+    pub prefixes: usize,
+    pub countries: usize,
+    pub message: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -309,6 +319,7 @@ pub struct Control {
     peers: Vec<PeerStatus>,
     services: Vec<ServiceStatus>,
     tunnels: TunnelStatus,
+    geoip: GeoIpView,
     logs: VecDeque<LogEntry>,
     logs_dropped: u64,
     config_snapshot: ConfigView,
@@ -335,6 +346,7 @@ impl Control {
             peers: Vec::new(),
             services: Vec::new(),
             tunnels: TunnelStatus::default(),
+            geoip: GeoIpView::default(),
             logs: VecDeque::new(),
             logs_dropped: 0,
             config_snapshot: ConfigView::default(),
@@ -425,6 +437,22 @@ impl Control {
             self.tunnels = tunnels;
             self.touch();
         }
+    }
+    pub fn set_geoip_status(&mut self, geoip: GeoIpView) {
+        if self.geoip != geoip {
+            self.geoip = geoip;
+            self.touch();
+        }
+    }
+    fn geoip_json(&self) -> String {
+        format!(
+            "{{\"Configured\":{},\"Loaded\":{},\"Prefixes\":{},\"Countries\":{},\"Message\":{}}}",
+            self.geoip.configured,
+            self.geoip.loaded,
+            self.geoip.prefixes,
+            self.geoip.countries,
+            string_json(&self.geoip.message)
+        )
     }
     pub fn push_log(&mut self, time: u64, level: &str, source: &str, message: impl Into<String>) {
         let level = match level {
@@ -593,11 +621,12 @@ impl Control {
                 out.push(',');
             }
             out.push_str(&format!(
-                "{{\"router\":{},\"transport\":{},\"endpoint\":{},\"country\":{}}}",
+                "{{\"router\":{},\"transport\":{},\"endpoint\":{},\"country\":{},\"countryName\":{}}}",
                 string_json(&peer.router),
                 string_json(&peer.transport),
                 string_json(&peer.endpoint),
-                string_json(&peer.country)
+                string_json(&peer.country),
+                string_json(&peer.country_name)
             ));
         }
         out.push(']');
@@ -649,7 +678,7 @@ impl Control {
     }
     fn snapshot_json(&self) -> String {
         format!(
-            "{{\"Revision\":{},\"Router\":{{\"Version\":{},\"Status\":{},\"Uptime\":{},\"Network\":{},\"DescriptorBytes\":{}}},\"Stats\":{{\"Peers\":{},\"NtcpConnections\":{},\"OutboundTunnels\":{},\"OutboundTunnelPending\":{},\"InboundTunnels\":{},\"InboundTunnelPending\":{},\"NetDbRouters\":{},\"Streams\":{},\"ClientConnections\":{},\"ClientListeners\":{},\"Socks\":{},\"HttpProxy\":{},\"Sam\":{},\"I2cp\":{},\"TcpClientForwards\":{},\"TcpServerForwards\":{},\"UdpForwarders\":{},\"AddressBookEntries\":{},\"Ssu2\":{},\"BandwidthKbps\":{}}},\"Config\":{},\"DestinationList\":{},\"PeerList\":{},\"ServiceList\":{},\"TunnelList\":{{\"Outbound\":{},\"OutboundPending\":{},\"Inbound\":{},\"InboundPending\":{}}},\"Logs\":{},\"LogsDropped\":{}}}",
+            "{{\"Revision\":{},\"Router\":{{\"Version\":{},\"Status\":{},\"Uptime\":{},\"Network\":{},\"DescriptorBytes\":{}}},\"Stats\":{{\"Peers\":{},\"NtcpConnections\":{},\"OutboundTunnels\":{},\"OutboundTunnelPending\":{},\"InboundTunnels\":{},\"InboundTunnelPending\":{},\"NetDbRouters\":{},\"Streams\":{},\"ClientConnections\":{},\"ClientListeners\":{},\"Socks\":{},\"HttpProxy\":{},\"Sam\":{},\"I2cp\":{},\"TcpClientForwards\":{},\"TcpServerForwards\":{},\"UdpForwarders\":{},\"AddressBookEntries\":{},\"Ssu2\":{},\"BandwidthKbps\":{}}},\"Config\":{},\"DestinationList\":{},\"PeerList\":{},\"ServiceList\":{},\"TunnelList\":{{\"Outbound\":{},\"OutboundPending\":{},\"Inbound\":{},\"InboundPending\":{}}},\"GeoIP\":{},\"Logs\":{},\"LogsDropped\":{}}}",
             self.revision,
             string_json(&self.version),
             string_json(&self.status),
@@ -684,6 +713,7 @@ impl Control {
             self.tunnels.outbound_pending,
             self.tunnels.inbound,
             self.tunnels.inbound_pending,
+            self.geoip_json(),
             self.logs_json(MAX_LOG_ENTRIES.min(32), None),
             self.logs_dropped
         )
@@ -932,6 +962,7 @@ impl Control {
                 result_response(id, &body)
             }
             "ConfigGet" => result_response(id, &self.config_json()),
+            "GeoIPStatus" => result_response(id, &self.geoip_json()),
             "StateSnapshot" => {
                 let since = match params.get("Since") {
                     None | Some(Value::Null) => None,

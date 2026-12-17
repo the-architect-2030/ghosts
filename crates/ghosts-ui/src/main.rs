@@ -43,6 +43,7 @@ struct ViewData {
     hosts: String,
     bandwidth: String,
     country: String,
+    country_summary: String,
     peers_spark: String,
     netdb_spark: String,
     tunnels_spark: String,
@@ -84,6 +85,7 @@ impl ViewData {
             hosts: "0".into(),
             bandwidth: "—".into(),
             country: "Unknown".into(),
+            country_summary: "No daemon snapshot loaded.".into(),
             peers_spark: "M 0 24 L 100 24".into(),
             netdb_spark: "M 0 24 L 100 24".into(),
             tunnels_spark: "M 0 24 L 100 24".into(),
@@ -141,7 +143,8 @@ impl ViewData {
             .into(),
             hosts: runtime.address_book_entries.to_string(),
             bandwidth: format!("{} KiB/s", runtime.bandwidth_kbps),
-            country: "Unknown".into(),
+            country: model.country_badge_text(),
+            country_summary: model.country_summary_text(),
             peers_spark: model.sparkline(Series::Peers),
             netdb_spark: model.sparkline(Series::NetDb),
             tunnels_spark: model.sparkline(Series::Tunnels),
@@ -191,6 +194,7 @@ fn publish(dashboard: &Dashboard, view: ViewData) {
     dashboard.set_hosts_text(view.hosts.into());
     dashboard.set_bandwidth_current(view.bandwidth.into());
     dashboard.set_country_text(view.country.into());
+    dashboard.set_country_summary_text(view.country_summary.into());
     dashboard.set_peers_spark(view.peers_spark.into());
     dashboard.set_netdb_spark(view.netdb_spark.into());
     dashboard.set_tunnels_spark(view.tunnels_spark.into());

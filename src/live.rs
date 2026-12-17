@@ -7,8 +7,8 @@ mod control_tls;
 mod ssu2;
 use crate::{
     control::{
-        ConfigView, Control, LeaseSetStatus, LocalDestinationStatus, MAX_REQUEST, PeerStatus,
-        RuntimeStats, ServiceStatus, StreamStatus, TunnelStatus,
+        ConfigView, Control, GeoIpView, LeaseSetStatus, LocalDestinationStatus, MAX_REQUEST,
+        PeerStatus, RuntimeStats, ServiceStatus, StreamStatus, TunnelStatus,
     },
     engine::{Error as EngineError, RouterEngine},
     nat::{
@@ -272,6 +272,8 @@ pub struct LiveSettings {
     pub auto_dial: usize,
     /// Main config file used for `RouterManager Reload`.
     pub config_path: Option<std::path::PathBuf>,
+    /// Optional local offline GeoLite2 Country CSV directory.
+    pub geoip_dir: Option<std::path::PathBuf>,
 }
 impl Default for LiveSettings {
     fn default() -> Self {
@@ -292,6 +294,7 @@ impl Default for LiveSettings {
             inbound_quantity: 0,
             auto_dial: 0,
             config_path: None,
+            geoip_dir: None,
         }
     }
 }
@@ -936,6 +939,8 @@ pub struct LiveNode {
     ntp: Option<NtpRuntime>,
     ntp_offset_ms: i64,
     ssu2: Option<ssu2::Ssu2Runtime>,
+    geoip: Option<crate::geoip::GeoIpDb>,
+    geoip_view: GeoIpView,
     shutdown_requested: bool,
     restart_requested: bool,
 }
@@ -1063,11 +1068,58 @@ impl LiveNode {
         };
         let endpoint_reassembly = Endpoint::new(64, 256 * 1024)?;
         let publication = Publication::new(local_id, Duration::from_secs(10))?;
+        let (geoip, geoip_view) = match settings.geoip_dir.as_deref() {
+            None => (
+                None,
+                GeoIpView {
+                    configured: false,
+                    loaded: false,
+                    prefixes: 0,
+                    countries: 0,
+                    message: "Offline GeoIP not configured".to_owned(),
+                },
+            ),
+            Some(path) => match crate::geoip::GeoIpDb::load(path) {
+                Ok(database) => {
+                    let prefixes = database.prefix_count();
+                    let countries = database.country_count();
+                    (
+                        Some(database),
+                        GeoIpView {
+                            configured: true,
+                            loaded: true,
+                            prefixes,
+                            countries,
+                            message: "Offline GeoIP dataset loaded".to_owned(),
+                        },
+                    )
+                }
+                Err(_) => (
+                    None,
+                    GeoIpView {
+                        configured: true,
+                        loaded: false,
+                        prefixes: 0,
+                        countries: 0,
+                        message: "Offline GeoIP dataset unavailable".to_owned(),
+                    },
+                ),
+            },
+        };
         let mut control = control;
         if let Some(control) = control.as_mut() {
             control.set_router_info(env!("CARGO_PKG_VERSION"), "live", 0);
             control.set_config_snapshot(config_view(&config_state, config_path.is_some()));
+            control.set_geoip_status(geoip_view.clone());
             control.push_log(wall.seconds(), "info", "router", "live runtime started");
+            if geoip_view.configured {
+                control.push_log(
+                    wall.seconds(),
+                    if geoip_view.loaded { "info" } else { "warn" },
+                    "geoip",
+                    geoip_view.message.clone(),
+                );
+            }
         }
         let poll = Poll::new()?;
         let events = Events::with_capacity(128);
@@ -1159,6 +1211,8 @@ impl LiveNode {
             ntp,
             ntp_offset_ms: 0,
             ssu2,
+            geoip,
+            geoip_view,
             shutdown_requested: false,
             restart_requested: false,
         })
@@ -1237,9 +1291,11 @@ impl LiveNode {
             .register(&mut listener, TOKEN_CONTROL_LISTENER, Interest::READABLE)?;
         self.control_listener = Some(listener);
         let now = self.wall().map(|wall| wall.seconds()).unwrap_or(0);
+        let geoip_view = self.geoip_view.clone();
         let had_control = self.control.is_some();
         let control = self.control.get_or_insert_with(Control::local);
         control.set_router_info(env!("CARGO_PKG_VERSION"), "live", 0);
+        control.set_geoip_status(geoip_view);
         if !had_control {
             control.push_log(now, "info", "router", "live runtime started");
         }
@@ -1737,6 +1793,13 @@ impl LiveNode {
         }
     }
 
+    fn country_for_ip(&self, ip: Option<IpAddr>) -> (String, String) {
+        if let Some(country) = ip.and_then(|ip| self.geoip.as_ref()?.lookup_ip(ip)) {
+            return (country.iso.clone(), country.name.clone());
+        }
+        ("Unknown".to_owned(), "Unknown".to_owned())
+    }
+
     fn collect_peer_statuses(&self) -> Vec<PeerStatus> {
         let mut peers = Vec::new();
         for connection in self.connections.values() {
@@ -1746,23 +1809,26 @@ impl LiveNode {
             let Some(peer) = connection.peer else {
                 continue;
             };
+            let address = connection.stream.peer_addr().ok();
+            let (country, country_name) = self.country_for_ip(address.map(|value| value.ip()));
             peers.push(PeerStatus {
                 router: hex_bytes(peer.as_bytes()),
                 transport: "ntcp2".to_owned(),
-                endpoint: connection
-                    .stream
-                    .peer_addr()
+                endpoint: address
                     .map(|address| address.to_string())
                     .unwrap_or_default(),
-                country: "Unknown".to_owned(),
+                country,
+                country_name,
             });
         }
         for (peer, address) in self.ssu2_established_socket_endpoints() {
+            let (country, country_name) = self.country_for_ip(Some(address.ip()));
             peers.push(PeerStatus {
                 router: hex_bytes(peer.as_bytes()),
                 transport: "ssu2".to_owned(),
                 endpoint: address.to_string(),
-                country: "Unknown".to_owned(),
+                country,
+                country_name,
             });
         }
         peers

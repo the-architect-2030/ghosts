@@ -225,6 +225,67 @@ impl DashboardModel {
             .join("\n")
     }
 
+    pub fn country_badge_text(&self) -> String {
+        let Some(snapshot) = &self.snapshot else {
+            return "Unknown".to_owned();
+        };
+        let mut counts: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
+        for peer in &snapshot.peers {
+            if peer.country != "Unknown" && !peer.country.is_empty() {
+                *counts.entry(peer.country.clone()).or_default() += 1;
+            }
+        }
+        let mut ranked: Vec<(String, u64)> = counts.into_iter().collect();
+        ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        match ranked.first() {
+            Some((code, _)) if ranked.len() > 1 => format!("{code} +{}", ranked.len() - 1),
+            Some((code, _)) => code.clone(),
+            None => "Unknown".to_owned(),
+        }
+    }
+
+    pub fn country_summary_text(&self) -> String {
+        let Some(snapshot) = &self.snapshot else {
+            return "No daemon snapshot loaded.".to_owned();
+        };
+        if snapshot.peers.is_empty() {
+            return "No active peers to attribute.\n\nCountry attribution is optional and local-only: load an offline GeoIP dataset in the daemon; no DNS or clearnet lookups are performed.".to_owned();
+        }
+        let mut countries: std::collections::BTreeMap<(String, String), u64> =
+            std::collections::BTreeMap::new();
+        let mut unknown = 0u64;
+        for peer in &snapshot.peers {
+            if peer.country == "Unknown" || peer.country.is_empty() {
+                unknown += 1;
+            } else {
+                *countries
+                    .entry((peer.country.clone(), peer.country_name.clone()))
+                    .or_default() += 1;
+            }
+        }
+        let mut ranked: Vec<((String, String), u64)> = countries.into_iter().collect();
+        ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        let mut lines = Vec::new();
+        for ((iso, name), count) in ranked.iter().take(8) {
+            lines.push(format!(
+                "{iso:<3}{name:<22}{count} peer{}",
+                if *count == 1 { "" } else { "s" }
+            ));
+        }
+        if ranked.len() > 8 {
+            lines.push(format!("+{} more countries", ranked.len() - 8));
+        }
+        if unknown > 0 {
+            lines.push(format!("Unknown / private / reserved: {unknown}"));
+        }
+        lines.push(String::new());
+        lines.push(
+            "Local-only offline attribution; no DNS or clearnet lookups. Destinations are never geolocated."
+                .to_owned(),
+        );
+        lines.join("\n")
+    }
+
     pub fn config_reload_note(&self) -> String {
         let Some(config) = self.config() else {
             return String::new();
@@ -240,7 +301,7 @@ impl DashboardModel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ghosts_client::daemon_client::ServiceSnapshot;
+    use ghosts_client::daemon_client::{PeerSnapshot, ServiceSnapshot};
 
     fn snapshot(peers: u64, netdb: u64, outbound: u64, inbound: u64) -> StateSnapshot {
         StateSnapshot {
@@ -292,6 +353,29 @@ mod tests {
                 acl: "local service".into(),
                 max_connections: 0,
             }],
+            peers: vec![
+                PeerSnapshot {
+                    router: "aa".into(),
+                    transport: "ssu2".into(),
+                    endpoint: "8.8.8.8:4567".into(),
+                    country: "US".into(),
+                    country_name: "United States".into(),
+                },
+                PeerSnapshot {
+                    router: "bb".into(),
+                    transport: "ntcp2".into(),
+                    endpoint: "127.0.0.1:4567".into(),
+                    country: "Unknown".into(),
+                    country_name: "Unknown".into(),
+                },
+                PeerSnapshot {
+                    router: "cc".into(),
+                    transport: "ssu2".into(),
+                    endpoint: "1.1.1.1:4567".into(),
+                    country: "US".into(),
+                    country_name: "United States".into(),
+                },
+            ],
         }
     }
 
@@ -324,6 +408,13 @@ mod tests {
             model.config_reload_note(),
             "Reload OK · configuration applied"
         );
+        assert_eq!(model.country_badge_text(), "US");
+        let countries = model.country_summary_text();
+        assert!(countries.contains("US"), "{countries}");
+        assert!(countries.contains("United States"), "{countries}");
+        assert!(countries.contains("2 peers"), "{countries}");
+        assert!(countries.contains("Unknown"), "{countries}");
+        assert!(countries.contains("no DNS"), "{countries}");
         model.apply_logs(vec![LogEntry {
             time: 3_661,
             level: "warn".into(),

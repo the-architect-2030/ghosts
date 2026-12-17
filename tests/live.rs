@@ -3745,3 +3745,92 @@ fn live_ssu2_relay_intro_hole_punch_and_post_intro_connect() {
     b.shutdown();
     c.shutdown();
 }
+
+#[test]
+fn live_node_loads_offline_geoip_without_blocking_routing() {
+    use std::{
+        io::{Read, Write},
+        os::unix::net::{UnixListener, UnixStream},
+    };
+    fn snapshot(node: &mut LiveNode, socket: &std::path::Path) -> String {
+        let mut stream = UnixStream::connect(socket).unwrap();
+        stream
+            .write_all(b"{\"id\":1,\"method\":\"StateSnapshot\",\"params\":{}}\n")
+            .unwrap();
+        stream.shutdown(std::net::Shutdown::Write).unwrap();
+        stream.set_nonblocking(true).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut out = Vec::new();
+        loop {
+            node.poll_once(Duration::from_millis(5)).unwrap();
+            let mut chunk = [0u8; 4096];
+            match stream.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => out.extend_from_slice(&chunk[..n]),
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(error) => panic!("geoip control read failed: {error}"),
+            }
+            assert!(Instant::now() < deadline, "geoip control timed out");
+        }
+        String::from_utf8(out).unwrap()
+    }
+    let tmp = Fixture::new();
+    let dir = tmp.path().join("geoip");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("GeoLite2-Country-Locations-en.csv"),
+        "geoname_id,locale_code,continent_code,continent_name,country_iso_code,country_name,is_in_european_union\n6252001,en,NA,North America,US,United States,0\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("GeoLite2-Country-Blocks-IPv4.csv"),
+        "network,geoname_id,registered_country_geoname_id,represented_country_geoname_id,is_anonymous_proxy,is_satellite_provider\n8.8.8.0/24,6252001,,,0,0\n",
+    )
+    .unwrap();
+    let make = |name: &str, geoip_dir: Option<std::path::PathBuf>| -> LiveNode {
+        let config = RouterConfig {
+            network_id: 2,
+            ..RouterConfig::default()
+        };
+        let router = ghosts::router::Router::initialize(
+            DataDir::create(tmp.path(), name).unwrap(),
+            &config,
+            SystemClock::default().wall().unwrap(),
+        )
+        .unwrap();
+        LiveNode::new(
+            router,
+            &config,
+            LiveSettings {
+                listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+                advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+                geoip_dir,
+                ..LiveSettings::default()
+            },
+            None,
+        )
+        .unwrap()
+    };
+    let mut loaded = make("geoip-loaded", Some(dir.clone()));
+    let socket = tmp.path().join("geoip-loaded.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    loaded.attach_control_socket(listener).unwrap();
+    let text = snapshot(&mut loaded, &socket);
+    assert!(
+        text.contains(r#""GeoIP":{"Configured":true,"Loaded":true,"Prefixes":1,"Countries":1"#),
+        "{text}"
+    );
+    loaded.shutdown();
+
+    let mut missing = make("geoip-missing", Some(tmp.path().join("missing")));
+    let socket = tmp.path().join("geoip-missing.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    missing.attach_control_socket(listener).unwrap();
+    let text = snapshot(&mut missing, &socket);
+    assert!(
+        text.contains(r#""GeoIP":{"Configured":true,"Loaded":false"#),
+        "{text}"
+    );
+    assert!(text.contains("Offline GeoIP dataset unavailable"), "{text}");
+    missing.shutdown();
+}

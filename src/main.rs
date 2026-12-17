@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 const STATUS: &str = "ghosts is not yet a working I2P router.\nLive NTCP2 TCP handshake and verified peer message exchange are available with --daemon-live,\nalong with SSU2, NetDb, tunnel pools, destinations, streaming and local client listeners.\nNo anonymity protection is active. Use --help for commands.\n";
 const RESTART_EXIT_CODE: u8 = 75;
-const HELP: &str = "ghosts — pure-Rust I2P router rewrite\n\nUsage: ghosts [--help | --version | --status | --stop | --restart]\n       ghosts --check-config < FILE (validate main INI on stdin)\n       ghosts --init-offline DIR\n       ghosts --snapshot-offline DIR (redacted viewer JSON)\n       ghosts --check-offline DIR\n       ghosts --refresh-offline DIR\n       ghosts --daemon-offline DIR\n       ghosts --daemon-init-offline DIR\n       ghosts --daemon-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] --certs DIR [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n       ghosts --daemon-init-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] --certs DIR [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n\nWith no arguments, show status. Offline commands require Linux x86_64,\nan absolute path and the default network (2). Live commands run the mio router\nloop with a Unix control socket and nonblocking NTCP2 TCP / optional SSU2 UDP\nlisteners; --listen defaults to 0.0.0.0:4567 (or config port), and --advertise\nis required on first init to publish a public NTCP2 address. Local signed SU3\nreseed files or HTTPS URLs are verified with trusted SU3 signer certs (--certs);\nHTTPS chains use pure-Rust rustls with webpki roots. Stored peers are dialed\n(up to --dial-peers). No anonymity protection is active.\n";
+const HELP: &str = "ghosts — pure-Rust I2P router rewrite\n\nUsage: ghosts [--help | --version | --status | --stop | --restart]\n       ghosts --check-config < FILE (validate main INI on stdin)\n       ghosts --init-offline DIR\n       ghosts --snapshot-offline DIR (redacted viewer JSON)\n       ghosts --check-offline DIR\n       ghosts --refresh-offline DIR\n       ghosts --daemon-offline DIR\n       ghosts --daemon-init-offline DIR\n       ghosts --daemon-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] --certs DIR [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n       ghosts --daemon-init-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] --certs DIR [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n\nWith no arguments, show status. Offline commands require Linux x86_64,\nan absolute path and the default network (2). Live commands run the mio router\nloop with a Unix control socket and nonblocking NTCP2 TCP / optional SSU2 UDP\nlisteners; --listen defaults to 0.0.0.0:4567 (or config port), and --advertise\nis required on first init to publish a public NTCP2 address. Local signed SU3\nreseed files or HTTPS URLs are verified with trusted SU3 signer certs (--certs);\nHTTPS chains use pure-Rust rustls with webpki roots. Stored peers are dialed\n(up to --dial-peers). No anonymity protection is active.\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Action {
@@ -26,6 +26,7 @@ struct UdpForwardSpec {
 
 #[derive(Debug, PartialEq, Eq)]
 struct LiveServices {
+    geoip: Option<std::path::PathBuf>,
     socks: Option<std::net::SocketAddr>,
     http: Option<std::net::SocketAddr>,
     sam: Option<std::net::SocketAddr>,
@@ -107,6 +108,7 @@ fn parse_command(mut args: impl Iterator<Item = OsString>) -> Result<Command, &'
             let mut i2pcontrol_tls = None;
             let mut i2pcontrol_cert = None;
             let mut i2pcontrol_key = None;
+            let mut geoip = None;
             while let Some(option) = args.next() {
                 let value = args.next().ok_or("expected an option value")?;
                 match option.to_str() {
@@ -291,6 +293,16 @@ fn parse_command(mut args: impl Iterator<Item = OsString>) -> Result<Command, &'
                         }
                         clients_config = Some(path);
                     }
+                    Some("--geoip") => {
+                        if geoip.is_some() {
+                            return Err("duplicate --geoip");
+                        }
+                        let path = std::path::PathBuf::from(value);
+                        if path.file_name().is_none() {
+                            return Err("--geoip must be a directory path");
+                        }
+                        geoip = Some(path);
+                    }
                     Some("--hosts") => {
                         if hosts.is_some() {
                             return Err("duplicate --hosts");
@@ -396,6 +408,7 @@ fn parse_command(mut args: impl Iterator<Item = OsString>) -> Result<Command, &'
                 dial_peers,
                 nat_pmp,
                 services: Box::new(LiveServices {
+                    geoip,
                     socks,
                     http,
                     sam,
@@ -705,6 +718,7 @@ fn main() -> ExitCode {
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
             {
                 let LiveServices {
+                    geoip,
                     socks,
                     http,
                     sam,
@@ -839,6 +853,7 @@ fn main() -> ExitCode {
                 let settings = LiveSettings {
                     listen,
                     advertised: advertise,
+                    geoip_dir: geoip,
                     ssu2_listen,
                     ssu2_advertised: ssu2_advertise,
                     tunnel_quantity: 2,
@@ -1172,6 +1187,7 @@ mod tests {
                 dial_peers: 8,
                 nat_pmp: None,
                 services: Box::new(LiveServices {
+                    geoip: None,
                     socks: None,
                     http: None,
                     sam: None,
@@ -1188,6 +1204,24 @@ mod tests {
                     i2pcontrol_key: None,
                 }),
             })
+        );
+        let geoip = parse(&["--daemon-live", "/tmp/a", "--geoip", "/tmp/geo"]).unwrap();
+        match geoip {
+            Command::Live { services, .. } => {
+                assert_eq!(services.geoip, Some(std::path::PathBuf::from("/tmp/geo")));
+            }
+            _ => panic!("expected live command"),
+        }
+        assert!(
+            parse(&[
+                "--daemon-live",
+                "/tmp/a",
+                "--geoip",
+                "/tmp/geo",
+                "--geoip",
+                "/tmp/geo2"
+            ])
+            .is_err()
         );
         assert!(parse(&["--daemon-live"]).is_err());
         assert!(parse(&["--daemon-live", "relative"]).is_err());
