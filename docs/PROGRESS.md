@@ -73,7 +73,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **582 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **586 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -136,7 +136,8 @@ and the Slint Destinations page are implemented. Service stop/start/update lifec
 services appear disabled and can be restarted; updates roll back on failure).
 Tunnel details and rebuild action are exposed in the Snapshot/API/UI Tunnels
 page; Logs filtering, destination import and LeaseSet withdrawal are also
-implemented. Rust `xtask` packaging now builds validated reproducible Arch
+implemented. Peer detail fields, peer search/transport filtering and bounded
+Peers disconnect/connect/reconnect actions are implemented too. Rust `xtask` packaging now builds validated reproducible Arch
 `.pkg.tar.zst`, Debian/Ubuntu `.deb`, Fedora/RHEL/openSUSE `.rpm` and generic
 Linux `.tar.gz` packages (`docs/PACKAGING.md`), including an idempotent
 packaged-unit `--prepare-live` pre-start and unpublished/local-UI daemon
@@ -2307,6 +2308,25 @@ Java I2P comparison remain external gates pending explicit network authorization
   `SOURCE_DATE_EPOCH`; `file`/`ar`/GNU tar/xz/gzip/md5sum checks and RPM
   round-trip parser validation; workspace tests **582 passed, 3 ignored, 0
   failed**; 6 doctests; strict Clippy, fmt and release build pass.
+
+## 2026-12-17 — peer details, filtering and peer actions
+
+- Extended `PeerStatus`/`PeerSnapshot` with RouterInfo `caps`, router `version`
+  and address count by looking up each connected peer's validated RouterInfo.
+  Peer JSON and client parsing remain backward-compatible (optional fields).
+- Added `Peers` control method with `list` plus `disconnect`/`connect`/
+  `reconnect` actions (full 64-hex RouterHash validation, queue bound 16).
+  Live runtime closes NTCP2 connections and SSU2 sessions or dials a stored
+  RouterInfo NTCP2/SSU2 endpoint, logging info/warn outcomes. Added
+  `DaemonClient::{list_peers,disconnect_peer,connect_peer,reconnect_peer}`.
+- Slint Network page adds peer search and `ntcp2`/`ssu2` transport filtering,
+  filtered country summary, richer peer rows/details and peer action controls
+  with full-hash validation and feedback. Model filtering/report tests added.
+- Tests: control action validation/queue, client requests/protocol validation,
+  model filtered list/country summaries, and live NTCP2 peer detail +
+  disconnect + missing-NetDb connect warning via the Unix control socket.
+- Workspace **586 passed, 3 ignored, 0 failed**; 6 doctests; strict Clippy, fmt
+  and release build pass.
 
 ## Future session template
 

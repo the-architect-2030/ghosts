@@ -103,6 +103,9 @@ pub struct PeerSnapshot {
     pub endpoint: String,
     pub country: String,
     pub country_name: String,
+    pub caps: String,
+    pub version: String,
+    pub addresses: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -303,6 +306,38 @@ impl DaemonClient {
         } else {
             Err(Error::Malformed)
         }
+    }
+    pub fn list_peers(&self) -> Result<Vec<PeerSnapshot>, Error> {
+        let response = self.call(r#"{"id":27,"method":"Peers","params":{"Action":"list"}}"#)?;
+        if !response.contains("\"error\":null") {
+            return Err(Error::Malformed);
+        }
+        parse_peers_with_key(&response, "\"Peers\":")
+    }
+    fn peer_action(&self, id: u64, action: &str, router: &str) -> Result<(), Error> {
+        if router.len() != 64 || !router.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(Error::Malformed);
+        }
+        let request = format!(
+            "{{\"id\":{id},\"method\":\"Peers\",\"params\":{{\"Action\":{},\"Router\":{}}}}}",
+            json_string(action)?,
+            json_string(router)?,
+        );
+        let response = self.call(&request)?;
+        if response.contains("\"error\":null") && response.contains("\"Accepted\":true") {
+            Ok(())
+        } else {
+            Err(Error::Malformed)
+        }
+    }
+    pub fn disconnect_peer(&self, router: &str) -> Result<(), Error> {
+        self.peer_action(24, "disconnect", router)
+    }
+    pub fn connect_peer(&self, router: &str) -> Result<(), Error> {
+        self.peer_action(25, "connect", router)
+    }
+    pub fn reconnect_peer(&self, router: &str) -> Result<(), Error> {
+        self.peer_action(26, "reconnect", router)
     }
     pub fn create_destination(&self) -> Result<(), Error> {
         let response =
@@ -647,8 +682,12 @@ fn parse_destinations(response: &str) -> Result<Vec<DestinationSnapshot>, Error>
 }
 
 fn parse_peers(response: &str) -> Result<Vec<PeerSnapshot>, Error> {
+    parse_peers_with_key(response, "\"PeerList\":")
+}
+
+fn parse_peers_with_key(response: &str, key: &str) -> Result<Vec<PeerSnapshot>, Error> {
     let mut peers = Vec::new();
-    for object in array_objects(response, "\"PeerList\":") {
+    for object in array_objects(response, key) {
         peers.push(PeerSnapshot {
             router: extract_string(&object, "\"router\":").ok_or(Error::Malformed)?,
             transport: extract_string(&object, "\"transport\":").ok_or(Error::Malformed)?,
@@ -656,6 +695,9 @@ fn parse_peers(response: &str) -> Result<Vec<PeerSnapshot>, Error> {
             country: extract_string(&object, "\"country\":").unwrap_or_else(|| "Unknown".into()),
             country_name: extract_string(&object, "\"countryName\":")
                 .unwrap_or_else(|| "Unknown".into()),
+            caps: extract_string(&object, "\"caps\":").unwrap_or_default(),
+            version: extract_string(&object, "\"version\":").unwrap_or_default(),
+            addresses: extract_number(&object, "\"addresses\":").unwrap_or(0),
         });
     }
     Ok(peers)

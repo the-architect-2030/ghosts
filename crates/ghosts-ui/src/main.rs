@@ -24,6 +24,20 @@ struct LogFilter {
     version: u64,
 }
 
+#[derive(Default)]
+struct PeerFilter {
+    query: String,
+    transport: String,
+    version: u64,
+}
+
+fn current_peer_filter(filter: &Arc<Mutex<PeerFilter>>) -> (String, String, u64) {
+    filter
+        .lock()
+        .map(|value| (value.query.clone(), value.transport.clone(), value.version))
+        .unwrap_or_default()
+}
+
 fn current_log_filter(filter: &Arc<Mutex<LogFilter>>) -> (String, String) {
     filter
         .lock()
@@ -134,7 +148,7 @@ impl ViewData {
         }
     }
 
-    fn from_model(model: &DashboardModel) -> Option<Self> {
+    fn from_model(model: &DashboardModel, peer_query: &str, peer_transport: &str) -> Option<Self> {
         let snapshot = model.snapshot.as_ref()?;
         let runtime = &snapshot.runtime;
         let config = &snapshot.config;
@@ -178,14 +192,14 @@ impl ViewData {
             hosts: runtime.address_book_entries.to_string(),
             bandwidth: format!("{} KiB/s", runtime.bandwidth_kbps),
             country: model.country_badge_text(),
-            country_summary: model.country_summary_text(),
+            country_summary: model.country_summary_text_filtered(peer_query, peer_transport),
             peers_spark: model.sparkline(Series::Peers),
             netdb_spark: model.sparkline(Series::NetDb),
             tunnels_spark: model.sparkline(Series::Tunnels),
             streams_spark: model.sparkline(Series::Streams),
             services_list: model.services_list_text(),
             destinations_list: model.destinations_list_text(),
-            peers_list: model.peers_list_text(),
+            peers_list: model.peers_list_text_filtered(peer_query, peer_transport),
             tunnels_list: model.tunnels_list_text(),
             logs: model.logs_text(),
             config_log_level: config.log_level.clone(),
@@ -423,6 +437,7 @@ fn main() {
     dashboard.set_socket_text(socket_text.into());
     dashboard.set_control_note("Ready. Commands run in a background thread.".into());
     let log_filter = Arc::new(Mutex::new(LogFilter::default()));
+    let peer_filter = Arc::new(Mutex::new(PeerFilter::default()));
 
     let spawn_action =
         |socket: Option<PathBuf>,
@@ -637,6 +652,120 @@ fn main() {
                 }
             });
         });
+    });
+
+    let apply_peer_filter_weak = dashboard.as_weak();
+    let apply_peer_filter_state = peer_filter.clone();
+    dashboard.on_apply_peer_filter(move || {
+        let Some(dashboard) = apply_peer_filter_weak.upgrade() else {
+            return;
+        };
+        let query = dashboard.get_peer_search_input().trim().to_owned();
+        let transport = dashboard.get_peer_transport_input().trim().to_owned();
+        if !transport.is_empty()
+            && !matches!(transport.to_ascii_lowercase().as_str(), "ntcp2" | "ssu2")
+        {
+            dashboard.set_peer_note("Transport filter must be ntcp2 or ssu2".into());
+            return;
+        }
+        if let Ok(mut filter) = apply_peer_filter_state.lock() {
+            filter.query = query;
+            filter.transport = transport;
+            filter.version = filter.version.wrapping_add(1);
+        }
+        dashboard.set_peer_note("Peer filter updated.".into());
+        dashboard.set_control_note("Peer filter updated.".into());
+    });
+
+    let clear_peer_filter_weak = dashboard.as_weak();
+    let clear_peer_filter_state = peer_filter.clone();
+    dashboard.on_clear_peer_filter(move || {
+        let Some(dashboard) = clear_peer_filter_weak.upgrade() else {
+            return;
+        };
+        dashboard.set_peer_search_input("".into());
+        dashboard.set_peer_transport_input("".into());
+        if let Ok(mut filter) = clear_peer_filter_state.lock() {
+            filter.query.clear();
+            filter.transport.clear();
+            filter.version = filter.version.wrapping_add(1);
+        }
+        dashboard.set_peer_note(
+            "Filter by endpoint/router/country/version, or enter a full 64-hex router hash for peer actions."
+                .into(),
+        );
+        dashboard.set_control_note("Peer filter cleared.".into());
+    });
+
+    let spawn_peer_action =
+        |socket: Option<PathBuf>,
+         weak: slint::Weak<Dashboard>,
+         action: fn(&DaemonClient, &str) -> Result<(), ghosts_client::daemon_client::Error>,
+         verb: &'static str| {
+            let Some(dashboard) = weak.upgrade() else {
+                return;
+            };
+            let router = dashboard.get_peer_router_input().trim().to_owned();
+            if router.len() != 64 || !router.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                dashboard.set_peer_note("Enter a full 64-character hex router hash".into());
+                dashboard.set_control_note("Peer action needs a full 64-hex router hash".into());
+                return;
+            }
+            thread::spawn(move || {
+                let (note, footer) = match socket {
+                    Some(path) => match action(&DaemonClient::new(path), &router) {
+                        Ok(()) => (
+                            format!("{verb} requested: {}", &router[..12]),
+                            format!("Peer {verb} requested: {}", &router[..12]),
+                        ),
+                        Err(error) => (
+                            format!("{verb} failed: {error}"),
+                            format!("Peer {verb} failed: {error}"),
+                        ),
+                    },
+                    None => (
+                        "No runtime socket".to_owned(),
+                        "No runtime socket".to_owned(),
+                    ),
+                };
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(dashboard) = weak.upgrade() {
+                        dashboard.set_peer_note(note.into());
+                        dashboard.set_control_note(footer.into());
+                    }
+                });
+            });
+        };
+
+    let disconnect_peer_weak = dashboard.as_weak();
+    let disconnect_peer_socket = socket.clone();
+    dashboard.on_disconnect_peer(move || {
+        spawn_peer_action(
+            disconnect_peer_socket.clone(),
+            disconnect_peer_weak.clone(),
+            |client, router| client.disconnect_peer(router),
+            "disconnect",
+        );
+    });
+    let connect_peer_weak = dashboard.as_weak();
+    let connect_peer_socket = socket.clone();
+    dashboard.on_connect_peer(move || {
+        spawn_peer_action(
+            connect_peer_socket.clone(),
+            connect_peer_weak.clone(),
+            |client, router| client.connect_peer(router),
+            "connect",
+        );
+    });
+    let reconnect_peer_weak = dashboard.as_weak();
+    let reconnect_peer_socket = socket.clone();
+    dashboard.on_reconnect_peer(move || {
+        spawn_peer_action(
+            reconnect_peer_socket.clone(),
+            reconnect_peer_weak.clone(),
+            |client, router| client.reconnect_peer(router),
+            "reconnect",
+        );
     });
 
     let apply_log_filter_weak = dashboard.as_weak();
@@ -1121,6 +1250,7 @@ fn main() {
     let weak = dashboard.as_weak();
     let stop_worker = stop.clone();
     let worker_filter = log_filter.clone();
+    let worker_peer_filter = peer_filter.clone();
     let worker_visible = visible.clone();
     let client = socket.map(DaemonClient::new);
     thread::spawn(move || {
@@ -1132,6 +1262,7 @@ fn main() {
         let mut last_poll = Instant::now() - Duration::from_secs(5);
         let mut last_log_poll = Instant::now() - Duration::from_secs(5);
         let mut last_filter_version = 0u64;
+        let mut last_peer_filter_version = 0u64;
         let mut logs_dirty = true;
         let mut offline_backoff_ms = 200u64;
         let mut last_visible = worker_visible.load(Ordering::Relaxed);
@@ -1141,6 +1272,12 @@ fn main() {
                 needs_publish = true;
             }
             last_visible = visible_now;
+            let (peer_query, peer_transport, peer_filter_version) =
+                current_peer_filter(&worker_peer_filter);
+            if peer_filter_version != last_peer_filter_version {
+                last_peer_filter_version = peer_filter_version;
+                needs_publish = true;
+            }
             let interval = if !visible_now {
                 Duration::from_secs(5)
             } else if was_live == Some(false) {
@@ -1205,10 +1342,12 @@ fn main() {
                 if visible_now && needs_publish {
                     let view = if was_live == Some(true) {
                         let (level, query) = current_log_filter(&worker_filter);
-                        ViewData::from_model(&model).map(|mut view| {
-                            view.logs = model.logs_text_filtered(&level, &query);
-                            view
-                        })
+                        ViewData::from_model(&model, &peer_query, &peer_transport).map(
+                            |mut view| {
+                                view.logs = model.logs_text_filtered(&level, &query);
+                                view
+                            },
+                        )
                     } else {
                         None
                     };

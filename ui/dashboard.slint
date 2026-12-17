@@ -216,6 +216,10 @@ export component Dashboard inherits Window {
     in property <string> tunnels-list-text: "";
     in-out property <string> destination-input: "";
     in-out property <string> destination-import-path: "";
+    in-out property <string> peer-search-input: "";
+    in-out property <string> peer-transport-input: "";
+    in-out property <string> peer-router-input: "";
+    in property <string> peer-note: "Filter by endpoint/router/country/version, or enter a full 64-hex router hash for peer actions.";
     in-out property <string> log-level-input: "";
     in-out property <string> log-search-input: "";
     in property <string> logs-note: "Save a local redacted diagnostics report.";
@@ -231,6 +235,11 @@ export component Dashboard inherits Window {
     callback start-service();
     callback update-service();
     callback rebuild-tunnels();
+    callback apply-peer-filter();
+    callback clear-peer-filter();
+    callback disconnect-peer();
+    callback connect-peer();
+    callback reconnect-peer();
     callback apply-log-filter();
     callback clear-log-filter();
     callback save-diagnostics();
@@ -363,18 +372,29 @@ export component Dashboard inherits Window {
         }
         Card {
             y: 154px; width: 100%; height: parent.height - 158px; heading: "Peers & local country attribution";
-            hint: "Transport sessions, RouterInfo prefixes and optional offline country attribution";
+            hint: root.peer-note;
+            Text { x: 20px; y: 54px; text: "Search peer fields"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+            FieldInput { x: 20px; y: 68px; width: 210px; label: "Peer search"; placeholder: "endpoint, router, country, version"; text <=> root.peer-search-input; }
+            Text { x: 240px; y: 54px; text: "Transport"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+            FieldInput { x: 240px; y: 68px; width: 88px; label: "Peer transport filter"; placeholder: "ntcp2/ssu2"; text <=> root.peer-transport-input; }
+            ActionButton { x: 338px; y: 66px; width: 68px; label: "Filter"; activate => { root.apply-peer-filter(); } }
+            ActionButton { x: 414px; y: 66px; width: 64px; label: "Clear"; secondary: true; activate => { root.clear-peer-filter(); } }
+            Text { x: 20px; y: 100px; text: "Peer action (full 64-hex router hash)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+            FieldInput { x: 20px; y: 114px; width: 232px; label: "Peer router hash"; placeholder: "64 hex characters"; text <=> root.peer-router-input; }
+            ActionButton { x: 260px; y: 112px; width: 78px; label: "Disconnect"; danger: true; activate => { root.disconnect-peer(); } }
+            ActionButton { x: 344px; y: 112px; width: 68px; label: "Connect"; secondary: true; activate => { root.connect-peer(); } }
+            ActionButton { x: 418px; y: 112px; width: 84px; label: "Reconnect"; secondary: true; activate => { root.reconnect-peer(); } }
             Rectangle {
-                x: 20px; y: 64px; width: parent.width * 0.55; height: parent.height - 84px; clip: true; background: transparent;
+                x: 20px; y: 152px; width: parent.width * 0.58; height: parent.height - 172px; clip: true; background: transparent;
                 Text {
                     width: 100%; height: 100%;
-                    text: root.peers-list-text; color: Theme.text; font-size: 11px; font-family: "monospace";
+                    text: root.peers-list-text; color: Theme.text; font-size: 10px; font-family: "monospace";
                     wrap: word-wrap; vertical-alignment: top;
                 }
             }
-            Rectangle { x: parent.width * 0.55 + 10px; y: 64px; width: 1px; height: parent.height - 84px; background: Theme.border; }
+            Rectangle { x: parent.width * 0.58 + 10px; y: 152px; width: 1px; height: parent.height - 172px; background: Theme.border; }
             Rectangle {
-                x: parent.width * 0.55 + 22px; y: 64px; width: parent.width * 0.45 - 42px; height: parent.height - 84px; clip: true; background: transparent;
+                x: parent.width * 0.58 + 22px; y: 152px; width: parent.width * 0.42 - 42px; height: parent.height - 172px; clip: true; background: transparent;
                 Text {
                     width: 100%; height: 100%;
                     text: root.country-summary-text; color: Theme.muted; font-size: 11px;

@@ -8,7 +8,7 @@ mod ssu2;
 use crate::{
     control::{
         ConfigProposal, ConfigView, Control, DestinationAction, GeoIpView, LeaseSetStatus,
-        LocalDestinationStatus, MAX_REQUEST, PeerStatus, RuntimeStats, ServiceAction,
+        LocalDestinationStatus, MAX_REQUEST, PeerAction, PeerStatus, RuntimeStats, ServiceAction,
         ServiceStatus, StreamStatus, TunnelAction, TunnelDetail, TunnelStatus,
     },
     engine::{Error as EngineError, RouterEngine},
@@ -345,6 +345,17 @@ fn hex_bytes(bytes: &[u8]) -> String {
         let _ = write!(out, "{byte:02x}");
     }
     out
+}
+
+fn parse_hex_router(text: &str) -> Option<RouterHash> {
+    if text.len() != 64 || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut bytes = [0u8; 32];
+    for (index, byte) in bytes.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&text[index * 2..index * 2 + 2], 16).ok()?;
+    }
+    Some(RouterHash::from_bytes(bytes))
 }
 
 fn config_view(config: &RouterConfig, path_configured: bool) -> ConfigView {
@@ -1898,8 +1909,8 @@ impl LiveNode {
         ("Unknown".to_owned(), "Unknown".to_owned())
     }
 
-    fn collect_peer_statuses(&self) -> Vec<PeerStatus> {
-        let mut peers = Vec::new();
+    fn collect_peer_statuses(&mut self) -> Vec<PeerStatus> {
+        let mut peers: Vec<(RouterHash, PeerStatus)> = Vec::new();
         for connection in self.connections.values() {
             if !matches!(connection.state, State::Data { .. }) {
                 continue;
@@ -1909,27 +1920,60 @@ impl LiveNode {
             };
             let address = connection.stream.peer_addr().ok();
             let (country, country_name) = self.country_for_ip(address.map(|value| value.ip()));
-            peers.push(PeerStatus {
-                router: hex_bytes(peer.as_bytes()),
-                transport: "ntcp2".to_owned(),
-                endpoint: address
-                    .map(|address| address.to_string())
-                    .unwrap_or_default(),
-                country,
-                country_name,
-            });
+            peers.push((
+                peer,
+                PeerStatus {
+                    router: hex_bytes(peer.as_bytes()),
+                    transport: "ntcp2".to_owned(),
+                    endpoint: address
+                        .map(|address| address.to_string())
+                        .unwrap_or_default(),
+                    country,
+                    country_name,
+                    caps: String::new(),
+                    version: String::new(),
+                    addresses: 0,
+                },
+            ));
         }
         for (peer, address) in self.ssu2_established_socket_endpoints() {
             let (country, country_name) = self.country_for_ip(Some(address.ip()));
-            peers.push(PeerStatus {
-                router: hex_bytes(peer.as_bytes()),
-                transport: "ssu2".to_owned(),
-                endpoint: address.to_string(),
-                country,
-                country_name,
-            });
+            peers.push((
+                peer,
+                PeerStatus {
+                    router: hex_bytes(peer.as_bytes()),
+                    transport: "ssu2".to_owned(),
+                    endpoint: address.to_string(),
+                    country,
+                    country_name,
+                    caps: String::new(),
+                    version: String::new(),
+                    addresses: 0,
+                },
+            ));
         }
-        peers
+        let wall = self.wall().unwrap_or(Timestamp::from_millis(0));
+        for (peer, status) in &mut peers {
+            if let Ok(Some(raw)) = self.engine.get_router(*peer, wall)
+                && let Ok(info) = RouterInfo::parse(&raw)
+            {
+                status.caps = info
+                    .options()
+                    .get("caps")
+                    .copied()
+                    .unwrap_or_default()
+                    .to_owned();
+                status.version = info
+                    .options()
+                    .get("router.version")
+                    .or_else(|| info.options().get("v"))
+                    .copied()
+                    .unwrap_or_default()
+                    .to_owned();
+                status.addresses = info.addresses().len() as u64;
+            }
+        }
+        peers.into_iter().map(|(_, status)| status).collect()
     }
 
     fn collect_service_statuses(&self) -> Vec<ServiceStatus> {
@@ -3743,6 +3787,106 @@ impl LiveNode {
         entries
     }
 
+    fn disconnect_peer_sessions(&mut self, peer: RouterHash) -> usize {
+        let mut removed = 0usize;
+        if let Some(&id) = self.by_peer.get(&peer)
+            && let Some(connection) = self.connections.remove(&id)
+        {
+            self.close_connection(connection);
+            removed += 1;
+        }
+        if self.ssu2_disconnect_peer(&peer) {
+            removed += 1;
+        }
+        removed
+    }
+
+    fn connect_peer_by_hash(&mut self, peer: RouterHash) -> Result<String, String> {
+        let short = hex_bytes(peer.as_bytes());
+        if self.by_peer.contains_key(&peer) || self.ssu2_handle(&peer).is_some() {
+            return Err(format!("peer {} is already connected", &short[..12]));
+        }
+        let wall = self
+            .wall()
+            .map_err(|_| "wall clock unavailable".to_owned())?;
+        let raw = self
+            .engine
+            .get_router(peer, wall)
+            .map_err(|_| "NetDb lookup failed".to_owned())?
+            .ok_or_else(|| format!("peer {} RouterInfo is not in NetDb", &short[..12]))?;
+        let info = RouterInfo::parse(&raw).map_err(|_| "invalid stored RouterInfo".to_owned())?;
+        let ntcp_target = info.addresses().iter().find_map(|address| {
+            if address.transport != Transport::Ntcp2 {
+                return None;
+            }
+            address
+                .check(wall)
+                .ok()
+                .and_then(|checked| checked.endpoint)
+        });
+        if let Some(target) = ntcp_target {
+            let connected = self
+                .connect(raw, target)
+                .map_err(|_| "NTCP2 connect failed".to_owned())?;
+            return Ok(format!(
+                "connecting to {} over NTCP2 at {target}",
+                hex_bytes(connected.as_bytes())
+            ));
+        }
+        if self.ssu2.is_some() {
+            let ssu2_target = info.addresses().iter().find_map(|address| {
+                if address.transport != Transport::Ssu2 {
+                    return None;
+                }
+                address
+                    .check(wall)
+                    .ok()
+                    .and_then(|checked| checked.endpoint)
+            });
+            if let Some(target) = ssu2_target {
+                let connected = self
+                    .connect_ssu2(raw, target)
+                    .map_err(|_| "SSU2 connect failed".to_owned())?;
+                return Ok(format!(
+                    "connecting to {} over SSU2 at {target}",
+                    hex_bytes(connected.as_bytes())
+                ));
+            }
+        }
+        Err(format!(
+            "peer {} has no usable public address",
+            &short[..12]
+        ))
+    }
+
+    fn apply_peer_action(&mut self, action: PeerAction) -> Result<String, String> {
+        match action {
+            PeerAction::Disconnect { router } => {
+                let peer = parse_hex_router(&router).ok_or("Invalid router hash")?;
+                let removed = self.disconnect_peer_sessions(peer);
+                if removed == 0 {
+                    return Err(format!("peer {} is not connected", &router[..12]));
+                }
+                Ok(format!(
+                    "disconnected peer {} ({} session{})",
+                    &router[..12],
+                    removed,
+                    if removed == 1 { "" } else { "s" }
+                ))
+            }
+            PeerAction::Connect { router } => {
+                let peer = parse_hex_router(&router).ok_or("Invalid router hash")?;
+                self.connect_peer_by_hash(peer)
+            }
+            PeerAction::Reconnect { router } => {
+                let peer = parse_hex_router(&router).ok_or("Invalid router hash")?;
+                let _ = self.disconnect_peer_sessions(peer);
+                self.connect_peer_by_hash(peer)
+                    .map(|message| format!("reconnect: {message}"))
+            }
+        }
+    }
+
     fn apply_tunnel_action(&mut self, action: TunnelAction) -> Result<String, String> {
         match action {
             TunnelAction::Rebuild => {
@@ -5546,6 +5690,21 @@ impl LiveNode {
                 match result {
                     Ok(message) => control.push_log(now, "info", "tunnels", message),
                     Err(message) => control.push_log(now, "warn", "tunnels", message),
+                }
+            }
+        }
+        let peer_actions = self
+            .control
+            .as_mut()
+            .map(|control| control.take_peer_actions())
+            .unwrap_or_default();
+        for action in peer_actions {
+            let result = self.apply_peer_action(action);
+            let now = self.wall().map(|wall| wall.seconds()).unwrap_or(0);
+            if let Some(control) = self.control.as_mut() {
+                match result {
+                    Ok(message) => control.push_log(now, "info", "peers", message),
+                    Err(message) => control.push_log(now, "warn", "peers", message),
                 }
             }
         }

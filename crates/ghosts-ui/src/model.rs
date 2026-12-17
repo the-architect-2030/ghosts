@@ -1,7 +1,8 @@
 //! Pure UI state/history model for the Slint client. Kept independent from the
 //! Slint event loop so formatting and sparkline generation are unit-testable.
 use ghosts_client::daemon_client::{
-    ConfigSnapshot, LogEntry, RouterInfo, RuntimeStatus, ServiceSnapshot, StateSnapshot,
+    ConfigSnapshot, LogEntry, PeerSnapshot, RouterInfo, RuntimeStatus, ServiceSnapshot,
+    StateSnapshot,
 };
 use std::collections::VecDeque;
 
@@ -398,18 +399,59 @@ impl DashboardModel {
         lines.join("\n")
     }
 
+    fn matching_peers<'a>(&'a self, query: &str, transport: &str) -> Option<Vec<&'a PeerSnapshot>> {
+        let snapshot = self.snapshot.as_ref()?;
+        let query = query.trim().to_ascii_lowercase();
+        let transport = transport.trim().to_ascii_lowercase();
+        Some(
+            snapshot
+                .peers
+                .iter()
+                .filter(|peer| {
+                    let transport_matches =
+                        transport.is_empty() || peer.transport.eq_ignore_ascii_case(&transport);
+                    let query_matches = query.is_empty()
+                        || [
+                            peer.router.as_str(),
+                            peer.transport.as_str(),
+                            peer.endpoint.as_str(),
+                            peer.country.as_str(),
+                            peer.country_name.as_str(),
+                            peer.caps.as_str(),
+                            peer.version.as_str(),
+                        ]
+                        .iter()
+                        .any(|field| field.to_ascii_lowercase().contains(&query));
+                    transport_matches && query_matches
+                })
+                .collect(),
+        )
+    }
+
     pub fn peers_list_text(&self) -> String {
+        self.peers_list_text_filtered("", "")
+    }
+
+    pub fn peers_list_text_filtered(&self, query: &str, transport: &str) -> String {
         let Some(snapshot) = &self.snapshot else {
             return "No daemon snapshot loaded.".to_owned();
         };
         if snapshot.peers.is_empty() {
             return "No established peers.\n\nConnected NTCP2/SSU2 sessions appear here with transport, endpoint, router hash prefix and local-only country attribution.".to_owned();
         }
+        let peers = self.matching_peers(query, transport).unwrap_or_default();
+        if peers.is_empty() {
+            return format!(
+                "No peers match filter (transport='{}', search='{}').",
+                transport.trim(),
+                query.trim()
+            );
+        }
         let mut lines = vec![format!(
-            "{:<6} {:<22} {:<14} {}",
-            "TYPE", "ENDPOINT", "ROUTER", "COUNTRY"
+            "{:<6} {:<22} {:<14} {:<4} {}",
+            "TYPE", "ENDPOINT", "ROUTER", "CAPS", "COUNTRY"
         )];
-        for peer in &snapshot.peers {
+        for peer in peers {
             let router: String = peer.router.chars().take(12).collect();
             let country = if peer.country == "Unknown" || peer.country.is_empty() {
                 "Unknown".to_owned()
@@ -419,7 +461,7 @@ impl DashboardModel {
                 format!("{} · {}", peer.country, peer.country_name)
             };
             lines.push(format!(
-                "{:<6} {:<22} {:<14} {}",
+                "{:<6} {:<22} {:<14} {:<4} {}",
                 peer.transport.to_uppercase(),
                 if peer.endpoint.is_empty() {
                     "—"
@@ -427,23 +469,54 @@ impl DashboardModel {
                     peer.endpoint.as_str()
                 },
                 router,
+                if peer.caps.is_empty() {
+                    "—"
+                } else {
+                    peer.caps.as_str()
+                },
                 country
             ));
+            if !peer.version.is_empty() || peer.addresses > 0 {
+                let mut detail = Vec::new();
+                if !peer.version.is_empty() {
+                    detail.push(format!("version {}", peer.version));
+                }
+                if peer.addresses > 0 {
+                    detail.push(format!(
+                        "{} address{}",
+                        peer.addresses,
+                        if peer.addresses == 1 { "" } else { "es" }
+                    ));
+                }
+                lines.push(format!("       {}", detail.join(" · ")));
+            }
         }
         lines.join("\n")
     }
 
     pub fn country_summary_text(&self) -> String {
+        self.country_summary_text_filtered("", "")
+    }
+
+    pub fn country_summary_text_filtered(&self, query: &str, transport: &str) -> String {
         let Some(snapshot) = &self.snapshot else {
             return "No daemon snapshot loaded.".to_owned();
         };
         if snapshot.peers.is_empty() {
             return "No active peers to attribute.\n\nCountry attribution is optional and local-only: load an offline GeoIP dataset in the daemon; no DNS or clearnet lookups are performed.".to_owned();
         }
+        let peers = self.matching_peers(query, transport).unwrap_or_default();
+        if peers.is_empty() {
+            return format!(
+                "No peers match filter (transport='{}', search='{}').",
+                transport.trim(),
+                query.trim()
+            );
+        }
         let mut countries: std::collections::BTreeMap<(String, String), u64> =
             std::collections::BTreeMap::new();
         let mut unknown = 0u64;
-        for peer in &snapshot.peers {
+        for peer in peers {
             if peer.country == "Unknown" || peer.country.is_empty() {
                 unknown += 1;
             } else {
@@ -666,6 +739,9 @@ mod tests {
                     endpoint: "8.8.8.8:4567".into(),
                     country: "US".into(),
                     country_name: "United States".into(),
+                    caps: "R".into(),
+                    version: "0.9.71".into(),
+                    addresses: 2,
                 },
                 PeerSnapshot {
                     router: "bb".into(),
@@ -673,6 +749,9 @@ mod tests {
                     endpoint: "127.0.0.1:4567".into(),
                     country: "Unknown".into(),
                     country_name: "Unknown".into(),
+                    caps: String::new(),
+                    version: String::new(),
+                    addresses: 0,
                 },
                 PeerSnapshot {
                     router: "cc".into(),
@@ -680,6 +759,9 @@ mod tests {
                     endpoint: "1.1.1.1:4567".into(),
                     country: "US".into(),
                     country_name: "United States".into(),
+                    caps: "R".into(),
+                    version: "0.9.71".into(),
+                    addresses: 1,
                 },
             ],
         }
@@ -736,6 +818,8 @@ mod tests {
         assert!(peers.contains("SSU2"), "{peers}");
         assert!(peers.contains("8.8.8.8:4567"), "{peers}");
         assert!(peers.contains("US · United States"), "{peers}");
+        assert!(peers.contains("version 0.9.71"), "{peers}");
+        assert!(peers.contains("2 addresses"), "{peers}");
         let countries = model.country_summary_text();
         assert!(countries.contains("US"), "{countries}");
         assert!(countries.contains("United States"), "{countries}");
@@ -790,6 +874,36 @@ mod tests {
         let huge = "x".repeat(1_048_577);
         assert!(write_diagnostics_file(&root, 100, 7, &huge).is_err());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn peer_filters_match_transport_fields_and_country_summary() {
+        let mut model = DashboardModel::default();
+        model.apply_snapshot(snapshot(3, 9, 2, 1));
+        let ssu2 = model.peers_list_text_filtered("", "ssu2");
+        assert!(ssu2.contains("8.8.8.8:4567"), "{ssu2}");
+        assert!(ssu2.contains("1.1.1.1:4567"), "{ssu2}");
+        assert!(!ssu2.contains("127.0.0.1:4567"), "{ssu2}");
+        let ntcp = model.peers_list_text_filtered("", "ntcp2");
+        assert!(ntcp.contains("127.0.0.1:4567"), "{ntcp}");
+        assert!(!ntcp.contains("8.8.8.8:4567"), "{ntcp}");
+        let version = model.peers_list_text_filtered("0.9.71", "ssu2");
+        assert!(version.contains("8.8.8.8:4567"), "{version}");
+        assert!(!version.contains("127.0.0.1:4567"), "{version}");
+        let endpoint = model.peers_list_text_filtered("8.8.8.8", "");
+        assert!(endpoint.contains("SSU2"), "{endpoint}");
+        assert!(!endpoint.contains("127.0.0.1"), "{endpoint}");
+        let none = model.peers_list_text_filtered("no-such-peer", "");
+        assert!(none.contains("No peers match filter"), "{none}");
+        let summary = model.country_summary_text_filtered("", "ssu2");
+        assert!(summary.contains("US"), "{summary}");
+        assert!(summary.contains("2 peers"), "{summary}");
+        assert!(!summary.contains("Unknown /"), "{summary}");
+        let summary = model.country_summary_text_filtered("127.0.0.1", "");
+        assert!(
+            summary.contains("Unknown / private / reserved: 1"),
+            "{summary}"
+        );
     }
 
     #[test]

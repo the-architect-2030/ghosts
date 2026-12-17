@@ -477,6 +477,30 @@ impl LiveNode {
         Ok(())
     }
 
+    pub(super) fn ssu2_disconnect_peer(&mut self, peer: &RouterHash) -> bool {
+        let mono = self.mono().ok();
+        let handle = {
+            let Some(runtime) = self.ssu2.as_mut() else {
+                return false;
+            };
+            let Some(addr) = runtime.by_peer.remove(peer) else {
+                return false;
+            };
+            match runtime.peers.remove(&addr) {
+                Some(Ssu2Peer {
+                    state: Ssu2PeerState::Data { handle, .. },
+                    ..
+                }) => Some(handle),
+                Some(_) => None,
+                None => None,
+            }
+        };
+        if let (Some(handle), Some(mono)) = (handle, mono) {
+            let _ = self.engine.disconnect_session(handle, mono);
+        }
+        true
+    }
+
     pub(super) fn ssu2_established_peers(&self) -> Vec<RouterHash> {
         let Some(runtime) = self.ssu2.as_ref() else {
             return Vec::new();

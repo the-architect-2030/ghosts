@@ -548,3 +548,70 @@ fn daemon_client_sends_destination_withdraw_and_import_actions() {
     );
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn daemon_client_sends_peer_actions_and_rejects_bad_router_hashes() {
+    let dir = std::env::temp_dir();
+    let path = dir.join(format!("ghosts-ui-peers-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).unwrap();
+    let router = "ab".repeat(32);
+    let server = std::thread::spawn(move || {
+        let mut requests = Vec::new();
+        for _ in 0..4 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut input = String::new();
+            stream.read_to_string(&mut input).unwrap();
+            requests.push(input);
+            if requests
+                .last()
+                .is_some_and(|request| request.contains(r#""Action":"list""#))
+            {
+                stream
+                    .write_all(
+                        br#"{"id":27,"result":{"Peers":[{"router":"ab","transport":"ntcp2","endpoint":"8.8.8.8:4567","country":"US","countryName":"United States","caps":"R","version":"0.9.71","addresses":2}]},"error":null}"#,
+                    )
+                    .unwrap();
+            } else {
+                stream
+                    .write_all(br#"{"id":24,"result":{"Accepted":true},"error":null}"#)
+                    .unwrap();
+            }
+        }
+        requests
+    });
+    let client = DaemonClient::new(&path);
+    client.disconnect_peer(&router).unwrap();
+    client.connect_peer(&router).unwrap();
+    client.reconnect_peer(&router).unwrap();
+    let peers = client.list_peers().unwrap();
+    assert_eq!(peers.len(), 1);
+    assert_eq!(peers[0].caps, "R");
+    assert_eq!(peers[0].version, "0.9.71");
+    assert_eq!(peers[0].addresses, 2);
+    let requests = server.join().unwrap();
+    assert!(
+        requests[0].contains(r#""Action":"disconnect""#),
+        "{}",
+        requests[0]
+    );
+    assert!(
+        requests[1].contains(r#""Action":"connect""#),
+        "{}",
+        requests[1]
+    );
+    assert!(
+        requests[2].contains(r#""Action":"reconnect""#),
+        "{}",
+        requests[2]
+    );
+    assert!(
+        requests[3].contains(r#""Action":"list""#),
+        "{}",
+        requests[3]
+    );
+    assert!(requests[0].contains(&router), "{}", requests[0]);
+    assert!(client.disconnect_peer("not-a-hash").is_err());
+    assert!(client.connect_peer(&"zz".repeat(32)).is_err());
+    let _ = std::fs::remove_file(&path);
+}

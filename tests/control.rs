@@ -388,6 +388,9 @@ fn control_state_snapshot_revision_sections_and_bounds() {
         endpoint: "192.0.2.1:1234".into(),
         country: "US".into(),
         country_name: "United States".into(),
+        caps: "R".into(),
+        version: "0.9.71".into(),
+        addresses: 2,
     }]);
     control.set_geoip_status(ghosts::control::GeoIpView {
         configured: true,
@@ -423,7 +426,7 @@ fn control_state_snapshot_revision_sections_and_bounds() {
         r#""Status":"live""#.to_owned(),
         r#""OutboundTunnelPending":1"#.to_owned(),
         r#""DestinationList":[{"address":"site.i2p""#.to_owned(),
-        r#""PeerList":[{"router":"aa","transport":"ssu2","endpoint":"192.0.2.1:1234","country":"US","countryName":"United States"}]"#.to_owned(),
+        r#""PeerList":[{"router":"aa","transport":"ssu2","endpoint":"192.0.2.1:1234","country":"US","countryName":"United States","caps":"R","version":"0.9.71","addresses":2}]"#.to_owned(),
         r#""ServiceList":[{"name":"SOCKS","kind":"socks","enabled":true,"listen":"127.0.0.1:4447","localDestination":"site.i2p","target":"","acl":"local service","maxConnections":0}]"#.to_owned(),
         r#""TunnelList":{"Outbound":1,"OutboundPending":1,"Inbound":1,"InboundPending":0}"#.to_owned(),
         r#""GeoIP":{"Configured":true,"Loaded":true,"Prefixes":10,"Countries":2,"Message":"Offline GeoIP dataset loaded"}"#.to_owned(),
@@ -461,6 +464,9 @@ fn control_state_snapshot_revision_sections_and_bounds() {
                 endpoint: format!("192.0.2.{i}:1000"),
                 country: "Unknown".into(),
                 country_name: "Unknown".into(),
+                caps: String::new(),
+                version: String::new(),
+                addresses: 0,
             })
             .collect(),
     );
@@ -835,4 +841,57 @@ fn control_tunnel_entries_and_rebuild_action() {
         snapshot.contains(r#""TunnelEntries":[{"direction":"outbound""#),
         "{snapshot}"
     );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn control_peer_actions_validate_and_queue() {
+    use ghosts::control::{Control, PeerAction};
+    let mut control = Control::local();
+    let router = "ab".repeat(32);
+    let list = String::from_utf8(control.handle(
+        br#"{"id":1,"method":"Peers","params":{"Action":"list"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(list.contains(r#""Peers":[]"#), "{list}");
+    let bad = String::from_utf8(control.handle(
+        br#"{"id":2,"method":"Peers","params":{"Action":"disconnect","Router":"short"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(bad.contains("Invalid Router"), "{bad}");
+    let bad_action = String::from_utf8(control.handle(
+        br#"{"id":3,"method":"Peers","params":{"Action":"export"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        bad_action.contains("Unsupported peer action"),
+        "{bad_action}"
+    );
+    for (index, action) in ["disconnect", "connect", "reconnect"]
+        .into_iter()
+        .enumerate()
+    {
+        let request = format!(
+            r#"{{"id":{},"method":"Peers","params":{{"Action":"{action}","Router":"{router}"}}}}"#,
+            index + 4
+        );
+        let out = String::from_utf8(control.handle(request.as_bytes(), 10)).unwrap();
+        assert!(out.contains(r#""Accepted":true"#), "{out}");
+    }
+    assert_eq!(
+        control.take_peer_actions(),
+        vec![
+            PeerAction::Disconnect {
+                router: router.clone()
+            },
+            PeerAction::Connect {
+                router: router.clone()
+            },
+            PeerAction::Reconnect { router },
+        ]
+    );
+    assert!(control.take_peer_actions().is_empty());
 }

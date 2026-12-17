@@ -188,9 +188,16 @@ now lists connected peers with transport, endpoint, router prefix and local
 country attribution beside country totals. Tunnel pool detail is now exposed:
 StateSnapshot `TunnelEntries` lists outbound active/building and inbound
 ready/building tunnels (direction, state, first hop, hops, age, ID), the Tunnels
-page shows the list plus Rebuild pools action via `Tunnels rebuild`. Full peer
-detail actions, flags/vector map and large-list virtualization remain UI-05
-work.
+page shows the list plus Rebuild pools action via `Tunnels rebuild`. **UI-05 peer detail/filter/actions progress (2026-12-17):** connected peer
+snapshots now include RouterInfo capabilities, router version and address
+count alongside transport/endpoint/country; the Slint Network page adds
+case-insensitive search across router/endpoint/country/caps/version plus
+`ntcp2`/`ssu2` transport filtering, and filtered country summaries. New
+`Peers` control actions `disconnect`/`connect`/`reconnect` (64-hex RouterHash,
+bounded queue) close NTCP2/SSU2 sessions or dial validated stored RouterInfo
+endpoints with logged outcomes; the UI adds matching action controls and
+client methods. Full flags/vector map and large-list virtualization remain
+UI-05 work.
 Remaining UI slices: full service/destination actions (UI-03), schema config
 editor (UI-04), remaining peer/tunnel/GeoIP UI-05, logs
 filtering/accessibility polish (UI-06), and perf/packaging benchmarks (UI-07).

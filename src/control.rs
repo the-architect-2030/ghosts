@@ -251,6 +251,16 @@ pub struct PeerStatus {
     pub endpoint: String,
     pub country: String,
     pub country_name: String,
+    pub caps: String,
+    pub version: String,
+    pub addresses: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PeerAction {
+    Disconnect { router: String },
+    Connect { router: String },
+    Reconnect { router: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -388,6 +398,7 @@ pub struct Control {
     destination_actions: VecDeque<DestinationAction>,
     tunnel_details: Vec<TunnelDetail>,
     tunnel_actions: VecDeque<TunnelAction>,
+    peer_actions: VecDeque<PeerAction>,
     logs: VecDeque<LogEntry>,
     logs_dropped: u64,
     config_snapshot: ConfigView,
@@ -421,6 +432,7 @@ impl Control {
             destination_actions: VecDeque::new(),
             tunnel_details: Vec::new(),
             tunnel_actions: VecDeque::new(),
+            peer_actions: VecDeque::new(),
             logs: VecDeque::new(),
             logs_dropped: 0,
             config_snapshot: ConfigView::default(),
@@ -522,6 +534,9 @@ impl Control {
     }
     pub fn take_tunnel_actions(&mut self) -> Vec<TunnelAction> {
         self.tunnel_actions.drain(..).collect()
+    }
+    pub fn take_peer_actions(&mut self) -> Vec<PeerAction> {
+        self.peer_actions.drain(..).collect()
     }
     pub fn set_tunnel_details(&mut self, mut details: Vec<TunnelDetail>) {
         if details.len() > 64 {
@@ -900,12 +915,15 @@ impl Control {
                 out.push(',');
             }
             out.push_str(&format!(
-                "{{\"router\":{},\"transport\":{},\"endpoint\":{},\"country\":{},\"countryName\":{}}}",
+                "{{\"router\":{},\"transport\":{},\"endpoint\":{},\"country\":{},\"countryName\":{},\"caps\":{},\"version\":{},\"addresses\":{}}}",
                 string_json(&peer.router),
                 string_json(&peer.transport),
                 string_json(&peer.endpoint),
                 string_json(&peer.country),
-                string_json(&peer.country_name)
+                string_json(&peer.country_name),
+                string_json(&peer.caps),
+                string_json(&peer.version),
+                peer.addresses
             ));
         }
         out.push(']');
@@ -1240,6 +1258,47 @@ impl Control {
                 }
                 body.push_str("]}");
                 result_response(id, &body)
+            }
+            "Peers" => {
+                let action = match params.get("Action") {
+                    None | Some(Value::Null) => "list",
+                    Some(Value::String(action)) => action.as_str(),
+                    _ => return error_response(id, -32602, "Invalid peer action"),
+                };
+                match action {
+                    "list" => result_response(
+                        id,
+                        &format!(
+                            "{{\"Peers\":{},\"Revision\":{}}}",
+                            self.peers_json(),
+                            self.revision
+                        ),
+                    ),
+                    "disconnect" | "connect" | "reconnect" => {
+                        let router = match params.get("Router") {
+                            Some(Value::String(value))
+                                if value.len() == 64
+                                    && value.bytes().all(|byte| byte.is_ascii_hexdigit()) =>
+                            {
+                                value.to_ascii_lowercase()
+                            }
+                            _ => return error_response(id, -32602, "Invalid Router"),
+                        };
+                        if self.peer_actions.len() >= 16 {
+                            return error_response(id, -32000, "Peer action queue is full");
+                        }
+                        self.peer_actions.push_back(match action {
+                            "disconnect" => PeerAction::Disconnect { router },
+                            "connect" => PeerAction::Connect { router },
+                            _ => PeerAction::Reconnect { router },
+                        });
+                        result_response(
+                            id,
+                            &format!("{{\"Accepted\":true,\"Action\":{}}}", string_json(action)),
+                        )
+                    }
+                    _ => error_response(id, -32601, "Unsupported peer action"),
+                }
             }
             "Tunnels" => {
                 let action = match params.get("Action") {

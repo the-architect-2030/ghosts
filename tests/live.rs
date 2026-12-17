@@ -4221,3 +4221,100 @@ fn live_node_creates_publishes_and_removes_destinations_via_control() {
     assert!(logs.contains("destination already exists"), "{logs}");
     node.shutdown();
 }
+
+#[test]
+fn live_peer_details_and_disconnect_actions_via_control() {
+    use std::{
+        io::{Read, Write},
+        os::unix::net::{UnixListener, UnixStream},
+    };
+    fn call(node: &mut LiveNode, socket: &std::path::Path, request: &str) -> String {
+        let mut stream = UnixStream::connect(socket).unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        stream.write_all(b"\n").unwrap();
+        stream.shutdown(std::net::Shutdown::Write).unwrap();
+        stream.set_nonblocking(true).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut out = Vec::new();
+        loop {
+            node.poll_once(Duration::from_millis(5)).unwrap();
+            let mut chunk = [0u8; 4096];
+            match stream.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => out.extend_from_slice(&chunk[..n]),
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(error) => panic!("peer control read failed: {error}"),
+            }
+            assert!(Instant::now() < deadline, "peer control call timed out");
+        }
+        String::from_utf8(out).unwrap()
+    }
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+    let tmp = Fixture::new();
+    let mut a = live_node(&tmp, "peer-a", 2);
+    let mut b = live_node(&tmp, "peer-b", 2);
+    let b_id = b.identity();
+    let socket = tmp.path().join("peer-actions.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    a.attach_control_socket(listener).unwrap();
+    a.connect(b.descriptor().to_vec(), b.listener_addr())
+        .unwrap();
+    drive(&mut a, &mut b, Duration::from_secs(5), |a, b| {
+        a.established_peers().contains(&b_id) && b.established_peers().contains(&a.identity())
+    });
+    let snapshot = call(
+        &mut a,
+        &socket,
+        r#"{"id":1,"method":"StateSnapshot","params":{}}"#,
+    );
+    assert!(
+        snapshot.contains(r#""PeerList":[{"router":""#),
+        "{snapshot}"
+    );
+    assert!(snapshot.contains(r#""caps":"R""#), "{snapshot}");
+    assert!(snapshot.contains(r#""version":"0.9.71""#), "{snapshot}");
+    assert!(snapshot.contains(r#""addresses":1"#), "{snapshot}");
+    let router = hex(b_id.as_bytes());
+    let disconnect = call(
+        &mut a,
+        &socket,
+        &format!(
+            r#"{{"id":2,"method":"Peers","params":{{"Action":"disconnect","Router":"{router}"}}}}"#
+        ),
+    );
+    assert!(disconnect.contains(r#""Accepted":true"#), "{disconnect}");
+    a.poll_once(Duration::from_millis(5)).unwrap();
+    assert!(!a.established_peers().contains(&b_id));
+    let snapshot = call(
+        &mut a,
+        &socket,
+        r#"{"id":3,"method":"StateSnapshot","params":{}}"#,
+    );
+    assert!(snapshot.contains(r#""PeerList":[]"#), "{snapshot}");
+    let missing = call(
+        &mut a,
+        &socket,
+        &format!(
+            r#"{{"id":4,"method":"Peers","params":{{"Action":"connect","Router":"{}"}}}}"#,
+            "11".repeat(32)
+        ),
+    );
+    assert!(missing.contains(r#""Accepted":true"#), "{missing}");
+    a.poll_once(Duration::from_millis(5)).unwrap();
+    let logs = call(
+        &mut a,
+        &socket,
+        r#"{"id":5,"method":"LogsTail","params":{"Limit":8,"Level":"warn"}}"#,
+    );
+    assert!(logs.contains("RouterInfo is not in NetDb"), "{logs}");
+    let bad = call(
+        &mut a,
+        &socket,
+        r#"{"id":6,"method":"Peers","params":{"Action":"disconnect","Router":"bad"}}"#,
+    );
+    assert!(bad.contains("Invalid Router"), "{bad}");
+    a.shutdown();
+    b.shutdown();
+}

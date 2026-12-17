@@ -426,6 +426,12 @@ and serves bounded Unix control requests inside the poll loop.
   hops, age, tunnel ID); `Tunnels rebuild` drains/recreates the outbound pool
   and clears inbound pools, with outcomes logged. Slint Tunnels page shows the
   list and a Rebuild pools action.
+- Peer control: `Peers` actions `list`/`disconnect`/`connect`/`reconnect`
+  validate full 64-hex router hashes, close matching NTCP2/SSU2 sessions, or
+  dial stored RouterInfo endpoints, logging outcomes. Peer snapshots include
+  RouterInfo `caps`, `version` and address count for the filtered Slint peer
+  view.
+
 - Service lifecycle: ClientServices stop/start/update actions keep stopped
   service specs (SOCKS/HTTP/SAM/I2CP/SAM-UDP/TCP/UDP) visible in snapshots as
   disabled, restart them on start, and update active/dormant services by
