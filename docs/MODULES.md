@@ -1,4 +1,4 @@
-# The 56-module rewrite backlog
+# The 49-module rewrite backlog
 
 See [PROGRESS](PROGRESS.md) for current implementation counts and
 [PARITY-REVIEW](PARITY-REVIEW.md) for the upstream comparison and gaps.
@@ -7,7 +7,7 @@ review and reference interoperability are separate gates.
 
 Module IDs are stable; names/crate boundaries can
 change through documented decisions. All hours are **base engineering hours**,
-before the plan's cross-system reserve; sum: **3,860–7,180**.
+before the plan's cross-system reserve; sum: **3,220–5,940**.
 
 "Depends" means implementation prerequisites. A dependency may initially expose
 a tested, narrow interface; that does not make the entire prerequisite complete.
@@ -71,7 +71,7 @@ are included in the mapping even when not repeated here.
 
 - **Status:** implementation complete for bounded parsing, typed validation,
   explicit unsupported/unknown handling, precedence and restart metadata;
-  optional proxy/UDP/torrent/auth/crypto schema expansion and live daemon apply
+  optional proxy/UDP/auth/crypto schema expansion and live daemon apply
   remain integration work. [Supported subset and evidence](M04.md).
 - **Source:** `libi2pd/Config.cpp`, `contrib/i2pd.conf`, tunnel options in
   `libi2pd_client/ClientContext.cpp`, `contrib/tunnels.conf` and `tunnels.d/` examples.
@@ -148,7 +148,7 @@ are included in the mapping even when not repeated here.
   invalid chunks and traversal archives rejected; baseline HTTP vectors ported
   with attribution. HTTP parsing does not imply approved TLS support.
 
-## Cryptography — M09–M15 — 408–768 hours
+## Cryptography — M09–M13 — 264–480 hours
 
 Each cryptographic module needs source/backend review and independent vectors,
 not just encrypt/decrypt round trips. Implement protocol adapters around reviewed
@@ -175,7 +175,7 @@ Rust primitives, not new low-level cryptosystems.
 
 ### M11 — Historical signature verification/signing — 56–104 h (partial restored)
 
-- **Status:** implementation complete for the required SU3 RSA-raw SHA-512 verifier subset and X.509 issuer-CN/RSA key extraction (`ghosts-crypto::legacy_signatures`, independent OpenSSL-derived vector and DER certificate test). DSA/ECDSA/GOST and RSA signing remain unsupported explicit errors.
+- **Status:** implementation complete for the required SU3 RSA-raw SHA-512 verifier subset and X.509 issuer-CN/RSA key extraction (`ghosts-crypto::legacy_signatures`, independent OpenSSL-derived vector and DER certificate test). DSA/ECDSA and RSA signing remain unsupported explicit errors.
 - **Source:** `libi2pd/Signature.cpp`, DSA/RSA helpers in `Crypto.cpp`.
 - **Target:** `ghosts-crypto::legacy_signatures`. **Depends:** M09/M10.
 - **Slices:** 1. Required SU3 RSA verifier subset early. 2. DSA-SHA1 and ECDSA
@@ -199,7 +199,7 @@ Rust primitives, not new low-level cryptosystems.
 
 ### M13 — Blinding, RedDSA and Elligator — 72–128 h
 
-- **Status:** implementation complete for Elligator2 mapping/eligibility, RedDSA signing/verification, daily key blinding, credentials/subcredentials, store hashes and b33 encode/decode (including two-byte/client-auth flags). Independent Python-derived vectors; B33 offline keys remain retired. [M13](M13.md).
+- **Status:** implementation complete for Elligator2 mapping/eligibility, RedDSA signing/verification, daily key blinding, credentials/subcredentials, store hashes and b33 encode/decode (including two-byte/client-auth flags). Independent Python-derived vectors; B33 offline keys are unsupported. [M13](M13.md).
 - **Source:** `libi2pd/Blinding.cpp`, `Elligator.cpp`, `Ed25519.cpp` special operations.
 - **Target:** `ghosts-crypto::blinding`. **Depends:** M09/M10.
 - **Slices:** 1. Blinded identities, date/secret derivation and address encodings.
@@ -208,25 +208,6 @@ Rust primitives, not new low-level cryptosystems.
   invalid encodings, subgroup and secret-scalar behavior reviewed. Do not replace
   RedDSA with standard Ed25519 and call it compatible.
 
-### M14 — Post-quantum hybrid extensions — 80–160 h
-
-- **Status:** retired — optional PQ hybrid extension; no approved pure-Rust ML-KEM provider, retired from Linux modern core scope (user scope decision 2026-12-16).
-
-- **Source:** `libi2pd/PostQuantum.cpp`, PQ branches in `NTCP2.cpp`, `SSU2Session.cpp`,
-  `ECIESX25519AEADRatchetSession.cpp`, type IDs in `Identity.h`.
-- **Target:** `ghosts-crypto::pq` plus transport/ratchet adapters. **Depends:**
-  M09/M10; later M27/M28/M37 for full interoperability.
-- **Slices:** 1. ML-KEM-512/768/1024 backend/variant audit and vectors.
-  2. Hybrid key schedule/transcript and size limits. 3. Per-protocol version
-  negotiation, downgrade rejection and peer matrix.
-- **Exit:** standardized primitive vectors plus exact I2P extension transcript
-  tests; no unreviewed experimental mode enabled by default; unknown variants
-  fail closed. Primitive tests alone do not complete this module.
-
-### M15 — GOST compatibility — 64–128 h (retired, Linux/modern scope)
-
-- **Status:** retired with legacy compatibility (user scope decision 2026-12-16). GOST inputs remain explicit unsupported errors.
-
 ### M16 — Identity, certificates and key serialization — 48–88 h
 
 - **Status:** implementation complete for modern identity/certificate parsing,
@@ -234,7 +215,7 @@ Rust primitives, not new low-level cryptosystems.
   and B33 offline keys are dropped and fail closed. [Contracts](M16.md).
 - **Source:** `libi2pd/Identity.cpp`, `Identity.h`.
 - **Target:** `ghosts-protocol::identity`. **Depends:** M01/M02/M09/M10;
-  M11–M15 for their respective optional type IDs.
+  M11–M13 for their respective optional type IDs.
 - **Slices:** 1. Identity/certificate parsing and hash computation. 2. Modern
   key generation/import/export. 3. Offline/transient signatures, B33 offline
   material, all remaining supported type-specific sizes and serializers.
@@ -263,7 +244,7 @@ Rust primitives, not new low-level cryptosystems.
   decrypt vector. MetaLeaseSet2 builder is not exposed yet. [M18](M18.md).
 - **Source:** `libi2pd/LeaseSet.cpp`.
 - **Target:** `ghosts-protocol::lease_set`. **Depends:** M03/M09/M16;
-  M12/M13/M14 for the formats that use them.
+  M12/M13 for the formats that use them.
 - **Slices:** 1. Legacy and LeaseSet2 syntax/signatures/expiry. 2. Modern
   encryption keys, offline signatures and publication options. 3. Encrypted and
   meta LeaseSets, authorization and blinded lookup key derivation.
@@ -386,8 +367,7 @@ Rust primitives, not new low-level cryptosystems.
 
 - **Status:** implementation complete for offline NTCP2 XK handshake, framing and session supervision; TCP adapter/reference interop remain external integration. [M27](M27.md).
 - **Source:** `libi2pd/NTCP2.cpp`.
-- **Target:** `ghosts-transport::ntcp2`. **Depends:** M03/M07/M09/M10/M17/M19/M26;
-  later M14 for negotiated PQ modes.
+- **Target:** `ghosts-transport::ntcp2`. **Depends:** M03/M07/M09/M10/M17/M19/M26.
 - **Slices:** 1. Deterministic initiator/responder handshake engine and transcript.
   2. Framing, padding, data blocks, encryption/rekey and termination.
   3. TCP adapter, deadlines, identity validation and reference interoperability.
@@ -397,10 +377,9 @@ Rust primitives, not new low-level cryptosystems.
 
 ### M28 — SSU2 packet protection and session handshake — 96–176 h
 
-- **Status:** implementation complete for offline SSU2 data protection, X25519 request/retry/created/confirmed handshake and typed blocks; TokenRequest/fragmentation/PQ/live dispatch are explicit unsupported or external integration boundaries. [M28](M28.md).
+- **Status:** implementation complete for offline SSU2 data protection, X25519 request/retry/created/confirmed handshake and typed blocks; TokenRequest/fragmentation/live dispatch are explicit unsupported or external integration boundaries. [M28](M28.md).
 - **Source:** `libi2pd/SSU2.cpp`, handshake/header sections of `SSU2Session.cpp`.
-- **Target:** `ghosts-transport::ssu2::handshake`. **Depends:** M07/M09/M10/M17/M19/M26;
-  later M14 for PQ protocol variants.
+- **Target:** `ghosts-transport::ssu2::handshake`. **Depends:** M07/M09/M10/M17/M19/M26.
 - **Slices:** 1. Packet headers, tokens, packet-number/nonce construction and
   protection. 2. Initiator/responder handshake and key transition state machine.
   3. UDP adapter, cookie/token budgets and reference packet tests.
@@ -520,7 +499,7 @@ Rust primitives, not new low-level cryptosystems.
 - **Status:** implementation complete for Elligator2 IK frames, rotation, Noise N, receipts, termination and single-use replies; tests pass under the Linux/modern test-based acceptance scope. [M37](M37.md).
 - **Source:** `libi2pd/ECIESX25519AEADRatchetSession.cpp`.
 - **Target:** `ghosts-destination::ratchet`. **Depends:** M03/M07/M09/M10/M18/M19;
-  M36 envelope interface; M13 Elligator2 for two-way wire setup; later M14 hybrid support.
+  M36 envelope interface; M13 Elligator2 for two-way wire setup.
 - **Slices:** 1. New-session Noise transcripts and one-way/two-way setup.
   2. Existing-session tags, ratchet advancement, key caches and acknowledgements.
   3. Out-of-order/loss/replay, expiration, restart policy and independent interop.
@@ -569,7 +548,7 @@ Rust primitives, not new low-level cryptosystems.
   unauthenticated/raw traffic is not mislabeled authenticated; receive queues
   and signature-verification work bounded.
 
-## Client services — M41–M49 — 624–1,152 hours
+## Client services — M41–M48 — 576–1,064 hours
 
 ### M41 — Address book and destination name resolution — 64–112 h (implementation complete)
 
@@ -672,7 +651,7 @@ Rust primitives, not new low-level cryptosystems.
 
 - **Source:** `libi2pd_client/I2CP.cpp`.
 - **Target:** `ghosts-client::i2cp`. **Depends:** M07/M16/M18/M38/M40/M42;
-  optional M11–M15 type capabilities.
+  optional M11–M13 type capabilities.
 - **Slices:** 1. Message framing/codecs, handshake and size limits.
   2. Session creation/reconfiguration, destination/LeaseSet and lookup flows.
   3. Message delivery/status, bandwidth limits, authentication and client interop.
@@ -680,19 +659,7 @@ Rust primitives, not new low-level cryptosystems.
   negative framing/session-state tests; one client cannot access another's
   session or force unlimited expensive operations.
 
-### M49 — BOB compatibility — 48–88 h
-
-- **Status:** retired — legacy BOB compatibility retired with legacy protocol scope (user scope decision 2026-12-16).
-
-- **Source:** `libi2pd_client/BOB.cpp`.
-- **Target:** `ghosts-client::bob`. **Depends:** M04/M07/M38/M39/M42/M46.
-- **Slices:** 1. Bounded command grammar and state machine. 2. Named tunnel/key
-  operations and start/stop behavior. 3. Baseline compatibility and isolation
-  tests; retain opt-in/loopback-only defaults.
-- **Exit:** valid/invalid command sequences, reference-client behavior and cleanup;
-  no accidental administrative filesystem access or cross-tunnel key exposure.
-
-## Operations and platforms — M50–M53 — 304–608 hours
+## Operations and platforms — M50, M52–M53 — 208–416 hours
 
 ### M50 — Daemon, platform integration, migration and release — 80–160 h
 
@@ -706,22 +673,6 @@ Rust primitives, not new low-level cryptosystems.
 - **Exit:** each advertised target built/tested; service install/stop/restart,
   duplicate instance and crash recovery verified; no parent directory writes or
   silent key changes; legacy packaging scripts are not copied as implementations.
-
-### M51 — Web console and localization — 96–192 h
-
-- **Status:** retired — optional web console/localization UI retired from Linux router core scope (user scope decision 2026-12-16).
-
-- **Source:** `daemon/HTTPServer.cpp`, `HTTPServerResources.h`, `i18n/*.cpp`,
-  `i18n/I18N.h`, associated console assets.
-- **Target:** root `console` module, Rust-rendered HTML and translation data.
-  **Depends:** M06/M08/M20/M22/M26/M34/M38/M42; Rust-only HTTP server.
-- **Slices:** 1. Read-only bounded status snapshots and escaped pages.
-  2. Authenticated administrative actions with host/CSRF/rebinding protections.
-  3. Convert all 23 baseline language catalogs to attributed data, pluralization,
-  fallback, theme/accessibility parity without JavaScript.
-- **Exit:** hostile names/URLs cannot inject HTML or commands; default loopback
-  binding and secure mutation policies; translation key/plural validation and
-  representative localized snapshots; do not expose linking-sensitive state.
 
 ### M52 — I2PControl and handlers — 64–128 h (implementation complete; expanded matrix)
 
@@ -751,54 +702,6 @@ Rust primitives, not new low-level cryptosystems.
 - **Exit:** no miniupnpc binding; malicious discovery/XML cannot cause SSRF or
   unbounded work; mappings cleaned up where possible; real controlled gateway/
   mesh tests and documented unsupported environments.
-
-## Torrent features — M54–M56 — 352–672 hours
-
-These are real features in this checkout, not assumed to be an external
-libtorrent dependency. They are deferred until router beta but remain part of
-full scoped parity. No foreign torrent engine may replace them.
-
-### M54 — Torrent engine and storage — 144–272 h
-
-- **Status:** retired — optional torrent application stack retired from scope (user scope decision 2026-12-16).
-
-- **Source:** `libi2pd_client/Torrents.cpp` and relevant declarations.
-- **Target:** `ghosts-torrent::engine`. **Depends:** M05/M07/M08/M39/M42.
-- **Slices:** 1. Bounded bencode/metainfo, hashes, magnets and metadata supported
-  by baseline. 2. Piece/block scheduling, verification and safe file layout.
-  3. Peer protocol/choking/resume/storage quotas and failure recovery.
-- **Exit:** controlled fixture transfer hashes match; no path escape/unsafe
-  overwrite; hostile metainfo/peer requests bounded; capabilities tracked against
-  actual baseline behavior rather than promising every BitTorrent extension.
-
-### M55 — Torrent DHT and I2P tunnel networking — 144–272 h
-
-- **Status:** retired — optional torrent DHT/tunnel stack retired from scope (user scope decision 2026-12-16).
-
-- **Source:** `libi2pd_client/TorrentsDHT.cpp`, `TorrentsTunnel.cpp`.
-- **Target:** `ghosts-torrent::network`. **Depends:** M21/M38/M39/M40/M41/M54.
-- **Slices:** 1. Exact I2P torrent DHT packet/token/node rules and bounded table.
-  2. Query/announce/peer discovery and tracker interaction supported by baseline.
-  3. Stream/datagram tunnels, destination mapping, connection reuse and lifecycle.
-- **Exit:** controlled reference peer discovery/transfers; no accidental clearnet
-  DHT/tracker/contact leak; tokens, amplification, malicious peers and cleanup
-  tested independently from M54 storage logic.
-
-### M56 — Torrent RPC and management — 64–128 h
-
-- **Status:** retired — optional torrent RPC/management stack retired from scope (user scope decision 2026-12-16).
-
-- **Source:** `libi2pd_client/TorrentsRPC.cpp`, torrent registry in `ClientContext.cpp`.
-- **Target:** `ghosts-torrent::rpc`. **Depends:** M04/M07/M08/M42/M54/M55.
-- **Slices:** 1. Baseline RPC protocol/method schema and bounded requests.
-  2. Listing, add/remove/start/stop and stats adapters. 3. Rust-rendered management
-  pages/forms replacing the JavaScript assets in `contrib/torrents/web/`.
-  4. Authentication, filesystem authorization, state persistence and compatible
-  client tests.
-- **Exit:** method/client matrix and safe errors; no arbitrary path deletion or
-  network URL fetching from untrusted callers; credentials/CSRF/exposure policy
-  reviewed; reference-compatible management in controlled tests without shipping
-  JavaScript. Exact interactive UI appearance is not required.
 
 ## Cross-cutting work, not additional counted modules
 

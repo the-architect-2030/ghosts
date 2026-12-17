@@ -1,4 +1,4 @@
-//! Standard non-PQ NTCP2. Typed handshake transitions and independent
+//! Standard NTCP2. Typed handshake transitions and independent
 //! directional data keys. No socket adapter or automatic peer connections.
 mod handshake;
 use ghosts_core::{

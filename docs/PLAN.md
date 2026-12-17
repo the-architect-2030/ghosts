@@ -1,13 +1,11 @@
 # ghosts: complete incremental rewrite plan
 
-**Scope update 2026-12-16 (user decision):** Linux-only targets; legacy
-signature/encryption compatibility (RSA/ECDSA/DSA/GOST, ElGamal/legacy garlic
-bootstrap, B33 offline keys, encrypted/meta LeaseSet formats) is dropped.
-Windows/Win32/Haiku platform code is out of scope. Optional PQ/TLS-reseed,
-BOB, web console/i18n, UPnP/mesh and torrent modules are retired from active
-scope (remaining active work: M30, M38–M40, M46–M48, M50). Passing tests and
-reference-derived offline fixtures are the acceptance bar; no specialist review
-gate. The 56 IDs are retained for tracking; M11/M12/M15 are retired.
+**Scope update 2026-12-17 (user decision):** Linux-only targets. Out-of-scope
+modules have been removed from the backlog and source references. Active modern
+scope is **49 modules**;
+M11/M12/M25 retain restored interoperability subsets, and Windows/Win32/Haiku
+platform code remains out of scope. Passing tests and reference-derived offline
+fixtures are the acceptance bar; no specialist review gate.
 
 Planning baseline: **2026-10-16**, local i2pd **2.61.0**, commit
 `95ef8d1692f9c95b12757ba9851d955ec6689755`.
@@ -23,7 +21,7 @@ in-scope behavior of this i2pd version. Preserve protocol interoperability, not
 C++ classes, memory layouts, thread topology, or implementation accidents.
 
 1. **Rust implementations only**, including third-party algorithm backends.
-   No OpenSSL, Boost, zlib, miniupnpc, libtorrent, C/C++ wrappers, Go, or embedded
+   No OpenSSL, Boost, zlib, miniupnpc, C/C++ wrappers, Go, or embedded
    interpreters. See [PURE_RUST.md](PURE_RUST.md) for the OS boundary and assembly.
 2. Existing i2pd stays intact and can remain the user's daily router. It is not
    linked into ghosts. Incremental means a growing Rust implementation, not a
@@ -44,12 +42,12 @@ one C++ wrapper implementation, Go/SWIG wrapper files, **13 C++ test files**,
 a SAM shell test, configuration, assets, and packaging. These are not all built
 on every platform. Physical lines include comments and blank lines.
 
-The proposed rewrite has **56 logical work modules**, **10 production crates**,
-and eventually a Rust-only development harness (`xtask`, not a production crate).
+The proposed rewrite has **49 logical work modules**, the workspace crates, and
+eventually a Rust-only development harness (`xtask`, not a production crate).
 These are planning units: one C++ file may become several Rust modules; several
 C++ files may collapse into one responsibility. Do not confuse work-module,
 source-file, crate, or test counts. [INVENTORY.md](INVENTORY.md) maps the sources;
-[MODULES.md](MODULES.md) contains all 56 estimates and exit criteria.
+[MODULES.md](MODULES.md) contains all 49 estimates and exit criteria.
 
 ### Scope tiers
 
@@ -57,9 +55,9 @@ source-file, crate, or test counts. [INVENTORY.md](INVENTORY.md) maps the source
 | --- | --- | --- |
 | Offline foundation | codecs, bounded data parsing, vectors, configuration, storage | network routing or anonymity |
 | Transport laboratory | authenticated NTCP2 to reference peers, validated RouterInfo, I2NP exchange | usable application tunnels |
-| Limited alpha | Linux, IPv4 outbound NTCP2, signed reseed, non-floodfill NetDb, multi-hop exploratory/client tunnels, modern destination encryption, streaming, a SAM stream subset, local keys, basic lifecycle | SSU2/NAT traversal, full SAM, full historical algorithms, proxies/UI/torrents, production safety claims |
+| Limited alpha | Linux, IPv4 outbound NTCP2, signed reseed, non-floodfill NetDb, multi-hop exploratory/client tunnels, modern destination encryption, streaming, a SAM stream subset, local keys, basic lifecycle | SSU2/NAT traversal, full SAM, full historical algorithms, production safety claims |
 | Router beta | inbound/outbound NTCP2 + SSU2, IPv6, NAT handling, transit, recovery, modern LeaseSet variants, datagrams, HTTP/SOCKS, TCP/UDP forwarding, address book, full chosen SAM profile | all legacy/optional features and all platform integrations |
-| Scoped parity | supported historical crypto, PQ extensions present in baseline, I2CP, BOB, floodfill, control, console/translations, UPnP/mesh, torrent engine/DHT/RPC, platform services, migration and Rust embedding API | foreign-language ABI, SWIG/Go bindings, external companion GUI projects, distribution-store infrastructure |
+| Scoped parity | supported historical crypto, I2CP, floodfill, control, UPnP/NAT-PMP, platform services, migration and Rust embedding API | foreign-language ABI, SWIG/Go bindings, external companion GUI projects, distribution-store infrastructure |
 
 "Full scoped parity" is deliberately not byte-for-byte parity with every user
 interface, binary ABI, or package from upstream. Windows service/network behavior
@@ -83,14 +81,13 @@ ghosts/
   src/                       CLI and lifecycle composition (M50)
   crates/
     ghosts-core/             M01–M08: types, codecs, config, I/O policies, runtime
-    ghosts-crypto/           M09–M15: reviewed primitives and I2P-specific adapters
+    ghosts-crypto/           M09–M13: reviewed primitives and I2P-specific adapters
     ghosts-protocol/         M16–M19: signed wire objects and I2NP codecs
     ghosts-netdb/            M21–M25: DHT, persistence, lookups, profiles, bootstrap
     ghosts-transport/        M26–M30: NTCP2, SSU2, transport selection
     ghosts-tunnel/           M31–M35: builds, forwarding, pools, transit
     ghosts-destination/      M36–M40: garlic, ratchets, destinations, streams, datagrams
-    ghosts-client/           M41–M49: names, services, SAM, proxies, forwarding, I2CP/BOB
-    ghosts-torrent/          M54–M56: torrent engine, I2P DHT/tunnels, RPC
+    ghosts-client/           M41–M48: names, services, SAM, proxies, forwarding, I2CP
   xtask/                     later: Rust fixture tooling, audits, local interop runner
   tests/                     offline integration, opt-in loopback interoperability
   docs/                      plan, progress, decisions, security and support matrix
@@ -111,7 +108,6 @@ core + protocol → netdb, transport
 core + crypto + protocol → tunnel
 core + crypto + protocol + tunnel interfaces → destination
 destination + core + protocol → client
-client interfaces + core → torrent
 root daemon → all components; wires commands/events together
 ```
 
@@ -157,11 +153,10 @@ without declaring those whole modules done.
 | G2: transport laboratory | 650–1,150 | bidirectional standard NTCP2 authentication and I2NP exchange against reference routers on an isolated network |
 | G3: limited alpha | 1,800–3,200 | restart with retained test keys, signed bootstrap, lookup, multi-hop tunnels, garlic/ratchet and streaming, outbound and inbound test stream through basic SAM |
 | G4: router beta | 3,200–6,000 | SSU2/NAT, inbound operation, proxies/names/forwarding, loss recovery, resource limits and long-running isolated interop |
-| G5: scoped parity + hardening | 5,211–10,770 | all 56 module exits, support/config matrix, platform tests, audits, release and rollback drills |
+| G5: scoped parity + hardening | 4,347–8,910 | all 49 module exits, support/config matrix, tests, audits, release and rollback drills |
 
-An offline-only G1 can still be useful even if TLS review blocks network G2/G3.
-Standard (non-PQ) handshakes come before optional PQ variants. No stale proposal
-is enabled just because this checkout contains code for it.
+An offline-only G1 can still be useful while public-network validation is
+pending. Standard handshakes are the only wire modes in scope.
 
 ### Recommended implementation waves
 
@@ -176,17 +171,16 @@ is enabled just because this checkout contains code for it.
 5. M36/M37/M38/M39, M41 local naming, M42, the SAM streaming subset of M43.
    This closes the first usable end-to-end vertical slice.
 6. M28/M29/M30 and M35, M40, full M41/M43, M44–M47. Expand IPv6, inbound
-   reachability, persistence/recovery, and rate limiting. Then M51/M52 basics.
-7. Complete M11/M12/M13/M14/M15 and all remaining formats, M48/M49,
-   M50/M51/M52/M53 platform/operations behavior, then M54/M55/M56.
+   reachability, persistence/recovery, and rate limiting. Then M52 basics.
+7. Complete M11/M12/M13 and all remaining formats, M48, M50/M52/M53
+   platform/operations behavior.
 8. Whole-system rework, interoperability matrix, independent security review,
-   multi-platform release candidates. Hardening also happens throughout, not
-   only in this last wave.
+   release candidates. Hardening also happens throughout, not only in this last
+   wave.
 
-This order is not M01 through M56 in sequence. Full legacy crypto and torrents
-do not block a modern alpha. M25 includes a TLS dependency risk, not permission
-to disable signature/TLS validation. Phase boundaries are integration points;
-keep the main branch compiling after every daily slice.
+This order is not M01 through M53 in sequence. Hardening and public-network
+validation do not block local alpha development. Phase boundaries are
+integration points; keep the main branch compiling after every daily slice.
 
 ## 5. Effort estimate and calendar reality
 
@@ -198,18 +192,17 @@ focused engineering, including human review of AI-assisted output.
 | Work area | Module count | Base hours |
 | --- | ---: | ---: |
 | Foundation M01–M08 | 8 | 196–356 |
-| Cryptography M09–M15 | 7 | 408–768 |
+| Cryptography M09–M13 | 5 | 264–480 |
 | Wire objects/context M16–M20 | 5 | 272–504 |
 | NetDb/bootstrap M21–M25 | 5 | 280–512 |
 | Transports M26–M30 | 5 | 496–912 |
 | Tunnels M31–M35 | 5 | 392–720 |
 | Destinations M36–M40 | 5 | 536–976 |
-| Client services M41–M49 | 9 | 624–1,152 |
-| Operations/platforms M50–M53 | 4 | 304–608 |
-| Torrents M54–M56 | 3 | 352–672 |
-| **Base total** | **56** | **3,860–7,180** |
+| Client services M41–M48 | 8 | 576–1,064 |
+| Operations/platforms M50, M52–M53 | 3 | 208–416 |
+| **Base total** | **49** | **3,220–5,940** |
 | Cross-component integration, security fixes, soak tests, packaging and rework | — | **+35% low / +50% high** |
-| **Planning envelope** | **56** | **5,211–10,770** |
+| **Planning envelope** | **49** | **4,347–8,910** |
 
 The reserve covers engineering/remediation time, not fees or waiting lists for
 external audits, certification, app stores, hardware purchase, or legal review.
@@ -245,8 +238,7 @@ parse-only, tested subset, interoperable, reviewed, released. Unknown type IDs
 are never treated as a supported default.
 
 - **Wire compatibility:** stable I2P formats are the primary contract. Record
-  exact spec revision and baseline behavior for discrepancies. PQ variants need
-  separate vectors and version negotiation tests, not just ML-KEM primitive tests.
+  exact spec revision and baseline behavior for discrepancies.
 - **Configuration:** inventory every option in `Config.cpp`, tunnel keys in
   `ClientContext.cpp`, and examples in `contrib/`. Classify each as supported,
   renamed, deprecated/ignored with warning, or rejected. Preserve documented
@@ -344,12 +336,10 @@ weaken authentication, padding, peer diversity, or replay protection for speed.
 
 | Risk | Mitigation / stop condition |
 | --- | --- |
-| Pure-Rust TLS provider availability and maturity | Audit at G1; signed local reseed can unblock lab work, but no insecure HTTPS workaround. G3 online bootstrap remains blocked until resolved. |
-| Rare legacy/GOST/ElGamal/RedDSA/Elligator gaps | Capability matrix early; reuse reviewed Rust primitives; separate unsupported types; no speculative crypto in release. |
-| PQ extension interoperability changes | Pin spec/source baseline and negotiated versions; standard mode first; retain old fixtures; explicit upgrade review. |
+| Pure-Rust TLS provider availability and maturity | Adopted pure-Rust `rustls` custom provider with RSA/Ed25519/ECDSA verification; public-network validation remains external. No insecure HTTPS workaround. |
+| Rare legacy/ElGamal/RedDSA/Elligator gaps | Capability matrix early; reuse reviewed Rust primitives; separate unsupported types; no speculative crypto in release. |
 | Tunnels, ratchets, SSU2 and streaming interact badly | Explicit state machines and deterministic fault simulations; integrate vertical slices early, not only at the end. |
 | Privacy regressions despite correct packets | Dedicated review of peer selection, padding/timing, errors, proxy headers, names, logs and downgrade paths. |
-| Torrent subsystem greatly expands scope | Defer M54–M56 until router beta; still count them in parity. No libtorrent wrapper. |
 | Platform parity conflicts with dependency rules | Audit each target/backend separately. Rust OS API access is allowed; bundled foreign implementations are not. Unverified targets are not advertised. |
 | Tiny sessions create context loss | Stable task IDs, one next task, recorded references/fixtures/decisions, weekly integration and monthly re-estimation. |
 | Upstream changes during a multi-year rewrite | Pin this baseline; review new protocol/security changes separately and update estimates explicitly. |
@@ -357,10 +347,8 @@ weaken authentication, padding, peer diversity, or replay protection for speed.
 
 ## 10. Next batch
 
-The current preference is **two modules per continuation**. M01/M02/M06/M08 and
-M05's initial Linux x86_64 backend are implemented; M03/M04/M07 remain partial. The
-next batch is **M07, M09**: finish the runtime I/O/provider/adaptation decisions and
-begin symmetric/Noise foundation building blocks, auditing any dependencies first.
-M03 resumes after M07/M26; M04's client/protocol settings follow those interfaces.
-Do not relabel incomplete/blocked work as complete to meet the batch size.
-See [DAILY.md](DAILY.md) and [PROGRESS.md](PROGRESS.md) for tracking and evidence.
+See [PROGRESS.md](PROGRESS.md) for the current remaining work and acceptance
+evidence. Remaining active slices are live
+SSU2 relay/PeerTest forwarding, I2PControl TLS, live config reload/UI editing,
+and deployment validation. Do not relabel incomplete work as complete to meet a
+batch size.

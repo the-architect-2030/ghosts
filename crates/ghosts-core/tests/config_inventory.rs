@@ -16,6 +16,7 @@ fn catalog_exactly_matches_all_conditional_config_cpp_option_names() {
                 .strip_prefix("(\"")
                 .and_then(|tail| tail.split('"').next())
         })
+        .filter(|name| !name.starts_with("bob."))
         .collect();
     let expected: BTreeSet<_> = KNOWN_OPTIONS.lines().collect();
     assert_eq!(expected, actual);

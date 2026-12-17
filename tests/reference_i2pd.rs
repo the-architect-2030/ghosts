@@ -45,7 +45,7 @@ fn start_i2pd() -> I2pd {
     let ntcp = free_tcp();
     let ssu2 = free_udp();
     let conf = format!(
-        "netid = 2\nreservedrange = false\nhost = 8.8.8.8\naddress4 = 8.8.8.8\nipv4 = true\nipv6 = false\nnat = true\nnotransit = true\nloglevel = warn\nlog = stdout\nport = {ntcp}\n[ntcp2]\nenabled = true\npublished = true\nport = {ntcp}\nversion = 2\n[ssu2]\nenabled = true\npublished = true\nport = {ssu2}\nversion = 2\n[reseed]\nverify = false\nthreshold = 1000\nurls =\nyggurls =\n[http]\nenabled = false\n[httpproxy]\nenabled = false\n[socksproxy]\nenabled = false\n[sam]\nenabled = false\n[bob]\nenabled = false\n[i2cp]\nenabled = false\n"
+        "netid = 2\nreservedrange = false\nhost = 8.8.8.8\naddress4 = 8.8.8.8\nipv4 = true\nipv6 = false\nnat = true\nnotransit = true\nloglevel = warn\nlog = stdout\nport = {ntcp}\n[ntcp2]\nenabled = true\npublished = true\nport = {ntcp}\nversion = 2\n[ssu2]\nenabled = true\npublished = true\nport = {ssu2}\nversion = 2\n[reseed]\nverify = false\nthreshold = 1000\nurls =\nyggurls =\n[http]\nenabled = false\n[httpproxy]\nenabled = false\n[socksproxy]\nenabled = false\n[sam]\nenabled = false\n[i2cp]\nenabled = false\n"
     );
     let conf_path = dir.join("i2pd.conf");
     std::fs::write(&conf_path, conf).unwrap();

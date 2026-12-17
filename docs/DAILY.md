@@ -75,7 +75,7 @@ starting queue; update task subdivisions with actual effort rather than rushing.
 | D19 | M03.2: virtual deadline tests | Deadline cancellation/replacement primitives without a production runtime; avoid overdesigning an async scheduler. |
 | D20 | M03 review and future sync policy | Document peer/NTP trust limits and remaining async integration. Do not claim network-time implementation complete. |
 | D21 | M04.1: general/config/path/transport option inventory | Table maps baseline names/defaults/semantics to supported/renamed/deferred/ignored/rejected status; no pretend support. |
-| D22 | M04.1: client/tunnel/control/torrent option inventory | Include option handling outside `Config.cpp`; references and remaining gaps recorded. |
+| D22 | M04.1: client/tunnel/control option inventory | Include option handling outside `Config.cpp`; references and remaining gaps recorded. |
 | D23 | M04.2: minimal typed offline config and validation | Data directory, network ID and limits only; defaults and invalid range tests; no full configuration-language implementation yet. |
 | D24 | M04.2: CLI/config merge semantics for that subset | CLI-over-file tests, unknown option errors and secret-redaction policy. Adopt a parser only after review if truly needed. |
 | D25 | M04 checkpoint and unsupported-option diagnostics | Security-sensitive deferred options fail explicitly; list unimplemented file/tunnel/reload schema work. |

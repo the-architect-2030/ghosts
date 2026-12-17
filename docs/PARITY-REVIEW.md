@@ -1,15 +1,14 @@
 # Ghosts vs i2pd — design coverage review, 2026-12-15
 
-> **Scope update 2026-12-16 (user decision):** Linux-only modern I2P. Windows
-> (`Win32/`) and `Haiku/` platform units are out of scope; legacy crypto modules
-> M11/M12/M15 and legacy features (B33 offline/B33/ElGamal/encrypted-meta) are
-> retired/unupported. Passing tests are the acceptance bar; no specialist review
-> gate.
+> **Scope update 2026-12-17 (user decision):** Linux-only modern I2P. Windows
+> (`Win32/`) and `Haiku/` platform units are out of scope; out-of-scope modules
+> and source references have been removed. Passing tests are the acceptance
+> bar; no specialist review gate.
 
 
-Every main C++ implementation unit has a planned owner. This is not
-behavioral equivalence. [PROGRESS](PROGRESS.md) reports 25 complete for their
-local scope, 8 partial, 1 blocked and 22 unstarted.
+Every active main C++ implementation unit has a planned owner. This is not
+behavioral equivalence. [PROGRESS](PROGRESS.md) reports current implementation
+status.
 
 ## Method
 
@@ -25,8 +24,8 @@ Previous comparison e485e138c713dff2ff81bfba112c086da3fe7793 declares i2pd 3.0.0
 protocol 0.9.71 in libi2pd/version.h. Still 74 main units including the
 unchanged move daemon/HaikuDaemon.cpp → Haiku/HaikuDaemon.cpp. Track changes
 separately: SSU2 session-state checks, SU3 stream failures, IPv6 URL parsing,
-HTTP proxy behavior, destination reload and torrent scheduling/storage/DHT/RPC.
-Use git diff, not just ChangeLog: several 3.0 features were already in the pin.
+HTTP proxy behavior and destination reload. Use git diff, not just ChangeLog:
+several 3.0 features were already in the pin.
 
 ## Recheck after the 2026-12-15 pull
 
@@ -44,7 +43,7 @@ unit or need to renumber modules was identified.
 | M05 storage | Upstream uses filesystem paths more widely, including certificate and hashed storage. Ghosts retains explicit private Linux roots. Migration, OS-specific paths and discovery remain separate. |
 | M06 telemetry | Upstream changed batching, early logging and pooling. Ghosts uses bounded typed events, deliberately different from arbitrary queued text. Check startup and drain when wiring M50. |
 | M07 runtime | Queue.h adds intrusive queues and locking changes. Rust channels and supervised workers have different internals. Require shutdown/backpressure integration at M50, not a copy of the C++ pool. |
-| M08 HTTP/compression | Added bare-authority URL round-trip coverage and bounded HTML escaping. Full URL preserves an absent path; HTTP origin target still uses slash. Outbound compression now supports real deflate with a stored fallback. M44/M51 must still validate URLs separately. |
+| M08 HTTP/compression | Added bare-authority URL round-trip coverage and bounded HTML escaping. Full URL preserves an absent path; HTTP origin target still uses slash. Outbound compression now supports real deflate with a stored fallback. M44 must still validate URLs separately. |
 | M09 crypto | Crypto.cpp changes affect X25519 (M10) and legacy ElGamal (M12), not the symmetric/Noise primitives. Low-order rejection already has Rust tests. Require M12 provider to reject over-width recovered integers before conversion. |
 
 Router handling: M37 Noise N now rejects nested local Garlic and tunnel
@@ -52,12 +51,11 @@ tests shorter than 12 bytes before dispatch, following RouterContext.cpp
 and I2NPProtocol.h. Apply the same rules at future M19/M20 router dispatch
 boundaries. Do not reject forwarded encrypted receipts globally.
 
-Follow-up checks for partial/unstarted work: M14/M37 hybrid reply retry
-state, M17 RouterInfo address changes, M18 LeaseSet expiration boundaries,
-M25 redirect limits and certificate loading, M28–M30 handshake-state
-restrictions, resend timing and fragment limits, M34 hop variance after
-reload, M43/M45/M48 client input validation, M54–M56 block bounds and
-tracker/RPC changes. M24 family certificate updates require trust review;
+Follow-up checks for partial/unstarted work: M37 reply retry state, M17
+RouterInfo address changes, M18 LeaseSet expiration boundaries, M25 redirect
+limits and certificate loading, M28–M30 handshake-state restrictions, resend
+timing and fragment limits, M34 hop variance after reload, and M43/M45/M48
+client input validation. M24 family certificate updates require trust review;
 M50 deployment should account for changed OpenRC files. These are review
 targets, not claims of tested compatibility. No live router or Slint
 integration was exercised.
@@ -74,16 +72,16 @@ These are recommendations, not new module IDs.
 | M19/M20/M23/M26/M27/M50 | daemon/Daemon.cpp starts NetDb, transports, tunnels, context and clients. Root composition is now implemented offline (`engine::RouterEngine`, `tests/integration.rs`: two identities, signed RouterInfo exchange, lookup completion, transport frame handoff, shutdown/restart); live transport sockets/reference interop remain separate. | Keep live socket adapters and reference G2 interop separate; extend integration with destination/tunnel engines as they go live. |
 | M04/M22/M34/M38 | TunnelPool.cpp:252,343,537,547 measures and filters latency. NetDb.cpp:660 reads limits.zombies. Ghosts validates latency settings; M34 is an offline outbound pool. | Test samples, thresholds, unknown latency, paired inbound/outbound probes and recovery. Test NetDb cleanup under low build success separately. |
 | M43/M46/M52 | libi2pd_client/SAM.cpp:424,903,1010 includes 3.3 branches; libi2pd_client/I2PTunnel.cpp:720 splits multiple targets; daemon/I2PControlHandlers.cpp:105 implements LocalDestinationInfo. | Pin SAM 3.3 commands, multi-target selection/reload cases and control method fixtures explicitly. |
-| M50 or dedicated desktop workstream | M51 is the web console. M50.md describes an offline Slint snapshot viewer. The 56 exits do not require an integrated Slint app. | Define live redacted updates, start/stop, settings, lifecycle errors, responsiveness and supported builds. This is a Ghosts product goal, not a C++ file omission. |
+| M50 or dedicated desktop workstream | M50.md describes the Linux daemon plus Slint desktop client. | Define live redacted updates, start/stop, settings, lifecycle errors, responsiveness and supported builds. This is a Ghosts product goal, not a C++ file omission. |
 
 ## 2026-12-16 plan-alignment recheck
 
 Rechecked the current checkout at `38bf40e0` (i2pd 3.0.0 / 0.9.71):
 `libi2pd` 47, `libi2pd_client` 15, `daemon` 7, `Win32` 4, `Haiku` 1 = **74
-main `.cpp` units**, all assigned to the existing 56 modules after accounting
-for the `daemon/HaikuDaemon.cpp` → `Haiku/HaikuDaemon.cpp` relocation. No new
-module ID is required for the 3.0 changes checked in this audit; they fit the
-existing module owners as follow-up tests.
+active main `.cpp` units**, all assigned to the active 49 modules after
+accounting for the `daemon/HaikuDaemon.cpp` → `Haiku/HaikuDaemon.cpp` relocation
+and omitted out-of-scope units. No new module ID is required for the 3.0 changes
+checked in this audit; they fit the existing module owners as follow-up tests.
 
 Corrected planning details:
 
@@ -109,8 +107,8 @@ Corrected planning details:
 
 - M02 intentionally rejects noncanonical encodings. M05 is complete for Linux
   x86_64 storage primitives, not migration. M25 mandates signature verification.
-- M51 covers localization. M42 supplies Rust embedding. C ABI, Go/SWIG wrappers
-  and external GUI projects are intentionally excluded from scoped parity.
+- M42 supplies Rust embedding. C ABI, Go/SWIG wrappers and external GUI projects
+  are intentionally excluded from scoped parity.
 - M11 provider approval, M12 secret operations, M25 HTTPS/SU3 and independent
   interop are known unfinished work, not missing source assignments.
 - Use PROGRESS for status. Keep IDs stable and track acceptance tests per behavior and reference revision.
@@ -124,7 +122,6 @@ Corrected planning details:
 | `Win32/Win32NetState.cpp` | M50 network-change handling |
 | `Win32/Win32Service.cpp` | M50 Windows service |
 | `daemon/Daemon.cpp` | M50 lifecycle, M20 composition |
-| `daemon/HTTPServer.cpp` | M51 console |
 | `Haiku/HaikuDaemon.cpp` | M50 Haiku integration (moved from `daemon/` in upstream 5c11f1ad) |
 | `daemon/I2PControl.cpp` | M52 control protocol |
 | `daemon/I2PControlHandlers.cpp` | M52 handlers |
@@ -138,15 +135,14 @@ Corrected planning details:
 | `libi2pd/CryptoKey.cpp` | M10/M12 key adapters, M16 key formats |
 | `libi2pd/Datagram.cpp` | M40 datagrams |
 | `libi2pd/Destination.cpp` | M38 local destinations |
-| `libi2pd/ECIESX25519AEADRatchetSession.cpp` | M37 ratchets, M14 PQ extension integration |
+| `libi2pd/ECIESX25519AEADRatchetSession.cpp` | M37 ratchets |
 | `libi2pd/Ed25519.cpp` | M10 modern signatures, M13 special curve/blinding operations |
 | `libi2pd/Elligator.cpp` | M13 Elligator |
 | `libi2pd/FS.cpp` | M05 storage |
 | `libi2pd/Family.cpp` | M24 family trust/selection metadata |
 | `libi2pd/Garlic.cpp` | M36 garlic/legacy sessions, M37 modern session integration |
-| `libi2pd/Gost.cpp` | M15 GOST |
 | `libi2pd/Gzip.cpp` | M08 compression |
-| `libi2pd/HTTP.cpp` | M08 HTTP helpers; M25/M44/M51/M52 consumers |
+| `libi2pd/HTTP.cpp` | M08 HTTP helpers; M25/M44/M52 consumers |
 | `libi2pd/I2NPProtocol.cpp` | M19 I2NP, M32 build helpers |
 | `libi2pd/I2PEndian.cpp` | M01 wire primitives |
 | `libi2pd/IdentMetrics.cpp` | M21 routing keys/XOR distance, M24 peer ordering, M09 SHA256/SipHash primitives; not telemetry |
@@ -154,18 +150,17 @@ Corrected planning details:
 | `libi2pd/KadDHT.cpp` | M21 DHT |
 | `libi2pd/LeaseSet.cpp` | M18 LeaseSets |
 | `libi2pd/Log.cpp` | M06 logging |
-| `libi2pd/NTCP2.cpp` | M27 NTCP2, M14 PQ extension integration |
+| `libi2pd/NTCP2.cpp` | M27 NTCP2 |
 | `libi2pd/NetDb.cpp` | M22 NetDb |
 | `libi2pd/NetDbRequests.cpp` | M23 lookup/publication requests |
-| `libi2pd/PostQuantum.cpp` | M14 ML-KEM/hybrid primitives |
 | `libi2pd/Profiling.cpp` | M24 peer profiles |
 | `libi2pd/Reseed.cpp` | M25 bootstrap/SU3/HTTPS |
 | `libi2pd/RouterContext.cpp` | M20 router context |
 | `libi2pd/RouterInfo.cpp` | M17 RouterInfo |
 | `libi2pd/SSU2.cpp` | M28 SSU2 transport/handshake, M30 reachability |
 | `libi2pd/SSU2OutOfSession.cpp` | M30 out-of-session/NAT |
-| `libi2pd/SSU2Session.cpp` | M28 handshake, M29 reliability, M30 NAT/relay, M14 PQ integration |
-| `libi2pd/Signature.cpp` | M10/M11/M13/M15 signature dispatch |
+| `libi2pd/SSU2Session.cpp` | M28 handshake, M29 reliability, M30 NAT/relay |
+| `libi2pd/Signature.cpp` | M10/M11/M13 signature dispatch |
 | `libi2pd/Streaming.cpp` | M39 streaming |
 | `libi2pd/Timestamp.cpp` | M03 clocks and synchronization |
 | `libi2pd/TransitTunnel.cpp` | M35 transit, M32 build admission |
@@ -179,8 +174,7 @@ Corrected planning details:
 | `libi2pd/api.cpp` | M42 Rust embedding API; no C++ ABI compatibility |
 | `libi2pd/util.cpp` | M03 time/seed helpers, M05 storage, M07/M50 runtime services/thread names, M04/M17/M18/M36/M43 mapping wire codec, M08 helpers, M53 interface/MTU/Yggdrasil environment policy; split by responsibility |
 | `libi2pd_client/AddressBook.cpp` | M41 naming/subscriptions |
-| `libi2pd_client/BOB.cpp` | M49 BOB |
-| `libi2pd_client/ClientContext.cpp` | M04 tunnel/client schema, M42 service registry, M56 torrent registry |
+| `libi2pd_client/ClientContext.cpp` | M04 tunnel/client schema, M42 service registry |
 | `libi2pd_client/HTTPProxy.cpp` | M44 HTTP proxy |
 | `libi2pd_client/I2CP.cpp` | M48 I2CP |
 | `libi2pd_client/I2PService.cpp` | M42 service handles/lifecycle |
@@ -188,10 +182,6 @@ Corrected planning details:
 | `libi2pd_client/MatchedDestination.cpp` | M42 matched destination selection |
 | `libi2pd_client/SAM.cpp` | M43 SAM |
 | `libi2pd_client/SOCKS.cpp` | M45 SOCKS |
-| `libi2pd_client/Torrents.cpp` | M54 torrent engine/storage |
-| `libi2pd_client/TorrentsDHT.cpp` | M55 I2P torrent DHT |
-| `libi2pd_client/TorrentsRPC.cpp` | M56 torrent RPC/management |
-| `libi2pd_client/TorrentsTunnel.cpp` | M55 torrent networking/tunnels |
 | `libi2pd_client/UDPTunnel.cpp` | M47 UDP forwarding |
 
-Standalone headers checked: `Win32/resource.h`, `Win32/winres.h`, `daemon/HTTPServerResources.h`, `libi2pd/CPU.h`, `libi2pd/LittleBigEndian.h`, `libi2pd/Queue.h`, `libi2pd/Siphash.h`, `libi2pd/Socks5.h`, `libi2pd/Tag.h`, `libi2pd/TransportSession.h`, `libi2pd/version.h`, `libi2pd_client/BoostStream.h`.
+Standalone headers checked: `Win32/resource.h`, `Win32/winres.h`, `libi2pd/CPU.h`, `libi2pd/LittleBigEndian.h`, `libi2pd/Queue.h`, `libi2pd/Siphash.h`, `libi2pd/Socks5.h`, `libi2pd/Tag.h`, `libi2pd/TransportSession.h`, `libi2pd/version.h`, `libi2pd_client/BoostStream.h`.

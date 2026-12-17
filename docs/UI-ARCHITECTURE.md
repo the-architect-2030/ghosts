@@ -3,7 +3,7 @@
 **Decision (2026-12-16, user request):** implement Ghosts as a **headless Linux
 daemon plus a separate Slint UI client**, not as a single GUI-owned router.
 This is a root integration/product deliverable (M50 + Rust embedding), not one
-of the retired web-console/i18n module IDs. The Slint dashboard must remain a
+of the upstream web-console module. The Slint dashboard must remain a
 thin client; router state, keys, networking and timers stay in the daemon.
 
 ## Process layout

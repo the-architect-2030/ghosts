@@ -445,7 +445,6 @@ impl Control {
                     ("HTTPProxy", self.stats.http_proxy),
                     ("SAM", self.stats.sam),
                     ("I2CP", self.stats.i2cp),
-                    ("BOB", false),
                 ];
                 let mut body = String::from("{");
                 for (index, (name, enabled)) in bools.iter().enumerate() {

@@ -7,7 +7,7 @@ implementations, tooling, and test harness code must be Rust. Rust crates are
 allowed; **a Rust wrapper over another language is not a Rust implementation**.
 Dependencies and their transitive dependencies must satisfy this requirement.
 
-No linking to i2pd, OpenSSL/LibreSSL, libsodium, zlib, miniupnpc, libtorrent,
+No linking to i2pd, OpenSSL/LibreSSL, libsodium, zlib, miniupnpc,
 native TLS, `ring`, `aws-lc-sys`, C/C++ post-quantum implementations, bundled
 assembly algorithm implementations, SWIG, cgo, or other foreign implementation
 backends. No foreign-language scripts added for tests/builds. Configuration,
@@ -53,8 +53,6 @@ when adopting them. Do not assume defaults are acceptable.
 | Modern keys | `x25519-dalek`, `ed25519-dalek`, `curve25519-dalek` | canonical encoding, low-order inputs, verification strictness, backend source |
 | Legacy signatures | RustCrypto curve/RSA/DSA candidates | exact I2P parameters and signature format; suitable constant-time behavior |
 | ElGamal / special curve encodings | reviewed Rust big-integer/curve components | generic big integers are not automatically safe for secret exponents; specialist review required |
-| PQ | reviewed Rust ML-KEM implementation, e.g. RustCrypto candidate | standardized variants versus I2P hybrid transcript, no `pqcrypto` C wrappers |
-| GOST | reviewed Rust implementations, if adequate | exact curve/digest variants, test vectors and timing review; may block parity |
 | Compression/archives | `miniz_oxide`, pure-Rust `flate2` backend, constrained `zip` | disable native codecs and default features that add them; expansion and path limits |
 | HTTP client/server | `hyper`/`http`/`httparse` or comparable Rust components | no automatic native TLS; protocol/header limits; no DNS/privacy leaks |
 | Secrets/randomness | `zeroize`, OS-backed `getrandom`/Rust RNG adapter | secrets never logged; OS RNG failure is fatal; no fallback entropy |
@@ -147,7 +145,7 @@ Before adding each dependency, record in a decision/audit document:
 
 **Adoption records:** `docs/DEPENDENCIES.md` covers the M07 `mio` selector, the
 M09/M10 RustCrypto, dalek and `getrandom` set, the M25 pure-Rust TLS/X.509
-provider chain, and the explicit provider gaps that block M11/M12/M14/M15. Keep
+provider chain, and the explicit provider gaps that block M11/M12. Keep
 it in sync with every lockfile/feature/target change.
 
 Useful Rust/Cargo evidence (in addition to inspecting sources and build logs):

@@ -7,9 +7,9 @@ Ed25519) building blocks, and the OS entropy adapter.
 
 Scope of this record: **the OS I/O selector, cryptographic primitives, OS
 entropy and the reviewed pure-Rust TLS/X.509 provider chain recorded in the
-2026-12-17 section below.** No async runtime, HTTP-client or PQ provider is
+2026-12-17 section below.** No async runtime or HTTP-client provider is
 approved here. The M13 mapping-only exception and legacy arithmetic/TLS
-adoptions are recorded below. Other legacy/curve/PQ work remains unapproved
+adoptions are recorded below. Other legacy/curve work remains unapproved
 (see "Known provider gaps" below).
 
 ## Decision
@@ -174,8 +174,6 @@ therefore *blocked*, not silently substituted with handwritten crypto:
 | DSA-SHA1 and ECDSA P-256/P-384/P-521 (`ecdsa`, `p256`/`p384`/`p521`, `elliptic-curve`) | M11 | **blocked**: not cached |
 | Ed25519ph | M10 | **blocked**: not provided by `ed25519-dalek` |
 | ElGamal / big-integer secret exponentiation | M12 | **blocked**: `num-bigint` alone is explicitly not approved for secret exponents |
-| GOST (`gost`) | M15 | **blocked**: not cached |
-| ML-KEM (`ml-kem`/RustCrypto PQ) | M14 | **blocked**: not cached |
 
 Unblocking requires either those crates to become available for offline review, or
 an explicit user decision to fund a new reviewed implementation. Handwritten

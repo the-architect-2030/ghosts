@@ -1,4 +1,4 @@
-//! Whole-message standard XK handshake. No PQ fallback or socket parsing.
+//! Whole-message standard XK handshake. No extension fallback or socket parsing.
 use super::{Error, Session};
 use ghosts_core::{
     time::{Deadline, Monotonic, Timestamp},

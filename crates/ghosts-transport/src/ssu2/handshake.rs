@@ -1,6 +1,6 @@
 //! Offline SSU2 X25519 (version 2) handshake: SessionRequest, SessionCreated,
 //! SessionConfirmed and Retry on token mismatch. No sockets, token table,
-//! server dispatch, SessionConfirmed fragmentation or TokenRequest and no PQ
+//! server dispatch, SessionConfirmed fragmentation or TokenRequest and no extension
 //! version negotiation. Inputs are full datagrams from an explicit peer; the
 //! caller supplies signed RouterInfo records and never trusts implicit state.
 use super::{

@@ -7,7 +7,7 @@
 //! operations are delegated to `ghosts-crypto`.
 //!
 //! M16 ([`identity`]) covers the identity/certificate container. Signing types
-//! whose verifier provider is not yet approved (DSA, ECDSA, RSA, GOST, RedDSA,
+//! whose verifier provider is not yet approved (DSA, ECDSA, RSA, RedDSA,
 //! Ed25519ph) parse and serialize faithfully but return an explicit
 //! [`identity::IdentityError::UnsupportedSigningKeyType`] instead of a silent
 //! `false`; see `docs/DEPENDENCIES.md` and `docs/M16.md`.

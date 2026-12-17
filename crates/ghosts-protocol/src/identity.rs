@@ -18,7 +18,7 @@
 //! Reference: pinned `libi2pd/Identity.h`/`Identity.cpp`. Signing public-key and
 //! signature lengths follow the verifier table in `libi2pd/Signature.h`
 //! (`DSA_PUBLIC_KEY_LENGTH`/`DSA_SIGNATURE_LENGTH`, `ECDSAP{256,384,521}_KEY_LENGTH`,
-//! `EDDSA25519_*`, `GOSTR3410_{256,512}_PUBLIC_KEY_LENGTH`).
+//! `EDDSA25519_*`).
 //!
 //! Only Ed25519 verification is wired up in this module; the other signing types
 //! are provider-blocked (M11) and fail loudly rather than verifying incorrectly.
@@ -59,12 +59,6 @@ pub const CRYPTO_KEY_TYPE_ELGAMAL: u16 = 0;
 pub const CRYPTO_KEY_TYPE_ECIES_P256_SHA256_AES256CBC: u16 = 1;
 /// Crypto key type: ECIES X25519 + AEAD ratchet (modern default).
 pub const CRYPTO_KEY_TYPE_ECIES_X25519_AEAD: u16 = 4;
-/// Crypto key type: hybrid ML-KEM-512 + X25519.
-pub const CRYPTO_KEY_TYPE_ECIES_MLKEM512_X25519_AEAD: u16 = 5;
-/// Crypto key type: hybrid ML-KEM-768 + X25519.
-pub const CRYPTO_KEY_TYPE_ECIES_MLKEM768_X25519_AEAD: u16 = 6;
-/// Crypto key type: hybrid ML-KEM-1024 + X25519.
-pub const CRYPTO_KEY_TYPE_ECIES_MLKEM1024_X25519_AEAD: u16 = 7;
 
 /// Identity or signature container failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,7 +77,7 @@ pub enum IdentityError {
     UnknownSigningKeyLength(u16),
     /// The signature length is unknown for this signing type.
     UnknownSignatureLength(u16),
-    /// The signing type has no approved verifier (DSA/ECDSA/RSA/GOST/RedDSA/ph).
+    /// The signing type has no approved verifier (DSA/ECDSA/RSA/RedDSA/ph).
     UnsupportedSigningKeyType(u16),
     /// The embedded Ed25519 public key is not a valid compressed point.
     InvalidSigningPublicKey,
@@ -143,10 +137,6 @@ pub enum SigningKeyType {
     EdDsaSha512Ed25519,
     /// Ed25519ph (SHA-512 prehashed).
     EdDsaSha512Ed25519Ph,
-    /// GOST R 34.10-2001 CryptoPro-A with GOST R 34.11-256.
-    GostR3410CryptoProAGostR3411_256,
-    /// GOST R 34.10-2012 TC26-A-512 with GOST R 34.11-512.
-    GostR3410Tc26A512GostR3411_512,
     /// RedDSA over Ed25519 (LeaseSet2 only).
     RedDsaSha512Ed25519,
     /// Any other value.
@@ -167,8 +157,6 @@ impl SigningKeyType {
             6 => Self::RsaSha512_4096,
             7 => Self::EdDsaSha512Ed25519,
             8 => Self::EdDsaSha512Ed25519Ph,
-            9 => Self::GostR3410CryptoProAGostR3411_256,
-            10 => Self::GostR3410Tc26A512GostR3411_512,
             11 => Self::RedDsaSha512Ed25519,
             other => Self::Unknown(other),
         }
@@ -187,8 +175,6 @@ impl SigningKeyType {
             Self::RsaSha512_4096 => 6,
             Self::EdDsaSha512Ed25519 => 7,
             Self::EdDsaSha512Ed25519Ph => 8,
-            Self::GostR3410CryptoProAGostR3411_256 => 9,
-            Self::GostR3410Tc26A512GostR3411_512 => 10,
             Self::RedDsaSha512Ed25519 => 11,
             Self::Unknown(value) => value,
         }
@@ -209,8 +195,6 @@ impl SigningKeyType {
             Self::EdDsaSha512Ed25519 | Self::EdDsaSha512Ed25519Ph | Self::RedDsaSha512Ed25519 => {
                 Some(32)
             }
-            Self::GostR3410CryptoProAGostR3411_256 => Some(64),
-            Self::GostR3410Tc26A512GostR3411_512 => Some(128),
             Self::RsaSha256_2048
             | Self::RsaSha384_3072
             | Self::RsaSha512_4096
@@ -229,8 +213,6 @@ impl SigningKeyType {
             Self::EdDsaSha512Ed25519 | Self::EdDsaSha512Ed25519Ph | Self::RedDsaSha512Ed25519 => {
                 Some(64)
             }
-            Self::GostR3410CryptoProAGostR3411_256 => Some(64),
-            Self::GostR3410Tc26A512GostR3411_512 => Some(128),
             Self::RsaSha256_2048
             | Self::RsaSha384_3072
             | Self::RsaSha512_4096
@@ -241,7 +223,7 @@ impl SigningKeyType {
     /// Whether a signature of this type can currently be verified.
     ///
     /// Ed25519, Ed25519ph and RedDSA-over-Ed25519 have approved providers.
-    /// DSA, ECDSA, RSA and GOST remain unsupported legacy types.
+    /// DSA, ECDSA and RSA remain unsupported legacy types.
     #[must_use]
     pub const fn has_approved_verifier(self) -> bool {
         matches!(
@@ -260,12 +242,6 @@ pub enum CryptoKeyType {
     EciesP256Sha256Aes256Cbc,
     /// ECIES X25519 + AEAD ratchet.
     EciesX25519Aead,
-    /// Hybrid ML-KEM-512 + X25519.
-    EciesMlkem512X25519Aead,
-    /// Hybrid ML-KEM-768 + X25519.
-    EciesMlkem768X25519Aead,
-    /// Hybrid ML-KEM-1024 + X25519.
-    EciesMlkem1024X25519Aead,
     /// Any other value.
     Unknown(u16),
 }
@@ -278,9 +254,6 @@ impl CryptoKeyType {
             0 => Self::ElGamal,
             1 => Self::EciesP256Sha256Aes256Cbc,
             4 => Self::EciesX25519Aead,
-            5 => Self::EciesMlkem512X25519Aead,
-            6 => Self::EciesMlkem768X25519Aead,
-            7 => Self::EciesMlkem1024X25519Aead,
             other => Self::Unknown(other),
         }
     }
@@ -292,9 +265,6 @@ impl CryptoKeyType {
             Self::ElGamal => 0,
             Self::EciesP256Sha256Aes256Cbc => 1,
             Self::EciesX25519Aead => 4,
-            Self::EciesMlkem512X25519Aead => 5,
-            Self::EciesMlkem768X25519Aead => 6,
-            Self::EciesMlkem1024X25519Aead => 7,
             Self::Unknown(value) => value,
         }
     }

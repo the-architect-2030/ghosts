@@ -3,15 +3,13 @@
 ## Scope
 
 - **Platform: Linux only.** Windows, Win32 and Haiku targets are out of scope.
-- **Linux modern core scope:** optional PQ, BOB, web console/i18n, mesh, and
-  torrent modules (M14/M49/M51/M54–M56) remain retired. Following the 2026-12-16
-  user request, the important interoperability pieces were restored as bounded
-  modern-scope support: SU3 RSA-raw verifier subset (M11), ElGamal secret
-  operations (M12), local SU3/ZIP reseed ingestion with HTTPS policy gate (M25),
-  RedDSA/blinding/b33 and encrypted/meta LeaseSets (M13/M18), and UPnP/NAT-PMP
-  mapping lifecycles (M53, mesh/interface part still out of scope).
-- **Legacy boundary.** DSA/ECDSA/GOST I2P identity signatures, legacy
-  ECIES-P256, B33 offline keys, PQ, and native/TLS-bypass fallbacks remain
+- **Linux modern core scope:** 49 active modules. Restored interoperability
+  pieces are bounded modern-scope support: SU3 RSA-raw verifier subset (M11),
+  ElGamal secret operations (M12), local SU3/ZIP reseed with pure-Rust HTTPS
+  transport (M25), RedDSA/blinding/b33 and encrypted/meta LeaseSets (M13/M18),
+  and UPnP/NAT-PMP mapping lifecycles (M53, mesh/interface part out of scope).
+- **Legacy boundary.** DSA/ECDSA/RSA legacy I2P identity signatures, legacy
+  ECIES-P256, B33 offline keys, and native/TLS-bypass fallbacks remain
   unsupported and fail closed. Online reseed uses the adopted pure-Rust TLS 1.3
   provider (`rustls` custom provider, RSA/Ed25519/ECDSA P-256/P-384/P-521
   certificate verification, `rustls-webpki`, `webpki-roots`); never disable SU3

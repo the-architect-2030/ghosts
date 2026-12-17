@@ -19,7 +19,7 @@ public hash/ID types. No external crates or unsafe code. See the
 strict canonical validation and classic `.b32.i2p` formatting/parsing. [M03](docs/M03.md)
 has bounded SNTP endpoint supervision but needs automatic runtime wiring. [M04](docs/M04.md)
 has a bounded core configuration schema, typed destination policies, ACL handling,
-stored snapshots and audited 193-option/34-parameter inventories; full compatibility
+stored snapshots and audited 190-option/34-parameter inventories; full compatibility
 is still incomplete. [M05 storage](docs/M05.md) adds private locked roots, bounded
 versioned records, atomic replacement, corruption detection and safe copy/removal.
 Other filesystem targets and independent review remain open.
@@ -68,10 +68,10 @@ is recorded in `AGENTS.md` for future sessions.
 - **74 main C++ implementation files**, 156 source/header files, approximately
   **77,229 physical lines** across router, clients, daemon, and Windows integration.
   Localization, wrappers, tests, and packaging are additional work.
-- **56 planned logical rewrite modules**, grouped into **10 planned production
-  crates**. This is a work breakdown, not a claim that 56 Rust files will suffice.
+- **49 logical rewrite modules** across the workspace crates. This is a work
+  breakdown, not a claim that 49 Rust files will suffice.
 - Useful limited alpha: approximately **1,800–3,200 engineering hours**.
-- Full scoped feature parity and hardening: approximately **5,211–10,770 hours**,
+- Full scoped feature parity and hardening: approximately **4,347–8,910 hours**,
   including integration/rework reserve. These are preliminary estimates, not a
   delivery promise or an assumption that AI makes the work instantaneous.
 
@@ -85,7 +85,7 @@ one entire protocol module per day generally is not.
 
 1. [Complete rewrite plan](docs/PLAN.md): scope, architecture, milestones,
    estimates, dependency order, testing, risks, and release gates.
-2. [56-module backlog](docs/MODULES.md): source mapping, effort, prerequisites,
+2. [49-module backlog](docs/MODULES.md): source mapping, effort, prerequisites,
    implementation slices, and acceptance criteria for every module.
 3. [Daily workflow and first 30 sessions](docs/DAILY.md): how to implement and
    review one small part per session.

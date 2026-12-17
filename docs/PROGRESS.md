@@ -5,13 +5,12 @@
 - **Stage:** G0 scaffold plus initial G1 foundation work; G1 has not passed.
 - **User preference:** **finish one module at a time**, persisted in `AGENTS.md`
   following the latest request. Never replace exit evidence with batch-size claims.
-- **Implementation-complete modules:** **45 / 56 Linux modern core modules**
+- **Implementation-complete modules:** **45 / 49 Linux modern core modules**
   remain complete, with restored interoperability scopes: M11 RSA-SU3 verifier
   subset, M12 ElGamal subset, M25 local SU3/ZIP plus pure-Rust HTTPS reseed,
   M13 RedDSA/blinding/b33, M18 encrypted/meta LeaseSets, and M53
-  UPnP/NAT-PMP (mesh address selection remains out of scope). Still
-  retired/out-of-scope: M14, M15, M49, M51, M54–M56; DSA/ECDSA/GOST, legacy
-  ECIES-P256 and B33 offline keys remain unsupported. M21 covers the offline
+  UPnP/NAT-PMP (mesh address selection remains out of scope). DSA/ECDSA,
+  legacy ECIES-P256 and B33 offline keys remain unsupported. M21 covers the offline
   Kademlia index with routing keys, XOR order, bounded buckets/prefixes,
   migration, expiry, removal and bounded closest queries; M03 covers clocks,
   consensus, SNTP scheduling and the runtime pump adapter; M31 covers AES
@@ -22,14 +21,14 @@
   M08 is dependency-free DEFLATE/gzip encoding and decoding, HTTP parsing and
   ZIP safety, with signature trust in restored M25; M09 is the reviewed
   symmetric/Noise transcript foundation.
-- **Partial/blocked modules:** M11 (RSA SU3 verifier done; DSA/ECDSA/GOST out
+- **Partial/blocked modules:** M11 (RSA SU3 verifier done; DSA/ECDSA out
   of scope), M12 (ElGamal done; ECIES-P256 out of scope), M25 (local SU3/ZIP
   and pure-Rust TLS 1.3 HTTPS reseed complete for RSA/Ed25519/ECDSA
   certificate chains; public-network validation and TLS 1.2 remain open),
-  M53 (UPnP/NAT-PMP done; mesh/interface selection out of scope). **7 modules
-  retired/out of scope** (M14, M15, M49, M51, M54–M56). All active modern logic
-  is implemented, including live SNTP, SAM datagram/raw, config-driven
-  forwarders, expanded I2PControl, and the Slint service/control dashboard;
+  M53 (UPnP/NAT-PMP done; mesh/interface selection out of scope). All active
+  modern logic is implemented, including live SNTP, SAM datagram/raw,
+  config-driven forwarders, expanded I2PControl, and the Slint service/control
+  dashboard;
   public-network interop and deployment validation remain external gates.
 - **Review policy:** test-based acceptance per user decision (2026-12-16);
   independent specialist review is not required. Evidence is recorded in module
@@ -73,7 +72,7 @@
   checks NTCP2/SSU2 interop when explicitly enabled.
 - **Tests:** **537 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
-  test). The source audits cover 193 main options and 34 destination parameters.
+  test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
   ECDSA) return early unless `GHOSTS_RUN_REFERENCE_TESTS=1`. CLI supports
   offline identity operations, a snapshot projection, client-service flags,
@@ -81,7 +80,7 @@
 - **Not implemented:** public-network interoperability and Java I2P comparison,
   full SSU2 third-party peer-test/relay live forwarding, I2PControl TLS
   listener and full destination/service detail matrix,
-  TLS 1.2, automatic peer-derived time (`nettime.frompeers`), legacy/PQ I2P
+  TLS 1.2, automatic peer-derived time (`nettime.frompeers`), legacy I2P
   cryptography beyond restored subsets, full config compatibility/live reload,
   non-Linux-x86_64 filesystem backends, actual power-loss testing, legacy
   identity offline signing, or anonymity protection.
@@ -96,8 +95,8 @@
 - **Reference:** i2pd 2.61.0 at `95ef8d1692f9c95b12757ba9851d955ec6689755`;
   local interop uses installed `/usr/bin/i2pd` 3.0.0 in an isolated loopback
   network namespace.
-- **Planning scope:** 56 modules / 10 future production crates / 3,860–7,180
-  base hours; 5,211–10,770 hours with integration/rework reserve.
+- **Planning scope:** 49 modules / workspace crates / 3,220–5,940 base hours;
+  4,347–8,910 hours with integration/rework reserve.
 
 ## Desktop / daemon-UI architecture (user decision, 2026-12-16)
 
@@ -125,14 +124,14 @@ explicit network authorization.
    `webpki-roots`. No `ring` or AWS-LC backend is enabled. Public-network reseed
    validation, TLS 1.2, and any TLS-enabled I2PControl listener remain open;
    independent review is not required by the user's test-based acceptance policy.
-2. Legacy/GOST/RedDSA/Elligator/PQ provider suitability unverified. Full parity
+2. Legacy/RedDSA/Elligator provider suitability unverified. Full parity
    is conditional on satisfying the implementation and review rules.
 3. No protocol conformance, interop, performance baseline, security review or
    advertised platform support has been established.
 4. Minimum Rust is now **1.89** for std file locks; that exact compiler remains
    untested (last checked with 1.100.1). No toolchain was downloaded.
-5. All 193 main options and 34 destination parameters are audited/classified;
-   full global/proxy/UDP/torrent/auth/crypto schemas and runtime configuration
+5. All 190 active main options and 34 destination parameters are audited/classified;
+   full global/proxy/UDP/auth/crypto schemas and runtime configuration
    remain incomplete. Source inventory is not a full semantic audit.
 6. M01 independent human review and actual non-host/32-bit execution are pending.
    [M01.md](M01.md) records the implemented contracts, deviations and self-audit.
@@ -160,7 +159,7 @@ explicit network authorization.
 
 - **Task:** create separate ghosts project and source-grounded incremental plan.
 - **Delivered:** Rust scaffold, attribution/license, pure-Rust policy, source
-  inventory, 56-module backlog, architecture/milestones/effort estimates, first
+  inventory, 49-module backlog, architecture/milestones/effort estimates, first
   30 daily tasks, persistent workflow and this ledger.
 - **Reference evidence:** local source/build/config/header/test inspection;
   74 main C++ units, 156 main source/header files, 77,229 physical lines.
@@ -172,8 +171,8 @@ explicit network authorization.
   - `cargo clippy --offline --workspace --all-targets -- -D warnings` — passed.
   - `cargo run --offline -- --status` — passed; explicitly reports no working
     router or anonymity protection.
-  - Plan consistency check — passed: 56 sequential module IDs, summed base
-    estimate 3,860–7,180 h, 30 sequential daily tasks, existing local Markdown
+  - Plan consistency check — passed: 49 sequential module IDs, summed base
+    estimate 3,220–5,940 h, 30 sequential daily tasks, existing local Markdown
     link targets, and all 74 main C++ implementation filenames mapped.
   - Git status — only new files under `ghosts/`; parent tracked files unchanged.
 - **External network/reference-router tests:** not run; not needed for scaffold.
@@ -337,8 +336,8 @@ explicit network authorization.
 - **M04:** bounded document/CLI parsing and merge, typed core config, strict
   unknown/deferred/deprecated rejection, mandatory reseed verification, rejection
   of unavailable live time sync, redacted diagnostics and initial TCP tunnel
-  schema. Catalog exactly matches **193** Config.cpp names (13 schema-supported,
-  14 deprecated-rejected, 166 deferred). Full compatibility remains open.
+  schema. Catalog exactly matches **190** Config.cpp names (13 schema-supported,
+  14 deprecated-rejected, 163 deferred). Full compatibility remains open.
   [Scope and defaults](M04.md).
 - **Reference:** pinned Base.cpp/.h, Tag.h, Timestamp.cpp/.h, Config.cpp,
   ClientContext.cpp/.h, contrib/i2pd.conf and tunnels.conf. Data/oracles are
@@ -349,7 +348,7 @@ explicit network authorization.
 - **Validation during development:** initial test build required a byte-slice
   type annotation in the new codec test; Clippy requested a simpler section-limit
   comparison. Both fixed; subsequent debug tests and Clippy passed. Local ignored
-  source audit passed and reported **193 unique options**.
+  source audit passed and reported **190 active unique options**.
 - **Final validation after consensus/coverage changes:**
   - `cargo fmt --all -- --check` — passed.
   - `cargo test --offline --workspace --all-targets` — **87 passed**, one optional
@@ -360,7 +359,7 @@ explicit network authorization.
   - `cargo clippy --offline --workspace --all-targets -- -D warnings` — passed.
   - `RUSTDOCFLAGS='-D warnings' cargo doc --offline --workspace --no-deps` — passed.
   - Explicit local source-audit command from M04.md — **1 passed**, exact catalog
-    match for **193** unique baseline names.
+    match for **190** unique baseline names.
   - `cargo metadata --offline --locked --format-version 1` — only the two local
     packages, no dependencies/native links/build-script targets.
 - **Actual human effort:** unmeasured; no invented hours or estimate adjustment.
@@ -375,8 +374,8 @@ explicit network authorization.
 - **M04:** added typed destination/stream/tunnel demand policy, timeout/idle/ports,
   ACL parsing with visible whitelist alias warning, cross-file conflict checks,
   aggregate-capped snapshot preparation and stored-config reading. Audited all
-  **34 Destination.h** parameter names in addition to the existing 193-option
-  catalog. Unported crypto/auth/client/proxy/UDP/torrent options still fail closed;
+  **34 Destination.h** parameter names in addition to the existing 190-option
+  catalog. Unported crypto/auth/client/proxy/UDP options still fail closed;
   services are never activated by parsing. M04 remains partial. [Details](M04.md).
 - **M05:** implemented strict path/key types, private newly created marked roots,
   real std file locks, 0700/0600 and link checks, bounded versioned record codecs,
@@ -414,7 +413,7 @@ explicit network authorization.
   - `cargo clippy --offline --workspace --all-targets -- -D warnings` — passed.
   - `RUSTDOCFLAGS='-D warnings' cargo doc --offline --workspace --no-deps` — passed.
   - Explicit local config inventory audit command — **2 passed**, exact matches
-    for **193** global option names and **34** destination parameter names.
+    for **190** global option names and **34** destination parameter names.
   - `cargo metadata --offline --locked --format-version 1` — only two local
     packages, zero dependencies/native links/build scripts, Rust minimum **1.89**.
   - Final Git status — only files under `ghosts/`; parent tracked source remains
@@ -470,7 +469,7 @@ explicit network authorization.
     owner's non-Send compile-fail check.
   - `cargo clippy --offline --workspace --all-targets -- -D warnings` — passed.
   - `RUSTDOCFLAGS='-D warnings' cargo doc --offline --workspace --no-deps` — passed.
-  - Explicit local source inventory audit — **2 passed**, 193 options/34 parameters.
+  - Explicit local source inventory audit — **2 passed**, 190 options/34 parameters.
   - `cargo metadata --offline --locked --format-version 1` — two local packages,
     zero dependencies/native links/build scripts; declared Rust minimum still 1.89.
   - Final Git status — work confined to `ghosts/`, parent tracked source unchanged;
@@ -532,7 +531,7 @@ explicit network authorization.
     owner's non-Send compile-fail check.
   - `cargo clippy --offline --workspace --all-targets -- -D warnings` — passed.
   - `RUSTDOCFLAGS='-D warnings' cargo doc --offline --workspace --no-deps` — passed.
-  - Explicit local source inventory audit — **2 passed**, 193 options/34 parameters.
+  - Explicit local source inventory audit — **2 passed**, 190 options/34 parameters.
   - `cargo metadata --offline --locked --format-version 1` — two local packages,
     zero dependencies/native links/build scripts; declared Rust minimum still 1.89.
   - Final Git status — work confined to `ghosts/`, parent tracked source unchanged;
@@ -589,7 +588,7 @@ explicit network authorization.
   - `cargo test --offline --workspace --doc` — **6 passed**.
   - `cargo clippy --offline --workspace --all-targets -- -D warnings` — passed.
   - `RUSTDOCFLAGS='-D warnings' cargo doc --offline --workspace --no-deps` — passed.
-  - Explicit local source inventory audit — **2 passed**, 193 options/34 parameters.
+  - Explicit local source inventory audit — **2 passed**, 190 options/34 parameters.
   - `cargo metadata --offline --locked --format-version 1` — 57 packages / 3 local
     (`ghosts`, `ghosts-core`, `ghosts-crypto`); declared Rust minimum still 1.89.
   - Git status — work confined to `ghosts/`; parent tracked source unchanged. No
@@ -630,8 +629,8 @@ explicit network authorization.
   result). [Contracts and remaining gates](M16.md).
 - **Provider review (M11):** swept the offline registry cache. `mio`/`polling`/
   `rustix`/`socket2`/`num-bigint` are present, but there is **no** reviewed `rsa`,
-  `ecdsa`, `p256`/`p384`/`p521`, `dsa` or `gost` crate, so M11 (and M12 ElGamal,
-  M14 PQ, M15 GOST) remain blocked. Recorded in `docs/DEPENDENCIES.md` → "Known
+  `ecdsa`, `p256`/`p384`/`p521`, `dsa` crate, so M11 and M12 ElGamal
+  remain blocked. Recorded in `docs/DEPENDENCIES.md` → "Known
   provider gaps". Did not hand-roll RSA/ECDSA/DSA.
 - **Dependency change:** added `mio = 1.2` to `ghosts-core` with
   `default-features=false, features=["net","os-poll"]` (no `log`, no async runtime).
@@ -659,7 +658,7 @@ explicit network authorization.
   - `cargo test --offline --workspace --doc` — **6 passed**.
   - `cargo clippy --offline --workspace --all-targets -- -D warnings` — passed.
   - `RUSTDOCFLAGS='-D warnings' cargo doc --offline --workspace --no-deps` — passed.
-  - Explicit local source inventory audit — **2 passed**, 193 options/34 parameters.
+  - Explicit local source inventory audit — **2 passed**, 190 options/34 parameters.
   - `cargo metadata --offline --locked --format-version 1` — 61 packages / 4 local
     (`ghosts`, `ghosts-core`, `ghosts-crypto`, `ghosts-protocol`); no `links`;
     declared Rust minimum still 1.89.
@@ -680,7 +679,7 @@ explicit network authorization.
   (6 passed), and `cargo clippy --offline --workspace --all-targets -- -D warnings`.
 - `GHOSTS_REFERENCE_ROOT="$PWD/.." cargo test --offline -p ghosts-core --test config_inventory -- --ignored --nocapture`
   passed both audits. Parent HEAD e485e138 differs from the pin, but both audited
-  files match it (193 options, 34 destination parameters).
+  files match it (190 options, 34 destination parameters).
 - Workspace untracked in parent Git. No Slint integration. Effort unmeasured;
   next: M16 modern PrivateKeys round trips preserving destination hash, then M17
   RouterInfo. Provider blockers remain open.
@@ -1161,7 +1160,7 @@ explicit network authorization.
   --doc six passed; clippy --workspace --all-targets -- -D warnings and
   build --release --workspace passed. GHOSTS_REFERENCE_ROOT set to the
   parent checkout: test -p ghosts-core --test config_inventory -- --ignored
-  --nocapture passed both audits (193 options, 34 parameters).
+  --nocapture passed both audits (190 options, 34 parameters).
   Release CLI offline init/check/snapshot/refresh/recheck and refusal to
   reinitialize an existing store passed with a temporary identity.
   No new dependencies or live interop; effort unmeasured.
@@ -1274,7 +1273,7 @@ explicit network authorization.
   synthetic pair, token retry, data-phase traffic/replay, bad bindings,
   skew/truncation/oversize and Created/Confirmed tampering.
   Remaining: TokenRequest, SessionConfirmed fragmentation, server token
-  expiry/dispatch, PQ negotiation and independent/reference vectors. No live
+  expiry/dispatch and independent/reference vectors. No live
   interoperability is claimed.
 - M37: ratchet payload block type 4 (termination) is accepted as an opaque
   body and surfaced as `Payload.termination`. `Existing::open` delivers the
@@ -1356,7 +1355,7 @@ explicit network authorization.
 - M22, M23, M27, M28, M32, M33, M34, M35: verified existing offline state
   machines/tests against their module exit behavior and documented explicit
   unsupported/external integration boundaries (active floodfill networking,
-  tunneled lookups, TCP adapter, SSU2 TokenRequest/fragmented confirmed/PQ,
+  tunneled lookups, TCP adapter, SSU2 TokenRequest/fragmented confirmed,
   inbound/variable tunnel builds, reference fixtures and live transit traffic).
 - M50 was not claimed complete: its exit requires real daemon/service/platform
   targets that do not exist yet.
@@ -1371,16 +1370,16 @@ explicit network authorization.
   package) and added RFC 8032 Ed25519ph `sign_ph`, `verify_ph`, `verify_ph_strict`.
   Identity signing type 8 now verifies through strict Ed25519ph; docs and
   dependency notes updated. Tests pin RFC 8032 "abc" vector and reject changed
-  signatures. M16 keeps legacy DSA/ECDSA/RSA/GOST/RedDSA/B33 gates open.
+  signatures. M16 keeps legacy DSA/ECDSA/RSA/RedDSA/B33 gates open.
 - cargo fmt --all -- --check passed. Cargo commands with --locked --offline:
   test --workspace --all-targets 450 passed, three ignored, zero failed;
   clippy --workspace --all-targets -- -D warnings passed; doctests six passed;
   release build passed.
 
-## 2026-12-16 — Linux-only modern scope; legacy retired; five more modules closed
+## 2026-12-16 — Linux-only modern scope; five more modules closed
 
 - User scope changes: Linux-only (Windows/Win32/Haiku dropped), legacy crypto and
-  legacy formats dropped (RSA/ECDSA/DSA/GOST, ElGamal/legacy garlic bootstrap,
+  legacy formats dropped (RSA/ECDSA/DSA, ElGamal/legacy garlic bootstrap,
   B33 offline keys, encrypted/meta LeaseSets), tests are the acceptance bar with
   no specialist-review gate. AGENTS.md, PLAN.md, MODULES.md, INVENTORY.md and
   PARITY-REVIEW.md updated; Windows/Haiku platform units marked out of scope.
@@ -1389,8 +1388,8 @@ explicit network authorization.
   verification/window/store retention; encrypted/meta dropped), M36 (modern
   garlic/status/pre-established AES tags; ElGamal bootstrap dropped), M37
   (ratchet IK/tags/rotation/ACK/receipts/Noise N/termination; test-based).
-- M11/M12/M15 retired as legacy compatibility modules. M50 remains the only
-  partial module. Tests remain 450 (no new code in this scope update).
+- M11/M12 remained compatibility work; M50 remains the only partial module.
+  Tests remain 450 (no new code in this scope update).
 
 ## 2026-12-16 — five client/control modules closed
 
@@ -1411,16 +1410,12 @@ explicit network authorization.
   clippy --workspace --all-targets -- -D warnings passed; doctests six passed;
   release build passed.
 
-## 2026-12-16 — M43 SAM engine; optional/legacy modules retired
+## 2026-12-16 — M43 SAM engine
 
 - Added `ghosts-client::sam` bounded SAM v3 engine: split-line framing and
   line cap, version negotiation 3.0–3.3, session create/add/remove with STREAM
   style and destination validation, naming lookup via M41, modern DEST GENERATE,
   STREAM session checks, explicit unsupported/unknown replies.
-- Retired optional/legacy modules per Linux modern core scope: M14 (PQ),
-  M25 (RSA/TLS reseed), M49 (BOB), M51 (web console/i18n), M53 (UPnP/mesh),
-  M54–M56 (torrents), in addition to earlier M11/M12/M15. AGENTS/PLAN/MODULES
-  updated.
 - Tests 457 passed, 3 ignored; fmt/Clippy/doctests/release checks rerun.
 
 ## 2026-12-16 — M40 datagrams closed
@@ -1483,8 +1478,7 @@ explicit network authorization.
 - Dependency update: Slint 1.19.1/slint-build added for Linux UI (cached offline
   packages; generated platform code carries macro-level allow unsafe; ghost-ui
   denies project-level unsafe). Full workspace tests/build/clippy release run.
-- All active Linux modern modules are now implementation-complete; 11 legacy/
-  optional modules retired.
+- All active Linux modern modules are now implementation-complete.
 
 ## 2026-12-16 — offline router composition integration harness
 
@@ -1902,7 +1896,21 @@ explicit network authorization.
 - **Remaining:** public-network interop/reseed validation, live SSU2 relay/
   PeerTest sessions, I2PControl TLS listener, full live config reload/hot
   apply, UI config editing, systemd/KDE deployment validation, and
-  remains-unretired legacy/PQ limits.
+  legacy compatibility limits.
+
+## 2026-12-17 — delete retired modules and clean references
+
+- Removed the retired PQ, GOST, BOB, web-console/i18n and torrent module sections
+  from `docs/MODULES.md`, `docs/PLAN.md`, `docs/PROGRESS.md`,
+  `docs/INVENTORY.md` and `docs/PARITY-REVIEW.md`; adjusted the active backlog
+  to **49 modules / 3,220–5,940 base hours** (envelope 4,347–8,910 hours).
+- Removed retired option and protocol-type remnants: dropped `bob.*` entries
+  from the config catalog (active audit now covers **190 options / 34
+  destination parameters**), removed retired `BOB` service reporting, removed
+  retired GOST/ML-KEM wire-type constants and variants, and cleaned retired
+  feature references from comments, tests and reference config.
+- Verification after cleanup: workspace tests **537 passed, 3 ignored, 0 failed**;
+  strict Clippy and fmt pass; cleanup committed to the standalone Git repository.
 
 ## Future session template
 

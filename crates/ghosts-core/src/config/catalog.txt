@@ -117,9 +117,6 @@ sam.address
 sam.port
 sam.portudp
 sam.singlethread
-bob.enabled
-bob.address
-bob.port
 i2cp.enabled
 i2cp.address
 i2cp.port
