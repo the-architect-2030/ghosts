@@ -4415,3 +4415,59 @@ fn live_lookup_actions_log_and_validate_via_control() {
     assert!(invalid.contains("Invalid Key"), "{invalid}");
     node.shutdown();
 }
+
+#[test]
+fn live_reseed_action_logs_missing_certs_via_control() {
+    use std::{
+        io::{Read, Write},
+        os::unix::net::{UnixListener, UnixStream},
+    };
+    fn call(node: &mut LiveNode, socket: &std::path::Path, request: &str) -> String {
+        let mut stream = UnixStream::connect(socket).unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        stream.write_all(b"\n").unwrap();
+        stream.shutdown(std::net::Shutdown::Write).unwrap();
+        stream.set_nonblocking(true).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut out = Vec::new();
+        loop {
+            node.poll_once(Duration::from_millis(5)).unwrap();
+            let mut chunk = [0u8; 4096];
+            match stream.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => out.extend_from_slice(&chunk[..n]),
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(error) => panic!("reseed control read failed: {error}"),
+            }
+            assert!(Instant::now() < deadline, "reseed control call timed out");
+        }
+        String::from_utf8(out).unwrap()
+    }
+    let tmp = Fixture::new();
+    let mut node = live_node(&tmp, "reseed-actions", 2);
+    let socket = tmp.path().join("reseed-actions.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    node.attach_control_socket(listener).unwrap();
+    let file = tmp.path().join("missing.su3");
+    std::fs::write(&file, b"not a signed SU3").unwrap();
+    let accepted = call(
+        &mut node,
+        &socket,
+        &format!(
+            r#"{{"id":1,"method":"Reseed","params":{{"Path":"{}"}}}}"#,
+            file.display()
+        ),
+    );
+    assert!(accepted.contains(r#""Accepted":true"#), "{accepted}");
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    let logs = call(
+        &mut node,
+        &socket,
+        r#"{"id":2,"method":"LogsTail","params":{"Limit":8,"Level":"warn"}}"#,
+    );
+    assert!(
+        logs.contains("reseed certificate directory not configured"),
+        "{logs}"
+    );
+    node.shutdown();
+}

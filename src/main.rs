@@ -1122,6 +1122,7 @@ fn main() -> ExitCode {
                     accept_transit: true,
                     inbound_quantity: 2,
                     config_path: live_config_path,
+                    certs_dir: certs.clone(),
                     ..LiveSettings::default()
                 };
                 let mut node = match LiveNode::new(router, &config, settings, Some(control)) {

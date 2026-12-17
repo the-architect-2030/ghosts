@@ -1001,3 +1001,42 @@ fn control_lookup_actions_validate_and_queue() {
     );
     assert!(control.take_lookup_actions().is_empty());
 }
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn control_reseed_actions_validate_and_queue() {
+    use ghosts::control::{Control, ReseedAction};
+    let mut control = Control::local();
+    let relative = String::from_utf8(control.handle(
+        br#"{"id":1,"method":"Reseed","params":{"Path":"relative.su3"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(relative.contains("Invalid Path"), "{relative}");
+    let accepted = String::from_utf8(control.handle(
+        br#"{"id":2,"method":"Reseed","params":{"Path":"/tmp/operator.su3"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(accepted.contains(r#""Accepted":true"#), "{accepted}");
+    assert_eq!(
+        control.take_reseed_actions(),
+        vec![ReseedAction::Import {
+            path: "/tmp/operator.su3".into()
+        }]
+    );
+    for _ in 0..4 {
+        let _ = String::from_utf8(control.handle(
+            br#"{"id":3,"method":"Reseed","params":{"Path":"/tmp/operator.su3"}}"#,
+            10,
+        ))
+        .unwrap();
+    }
+    let full = String::from_utf8(control.handle(
+        br#"{"id":4,"method":"Reseed","params":{"Path":"/tmp/operator.su3"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(full.contains("Reseed action queue is full"), "{full}");
+    assert_eq!(control.take_reseed_actions().len(), 4);
+}

@@ -672,3 +672,31 @@ fn daemon_client_sends_lookup_actions_and_validates_keys() {
     assert!(client.lookup_leaseset(&"zz".repeat(32)).is_err());
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn daemon_client_sends_reseed_import_and_validates_path() {
+    let dir = std::env::temp_dir();
+    let path = dir.join(format!("ghosts-ui-reseed-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut input = String::new();
+        stream.read_to_string(&mut input).unwrap();
+        stream
+            .write_all(br#"{"id":30,"result":{"Accepted":true},"error":null}"#)
+            .unwrap();
+        input
+    });
+    let client = DaemonClient::new(&path);
+    client.reseed_import("/tmp/operator.su3").unwrap();
+    let request = server.join().unwrap();
+    assert!(request.contains("Reseed"), "{request}");
+    assert!(
+        request.contains(r#""Path":"/tmp/operator.su3""#),
+        "{request}"
+    );
+    assert!(client.reseed_import("relative.su3").is_err());
+    assert!(client.reseed_import("/tmp/bad\npath").is_err());
+    let _ = std::fs::remove_file(&path);
+}

@@ -270,6 +270,11 @@ pub enum LookupAction {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReseedAction {
+    Import { path: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServiceAction {
     Add {
         kind: String,
@@ -412,6 +417,7 @@ pub struct Control {
     tunnel_actions: VecDeque<TunnelAction>,
     peer_actions: VecDeque<PeerAction>,
     lookup_actions: VecDeque<LookupAction>,
+    reseed_actions: VecDeque<ReseedAction>,
     logs: VecDeque<LogEntry>,
     logs_dropped: u64,
     config_snapshot: ConfigView,
@@ -447,6 +453,7 @@ impl Control {
             tunnel_actions: VecDeque::new(),
             peer_actions: VecDeque::new(),
             lookup_actions: VecDeque::new(),
+            reseed_actions: VecDeque::new(),
             logs: VecDeque::new(),
             logs_dropped: 0,
             config_snapshot: ConfigView::default(),
@@ -554,6 +561,9 @@ impl Control {
     }
     pub fn take_lookup_actions(&mut self) -> Vec<LookupAction> {
         self.lookup_actions.drain(..).collect()
+    }
+    pub fn take_reseed_actions(&mut self) -> Vec<ReseedAction> {
+        self.reseed_actions.drain(..).collect()
     }
     pub fn set_tunnel_details(&mut self, mut details: Vec<TunnelDetail>) {
         if details.len() > 64 {
@@ -1379,6 +1389,23 @@ impl Control {
                     id,
                     &format!("{{\"Accepted\":true,\"Kind\":{}}}", string_json(kind)),
                 )
+            }
+            "Reseed" => {
+                let path = match params.get("Path") {
+                    Some(Value::String(value))
+                        if value.starts_with('/')
+                            && value.len() <= 1024
+                            && !value.bytes().any(|byte| byte.is_ascii_control()) =>
+                    {
+                        value.clone()
+                    }
+                    _ => return error_response(id, -32602, "Invalid Path"),
+                };
+                if self.reseed_actions.len() >= 4 {
+                    return error_response(id, -32000, "Reseed action queue is full");
+                }
+                self.reseed_actions.push_back(ReseedAction::Import { path });
+                result_response(id, "{\"Accepted\":true}")
             }
             "Tunnels" => {
                 let action = match params.get("Action") {

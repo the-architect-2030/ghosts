@@ -375,6 +375,24 @@ impl DaemonClient {
     pub fn lookup_leaseset(&self, key: &str) -> Result<(), Error> {
         self.lookup_action(29, "leaseset", key)
     }
+    pub fn reseed_import(&self, path: &str) -> Result<(), Error> {
+        if !path.starts_with('/')
+            || path.len() > 1024
+            || path.bytes().any(|byte| byte.is_ascii_control())
+        {
+            return Err(Error::Malformed);
+        }
+        let request = format!(
+            "{{\"id\":30,\"method\":\"Reseed\",\"params\":{{\"Path\":{}}}}}",
+            json_string(path)?,
+        );
+        let response = self.call(&request)?;
+        if response.contains("\"error\":null") && response.contains("\"Accepted\":true") {
+            Ok(())
+        } else {
+            Err(Error::Malformed)
+        }
+    }
     pub fn create_destination(&self) -> Result<(), Error> {
         let response =
             self.call(r#"{"id":15,"method":"Destinations","params":{"Action":"create"}}"#)?;

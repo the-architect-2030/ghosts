@@ -122,6 +122,14 @@ unit test checks bounded iterations/metric presence. This gives a repeatable
 CPU/model/memory regression signal without a display; GPU present/frame timing
 still needs a real desktop session.
 
+**UI-04 reseed control progress (2026-12-17):** added bounded `Reseed`
+control action (`Path` absolute daemon-local SU3 archive, queue 4) verified
+against the daemon's configured `--certs` trust directory via existing
+`import_su3`, logging imported router count/warnings. Settings -> Daemon
+controls adds a confirmed **Import SU3** path field; `DaemonClient::reseed_import`
+is covered by request/validation tests. The window minimum height is 700 px to
+fit the added control cleanly.
+
 **UI-06 logs pause progress (2026-12-17):** Logs page adds Pause/Resume
 control that stops daemon `LogsTail` polling while keeping cached filtered
 entries visible; resuming triggers an immediate log refresh. Diagnostics and

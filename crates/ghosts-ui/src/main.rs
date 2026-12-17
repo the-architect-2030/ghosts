@@ -609,6 +609,35 @@ fn main() {
         });
     });
 
+    let reseed_weak = dashboard.as_weak();
+    let reseed_socket = socket.clone();
+    dashboard.on_reseed_import(move || {
+        let Some(dashboard) = reseed_weak.upgrade() else {
+            return;
+        };
+        let reseed_path = dashboard.get_reseed_path_input().trim().to_owned();
+        if reseed_path.is_empty() {
+            dashboard.set_control_note("Enter a daemon-local SU3 file path".into());
+            return;
+        }
+        let weak = reseed_weak.clone();
+        let path = reseed_socket.clone();
+        thread::spawn(move || {
+            let note = match path {
+                Some(path) => match DaemonClient::new(path).reseed_import(&reseed_path) {
+                    Ok(()) => "Reseed SU3 import requested.".to_owned(),
+                    Err(error) => format!("Reseed import failed: {error}"),
+                },
+                None => "No runtime socket".to_owned(),
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(dashboard) = weak.upgrade() {
+                    dashboard.set_control_note(note.into());
+                }
+            });
+        });
+    });
+
     let reload_weak = dashboard.as_weak();
     let reload_socket = socket.clone();
     dashboard.on_reload_config(move || {

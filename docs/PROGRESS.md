@@ -73,7 +73,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **591 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **594 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -144,7 +144,7 @@ restart. A
 repeatable headless `ghosts-ui --benchmark` reports model/format/filter CPU and
 RSS metrics. Keyboard shortcuts (`Ctrl+1..7`, `Ctrl+R`, `Escape`), country
 summary bars, explicit GeoIP dataset status, Logs pause/resume, bounded Lookup
-actions, and scrollable list panes are implemented. Rust `xtask` packaging now builds validated reproducible Arch
+and Reseed actions, and scrollable list panes are implemented. Rust `xtask` packaging now builds validated reproducible Arch
 `.pkg.tar.zst`, Debian/Ubuntu `.deb`, Fedora/RHEL/openSUSE `.rpm` and generic
 Linux `.tar.gz` packages (`docs/PACKAGING.md`), including an idempotent
 packaged-unit `--prepare-live` pre-start and unpublished/local-UI daemon
@@ -2433,6 +2433,20 @@ Java I2P comparison remain external gates pending explicit network authorization
 - Verified workspace **591 passed, 3 ignored, 0 failed**; 6 doctests; strict
   Clippy, fmt, release build and headless Slint screenshot. Packages were not
   rebuilt.
+
+## 2026-12-17 — signed SU3 reseed control and Settings UI
+
+- Added bounded `Reseed` control action (`Path` absolute daemon-local SU3
+  archive, queue 4). Live runtime verifies/imports via `TrustStore::load_directory`
+  on the daemon `--certs` directory and `import_su3`, logging imported router
+  count or warning. `LiveSettings` gains optional `certs_dir` populated from
+  CLI `--certs`. Added `DaemonClient::reseed_import`.
+- Settings -> Daemon controls adds a reseed path field and confirmed Import SU3
+  action (confirmation kind 5); window min height raised to 700 px for layout.
+- Tests: control validation/queue bounds, client request/invalid-path rejection,
+  live missing-certs warning via control socket. Workspace **594 passed, 3
+  ignored, 0 failed**; 6 doctests; strict Clippy, fmt, release build and
+  headless Slint check pass. Packages were not rebuilt.
 
 ## Future session template
 

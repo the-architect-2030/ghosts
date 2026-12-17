@@ -432,7 +432,10 @@ and serves bounded Unix control requests inside the poll loop.
   RouterInfo `caps`, `version` and address count for the filtered Slint peer
   view. `Lookup` actions (`Kind` router/leaseset, 64-hex `Key`, bounded queue)
   start iterative RouterInfo or LeaseSet lookups and log outcomes; the Network
-  page exposes a Lookup action beside peer controls.
+  page exposes a Lookup action beside peer controls. `Reseed` `Path` actions
+  import an operator-selected daemon-local signed SU3 archive using the
+  `--certs` trust directory, logging imported router counts or failures; the
+  Settings page exposes a confirmed Import SU3 action.
 
 - Service lifecycle: ClientServices stop/start/update actions keep stopped
   service specs (SOCKS/HTTP/SAM/I2CP/SAM-UDP/TCP/UDP) visible in snapshots as

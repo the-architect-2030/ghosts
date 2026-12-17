@@ -8,8 +8,9 @@ mod ssu2;
 use crate::{
     control::{
         ConfigProposal, ConfigView, Control, DestinationAction, GeoIpView, LeaseSetStatus,
-        LocalDestinationStatus, LookupAction, MAX_REQUEST, PeerAction, PeerStatus, RuntimeStats,
-        ServiceAction, ServiceStatus, StreamStatus, TunnelAction, TunnelDetail, TunnelStatus,
+        LocalDestinationStatus, LookupAction, MAX_REQUEST, PeerAction, PeerStatus, ReseedAction,
+        RuntimeStats, ServiceAction, ServiceStatus, StreamStatus, TunnelAction, TunnelDetail,
+        TunnelStatus,
     },
     engine::{Error as EngineError, RouterEngine},
     nat::{
@@ -275,6 +276,8 @@ pub struct LiveSettings {
     pub config_path: Option<std::path::PathBuf>,
     /// Optional local offline GeoLite2 Country CSV directory.
     pub geoip_dir: Option<std::path::PathBuf>,
+    /// Optional trusted SU3 signer certificate directory for runtime reseed.
+    pub certs_dir: Option<std::path::PathBuf>,
 }
 impl Default for LiveSettings {
     fn default() -> Self {
@@ -296,6 +299,7 @@ impl Default for LiveSettings {
             auto_dial: 0,
             config_path: None,
             geoip_dir: None,
+            certs_dir: None,
         }
     }
 }
@@ -3866,6 +3870,34 @@ impl LiveNode {
         ))
     }
 
+    fn apply_reseed_action(&mut self, action: ReseedAction) -> Result<String, String> {
+        match action {
+            ReseedAction::Import { path } => {
+                let certs = self.settings.certs_dir.clone().ok_or_else(|| {
+                    "reseed certificate directory not configured (start daemon with --certs DIR)"
+                        .to_owned()
+                })?;
+                let path = std::path::Path::new(&path);
+                let metadata = std::fs::symlink_metadata(path)
+                    .map_err(|_| "cannot read reseed SU3 file".to_owned())?;
+                if !metadata.file_type().is_file() || metadata.len() > 129 * 1024 * 1024 {
+                    return Err("invalid or oversized reseed SU3 file".to_owned());
+                }
+                let bytes =
+                    std::fs::read(path).map_err(|_| "cannot read reseed SU3 file".to_owned())?;
+                let trust = TrustStore::load_directory(&certs)
+                    .map_err(|_| "invalid reseed certificate directory".to_owned())?;
+                let count = self
+                    .import_su3(&bytes, &trust, &ReseedLimits::default())
+                    .map_err(|error| format!("reseed import failed: {error}"))?;
+                Ok(format!(
+                    "reseed imported {count} router{}",
+                    if count == 1 { "" } else { "s" }
+                ))
+            }
+        }
+    }
+
     fn apply_lookup_action(&mut self, action: LookupAction) -> Result<String, String> {
         match action {
             LookupAction::Router { key } => {
@@ -5757,6 +5789,21 @@ impl LiveNode {
                 match result {
                     Ok(message) => control.push_log(now, "info", "lookup", message),
                     Err(message) => control.push_log(now, "warn", "lookup", message),
+                }
+            }
+        }
+        let reseed_actions = self
+            .control
+            .as_mut()
+            .map(|control| control.take_reseed_actions())
+            .unwrap_or_default();
+        for action in reseed_actions {
+            let result = self.apply_reseed_action(action);
+            let now = self.wall().map(|wall| wall.seconds()).unwrap_or(0);
+            if let Some(control) = self.control.as_mut() {
+                match result {
+                    Ok(message) => control.push_log(now, "info", "reseed", message),
+                    Err(message) => control.push_log(now, "warn", "reseed", message),
                 }
             }
         }
