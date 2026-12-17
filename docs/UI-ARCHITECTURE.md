@@ -130,6 +130,13 @@ controls adds a confirmed **Import SU3** path field; `DaemonClient::reseed_impor
 is covered by request/validation tests. The window minimum height is 700 px to
 fit the added control cleanly.
 
+**UI-06 copy helpers progress (2026-12-17):** `ScrollText` panes now use a
+read-only `TextInput` instead of `Text`, so peer/country/tunnel/destination/
+service/log text can be selected and copied with the native Slint clipboard
+(`Ctrl+C`). Logs page adds a **Copy logs** button that selects/copies/clears
+the full rendered log view through the same component helper; no extra
+clipboard dependency was added.
+
 **UI-06 tray/CLI progress (2026-12-17):** tray menu now includes direct
 Dashboard, Network & peers, Tunnels, Logs & diagnostics and Settings entries in
 addition to Open/Quit; selecting a page shows the window and sets the public

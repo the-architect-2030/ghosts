@@ -144,16 +144,23 @@ component ScrollText inherits Flickable {
     in property <color> text-color: Theme.text;
     in property <length> font-size: 11px;
     in property <bool> mono: true;
+    public function copy-all() {
+        body.select-all();
+        body.copy();
+        body.clear-selection();
+    }
     content-width: root.width;
     content-height: body.preferred-height;
-    body := Text {
+    body := TextInput {
         width: root.width;
+        height: body.preferred-height;
         text: root.text;
+        read-only: true;
+        single-line: false;
+        wrap: word-wrap;
         color: root.text-color;
         font-size: root.font-size;
         font-family: root.mono ? "monospace" : "sans-serif";
-        wrap: word-wrap;
-        vertical-alignment: top;
     }
 }
 
@@ -552,8 +559,9 @@ export component Dashboard inherits Window {
             ActionButton { x: 456px; y: 70px; width: 70px; label: "Clear"; secondary: true; activate => { root.clear-log-filter(); } }
             ActionButton { x: 20px; y: 110px; width: 150px; label: "Save diagnostics"; secondary: true; activate => { root.save-diagnostics(); } }
             ActionButton { x: 178px; y: 110px; width: 72px; label: root.logs-paused ? "Resume" : "Pause"; secondary: true; activate => { root.toggle-log-pause(); } }
-            Text { x: 258px; y: 110px; width: parent.width - 278px; height: 34px; text: root.logs-note; color: Theme.muted; font-size: 11px; vertical-alignment: center; overflow: elide; }
-            ScrollText {
+            ActionButton { x: 258px; y: 110px; width: 84px; label: "Copy logs"; secondary: true; activate => { logs-scroll.copy-all(); } }
+            Text { x: 350px; y: 110px; width: parent.width - 370px; height: 34px; text: root.logs-note; color: Theme.muted; font-size: 11px; vertical-alignment: center; overflow: elide; }
+            logs-scroll := ScrollText {
                 x: 20px; y: 154px; width: parent.width - 40px; height: parent.height - 174px;
                 text: root.logs-text; font-size: 11px;
             }
