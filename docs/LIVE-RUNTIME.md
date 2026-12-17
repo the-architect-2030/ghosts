@@ -421,6 +421,12 @@ and serves bounded Unix control requests inside the poll loop.
   selection checks the remote SSU2 testing capability. The opt-in local i2pd
   loopback reference test additionally validates PeerTest msg1/msg4 NoCharlie
   and RelayRequest/RelayResponse code 5 against `/usr/bin/i2pd`.
+- Destination control: `Destinations` actions create persisted local
+  destinations, publish LeaseSets to connected peers, and remove unused local
+  destinations (rejecting active streams or bound services and cleaning local
+  host aliases). Snapshot destination records include aliases, LeaseSet
+  metadata and stream byte counters; Slint Destinations page lists them with
+  Create/Publish/Remove controls.
 - Config editor API: `ConfigValidate` previews valid/diff/restart status for
   log level, bandwidth, transit share and SNTP fields; `ConfigApply` queues a
   proposal applied in the poll loop through the atomic live-apply path, writes

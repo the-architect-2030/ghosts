@@ -64,6 +64,29 @@ pub struct NetworkSetting {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeaseSetSnapshot {
+    pub address: String,
+    pub store_type: u64,
+    pub enc_type: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StreamSnapshot {
+    pub id: u64,
+    pub destination: String,
+    pub sent: u64,
+    pub received: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DestinationSnapshot {
+    pub address: String,
+    pub aliases: Vec<String>,
+    pub leasesets: Vec<LeaseSetSnapshot>,
+    pub streams: Vec<StreamSnapshot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeerSnapshot {
     pub router: String,
     pub transport: String,
@@ -99,6 +122,7 @@ pub struct StateSnapshot {
     pub config: ConfigSnapshot,
     pub services: Vec<ServiceSnapshot>,
     pub peers: Vec<PeerSnapshot>,
+    pub destinations: Vec<DestinationSnapshot>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -201,6 +225,7 @@ impl DaemonClient {
             config: parse_config_snapshot(&response)?,
             services: parse_services(&response)?,
             peers: parse_peers(&response)?,
+            destinations: parse_destinations(&response)?,
         }))
     }
     pub fn config_get(&self) -> Result<ConfigSnapshot, Error> {
@@ -209,6 +234,39 @@ impl DaemonClient {
             return Err(Error::Malformed);
         }
         parse_config_snapshot(&response)
+    }
+    pub fn create_destination(&self) -> Result<(), Error> {
+        let response =
+            self.call(r#"{"id":15,"method":"Destinations","params":{"Action":"create"}}"#)?;
+        if response.contains("\"error\":null") && response.contains("\"Accepted\":true") {
+            Ok(())
+        } else {
+            Err(Error::Malformed)
+        }
+    }
+    pub fn publish_destination(&self, destination: &str) -> Result<(), Error> {
+        let request = format!(
+            "{{\"id\":16,\"method\":\"Destinations\",\"params\":{{\"Action\":\"publish\",\"Destination\":{}}}}}",
+            json_string(destination)?
+        );
+        let response = self.call(&request)?;
+        if response.contains("\"error\":null") && response.contains("\"Accepted\":true") {
+            Ok(())
+        } else {
+            Err(Error::Malformed)
+        }
+    }
+    pub fn remove_destination(&self, destination: &str) -> Result<(), Error> {
+        let request = format!(
+            "{{\"id\":17,\"method\":\"Destinations\",\"params\":{{\"Action\":\"remove\",\"Destination\":{}}}}}",
+            json_string(destination)?
+        );
+        let response = self.call(&request)?;
+        if response.contains("\"error\":null") && response.contains("\"Accepted\":true") {
+            Ok(())
+        } else {
+            Err(Error::Malformed)
+        }
     }
     pub fn add_service(
         &self,
@@ -446,6 +504,38 @@ fn parse_string_array(text: &str, key: &str) -> Result<Vec<String>, Error> {
         values.push(value);
     }
     Ok(values)
+}
+
+fn parse_destinations(response: &str) -> Result<Vec<DestinationSnapshot>, Error> {
+    let mut destinations = Vec::new();
+    for object in array_objects(response, "\"DestinationList\":") {
+        let address = extract_string(&object, "\"address\":").ok_or(Error::Malformed)?;
+        let aliases = parse_string_array(&object, "\"aliases\":")?;
+        let mut leasesets = Vec::new();
+        for lease in array_objects(&object, "\"leasesets\":") {
+            leasesets.push(LeaseSetSnapshot {
+                address: extract_string(&lease, "\"address\":").ok_or(Error::Malformed)?,
+                store_type: extract_number(&lease, "\"type\":").ok_or(Error::Malformed)?,
+                enc_type: extract_number(&lease, "\"encType\":").ok_or(Error::Malformed)?,
+            });
+        }
+        let mut streams = Vec::new();
+        for stream in array_objects(&object, "\"streams\":") {
+            streams.push(StreamSnapshot {
+                id: extract_number(&stream, "\"id\":").ok_or(Error::Malformed)?,
+                destination: extract_string(&stream, "\"destination\":").ok_or(Error::Malformed)?,
+                sent: extract_number(&stream, "\"sent\":").ok_or(Error::Malformed)?,
+                received: extract_number(&stream, "\"received\":").ok_or(Error::Malformed)?,
+            });
+        }
+        destinations.push(DestinationSnapshot {
+            address,
+            aliases,
+            leasesets,
+            streams,
+        });
+    }
+    Ok(destinations)
 }
 
 fn parse_peers(response: &str) -> Result<Vec<PeerSnapshot>, Error> {

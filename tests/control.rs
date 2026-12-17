@@ -647,3 +647,62 @@ fn control_config_validate_and_apply_queue() {
         "{out}"
     );
 }
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn control_destination_actions_validate_and_queue() {
+    use ghosts::control::{Control, DestinationAction};
+    let mut control = Control::local();
+    let list =
+        String::from_utf8(control.handle(br#"{"id":1,"method":"Destinations","params":{}}"#, 10))
+            .unwrap();
+    assert!(list.contains(r#""Destinations":[]"#), "{list}");
+    let create = String::from_utf8(control.handle(
+        br#"{"id":2,"method":"Destinations","params":{"Action":"create"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(create.contains(r#""Accepted":true"#), "{create}");
+    assert_eq!(
+        control.take_destination_actions(),
+        vec![DestinationAction::Create]
+    );
+    let bad = String::from_utf8(control.handle(
+        br#"{"id":3,"method":"Destinations","params":{"Action":"publish","Destination":""}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(bad.contains("Invalid destination"), "{bad}");
+    let publish = String::from_utf8(control.handle(
+        br#"{"id":4,"method":"Destinations","params":{"Action":"publish","Destination":"site.i2p"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(publish.contains(r#""Accepted":true"#), "{publish}");
+    let remove = String::from_utf8(control.handle(
+        br#"{"id":5,"method":"Destinations","params":{"Action":"remove","Destination":"site.i2p"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(remove.contains(r#""Accepted":true"#), "{remove}");
+    assert_eq!(
+        control.take_destination_actions(),
+        vec![
+            DestinationAction::Publish {
+                destination: "site.i2p".into()
+            },
+            DestinationAction::Remove {
+                destination: "site.i2p".into()
+            }
+        ]
+    );
+    let bad_action = String::from_utf8(control.handle(
+        br#"{"id":6,"method":"Destinations","params":{"Action":"export"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        bad_action.contains("Unsupported destination action"),
+        "{bad_action}"
+    );
+}

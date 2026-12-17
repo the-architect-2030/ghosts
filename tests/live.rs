@@ -3970,3 +3970,118 @@ fn live_node_adds_and_removes_client_services_via_control() {
     assert!(!snapshot.contains(r#""name":"web""#), "{snapshot}");
     node.shutdown();
 }
+
+#[test]
+fn live_node_creates_publishes_and_removes_destinations_via_control() {
+    use std::{
+        io::{Read, Write},
+        os::unix::net::{UnixListener, UnixStream},
+    };
+    fn call(node: &mut LiveNode, socket: &std::path::Path, request: &str) -> String {
+        let mut stream = UnixStream::connect(socket).unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        stream.write_all(b"\n").unwrap();
+        stream.shutdown(std::net::Shutdown::Write).unwrap();
+        stream.set_nonblocking(true).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut out = Vec::new();
+        loop {
+            node.poll_once(Duration::from_millis(5)).unwrap();
+            let mut chunk = [0u8; 4096];
+            match stream.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => out.extend_from_slice(&chunk[..n]),
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(error) => panic!("destination control read failed: {error}"),
+            }
+            assert!(Instant::now() < deadline, "destination control timed out");
+        }
+        String::from_utf8(out).unwrap()
+    }
+    let tmp = Fixture::new();
+    let mut node = live_node(&tmp, "dest-actions", 2);
+    let socket = tmp.path().join("dest-actions.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    node.attach_control_socket(listener).unwrap();
+    assert_eq!(node.local_destination_count(), 0);
+    let create = call(
+        &mut node,
+        &socket,
+        r#"{"id":1,"method":"Destinations","params":{"Action":"create"}}"#,
+    );
+    assert!(create.contains(r#""Accepted":true"#), "{create}");
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    assert_eq!(node.local_destination_count(), 1);
+    let snapshot = call(
+        &mut node,
+        &socket,
+        r#"{"id":2,"method":"StateSnapshot","params":{}}"#,
+    );
+    let marker = r#""DestinationList":[{"address":""#;
+    let start = snapshot.find(marker).expect("destination list") + marker.len();
+    let address = snapshot[start..].split('"').next().unwrap().to_owned();
+    assert!(address.ends_with(".b32.i2p"), "{address}");
+
+    let publish = call(
+        &mut node,
+        &socket,
+        &format!(
+            r#"{{"id":3,"method":"Destinations","params":{{"Action":"publish","Destination":"{address}"}}}}"#
+        ),
+    );
+    assert!(publish.contains(r#""Accepted":true"#), "{publish}");
+    node.poll_once(Duration::from_millis(5)).unwrap();
+
+    // A destination bound to a running service cannot be removed.
+    let add_socks = call(
+        &mut node,
+        &socket,
+        r#"{"id":4,"method":"ClientServices","params":{"Action":"add","Kind":"socks","Listen":"127.0.0.1:0"}}"#,
+    );
+    assert!(add_socks.contains(r#""Accepted":true"#), "{add_socks}");
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    let remove_busy = call(
+        &mut node,
+        &socket,
+        &format!(
+            r#"{{"id":5,"method":"Destinations","params":{{"Action":"remove","Destination":"{address}"}}}}"#
+        ),
+    );
+    assert!(remove_busy.contains(r#""Accepted":true"#), "{remove_busy}");
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    assert_eq!(node.local_destination_count(), 1);
+    let logs = call(
+        &mut node,
+        &socket,
+        r#"{"id":6,"method":"LogsTail","params":{"Limit":8,"Level":"warn"}}"#,
+    );
+    assert!(logs.contains("destination is in use"), "{logs}");
+
+    let remove_socks = call(
+        &mut node,
+        &socket,
+        r#"{"id":7,"method":"ClientServices","params":{"Action":"remove","Kind":"socks"}}"#,
+    );
+    assert!(
+        remove_socks.contains(r#""Accepted":true"#),
+        "{remove_socks}"
+    );
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    let remove = call(
+        &mut node,
+        &socket,
+        &format!(
+            r#"{{"id":8,"method":"Destinations","params":{{"Action":"remove","Destination":"{address}"}}}}"#
+        ),
+    );
+    assert!(remove.contains(r#""Accepted":true"#), "{remove}");
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    assert_eq!(node.local_destination_count(), 0);
+    let snapshot = call(
+        &mut node,
+        &socket,
+        r#"{"id":9,"method":"StateSnapshot","params":{}}"#,
+    );
+    assert!(snapshot.contains(r#""DestinationList":[]"#), "{snapshot}");
+    node.shutdown();
+}

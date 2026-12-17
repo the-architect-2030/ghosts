@@ -97,7 +97,17 @@ until their full UI-03/05 slices; Client services and Logs render snapshot
 service details and bounded log lines; Settings exposes config snapshot,
 reload, bandwidth apply, restart and shutdown actions. A pure `model.rs` holds
 history/formatting with unit tests; Slint compile and headless screenshot
-rendering pass. **UI-04 progress (2026-12-17):** added `ConfigValidate`/`ConfigApply`
+rendering pass. **UI-03 destinations progress (2026-12-17):** added `Destinations`
+list/create/publish/remove control actions with a bounded queue; live daemon
+creates persisted local destinations, publishes LeaseSets to connected peers,
+rejects removing destinations with active streams or bound services, removes
+safe destinations and alias entries, and logs outcomes. `DaemonClient` now
+parses `DestinationList` (aliases, leases, stream counters) and sends destination
+actions; the Slint Destinations page lists public addresses/leases/streams and
+has Create/Publish/Remove controls. Private-key import/export and LeaseSet
+withdraw remain future work.
+
+**UI-04 progress (2026-12-17):** added `ConfigValidate`/`ConfigApply`
 control methods for the supported live-editable fields (log level, bandwidth,
 transit share, SNTP enabled/interval/servers), with typed validation, changed
 field preview, restart-required classification, a bounded pending-apply slot

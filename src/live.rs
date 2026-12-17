@@ -7,9 +7,9 @@ mod control_tls;
 mod ssu2;
 use crate::{
     control::{
-        ConfigProposal, ConfigView, Control, GeoIpView, LeaseSetStatus, LocalDestinationStatus,
-        MAX_REQUEST, PeerStatus, RuntimeStats, ServiceAction, ServiceStatus, StreamStatus,
-        TunnelStatus,
+        ConfigProposal, ConfigView, Control, DestinationAction, GeoIpView, LeaseSetStatus,
+        LocalDestinationStatus, MAX_REQUEST, PeerStatus, RuntimeStats, ServiceAction,
+        ServiceStatus, StreamStatus, TunnelStatus,
     },
     engine::{Error as EngineError, RouterEngine},
     nat::{
@@ -3617,6 +3617,113 @@ impl LiveNode {
             self.ntp_offset_ms = adjusted.millis().saturating_sub(wall.millis()) as i64;
         }
     }
+    fn resolve_local_destination(&self, requested: &str) -> Option<Hash32> {
+        for hash in self.local_destinations.keys() {
+            if b32_destination(*hash).ok().as_deref() == Some(requested) {
+                return Some(*hash);
+            }
+            let destination = DestinationHash::from_bytes(*hash.as_bytes());
+            if self
+                .address_book
+                .local()
+                .iter()
+                .any(|(name, value)| *value == destination && name.eq_ignore_ascii_case(requested))
+            {
+                return Some(*hash);
+            }
+        }
+        None
+    }
+
+    fn destination_in_use(&self, hash: Hash32) -> bool {
+        if self
+            .streams
+            .values()
+            .any(|stream| stream.destination == hash)
+        {
+            return true;
+        }
+        let fixed = [
+            self.socks_listener.as_ref(),
+            self.http_listener.as_ref(),
+            self.sam_listener.as_ref(),
+            self.i2cp_listener.as_ref(),
+        ];
+        if fixed
+            .into_iter()
+            .flatten()
+            .any(|listener| listener.local_destination == hash)
+        {
+            return true;
+        }
+        if self
+            .tcp_forwards
+            .values()
+            .any(|forward| forward.local_destination == hash)
+        {
+            return true;
+        }
+        if self
+            .udp_listeners
+            .values()
+            .any(|listener| listener.local_destination == hash)
+        {
+            return true;
+        }
+        self.sam_udp
+            .as_ref()
+            .is_some_and(|listener| listener.local_destination == hash)
+    }
+
+    fn apply_destination_action(&mut self, action: DestinationAction) -> Result<String, String> {
+        match action {
+            DestinationAction::Create => {
+                let hash = self
+                    .create_local_destination()
+                    .map_err(|_| "cannot create local destination".to_owned())?;
+                let b32 =
+                    b32_destination(hash).map_err(|_| "address encoding failed".to_owned())?;
+                Ok(format!("local destination created: {b32}"))
+            }
+            DestinationAction::Publish { destination } => {
+                let hash = self
+                    .resolve_local_destination(&destination)
+                    .ok_or_else(|| "destination not found".to_owned())?;
+                let peers = self.established_peers();
+                let sent = self
+                    .publish_local_leaseset(hash, &peers)
+                    .map_err(|_| "LeaseSet publication failed".to_owned())?;
+                Ok(format!(
+                    "LeaseSet for {destination} published to {sent} peer{}",
+                    if sent == 1 { "" } else { "s" }
+                ))
+            }
+            DestinationAction::Remove { destination } => {
+                let hash = self
+                    .resolve_local_destination(&destination)
+                    .ok_or_else(|| "destination not found".to_owned())?;
+                if self.destination_in_use(hash) {
+                    return Err("destination is in use by streams or services".to_owned());
+                }
+                let local = self
+                    .local_destinations
+                    .remove(&hash)
+                    .ok_or_else(|| "destination not found".to_owned())?;
+                if self.save_local_destinations().is_err() {
+                    self.local_destinations.insert(hash, local);
+                    return Err("cannot save destination store".to_owned());
+                }
+                let removed = self
+                    .address_book
+                    .remove_local_hash(&DestinationHash::from_bytes(*hash.as_bytes()));
+                Ok(format!(
+                    "local destination {destination} removed ({removed} alias{})",
+                    if removed == 1 { "" } else { "es" }
+                ))
+            }
+        }
+    }
+
     fn apply_service_action(&mut self, action: ServiceAction) -> Result<String, String> {
         match action {
             ServiceAction::Add {
@@ -4901,6 +5008,21 @@ impl LiveNode {
                 match result {
                     Ok(message) => control.push_log(now, "info", "services", message),
                     Err(message) => control.push_log(now, "warn", "services", message),
+                }
+            }
+        }
+        let destination_actions = self
+            .control
+            .as_mut()
+            .map(|control| control.take_destination_actions())
+            .unwrap_or_default();
+        for action in destination_actions {
+            let result = self.apply_destination_action(action);
+            let now = self.wall().map(|wall| wall.seconds()).unwrap_or(0);
+            if let Some(control) = self.control.as_mut() {
+                match result {
+                    Ok(message) => control.push_log(now, "info", "destinations", message),
+                    Err(message) => control.push_log(now, "warn", "destinations", message),
                 }
             }
         }

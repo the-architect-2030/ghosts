@@ -269,6 +269,13 @@ pub enum ServiceAction {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DestinationAction {
+    Create,
+    Publish { destination: String },
+    Remove { destination: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigProposal {
     pub bandwidth_kbps: u64,
     pub log_level: String,
@@ -346,6 +353,7 @@ pub struct Control {
     tunnels: TunnelStatus,
     geoip: GeoIpView,
     service_actions: VecDeque<ServiceAction>,
+    destination_actions: VecDeque<DestinationAction>,
     logs: VecDeque<LogEntry>,
     logs_dropped: u64,
     config_snapshot: ConfigView,
@@ -376,6 +384,7 @@ impl Control {
             tunnels: TunnelStatus::default(),
             geoip: GeoIpView::default(),
             service_actions: VecDeque::new(),
+            destination_actions: VecDeque::new(),
             logs: VecDeque::new(),
             logs_dropped: 0,
             config_snapshot: ConfigView::default(),
@@ -471,6 +480,9 @@ impl Control {
     }
     pub fn take_service_actions(&mut self) -> Vec<ServiceAction> {
         self.service_actions.drain(..).collect()
+    }
+    pub fn take_destination_actions(&mut self) -> Vec<DestinationAction> {
+        self.destination_actions.drain(..).collect()
     }
     pub fn set_geoip_status(&mut self, geoip: GeoIpView) {
         if self.geoip != geoip {
@@ -1103,6 +1115,57 @@ impl Control {
                 }
                 body.push_str("]}");
                 result_response(id, &body)
+            }
+            "Destinations" => {
+                let action = match params.get("Action") {
+                    None | Some(Value::Null) => "list",
+                    Some(Value::String(action)) => action.as_str(),
+                    _ => return error_response(id, -32602, "Invalid destination action"),
+                };
+                match action {
+                    "list" => result_response(
+                        id,
+                        &format!(
+                            "{{\"Destinations\":{},\"Revision\":{}}}",
+                            self.destinations_json(),
+                            self.revision
+                        ),
+                    ),
+                    "create" => {
+                        if self.destination_actions.len() >= 16 {
+                            return error_response(id, -32000, "Destination action queue is full");
+                        }
+                        self.destination_actions
+                            .push_back(DestinationAction::Create);
+                        result_response(id, "{\"Accepted\":true,\"Action\":\"create\"}")
+                    }
+                    "publish" | "remove" => {
+                        let destination = match params.get("Destination") {
+                            Some(Value::String(value))
+                                if !value.is_empty()
+                                    && value.len() <= 1024
+                                    && value.is_ascii()
+                                    && !value.bytes().any(|byte| byte.is_ascii_control()) =>
+                            {
+                                value.clone()
+                            }
+                            _ => return error_response(id, -32602, "Invalid destination"),
+                        };
+                        if self.destination_actions.len() >= 16 {
+                            return error_response(id, -32000, "Destination action queue is full");
+                        }
+                        self.destination_actions.push_back(if action == "publish" {
+                            DestinationAction::Publish { destination }
+                        } else {
+                            DestinationAction::Remove { destination }
+                        });
+                        result_response(
+                            id,
+                            &format!("{{\"Accepted\":true,\"Action\":{}}}", string_json(action)),
+                        )
+                    }
+                    _ => error_response(id, -32601, "Unsupported destination action"),
+                }
             }
             "ClientServices" => {
                 let action = match params.get("Action") {

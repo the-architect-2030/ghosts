@@ -176,6 +176,11 @@ impl AddressBook {
             .or_else(|| self.subscriptions.get(&lower))
             .copied())
     }
+    pub fn remove_local_hash(&mut self, destination: &DestinationHash) -> usize {
+        let before = self.local.len();
+        self.local.retain(|_, value| value != destination);
+        before - self.local.len()
+    }
     pub fn local(&self) -> &BTreeMap<String, DestinationHash> {
         &self.local
     }

@@ -104,6 +104,13 @@ impl DashboardModel {
             .unwrap_or(&[])
     }
 
+    pub fn destinations(&self) -> &[ghosts_client::daemon_client::DestinationSnapshot] {
+        self.snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.destinations.as_slice())
+            .unwrap_or(&[])
+    }
+
     pub fn apply_logs(&mut self, logs: Vec<LogEntry>) {
         self.logs = logs;
         if self.logs.len() > 256 {
@@ -202,6 +209,48 @@ impl DashboardModel {
             line.push(']');
             lines.push(line);
         }
+        lines.join("\n")
+    }
+
+    pub fn destinations_list_text(&self) -> String {
+        let destinations = self.destinations();
+        if destinations.is_empty() {
+            return "No local destinations yet. Create one to get a destination address; private keys stay inside the daemon.\n\nTransient/default destinations are persisted automatically and never exported to the UI.".to_owned();
+        }
+        let mut lines = Vec::new();
+        for destination in destinations {
+            lines.push(format!("▣ {}", destination.address));
+            if destination.aliases.len() > 1 {
+                lines.push(format!("   aliases: {}", destination.aliases.join(", ")));
+            }
+            if destination.leasesets.is_empty() {
+                lines
+                    .push("   LeaseSet: none active (build inbound tunnels or publish)".to_owned());
+            } else {
+                let types = destination
+                    .leasesets
+                    .iter()
+                    .map(|lease| format!("type {} / enc {}", lease.store_type, lease.enc_type))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                lines.push(format!(
+                    "   LeaseSet: {} active ({types})",
+                    destination.leasesets.len()
+                ));
+            }
+            if destination.streams.is_empty() {
+                lines.push("   streams: none".to_owned());
+            } else {
+                for stream in &destination.streams {
+                    lines.push(format!(
+                        "   stream {} → {} · sent {} / recv {}",
+                        stream.id, stream.destination, stream.sent, stream.received
+                    ));
+                }
+            }
+            lines.push(String::new());
+        }
+        lines.push("Private key material never leaves the daemon; only public addresses, leases and stream counters are shown.".to_owned());
         lines.join("\n")
     }
 
@@ -367,6 +416,21 @@ mod tests {
                 acl: "local service".into(),
                 max_connections: 0,
             }],
+            destinations: vec![ghosts_client::daemon_client::DestinationSnapshot {
+                address: "site.i2p".into(),
+                aliases: vec!["site.i2p".into(), "abcdef.b32.i2p".into()],
+                leasesets: vec![ghosts_client::daemon_client::LeaseSetSnapshot {
+                    address: "abcdef.b32.i2p".into(),
+                    store_type: 3,
+                    enc_type: 4,
+                }],
+                streams: vec![ghosts_client::daemon_client::StreamSnapshot {
+                    id: 7,
+                    destination: "remote.b32.i2p".into(),
+                    sent: 10,
+                    received: 20,
+                }],
+            }],
             peers: vec![
                 PeerSnapshot {
                     router: "aa".into(),
@@ -418,6 +482,14 @@ mod tests {
         assert!(model.services_list_text().contains("SOCKS"));
         assert!(model.services_list_text().contains("127.0.0.1:4447"));
         assert!(model.services_list_text().contains("local service"));
+        let destinations = model.destinations_list_text();
+        assert!(destinations.contains("site.i2p"), "{destinations}");
+        assert!(destinations.contains("stream 7"), "{destinations}");
+        assert!(destinations.contains("sent 10 / recv 20"), "{destinations}");
+        assert!(
+            destinations.contains("Private key material never leaves"),
+            "{destinations}"
+        );
         assert_eq!(
             model.config_reload_note(),
             "Reload OK · configuration applied"

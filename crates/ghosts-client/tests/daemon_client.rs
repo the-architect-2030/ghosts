@@ -241,7 +241,7 @@ fn daemon_client_parses_services_and_logs_tail() {
                 assert!(input.contains("StateSnapshot"));
                 stream
                     .write_all(
-                        br#"{"id":8,"result":{"Revision":4,"Router":{"Version":"1.0","Status":"live","Uptime":5,"Network":2,"DescriptorBytes":512},"Stats":{"Peers":1,"NtcpConnections":1,"OutboundTunnels":0,"InboundTunnels":0,"NetDbRouters":2,"Streams":0,"ClientConnections":0,"ClientListeners":1,"Socks":true,"HttpProxy":false,"Sam":false,"I2cp":false,"TcpClientForwards":0,"TcpServerForwards":0,"UdpForwarders":0,"AddressBookEntries":0,"Ssu2":true,"BandwidthKbps":64},"Config":{"BandwidthKbps":64,"LogLevel":"info","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"ConfigPathConfigured":false,"ReloadRequested":false,"LastReload":null},"DestinationList":[],"PeerList":[{"router":"aa","transport":"ssu2","endpoint":"8.8.8.8:4567","country":"US","countryName":"United States"}],"ServiceList":[{"name":"SOCKS","kind":"socks","enabled":true,"listen":"127.0.0.1:4447","localDestination":"site.i2p","target":"","acl":"local service","maxConnections":0}],"TunnelList":{"Outbound":0,"OutboundPending":0,"Inbound":0,"InboundPending":0},"Logs":[],"LogsDropped":0},"error":null}"#,
+                        br#"{"id":8,"result":{"Revision":4,"Router":{"Version":"1.0","Status":"live","Uptime":5,"Network":2,"DescriptorBytes":512},"Stats":{"Peers":1,"NtcpConnections":1,"OutboundTunnels":0,"InboundTunnels":0,"NetDbRouters":2,"Streams":0,"ClientConnections":0,"ClientListeners":1,"Socks":true,"HttpProxy":false,"Sam":false,"I2cp":false,"TcpClientForwards":0,"TcpServerForwards":0,"UdpForwarders":0,"AddressBookEntries":0,"Ssu2":true,"BandwidthKbps":64},"Config":{"BandwidthKbps":64,"LogLevel":"info","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"ConfigPathConfigured":false,"ReloadRequested":false,"LastReload":null},"DestinationList":[{"address":"site.i2p","aliases":["site.i2p","abc.b32.i2p"],"leasesets":[{"address":"abc.b32.i2p","type":3,"encType":4}],"streams":[{"id":7,"destination":"remote.b32.i2p","sent":10,"received":20}]}],"PeerList":[{"router":"aa","transport":"ssu2","endpoint":"8.8.8.8:4567","country":"US","countryName":"United States"}],"ServiceList":[{"name":"SOCKS","kind":"socks","enabled":true,"listen":"127.0.0.1:4447","localDestination":"site.i2p","target":"","acl":"local service","maxConnections":0}],"TunnelList":{"Outbound":0,"OutboundPending":0,"Inbound":0,"InboundPending":0},"Logs":[],"LogsDropped":0},"error":null}"#,
                     )
                     .unwrap();
             }
@@ -252,6 +252,14 @@ fn daemon_client_parses_services_and_logs_tail() {
     assert_eq!(snapshot.peers.len(), 1);
     assert_eq!(snapshot.peers[0].country, "US");
     assert_eq!(snapshot.peers[0].country_name, "United States");
+    assert_eq!(snapshot.destinations.len(), 1);
+    assert_eq!(snapshot.destinations[0].address, "site.i2p");
+    assert_eq!(
+        snapshot.destinations[0].aliases,
+        vec!["site.i2p", "abc.b32.i2p"]
+    );
+    assert_eq!(snapshot.destinations[0].leasesets[0].store_type, 3);
+    assert_eq!(snapshot.destinations[0].streams[0].sent, 10);
     assert_eq!(snapshot.services.len(), 1);
     assert_eq!(snapshot.services[0].name, "SOCKS");
     assert_eq!(snapshot.services[0].listen, "127.0.0.1:4447");
@@ -374,5 +382,52 @@ fn daemon_client_validates_and_applies_config_changes() {
         requests[0]
     );
     assert!(requests[1].contains("ConfigApply"), "{}", requests[1]);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn daemon_client_sends_destination_actions() {
+    let dir = std::env::temp_dir();
+    let path = dir.join(format!("ghosts-ui-dest-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).unwrap();
+    let server = std::thread::spawn(move || {
+        let mut requests = Vec::new();
+        for _ in 0..3 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut input = String::new();
+            stream.read_to_string(&mut input).unwrap();
+            requests.push(input);
+            stream
+                .write_all(br#"{"id":15,"result":{"Accepted":true},"error":null}"#)
+                .unwrap();
+        }
+        requests
+    });
+    let client = DaemonClient::new(&path);
+    client.create_destination().unwrap();
+    client.publish_destination("site.i2p").unwrap();
+    client.remove_destination("site.i2p").unwrap();
+    let requests = server.join().unwrap();
+    assert!(
+        requests[0].contains(r#""Action":"create""#),
+        "{}",
+        requests[0]
+    );
+    assert!(
+        requests[1].contains(r#""Action":"publish""#),
+        "{}",
+        requests[1]
+    );
+    assert!(
+        requests[1].contains(r#""Destination":"site.i2p""#),
+        "{}",
+        requests[1]
+    );
+    assert!(
+        requests[2].contains(r#""Action":"remove""#),
+        "{}",
+        requests[2]
+    );
     let _ = std::fs::remove_file(&path);
 }

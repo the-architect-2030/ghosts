@@ -49,6 +49,7 @@ struct ViewData {
     tunnels_spark: String,
     streams_spark: String,
     services_list: String,
+    destinations_list: String,
     logs: String,
     config_log_level: String,
     config_share: String,
@@ -98,6 +99,7 @@ impl ViewData {
             tunnels_spark: "M 0 24 L 100 24".into(),
             streams_spark: "M 0 24 L 100 24".into(),
             services_list: "No daemon snapshot loaded.".into(),
+            destinations_list: "No daemon snapshot loaded.".into(),
             logs: "No log entries yet.".into(),
             config_log_level: "—".into(),
             config_share: "—".into(),
@@ -164,6 +166,7 @@ impl ViewData {
             tunnels_spark: model.sparkline(Series::Tunnels),
             streams_spark: model.sparkline(Series::Streams),
             services_list: model.services_list_text(),
+            destinations_list: model.destinations_list_text(),
             logs: model.logs_text(),
             config_log_level: config.log_level.clone(),
             config_share: format!("{}%", config.share),
@@ -221,6 +224,7 @@ fn publish(dashboard: &Dashboard, view: ViewData, init_editor: bool) {
     dashboard.set_tunnels_spark(view.tunnels_spark.into());
     dashboard.set_streams_spark(view.streams_spark.into());
     dashboard.set_services_list_text(view.services_list.into());
+    dashboard.set_destinations_list_text(view.destinations_list.into());
     dashboard.set_logs_text(view.logs.into());
     dashboard.set_config_log_level(view.config_log_level.into());
     dashboard.set_config_share(view.config_share.into());
@@ -548,6 +552,115 @@ fn main() {
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(dashboard) = weak.upgrade() {
                     dashboard.set_config_editor_note(note.into());
+                    dashboard.set_control_note(footer.into());
+                }
+            });
+        });
+    });
+
+    let create_destination_weak = dashboard.as_weak();
+    let create_destination_socket = socket.clone();
+    dashboard.on_create_destination(move || {
+        let weak = create_destination_weak.clone();
+        let path = create_destination_socket.clone();
+        thread::spawn(move || {
+            let (note, footer) = match path {
+                Some(path) => match DaemonClient::new(path).create_destination() {
+                    Ok(()) => (
+                        "Create destination requested.".to_owned(),
+                        "Destination create requested.".to_owned(),
+                    ),
+                    Err(error) => (
+                        format!("Create failed: {error}"),
+                        format!("Destination create failed: {error}"),
+                    ),
+                },
+                None => (
+                    "No runtime socket".to_owned(),
+                    "No runtime socket".to_owned(),
+                ),
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(dashboard) = weak.upgrade() {
+                    dashboard.set_destination_note(note.into());
+                    dashboard.set_control_note(footer.into());
+                }
+            });
+        });
+    });
+
+    let publish_destination_weak = dashboard.as_weak();
+    let publish_destination_socket = socket.clone();
+    dashboard.on_publish_destination(move || {
+        let Some(dashboard) = publish_destination_weak.upgrade() else {
+            return;
+        };
+        let destination = dashboard.get_destination_input().to_string();
+        if destination.trim().is_empty() {
+            dashboard.set_destination_note("Enter a destination alias or b32 address".into());
+            return;
+        }
+        let weak = publish_destination_weak.clone();
+        let path = publish_destination_socket.clone();
+        thread::spawn(move || {
+            let (note, footer) = match path {
+                Some(path) => match DaemonClient::new(path).publish_destination(&destination) {
+                    Ok(()) => (
+                        format!("Publish requested: {destination}"),
+                        format!("LeaseSet publish requested: {destination}"),
+                    ),
+                    Err(error) => (
+                        format!("Publish failed: {error}"),
+                        format!("Destination publish failed: {error}"),
+                    ),
+                },
+                None => (
+                    "No runtime socket".to_owned(),
+                    "No runtime socket".to_owned(),
+                ),
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(dashboard) = weak.upgrade() {
+                    dashboard.set_destination_note(note.into());
+                    dashboard.set_control_note(footer.into());
+                }
+            });
+        });
+    });
+
+    let remove_destination_weak = dashboard.as_weak();
+    let remove_destination_socket = socket.clone();
+    dashboard.on_remove_destination(move || {
+        let Some(dashboard) = remove_destination_weak.upgrade() else {
+            return;
+        };
+        let destination = dashboard.get_destination_input().to_string();
+        if destination.trim().is_empty() {
+            dashboard.set_destination_note("Enter a destination alias or b32 address".into());
+            return;
+        }
+        let weak = remove_destination_weak.clone();
+        let path = remove_destination_socket.clone();
+        thread::spawn(move || {
+            let (note, footer) = match path {
+                Some(path) => match DaemonClient::new(path).remove_destination(&destination) {
+                    Ok(()) => (
+                        format!("Remove requested: {destination}"),
+                        format!("Destination remove requested: {destination}"),
+                    ),
+                    Err(error) => (
+                        format!("Remove failed: {error}"),
+                        format!("Destination remove failed: {error}"),
+                    ),
+                },
+                None => (
+                    "No runtime socket".to_owned(),
+                    "No runtime socket".to_owned(),
+                ),
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(dashboard) = weak.upgrade() {
+                    dashboard.set_destination_note(note.into());
                     dashboard.set_control_note(footer.into());
                 }
             });
