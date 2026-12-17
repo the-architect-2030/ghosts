@@ -654,6 +654,202 @@ impl DashboardModel {
     }
 }
 
+fn benchmark_snapshot(peers: u64) -> StateSnapshot {
+    StateSnapshot {
+        revision: 42,
+        runtime: RuntimeStatus {
+            version: "0.1.0-dev".into(),
+            status: "live".into(),
+            uptime_seconds: 86_400,
+            network: 2,
+            descriptor_bytes: 1_024,
+            peers,
+            ntcp_connections: peers / 2,
+            outbound_tunnels: 16,
+            outbound_tunnel_pending: 2,
+            inbound_tunnels: 16,
+            inbound_tunnel_pending: 2,
+            netdb_routers: 512,
+            streams: 8,
+            client_connections: 4,
+            client_listeners: 4,
+            socks: true,
+            http_proxy: true,
+            sam: true,
+            i2cp: false,
+            tcp_client_forwards: 1,
+            tcp_server_forwards: 1,
+            udp_forwarders: 1,
+            address_book_entries: 12,
+            ssu2_enabled: true,
+            bandwidth_kbps: 256,
+        },
+        config: ConfigSnapshot {
+            bandwidth_kbps: 256,
+            log_level: "info".into(),
+            share: 80,
+            ntp_enabled: true,
+            ntp_interval_hours: 72,
+            ntp_servers: vec![
+                "127.0.0.2:123".into(),
+                "127.0.0.3:123".into(),
+                "127.0.0.4:123".into(),
+            ],
+            config_path_configured: true,
+            port: 4567,
+            ipv4: true,
+            ipv6: false,
+            last_reload_ok: Some(true),
+            last_reload_message: "configuration applied".into(),
+            last_apply_ok: Some(true),
+            last_apply_message: "configuration applied and saved".into(),
+        },
+        services: (0..4)
+            .map(|index| ServiceSnapshot {
+                name: format!("service-{index}"),
+                kind: ["socks", "http", "sam", "tcp-client"][index % 4].into(),
+                enabled: index % 2 == 0,
+                listen: format!("127.0.0.1:{}", 4447 + index),
+                local_destination: "site.i2p".into(),
+                target: if index == 3 {
+                    "remote.i2p:80".into()
+                } else {
+                    String::new()
+                },
+                acl: "local service".into(),
+                max_connections: 64,
+            })
+            .collect(),
+        peers: (0..peers)
+            .map(|index| PeerSnapshot {
+                router: format!("{:064x}", index + 1),
+                transport: if index % 2 == 0 { "ssu2" } else { "ntcp2" }.into(),
+                endpoint: format!("192.0.2.{}:{}", (index % 250) + 1, 4567),
+                country: match index % 4 {
+                    0 => "US",
+                    1 => "DE",
+                    2 => "JP",
+                    _ => "Unknown",
+                }
+                .into(),
+                country_name: match index % 4 {
+                    0 => "United States",
+                    1 => "Germany",
+                    2 => "Japan",
+                    _ => "Unknown",
+                }
+                .into(),
+                caps: if index % 3 == 0 {
+                    "R".into()
+                } else {
+                    "fR".into()
+                },
+                version: "0.9.71".into(),
+                addresses: 2,
+            })
+            .collect(),
+        destinations: (0..4)
+            .map(|index| ghosts_client::daemon_client::DestinationSnapshot {
+                address: format!("site{index}.i2p"),
+                aliases: vec![format!("site{index}.i2p"), format!("{index:052x}.b32.i2p")],
+                leasesets: vec![ghosts_client::daemon_client::LeaseSetSnapshot {
+                    address: format!("{index:052x}.b32.i2p"),
+                    store_type: 3,
+                    enc_type: 4,
+                }],
+                streams: (0..2)
+                    .map(|stream| ghosts_client::daemon_client::StreamSnapshot {
+                        id: index * 2 + stream + 1,
+                        destination: "remote.b32.i2p".into(),
+                        sent: 100 + index,
+                        received: 200 + stream,
+                    })
+                    .collect(),
+            })
+            .collect(),
+        tunnels: (0..32)
+            .map(|index| ghosts_client::daemon_client::TunnelSnapshot {
+                direction: if index < 16 { "outbound" } else { "inbound" }.into(),
+                state: if index % 4 == 0 { "building" } else { "active" }.into(),
+                first_hop: format!("{:064x}", index + 100),
+                hops: 2,
+                age_seconds: 30 + index as u64,
+                tunnel_id: if index % 4 == 0 {
+                    0
+                } else {
+                    1000 + index as u64
+                },
+            })
+            .collect(),
+    }
+}
+
+fn benchmark_logs() -> Vec<LogEntry> {
+    (0..64)
+        .map(|index| LogEntry {
+            time: 86_000 + index as u64,
+            level: if index % 4 == 0 { "warn" } else { "info" }.into(),
+            source: if index % 2 == 0 { "router" } else { "peer" }.into(),
+            message: format!("bounded benchmark log entry {index} with destination site.i2p"),
+        })
+        .collect()
+}
+
+fn rss_kib() -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    status.lines().find_map(|line| {
+        line.strip_prefix("VmRSS:")
+            .and_then(|rest| rest.split_whitespace().next())
+            .and_then(|value| value.parse().ok())
+    })
+}
+
+/// Repeatable headless benchmark for the UI worker/model data path. This does
+/// not include GPU present/frame timing; it measures snapshot ingestion,
+/// formatting/filtering work and process RSS so regressions can be tracked
+/// without a display session.
+pub fn run_benchmark(iterations: usize) -> String {
+    use std::time::Instant;
+    let iterations = iterations.max(1);
+    let template = benchmark_snapshot(64);
+    let logs = benchmark_logs();
+    let mut model = DashboardModel::default();
+    let start = Instant::now();
+    for _ in 0..iterations {
+        model.apply_snapshot(std::hint::black_box(template.clone()));
+    }
+    let apply_ms = start.elapsed().as_secs_f64() * 1_000.0 / iterations as f64;
+    model.apply_snapshot(template);
+    model.apply_logs(logs);
+    let start = Instant::now();
+    let mut checksum = 0usize;
+    for _ in 0..iterations {
+        checksum += std::hint::black_box(model.peers_list_text_filtered("", "").len());
+        checksum += std::hint::black_box(model.country_summary_text().len());
+        checksum += std::hint::black_box(model.tunnels_list_text().len());
+        checksum += std::hint::black_box(model.destinations_list_text().len());
+        checksum += std::hint::black_box(model.services_list_text().len());
+        checksum += std::hint::black_box(model.logs_text_filtered("warn", "site.i2p").len());
+    }
+    let format_ms = start.elapsed().as_secs_f64() * 1_000.0 / iterations as f64;
+    let start = Instant::now();
+    for _ in 0..iterations {
+        let _ = std::hint::black_box(model.peers_list_text_filtered("DE", "ssu2").len());
+    }
+    let peers_filter_ms = start.elapsed().as_secs_f64() * 1_000.0 / iterations as f64;
+    let start = Instant::now();
+    for _ in 0..iterations {
+        let _ = std::hint::black_box(model.logs_text_filtered("warn", "site.i2p").len());
+    }
+    let logs_filter_ms = start.elapsed().as_secs_f64() * 1_000.0 / iterations as f64;
+    let rss = rss_kib()
+        .map(|value| value.to_string())
+        .unwrap_or_else(|| "unavailable".to_owned());
+    format!(
+        "ghosts-ui model benchmark (iterations={iterations})\nsnapshot_apply_ms={apply_ms:.4}\nfull_view_format_ms={format_ms:.4}\npeers_filter_ms={peers_filter_ms:.4}\nlogs_filter_ms={logs_filter_ms:.4}\nrss_kib={rss}\noutput_checksum={checksum}\n"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -853,6 +1049,22 @@ mod tests {
         assert!(model.runtime().is_none());
         assert_eq!(model.uptime_text(), "—");
     }
+    #[test]
+    fn benchmark_reports_metrics_for_bounded_iterations() {
+        let report = run_benchmark(3);
+        for expected in [
+            "iterations=3",
+            "snapshot_apply_ms=",
+            "full_view_format_ms=",
+            "peers_filter_ms=",
+            "logs_filter_ms=",
+            "rss_kib=",
+            "output_checksum=",
+        ] {
+            assert!(report.contains(expected), "missing {expected}\n{report}");
+        }
+    }
+
     #[test]
     fn diagnostics_file_is_private_bounded_and_written() {
         use std::os::unix::fs::PermissionsExt;

@@ -413,25 +413,52 @@ fn save_diagnostics_file(socket: Option<&Path>, state_home: &Path) -> Result<Pat
 
 fn main() {
     let mut minimized = false;
+    let mut benchmark = None;
     let mut socket = DaemonClient::default_socket()
         .ok()
         .map(|client| client.path().to_owned());
-    let mut args = std::env::args().skip(1);
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
             "--minimized" => minimized = true,
+            "--benchmark" => {
+                let iterations = if let Some(next) = args.get(index + 1)
+                    && !next.starts_with('-')
+                {
+                    index += 1;
+                    match next.parse::<usize>() {
+                        Ok(value) if (1..=1_000_000).contains(&value) => value,
+                        _ => {
+                            eprintln!("ghosts-ui: --benchmark iterations must be 1..1000000");
+                            std::process::exit(2);
+                        }
+                    }
+                } else {
+                    2000
+                };
+                benchmark = Some(iterations);
+            }
             "--socket" => {
-                socket = args.next().map(PathBuf::from);
-                if socket.is_none() {
+                index += 1;
+                let Some(path) = args.get(index) else {
                     eprintln!("ghosts-ui: --socket requires a path");
                     std::process::exit(2);
-                }
+                };
+                socket = Some(PathBuf::from(path));
             }
             _ => {
-                eprintln!("ghosts-ui: unknown argument; use --minimized [--socket PATH]");
+                eprintln!(
+                    "ghosts-ui: unknown argument; use --minimized [--socket PATH] or --benchmark [ITERATIONS]"
+                );
                 std::process::exit(2);
             }
         }
+        index += 1;
+    }
+    if let Some(iterations) = benchmark {
+        print!("{}", model::run_benchmark(iterations));
+        return;
     }
     let dashboard = Dashboard::new().expect("create Slint dashboard");
     let tray = Tray::new().expect("create Slint tray icon");

@@ -66,7 +66,9 @@ backoff (5 s when hidden; 200 ms revisioned polling when visible) and bounded
 exponential reconnect backoff.
 
 Privacy: GeoIP is local-only and operator-supplied; no DNS or HTTP lookups are
-made, and private/loopback/reserved destinations remain `Unknown`.
+made, and private/loopback/reserved destinations remain `Unknown`. A repeatable
+headless UI data-path benchmark is available with
+`ghosts-ui --benchmark [ITERATIONS]` (model/snapshot/filter timings and RSS).
 
 ## Build and test from source
 

@@ -73,7 +73,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **587 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **588 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -139,8 +139,9 @@ page; Logs filtering, destination import and LeaseSet withdrawal are also
 implemented. Peer detail fields, peer search/transport filtering and bounded
 Peers disconnect/connect/reconnect actions are implemented too. Destructive UI
 actions now use a modal confirmation overlay; config snapshots/validation cover
-Port/IPv4/IPv6 with restart-required preview and live-apply rejection. Rust
-`xtask` packaging now builds validated reproducible Arch
+Port/IPv4/IPv6 with restart-required preview and live-apply rejection. A
+repeatable headless `ghosts-ui --benchmark` reports model/format/filter CPU and
+RSS metrics. Rust `xtask` packaging now builds validated reproducible Arch
 `.pkg.tar.zst`, Debian/Ubuntu `.deb`, Fedora/RHEL/openSUSE `.rpm` and generic
 Linux `.tar.gz` packages (`docs/PACKAGING.md`), including an idempotent
 packaged-unit `--prepare-live` pre-start and unpublished/local-UI daemon
@@ -2356,6 +2357,19 @@ Java I2P comparison remain external gates pending explicit network authorization
   field assertions and backward-compatible snapshot defaults, plus model/UI
   compilation. Workspace **587 passed, 3 ignored, 0 failed**; 6 doctests;
   strict Clippy, fmt, release build and headless Slint check pass.
+
+## 2026-12-17 — headless UI performance benchmark
+
+- Added `ghosts-ui --benchmark [ITERATIONS]` (default 2000) which runs without
+  creating Slint windows and reports average `snapshot_apply_ms`,
+  `full_view_format_ms`, `peers_filter_ms`, `logs_filter_ms`, `rss_kib` and a
+  deterministic output checksum over a synthetic 64-peer/32-tunnel/64-log
+  snapshot.
+- Added a model test asserting report keys and bounded iterations; documented
+  the command in README, UI-ARCHITECTURE, M50 and PROGRESS. GPU present/frame
+  timing still requires a real desktop session.
+- Verified workspace **588 passed, 3 ignored, 0 failed**; 6 doctests; strict
+  Clippy, fmt, release build and headless benchmark invocation.
 
 ## Future session template
 

@@ -113,8 +113,14 @@ empty unpublished RouterInfo so packaged and `--install-user` routers start in
 local/UI mode without `--advertise`. Package install/uninstall, unit verify,
 desktop validation and reproducibility were exercised locally. Packaging was
 then extended to Debian/Ubuntu `.deb`, Fedora/RHEL/openSUSE `.rpm` and a generic
-Linux `.tar.gz` via `package-all`. Remaining UI-07: repeatable frame/CPU/memory
-benchmark.
+Linux `.tar.gz` via `package-all`. **UI-07 benchmark progress (2026-12-17):** added headless
+`ghosts-ui --benchmark [ITERATIONS]` (default 2000) reporting average
+`snapshot_apply_ms`, `full_view_format_ms`, `peers_filter_ms`,
+`logs_filter_ms`, and `rss_kib` over a deterministic synthetic snapshot
+(64 peers, 32 tunnels, 4 destinations, 4 services, 64 log entries). A model
+unit test checks bounded iterations/metric presence. This gives a repeatable
+CPU/model/memory regression signal without a display; GPU present/frame timing
+still needs a real desktop session.
 
 **UI-06 confirmation progress (2026-12-17):** destructive UI actions
 (restart daemon, shut down router, remove destination, remove client service)
