@@ -202,6 +202,8 @@ export component Dashboard inherits Window {
     in property <string> peers-list-text: "";
     in property <string> tunnels-list-text: "";
     in-out property <string> destination-input: "";
+    in-out property <string> log-level-input: "";
+    in-out property <string> log-search-input: "";
     in property <string> destination-note: "Enter a destination alias/b32, or create a new one.";
 
     callback shutdown-requested();
@@ -214,6 +216,8 @@ export component Dashboard inherits Window {
     callback start-service();
     callback update-service();
     callback rebuild-tunnels();
+    callback apply-log-filter();
+    callback clear-log-filter();
     callback validate-config();
     callback apply-config();
     callback create-destination();
@@ -460,8 +464,14 @@ export component Dashboard inherits Window {
         Card {
             width: 100%; height: parent.height; heading: "Logs & diagnostics";
             hint: "Bounded redacted in-memory ring; newest entries at the bottom";
+            Text { x: 20px; y: 58px; text: "Level (blank = all)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+            FieldInput { x: 20px; y: 72px; width: 112px; text <=> root.log-level-input; }
+            Text { x: 144px; y: 58px; text: "Search message/source"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+            FieldInput { x: 144px; y: 72px; width: 224px; text <=> root.log-search-input; }
+            ActionButton { x: 378px; y: 70px; width: 70px; label: "Filter"; activate => { root.apply-log-filter(); } }
+            ActionButton { x: 456px; y: 70px; width: 70px; label: "Clear"; secondary: true; activate => { root.clear-log-filter(); } }
             Rectangle {
-                x: 20px; y: 64px; width: parent.width - 40px; height: parent.height - 84px; clip: true; background: transparent;
+                x: 20px; y: 116px; width: parent.width - 40px; height: parent.height - 136px; clip: true; background: transparent;
                 Text {
                     width: 100%; height: 100%;
                     text: root.logs-text; color: Theme.text; font-size: 11px; font-family: "monospace";

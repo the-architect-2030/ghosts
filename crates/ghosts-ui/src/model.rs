@@ -255,11 +255,30 @@ impl DashboardModel {
     }
 
     pub fn logs_text(&self) -> String {
+        self.logs_text_filtered("", "")
+    }
+
+    pub fn logs_text_filtered(&self, level: &str, query: &str) -> String {
         if self.logs.is_empty() {
             return "No log entries yet.\n\nDaemon startup, reload, bandwidth and NTCP2 events appear here in a bounded redacted ring buffer.".to_owned();
         }
-        let start = self.logs.len().saturating_sub(28);
-        self.logs[start..]
+        let level = level.trim().to_ascii_lowercase();
+        let query = query.trim().to_ascii_lowercase();
+        let matching: Vec<&LogEntry> = self
+            .logs
+            .iter()
+            .filter(|entry| {
+                (level.is_empty() || entry.level.eq_ignore_ascii_case(&level))
+                    && (query.is_empty()
+                        || entry.message.to_ascii_lowercase().contains(&query)
+                        || entry.source.to_ascii_lowercase().contains(&query))
+            })
+            .collect();
+        if matching.is_empty() {
+            return format!("No log entries match filter (level='{level}', search='{query}').");
+        }
+        let start = matching.len().saturating_sub(28);
+        matching[start..]
             .iter()
             .map(|entry| {
                 format!(
@@ -597,6 +616,13 @@ mod tests {
         assert!(text.contains("01:01:01"), "{text}");
         assert!(text.contains("WARN"), "{text}");
         assert!(text.contains("restart required"), "{text}");
+        let filtered = model.logs_text_filtered("warn", "restart");
+        assert!(filtered.contains("WARN"), "{filtered}");
+        assert!(
+            model
+                .logs_text_filtered("error", "")
+                .contains("No log entries match")
+        );
         model.set_offline();
         assert!(model.runtime().is_none());
         assert_eq!(model.uptime_text(), "—");

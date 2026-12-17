@@ -10,12 +10,26 @@ use model::{DashboardModel, Series};
 use std::{
     path::PathBuf,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     thread,
     time::{Duration, Instant},
 };
+
+#[derive(Default)]
+struct LogFilter {
+    level: String,
+    query: String,
+    version: u64,
+}
+
+fn current_log_filter(filter: &Arc<Mutex<LogFilter>>) -> (String, String) {
+    filter
+        .lock()
+        .map(|value| (value.level.clone(), value.query.clone()))
+        .unwrap_or_default()
+}
 
 struct ViewData {
     live: bool,
@@ -350,6 +364,7 @@ fn main() {
         .unwrap_or_else(|| "No runtime socket".to_owned());
     dashboard.set_socket_text(socket_text.into());
     dashboard.set_control_note("Ready. Commands run in a background thread.".into());
+    let log_filter = Arc::new(Mutex::new(LogFilter::default()));
 
     let spawn_action =
         |socket: Option<PathBuf>,
@@ -564,6 +579,38 @@ fn main() {
                 }
             });
         });
+    });
+
+    let apply_log_filter_weak = dashboard.as_weak();
+    let apply_log_filter_state = log_filter.clone();
+    dashboard.on_apply_log_filter(move || {
+        let Some(dashboard) = apply_log_filter_weak.upgrade() else {
+            return;
+        };
+        let level = dashboard.get_log_level_input().trim().to_owned();
+        let query = dashboard.get_log_search_input().trim().to_owned();
+        if let Ok(mut filter) = apply_log_filter_state.lock() {
+            filter.level = level;
+            filter.query = query;
+            filter.version = filter.version.wrapping_add(1);
+        }
+        dashboard.set_control_note("Log filter updated.".into());
+    });
+
+    let clear_log_filter_weak = dashboard.as_weak();
+    let clear_log_filter_state = log_filter.clone();
+    dashboard.on_clear_log_filter(move || {
+        let Some(dashboard) = clear_log_filter_weak.upgrade() else {
+            return;
+        };
+        dashboard.set_log_level_input("".into());
+        dashboard.set_log_search_input("".into());
+        if let Ok(mut filter) = clear_log_filter_state.lock() {
+            filter.level.clear();
+            filter.query.clear();
+            filter.version = filter.version.wrapping_add(1);
+        }
+        dashboard.set_control_note("Log filter cleared.".into());
     });
 
     let rebuild_tunnels_weak = dashboard.as_weak();
@@ -910,12 +957,15 @@ fn main() {
 
     let weak = dashboard.as_weak();
     let stop_worker = stop.clone();
+    let worker_filter = log_filter.clone();
     let client = socket.map(DaemonClient::new);
     thread::spawn(move || {
         let mut revision = None;
         let mut model = DashboardModel::default();
         let mut was_live = None;
         let mut last_log_poll = Instant::now() - Duration::from_secs(5);
+        let mut last_filter_version = 0u64;
+        let mut logs_dirty = true;
         while !stop_worker.load(Ordering::Relaxed) {
             let snapshot = match &client {
                 Some(client) => match client.state_snapshot(revision) {
@@ -943,7 +993,11 @@ fn main() {
                 && (was_live != Some(is_live) || is_live)
             {
                 let view = if is_live {
-                    ViewData::from_model(&model)
+                    let (level, query) = current_log_filter(&worker_filter);
+                    ViewData::from_model(&model).map(|mut view| {
+                        view.logs = model.logs_text_filtered(&level, &query);
+                        view
+                    })
                 } else {
                     None
                 };
@@ -974,17 +1028,26 @@ fn main() {
             if was_live == Some(true) && last_log_poll.elapsed() >= Duration::from_secs(1) {
                 last_log_poll = Instant::now();
                 if let Some(client) = &client
-                    && let Ok(logs) = client.logs_tail(32, None)
+                    && let Ok(logs) = client.logs_tail(64, None)
                 {
                     model.apply_logs(logs);
-                    let text = model.logs_text();
-                    let weak = weak.clone();
-                    let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(dashboard) = weak.upgrade() {
-                            dashboard.set_logs_text(text.into());
-                        }
-                    });
+                    logs_dirty = true;
                 }
+            }
+            let (filter_level, filter_query, filter_version) = worker_filter
+                .lock()
+                .map(|value| (value.level.clone(), value.query.clone(), value.version))
+                .unwrap_or_default();
+            if was_live == Some(true) && (filter_version != last_filter_version || logs_dirty) {
+                last_filter_version = filter_version;
+                logs_dirty = false;
+                let text = model.logs_text_filtered(&filter_level, &filter_query);
+                let weak = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(dashboard) = weak.upgrade() {
+                        dashboard.set_logs_text(text.into());
+                    }
+                });
             }
             for _ in 0..4 {
                 if stop_worker.load(Ordering::Relaxed) {

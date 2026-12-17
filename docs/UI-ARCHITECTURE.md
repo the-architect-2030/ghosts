@@ -97,7 +97,14 @@ until their full UI-03/05 slices; Client services and Logs render snapshot
 service details and bounded log lines; Settings exposes config snapshot,
 reload, bandwidth apply, restart and shutdown actions. A pure `model.rs` holds
 history/formatting with unit tests; Slint compile and headless screenshot
-rendering pass. **UI-03 service lifecycle progress (2026-12-17):** `ClientServices` now
+rendering pass. **UI-06 logs progress (2026-12-17):** Logs page now has level/search filters
+with Apply/Clear controls. The worker keeps the bounded fetched log cache and
+re-renders only when the filter or fetched logs change (no redundant redraws);
+`DashboardModel::logs_text_filtered` performs pure formatting/filtering with
+unit coverage. Remaining UI-06 work: export/diagnostics helpers, richer
+accessibility/focus audit, and tray/reconnect lifecycle polish.
+
+**UI-03 service lifecycle progress (2026-12-17):** `ClientServices` now
 supports `stop`, `start` and `update` in addition to add/remove. Stopping a
 service deregisters its listener/socket but keeps a dormant configuration shown
 with `enabled:false` in snapshots; starting reactivates it, update rebuilds the

@@ -2221,6 +2221,16 @@ Java I2P comparison remain external gates pending explicit network authorization
   and rebuild request, UI model tunnel formatting. Workspace **572 passed,
   3 ignored, 0 failed**; strict Clippy, fmt, doctests and release build pass.
 
+## 2026-12-17 — logs page level/search filtering
+
+- Added `DashboardModel::logs_text_filtered` (case-insensitive level/source/
+  message filtering with bounded tail formatting) and model test assertions.
+- Slint Logs page adds level/search fields with Filter and Clear actions; the
+  worker caches fetched logs and redraws only when filter version or log cache
+  changes, avoiding redundant event-loop updates.
+- Workspace **572 passed, 3 ignored, 0 failed**; strict Clippy, fmt, doctests
+  and release build pass.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:
