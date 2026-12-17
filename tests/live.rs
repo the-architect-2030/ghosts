@@ -4345,3 +4345,73 @@ fn live_peer_details_and_disconnect_actions_via_control() {
     a.shutdown();
     b.shutdown();
 }
+
+#[test]
+fn live_lookup_actions_log_and_validate_via_control() {
+    use std::{
+        io::{Read, Write},
+        os::unix::net::{UnixListener, UnixStream},
+    };
+    fn call(node: &mut LiveNode, socket: &std::path::Path, request: &str) -> String {
+        let mut stream = UnixStream::connect(socket).unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        stream.write_all(b"\n").unwrap();
+        stream.shutdown(std::net::Shutdown::Write).unwrap();
+        stream.set_nonblocking(true).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut out = Vec::new();
+        loop {
+            node.poll_once(Duration::from_millis(5)).unwrap();
+            let mut chunk = [0u8; 4096];
+            match stream.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => out.extend_from_slice(&chunk[..n]),
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(error) => panic!("lookup control read failed: {error}"),
+            }
+            assert!(Instant::now() < deadline, "lookup control call timed out");
+        }
+        String::from_utf8(out).unwrap()
+    }
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+    let tmp = Fixture::new();
+    let mut node = live_node(&tmp, "lookup-actions", 2);
+    let socket = tmp.path().join("lookup-actions.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    node.attach_control_socket(listener).unwrap();
+    let local = hex(node.identity().as_bytes());
+    let accepted = call(
+        &mut node,
+        &socket,
+        &format!(r#"{{"id":1,"method":"Lookup","params":{{"Kind":"router","Key":"{local}"}}}}"#),
+    );
+    assert!(accepted.contains(r#""Accepted":true"#), "{accepted}");
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    let results = node.take_lookup_results();
+    assert!(results.contains(&(node.identity(), true)), "{results:?}");
+    let missing = call(
+        &mut node,
+        &socket,
+        &format!(
+            r#"{{"id":3,"method":"Lookup","params":{{"Kind":"leaseset","Key":"{}"}}}}"#,
+            "22".repeat(32)
+        ),
+    );
+    assert!(missing.contains(r#""Accepted":true"#), "{missing}");
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    let logs = call(
+        &mut node,
+        &socket,
+        r#"{"id":4,"method":"LogsTail","params":{"Limit":8,"Level":"warn"}}"#,
+    );
+    assert!(logs.contains("LeaseSet lookup failed"), "{logs}");
+    let invalid = call(
+        &mut node,
+        &socket,
+        r#"{"id":5,"method":"Lookup","params":{"Kind":"router","Key":"bad"}}"#,
+    );
+    assert!(invalid.contains("Invalid Key"), "{invalid}");
+    node.shutdown();
+}

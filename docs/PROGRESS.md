@@ -73,7 +73,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **588 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **591 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -143,8 +143,8 @@ Port/IPv4/IPv6 with restart-required preview and atomic save for the next
 restart. A
 repeatable headless `ghosts-ui --benchmark` reports model/format/filter CPU and
 RSS metrics. Keyboard shortcuts (`Ctrl+1..7`, `Ctrl+R`, `Escape`), country
-summary bars, explicit GeoIP dataset status, and Logs pause/resume are
-implemented. Rust `xtask` packaging now builds validated reproducible Arch
+summary bars, explicit GeoIP dataset status, Logs pause/resume, and bounded
+Lookup actions are implemented. Rust `xtask` packaging now builds validated reproducible Arch
 `.pkg.tar.zst`, Debian/Ubuntu `.deb`, Fedora/RHEL/openSUSE `.rpm` and generic
 Linux `.tar.gz` packages (`docs/PACKAGING.md`), including an idempotent
 packaged-unit `--prepare-live` pre-start and unpublished/local-UI daemon
@@ -2409,6 +2409,19 @@ Java I2P comparison remain external gates pending explicit network authorization
   Tests updated for GeoIP parsing/display; workspace **588 passed, 3 ignored,
   0 failed**; 6 doctests; strict Clippy, fmt, release build and headless Slint
   check pass. Packages were not rebuilt.
+
+## 2026-12-17 — bounded Lookup control actions and UI action
+
+- Added `Lookup` control method: `Kind` `router`/`leaseset`, full 64-hex `Key`,
+  bounded queue (16), and `LookupAction::{Router,LeaseSet}` drained in the live
+  poll loop to call `lookup_router`/`lookup_leaseset` with info/warn logging.
+- Added `DaemonClient::{lookup_router,lookup_leaseset}` with local key
+  validation and request tests; Network page adds a Lookup button beside peer
+  actions using the router-hash field.
+- Tests: control validation/queue, client requests/invalid key rejection, live
+  local-identity lookup result plus warning/validation path. Workspace
+  **591 passed, 3 ignored, 0 failed**; 6 doctests; strict Clippy, fmt, release
+  build and headless Slint check pass. Packages were not rebuilt.
 
 ## Future session template
 

@@ -632,3 +632,43 @@ fn daemon_client_sends_peer_actions_and_rejects_bad_router_hashes() {
     assert!(client.connect_peer(&"zz".repeat(32)).is_err());
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn daemon_client_sends_lookup_actions_and_validates_keys() {
+    let dir = std::env::temp_dir();
+    let path = dir.join(format!("ghosts-ui-lookup-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).unwrap();
+    let key = "ef".repeat(32);
+    let server = std::thread::spawn(move || {
+        let mut requests = Vec::new();
+        for _ in 0..2 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut input = String::new();
+            stream.read_to_string(&mut input).unwrap();
+            requests.push(input);
+            stream
+                .write_all(br#"{"id":28,"result":{"Accepted":true},"error":null}"#)
+                .unwrap();
+        }
+        requests
+    });
+    let client = DaemonClient::new(&path);
+    client.lookup_router(&key).unwrap();
+    client.lookup_leaseset(&key).unwrap();
+    let requests = server.join().unwrap();
+    assert!(
+        requests[0].contains(r#""Kind":"router""#),
+        "{}",
+        requests[0]
+    );
+    assert!(
+        requests[1].contains(r#""Kind":"leaseset""#),
+        "{}",
+        requests[1]
+    );
+    assert!(requests[0].contains(&key), "{}", requests[0]);
+    assert!(client.lookup_router("bad").is_err());
+    assert!(client.lookup_leaseset(&"zz".repeat(32)).is_err());
+    let _ = std::fs::remove_file(&path);
+}

@@ -8,8 +8,8 @@ mod ssu2;
 use crate::{
     control::{
         ConfigProposal, ConfigView, Control, DestinationAction, GeoIpView, LeaseSetStatus,
-        LocalDestinationStatus, MAX_REQUEST, PeerAction, PeerStatus, RuntimeStats, ServiceAction,
-        ServiceStatus, StreamStatus, TunnelAction, TunnelDetail, TunnelStatus,
+        LocalDestinationStatus, LookupAction, MAX_REQUEST, PeerAction, PeerStatus, RuntimeStats,
+        ServiceAction, ServiceStatus, StreamStatus, TunnelAction, TunnelDetail, TunnelStatus,
     },
     engine::{Error as EngineError, RouterEngine},
     nat::{
@@ -3866,6 +3866,24 @@ impl LiveNode {
         ))
     }
 
+    fn apply_lookup_action(&mut self, action: LookupAction) -> Result<String, String> {
+        match action {
+            LookupAction::Router { key } => {
+                let hash = parse_hex_router(&key).ok_or("Invalid router key")?;
+                self.lookup_router(hash)
+                    .map_err(|error| format!("RouterInfo lookup failed: {error:?}"))?;
+                Ok(format!("RouterInfo lookup started for {}", &key[..12]))
+            }
+            LookupAction::LeaseSet { key } => {
+                let hash = parse_hex_router(&key).ok_or("Invalid LeaseSet key")?;
+                let target = Hash32::from_bytes(*hash.as_bytes());
+                self.lookup_leaseset(target)
+                    .map_err(|error| format!("LeaseSet lookup failed: {error:?}"))?;
+                Ok(format!("LeaseSet lookup started for {}", &key[..12]))
+            }
+        }
+    }
+
     fn apply_peer_action(&mut self, action: PeerAction) -> Result<String, String> {
         match action {
             PeerAction::Disconnect { router } => {
@@ -5724,6 +5742,21 @@ impl LiveNode {
                 match result {
                     Ok(message) => control.push_log(now, "info", "peers", message),
                     Err(message) => control.push_log(now, "warn", "peers", message),
+                }
+            }
+        }
+        let lookup_actions = self
+            .control
+            .as_mut()
+            .map(|control| control.take_lookup_actions())
+            .unwrap_or_default();
+        for action in lookup_actions {
+            let result = self.apply_lookup_action(action);
+            let now = self.wall().map(|wall| wall.seconds()).unwrap_or(0);
+            if let Some(control) = self.control.as_mut() {
+                match result {
+                    Ok(message) => control.push_log(now, "info", "lookup", message),
+                    Err(message) => control.push_log(now, "warn", "lookup", message),
                 }
             }
         }

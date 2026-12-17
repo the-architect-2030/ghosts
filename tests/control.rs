@@ -955,3 +955,49 @@ fn control_peer_actions_validate_and_queue() {
     );
     assert!(control.take_peer_actions().is_empty());
 }
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn control_lookup_actions_validate_and_queue() {
+    use ghosts::control::{Control, LookupAction};
+    let mut control = Control::local();
+    let key = "cd".repeat(32);
+    let bad_kind = String::from_utf8(control.handle(
+        br#"{"id":1,"method":"Lookup","params":{"Kind":"bogus","Key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(bad_kind.contains("Unsupported lookup kind"), "{bad_kind}");
+    let bad_key = String::from_utf8(control.handle(
+        br#"{"id":2,"method":"Lookup","params":{"Kind":"router","Key":"short"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(bad_key.contains("Invalid Key"), "{bad_key}");
+    let router = String::from_utf8(
+        control.handle(
+            format!(r#"{{"id":3,"method":"Lookup","params":{{"Kind":"router","Key":"{key}"}}}}"#)
+                .as_bytes(),
+            10,
+        ),
+    )
+    .unwrap();
+    assert!(router.contains(r#""Accepted":true"#), "{router}");
+    let leaseset = String::from_utf8(
+        control.handle(
+            format!(r#"{{"id":4,"method":"Lookup","params":{{"Kind":"leaseset","Key":"{key}"}}}}"#)
+                .as_bytes(),
+            10,
+        ),
+    )
+    .unwrap();
+    assert!(leaseset.contains(r#""Accepted":true"#), "{leaseset}");
+    assert_eq!(
+        control.take_lookup_actions(),
+        vec![
+            LookupAction::Router { key: key.clone() },
+            LookupAction::LeaseSet { key },
+        ]
+    );
+    assert!(control.take_lookup_actions().is_empty());
+}

@@ -430,7 +430,9 @@ and serves bounded Unix control requests inside the poll loop.
   validate full 64-hex router hashes, close matching NTCP2/SSU2 sessions, or
   dial stored RouterInfo endpoints, logging outcomes. Peer snapshots include
   RouterInfo `caps`, `version` and address count for the filtered Slint peer
-  view.
+  view. `Lookup` actions (`Kind` router/leaseset, 64-hex `Key`, bounded queue)
+  start iterative RouterInfo or LeaseSet lookups and log outcomes; the Network
+  page exposes a Lookup action beside peer controls.
 
 - Service lifecycle: ClientServices stop/start/update actions keep stopped
   service specs (SOCKS/HTTP/SAM/I2CP/SAM-UDP/TCP/UDP) visible in snapshots as

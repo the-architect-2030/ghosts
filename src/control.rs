@@ -264,6 +264,12 @@ pub enum PeerAction {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LookupAction {
+    Router { key: String },
+    LeaseSet { key: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServiceAction {
     Add {
         kind: String,
@@ -405,6 +411,7 @@ pub struct Control {
     tunnel_details: Vec<TunnelDetail>,
     tunnel_actions: VecDeque<TunnelAction>,
     peer_actions: VecDeque<PeerAction>,
+    lookup_actions: VecDeque<LookupAction>,
     logs: VecDeque<LogEntry>,
     logs_dropped: u64,
     config_snapshot: ConfigView,
@@ -439,6 +446,7 @@ impl Control {
             tunnel_details: Vec::new(),
             tunnel_actions: VecDeque::new(),
             peer_actions: VecDeque::new(),
+            lookup_actions: VecDeque::new(),
             logs: VecDeque::new(),
             logs_dropped: 0,
             config_snapshot: ConfigView::default(),
@@ -543,6 +551,9 @@ impl Control {
     }
     pub fn take_peer_actions(&mut self) -> Vec<PeerAction> {
         self.peer_actions.drain(..).collect()
+    }
+    pub fn take_lookup_actions(&mut self) -> Vec<LookupAction> {
+        self.lookup_actions.drain(..).collect()
     }
     pub fn set_tunnel_details(&mut self, mut details: Vec<TunnelDetail>) {
         if details.len() > 64 {
@@ -1338,6 +1349,36 @@ impl Control {
                     }
                     _ => error_response(id, -32601, "Unsupported peer action"),
                 }
+            }
+            "Lookup" => {
+                let kind = match params.get("Kind") {
+                    Some(Value::String(value)) => value.as_str(),
+                    _ => return error_response(id, -32602, "Invalid lookup kind"),
+                };
+                if !matches!(kind, "router" | "leaseset") {
+                    return error_response(id, -32601, "Unsupported lookup kind");
+                }
+                let key = match params.get("Key") {
+                    Some(Value::String(value))
+                        if value.len() == 64
+                            && value.bytes().all(|byte| byte.is_ascii_hexdigit()) =>
+                    {
+                        value.to_ascii_lowercase()
+                    }
+                    _ => return error_response(id, -32602, "Invalid Key"),
+                };
+                if self.lookup_actions.len() >= 16 {
+                    return error_response(id, -32000, "Lookup action queue is full");
+                }
+                self.lookup_actions.push_back(if kind == "router" {
+                    LookupAction::Router { key }
+                } else {
+                    LookupAction::LeaseSet { key }
+                });
+                result_response(
+                    id,
+                    &format!("{{\"Accepted\":true,\"Kind\":{}}}", string_json(kind)),
+                )
             }
             "Tunnels" => {
                 let action = match params.get("Action") {

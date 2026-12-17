@@ -231,8 +231,10 @@ case-insensitive search across router/endpoint/country/caps/version plus
 `Peers` control actions `disconnect`/`connect`/`reconnect` (64-hex RouterHash,
 bounded queue) close NTCP2/SSU2 sessions or dial validated stored RouterInfo
 endpoints with logged outcomes; the UI adds matching action controls and
-client methods. Full flags/vector map and large-list virtualization remain
-UI-05 work.
+client methods. Added bounded `Lookup` control actions (router/leaseset
+64-hex keys) with client methods and a Network-page Lookup button reusing the
+peer router hash field; lookup starts/outcomes are logged. Full flags/vector
+map and large-list virtualization remain UI-05 work.
 Remaining UI slices: full service/destination actions (UI-03), schema config
 editor (UI-04), remaining peer/tunnel/GeoIP UI-05, logs
 filtering/accessibility polish (UI-06), and perf/packaging benchmarks (UI-07).

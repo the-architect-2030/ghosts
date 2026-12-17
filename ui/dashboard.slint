@@ -246,6 +246,7 @@ export component Dashboard inherits Window {
     callback disconnect-peer();
     callback connect-peer();
     callback reconnect-peer();
+    callback lookup-peer();
     callback apply-log-filter();
     callback clear-log-filter();
     callback toggle-log-pause();
@@ -404,10 +405,11 @@ export component Dashboard inherits Window {
             ActionButton { x: 338px; y: 66px; width: 68px; label: "Filter"; activate => { root.apply-peer-filter(); } }
             ActionButton { x: 414px; y: 66px; width: 64px; label: "Clear"; secondary: true; activate => { root.clear-peer-filter(); } }
             Text { x: 20px; y: 100px; text: "Peer action (full 64-hex router hash)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 20px; y: 114px; width: 232px; label: "Peer router hash"; placeholder: "64 hex characters"; text <=> root.peer-router-input; }
-            ActionButton { x: 260px; y: 112px; width: 78px; label: "Disconnect"; danger: true; activate => { root.disconnect-peer(); } }
-            ActionButton { x: 344px; y: 112px; width: 68px; label: "Connect"; secondary: true; activate => { root.connect-peer(); } }
-            ActionButton { x: 418px; y: 112px; width: 84px; label: "Reconnect"; secondary: true; activate => { root.reconnect-peer(); } }
+            FieldInput { x: 20px; y: 114px; width: 200px; label: "Peer router hash"; placeholder: "64 hex characters"; text <=> root.peer-router-input; }
+            ActionButton { x: 228px; y: 112px; width: 74px; label: "Disconnect"; danger: true; activate => { root.disconnect-peer(); } }
+            ActionButton { x: 308px; y: 112px; width: 64px; label: "Connect"; secondary: true; activate => { root.connect-peer(); } }
+            ActionButton { x: 378px; y: 112px; width: 78px; label: "Reconnect"; secondary: true; activate => { root.reconnect-peer(); } }
+            ActionButton { x: 462px; y: 112px; width: 70px; label: "Lookup"; secondary: true; activate => { root.lookup-peer(); } }
             Rectangle {
                 x: 20px; y: 152px; width: parent.width * 0.58; height: parent.height - 172px; clip: true; background: transparent;
                 Text {

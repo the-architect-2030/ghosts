@@ -859,6 +859,17 @@ fn main() {
         );
     });
 
+    let lookup_peer_weak = dashboard.as_weak();
+    let lookup_peer_socket = socket.clone();
+    dashboard.on_lookup_peer(move || {
+        spawn_peer_action(
+            lookup_peer_socket.clone(),
+            lookup_peer_weak.clone(),
+            |client, router| client.lookup_router(router),
+            "lookup",
+        );
+    });
+
     let apply_log_filter_weak = dashboard.as_weak();
     let apply_log_filter_state = log_filter.clone();
     dashboard.on_apply_log_filter(move || {

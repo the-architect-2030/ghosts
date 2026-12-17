@@ -353,6 +353,28 @@ impl DaemonClient {
     pub fn reconnect_peer(&self, router: &str) -> Result<(), Error> {
         self.peer_action(26, "reconnect", router)
     }
+    fn lookup_action(&self, id: u64, kind: &str, key: &str) -> Result<(), Error> {
+        if key.len() != 64 || !key.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(Error::Malformed);
+        }
+        let request = format!(
+            "{{\"id\":{id},\"method\":\"Lookup\",\"params\":{{\"Kind\":{},\"Key\":{}}}}}",
+            json_string(kind)?,
+            json_string(key)?,
+        );
+        let response = self.call(&request)?;
+        if response.contains("\"error\":null") && response.contains("\"Accepted\":true") {
+            Ok(())
+        } else {
+            Err(Error::Malformed)
+        }
+    }
+    pub fn lookup_router(&self, key: &str) -> Result<(), Error> {
+        self.lookup_action(28, "router", key)
+    }
+    pub fn lookup_leaseset(&self, key: &str) -> Result<(), Error> {
+        self.lookup_action(29, "leaseset", key)
+    }
     pub fn create_destination(&self) -> Result<(), Error> {
         let response =
             self.call(r#"{"id":15,"method":"Destinations","params":{"Action":"create"}}"#)?;
