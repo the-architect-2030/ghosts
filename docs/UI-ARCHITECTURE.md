@@ -116,6 +116,13 @@ then extended to Debian/Ubuntu `.deb`, Fedora/RHEL/openSUSE `.rpm` and a generic
 Linux `.tar.gz` via `package-all`. Remaining UI-07: repeatable frame/CPU/memory
 benchmark.
 
+**UI-06 confirmation progress (2026-12-17):** destructive UI actions
+(restart daemon, shut down router, remove destination, remove client service)
+now open an accessible modal confirmation overlay describing the impact;
+Cancel, Confirm or clicking the backdrop dismisses it, and only Confirm invokes
+the existing daemon control callback. Remaining UI-06 polish: keyboard
+shortcuts, copy-to-clipboard helpers and tray surface audit.
+
 **UI-06 accessibility/diagnostics progress (2026-12-17):** every custom input
 now exposes a labelled `text-input` accessibility role with its current value
 and placeholder hint, focused fields get an accent border, and the Logs page

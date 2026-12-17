@@ -137,7 +137,8 @@ services appear disabled and can be restarted; updates roll back on failure).
 Tunnel details and rebuild action are exposed in the Snapshot/API/UI Tunnels
 page; Logs filtering, destination import and LeaseSet withdrawal are also
 implemented. Peer detail fields, peer search/transport filtering and bounded
-Peers disconnect/connect/reconnect actions are implemented too. Rust `xtask` packaging now builds validated reproducible Arch
+Peers disconnect/connect/reconnect actions are implemented too. Destructive UI
+actions now use a modal confirmation overlay. Rust `xtask` packaging now builds validated reproducible Arch
 `.pkg.tar.zst`, Debian/Ubuntu `.deb`, Fedora/RHEL/openSUSE `.rpm` and generic
 Linux `.tar.gz` packages (`docs/PACKAGING.md`), including an idempotent
 packaged-unit `--prepare-live` pre-start and unpublished/local-UI daemon
@@ -2327,6 +2328,16 @@ Java I2P comparison remain external gates pending explicit network authorization
   disconnect + missing-NetDb connect warning via the Unix control socket.
 - Workspace **586 passed, 3 ignored, 0 failed**; 6 doctests; strict Clippy, fmt
   and release build pass.
+
+## 2026-12-17 — UI confirmation dialogs for destructive actions
+
+- Added a Slint modal confirmation overlay with title/message/action label and
+  backdrop cancel. Restart daemon, shut down router, remove destination and
+  remove client service buttons now require explicit confirmation before
+  emitting the existing daemon control callbacks; the dialog is an accessible
+  labelled region with reusable Cancel/Confirm buttons.
+- Verified workspace **586 passed, 3 ignored, 0 failed**; 6 doctests; strict
+  Clippy, fmt, release build and headless Slint screenshot.
 
 ## Future session template
 
