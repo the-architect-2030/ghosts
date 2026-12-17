@@ -436,7 +436,10 @@ and serves bounded Unix control requests inside the poll loop.
   destinations (rejecting active streams or bound services and cleaning local
   host aliases). Snapshot destination records include aliases, LeaseSet
   metadata and stream byte counters; Slint Destinations page lists them with
-  Create/Publish/Remove controls.
+  Create/Publish/Withdraw/Remove/Import controls. Import accepts an explicit
+  daemon-local bounded key file (455-byte binary record or I2P Base64) and logs
+  only the public address; withdraw publishes a zero-lease immediate-expiry
+  standard LeaseSet2.
 - Config editor API: `ConfigValidate` previews valid/diff/restart status for
   log level, bandwidth, transit share and SNTP fields; `ConfigApply` queues a
   proposal applied in the poll loop through the atomic live-apply path, writes

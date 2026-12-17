@@ -119,8 +119,11 @@ rejects removing destinations with active streams or bound services, removes
 safe destinations and alias entries, and logs outcomes. `DaemonClient` now
 parses `DestinationList` (aliases, leases, stream counters) and sends destination
 actions; the Slint Destinations page lists public addresses/leases/streams and
-has Create/Publish/Remove controls. Private-key import/export and LeaseSet
-withdraw remain future work.
+has Create/Publish/Withdraw/Remove/Import controls. Import reads an explicit
+daemon-local bounded binary or I2P-Base64 modern Ed25519/X25519 private-key
+file, validates it and never exposes secret material; withdraw publishes an
+immediately-expiring zero-lease LeaseSet2. Private-key export remains
+deliberately unsupported.
 
 **UI-04 progress (2026-12-17):** added `ConfigValidate`/`ConfigApply`
 control methods for the supported live-editable fields (log level, bandwidth,
