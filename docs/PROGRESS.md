@@ -24,8 +24,8 @@
   symmetric/Noise transcript foundation.
 - **Partial/blocked modules:** M11 (RSA SU3 verifier done; DSA/ECDSA/GOST out
   of scope), M12 (ElGamal done; ECIES-P256 out of scope), M25 (local SU3/ZIP
-  and pure-Rust TLS 1.3 HTTPS reseed complete for RSA/Ed25519 server chains;
-  ECDSA certificate chains and public-network validation remain open),
+  and pure-Rust TLS 1.3 HTTPS reseed complete for RSA/Ed25519/ECDSA
+  certificate chains; public-network validation and TLS 1.2 remain open),
   M53 (UPnP/NAT-PMP done; mesh/interface selection out of scope). **7 modules
   retired/out of scope** (M14, M15, M49, M51, M54–M56). All active modern logic
   is implemented, including live SNTP, SAM datagram/raw, config-driven
