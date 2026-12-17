@@ -130,6 +130,13 @@ controls adds a confirmed **Import SU3** path field; `DaemonClient::reseed_impor
 is covered by request/validation tests. The window minimum height is 700 px to
 fit the added control cleanly.
 
+**UI-06 focus/visual polish progress (2026-12-17):** `NavItem` and
+`ActionButton` now wrap their touch handling in a `FocusScope`, are reachable
+by Tab traversal, activate on Enter/Space, focus on click, and show an accent
+focus ring with hover/pressed background states. `ScrollText` adds a slim
+proportional vertical scrollbar thumb when content exceeds its viewport and
+still supports wheel/touch/drag scrolling.
+
 **UI-06 copy helpers progress (2026-12-17):** `ScrollText` panes now use a
 read-only `TextInput` instead of `Text`, so peer/country/tunnel/destination/
 service/log text can be selected and copied with the native Slint clipboard

@@ -144,8 +144,9 @@ restart. A
 repeatable headless `ghosts-ui --benchmark` reports model/format/filter CPU and
 RSS metrics. Keyboard shortcuts (`Ctrl+1..7`, `Ctrl+R`, `Escape`), country
 summary bars, explicit GeoIP dataset status, Logs pause/resume, bounded Lookup
-and Reseed actions, scrollable selectable/copyable list panes, tray page
-navigation and UI CLI help/version are implemented. Rust `xtask` packaging now builds validated reproducible Arch
+and Reseed actions, scrollable selectable/copyable list panes with scrollbars,
+focusable keyboard buttons/nav, tray page navigation and UI CLI help/version
+are implemented. Rust `xtask` packaging now builds validated reproducible Arch
 `.pkg.tar.zst`, Debian/Ubuntu `.deb`, Fedora/RHEL/openSUSE `.rpm` and generic
 Linux `.tar.gz` packages (`docs/PACKAGING.md`), including an idempotent
 packaged-unit `--prepare-live` pre-start and unpublished/local-UI daemon
@@ -2470,6 +2471,18 @@ Java I2P comparison remain external gates pending explicit network authorization
 - Headless screenshots verified Logs and Network layouts with loaded data.
   Verified workspace **594 passed, 3 ignored, 0 failed**; 6 doctests; strict
   Clippy, fmt, release build and Slint check. Packages were not rebuilt.
+
+## 2026-12-17 — UI focus navigation, hover states and scrollbars
+
+- Added FocusScope wrappers to NavItem and ActionButton for Tab traversal,
+  Enter/Space activation, click-to-focus, accent focus rings, and hover/pressed
+  background states.
+- Added slim proportional vertical scrollbar thumbs to ScrollText panes when
+  content overflows, while retaining wheel/touch/drag Flickable scrolling and
+  selectable read-only text.
+- Verified workspace **594 passed, 3 ignored, 0 failed**; 6 doctests; strict
+  Clippy, fmt, release build, headless Slint check and loaded Logs screenshot
+  with a visible scrollbar. Packages were not rebuilt.
 
 ## Future session template
 

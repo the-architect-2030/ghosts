@@ -38,7 +38,9 @@ component NavItem inherits Rectangle {
     accessible-role: button;
     accessible-label: label;
     accessible-action-default => { root.activate(); }
-    background: root.active ? Theme.surface-hi : area.has-hover ? #182030 : transparent;
+    background: root.active ? Theme.surface-hi : area.pressed ? #1b2436 : area.has-hover ? #182030 : transparent;
+    border-color: focus.has-focus ? Theme.accent : transparent;
+    border-width: focus.has-focus ? 1px : 0px;
     border-radius: 10px;
     if root.active: Rectangle {
         x: 0px; y: 11px; width: 3px; height: 20px;
@@ -55,7 +57,18 @@ component NavItem inherits Rectangle {
         font-size: 14px; font-weight: root.active ? 700 : 500;
         vertical-alignment: center;
     }
-    area := TouchArea { mouse-cursor: pointer; clicked => { root.activate(); } }
+    focus := FocusScope {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        focus-on-click: true;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.activate();
+                return accept;
+            }
+            return reject;
+        }
+        area := TouchArea { mouse-cursor: pointer; clicked => { focus.focus(); root.activate(); } }
+    }
 }
 
 component FieldInput inherits Rectangle {
@@ -127,40 +140,69 @@ component ActionButton inherits Rectangle {
     accessible-label: label;
     accessible-action-default => { root.activate(); }
     height: 34px;
-    background: root.danger ? #3a1d29 : root.secondary ? Theme.surface-hi : #2c2450;
-    border-color: root.danger ? #74364d : root.secondary ? Theme.border : #5645a0;
-    border-width: 1px; border-radius: 9px;
+    background: root.danger
+        ? (area.pressed ? #4a2434 : area.has-hover ? #46212f : #3a1d29)
+        : root.secondary
+            ? (area.pressed ? Theme.surface : area.has-hover ? #252d40 : Theme.surface-hi)
+            : (area.pressed ? #2a214d : area.has-hover ? #342a5e : #2c2450);
+    border-color: focus.has-focus ? Theme.accent : root.danger ? #74364d : root.secondary ? Theme.border : #5645a0;
+    border-width: focus.has-focus ? 2px : 1px; border-radius: 9px;
     Text {
         text: root.label;
         color: root.danger ? #ffd4dd : root.secondary ? Theme.text : #f4efff;
         font-size: 13px; font-weight: 700;
         horizontal-alignment: center; vertical-alignment: center;
     }
-    area := TouchArea { mouse-cursor: pointer; clicked => { root.activate(); } }
+    focus := FocusScope {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        focus-on-click: true;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.activate();
+                return accept;
+            }
+            return reject;
+        }
+        area := TouchArea { mouse-cursor: pointer; clicked => { focus.focus(); root.activate(); } }
+    }
 }
 
-component ScrollText inherits Flickable {
+component ScrollText inherits Rectangle {
     in property <string> text;
     in property <color> text-color: Theme.text;
     in property <length> font-size: 11px;
     in property <bool> mono: true;
+    background: transparent;
+    clip: true;
+    private property <length> content-height: max(1px, body.preferred-height);
+    private property <length> scroll-range: max(1px, root.content-height - flick.height);
+    private property <length> thumb-height: max(18px, (flick.height / root.content-height) * flick.height);
     public function copy-all() {
         body.select-all();
         body.copy();
         body.clear-selection();
     }
-    content-width: root.width;
-    content-height: body.preferred-height;
-    body := TextInput {
-        width: root.width;
-        height: body.preferred-height;
-        text: root.text;
-        read-only: true;
-        single-line: false;
-        wrap: word-wrap;
-        color: root.text-color;
-        font-size: root.font-size;
-        font-family: root.mono ? "monospace" : "sans-serif";
+    flick := Flickable {
+        x: 0px; y: 0px; width: parent.width - 6px; height: parent.height;
+        content-width: flick.width;
+        content-height: root.content-height;
+        body := TextInput {
+            width: flick.width;
+            height: root.content-height;
+            text: root.text;
+            read-only: true;
+            single-line: false;
+            wrap: word-wrap;
+            color: root.text-color;
+            font-size: root.font-size;
+            font-family: root.mono ? "monospace" : "sans-serif";
+        }
+    }
+    if root.content-height > flick.height: Rectangle {
+        x: parent.width - 4px;
+        y: clamp(0px, (-flick.content-y / root.scroll-range) * (flick.height - root.thumb-height), max(0px, flick.height - root.thumb-height));
+        width: 3px; height: root.thumb-height;
+        background: #3b4660; border-radius: 2px;
     }
 }
 
