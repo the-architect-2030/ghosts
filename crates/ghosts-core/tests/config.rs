@@ -13,6 +13,15 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     );
     assert!(defaults.ipv4 && !defaults.ipv6);
     assert!(defaults.ntp_servers.is_empty());
+    assert_eq!(
+        (
+            defaults.outbound_length,
+            defaults.outbound_quantity,
+            defaults.inbound_length,
+            defaults.inbound_quantity
+        ),
+        (2, 3, 2, 3)
+    );
     let config = load(
         "# comment\r\nport=1234\r\nloglevel=info\r\n[nettime]\r\nntpsyncinterval=48\r\n",
         &["--port=5678", "--ipv6", "--loglevel", "debug"],
@@ -67,6 +76,10 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "nettime.ntpsyncinterval=0",
         "nettime.ntpsyncinterval=8761",
         "nettime.ntpservers=a,,b",
+        "exploratory.outbound.length=0",
+        "exploratory.outbound.length=9",
+        "exploratory.inbound.length=0",
+        "exploratory.inbound.quantity=17",
     ] {
         assert_eq!(load(text, &[]).unwrap_err(), ConfigError::InvalidValue);
     }
@@ -115,9 +128,34 @@ fn bandwidth_values_and_reload_classification_are_typed() {
     )
     .unwrap();
     assert!(!old.reload_requires_restart(&ntp));
-    for text in ["port=1234", "datadir=separate", "netid=3", "ipv6=true"] {
+    for text in [
+        "port=1234",
+        "datadir=separate",
+        "netid=3",
+        "ipv6=true",
+        "exploratory.outbound.length=3",
+        "exploratory.outbound.quantity=4",
+        "exploratory.inbound.length=1",
+        "exploratory.inbound.quantity=2",
+    ] {
         assert!(old.reload_requires_restart(&load(text, &[]).unwrap()));
     }
+    let pools = load(
+        "exploratory.outbound.length=4\nexploratory.outbound.quantity=5\nexploratory.inbound.length=3\nexploratory.inbound.quantity=2",
+        &[],
+    )
+    .unwrap();
+    assert_eq!(
+        (
+            pools.outbound_length,
+            pools.outbound_quantity,
+            pools.inbound_length,
+            pools.inbound_quantity
+        ),
+        (4, 5, 3, 2)
+    );
+    assert!(load("exploratory.outbound.quantity=0", &[]).is_ok());
+    assert!(load("exploratory.inbound.quantity=0", &[]).is_ok());
 }
 
 #[test]

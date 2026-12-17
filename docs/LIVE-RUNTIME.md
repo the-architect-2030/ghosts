@@ -451,6 +451,13 @@ and serves bounded Unix control requests inside the poll loop.
   daemon-local bounded key file (455-byte binary record or I2P Base64) and logs
   only the public address; withdraw publishes a zero-lease immediate-expiry
   standard LeaseSet2.
+- Exploratory tunnel pool config: the daemon reads
+  `exploratory.inbound.length`, `exploratory.outbound.length`,
+  `exploratory.inbound.quantity` and `exploratory.outbound.quantity` (defaults
+  2/2/3/3) and applies separate inbound/outbound hop counts and pool quantities
+  when constructing `LiveNode`; changes are restart-required in reload/config
+  apply classification. `LiveSettings::inbound_hops` defaults to reusing the
+  outbound hop count for compatibility.
 - Config editor API: `ConfigValidate` previews valid/diff/restart status for
   log level, bandwidth, transit share, SNTP fields and listener
   `Port`/`Ipv4`/`Ipv6` (the latter three are restart-required and rejected by

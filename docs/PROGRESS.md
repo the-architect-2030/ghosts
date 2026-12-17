@@ -146,7 +146,8 @@ RSS metrics. Keyboard shortcuts (`Ctrl+1..7`, `Ctrl+R`, `Escape`), country
 summary bars, explicit GeoIP dataset status, Logs pause/resume, bounded Lookup
 and Reseed actions, scrollable selectable/copyable list panes with scrollbars,
 focusable keyboard buttons/nav, tray page navigation, inline info buttons/hover
-tooltips, command feedback toasts and UI CLI help/version are implemented. Rust `xtask` packaging now builds validated reproducible Arch
+tooltips, command feedback toasts, exploratory pool config wiring and UI CLI
+help/version are implemented. Rust `xtask` packaging now builds validated reproducible Arch
 `.pkg.tar.zst`, Debian/Ubuntu `.deb`, Fedora/RHEL/openSUSE `.rpm` and generic
 Linux `.tar.gz` packages (`docs/PACKAGING.md`), including an idempotent
 packaged-unit `--prepare-live` pre-start and unpublished/local-UI daemon
@@ -2507,6 +2508,21 @@ Java I2P comparison remain external gates pending explicit network authorization
 - Verified workspace **595 passed, 3 ignored, 0 failed**; 6 doctests; strict
   Clippy, fmt, release build, headless Slint check and toast screenshot.
   Packages were not rebuilt.
+
+## 2026-12-17 — exploratory tunnel pool configuration
+
+- Added RouterConfig fields `outbound_length`/`outbound_quantity` and
+  `inbound_length`/`inbound_quantity` parsed from i2pd-compatible
+  `exploratory.*.length`/`exploratory.*.quantity` options (defaults 2/3/2/3,
+  lengths 1..8, quantities 0..16); classified as supported (17 supported keys,
+  159 deferred) and restart-required for reload.
+- LiveSettings adds `inbound_hops` (0 reuses tunnel_hops for compatibility);
+  validation checks separate inbound/outbound hop bounds; main daemon builds
+  inbound/outbound pool settings from RouterConfig. Config serialization
+  round-trips all four fields. Config tests cover defaults, bounds, parsing and
+  restart classification.
+- Verified workspace **595 passed, 3 ignored, 0 failed**; 6 doctests; strict
+  Clippy, fmt and release build pass. Packages were not rebuilt.
 
 ## Future session template
 

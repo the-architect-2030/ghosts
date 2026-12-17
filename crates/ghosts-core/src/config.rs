@@ -201,6 +201,10 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "nettime.frompeers"
             | "nettime.ntpsyncinterval"
             | "nettime.ntpservers"
+            | "exploratory.inbound.length"
+            | "exploratory.outbound.length"
+            | "exploratory.inbound.quantity"
+            | "exploratory.outbound.quantity"
     ) {
         OptionStatus::Supported
     } else if matches!(
@@ -260,6 +264,10 @@ pub struct RouterConfig {
     pub ntp_servers: Vec<String>,
     pub ntp_enabled: bool,
     pub ntp_from_peers: bool,
+    pub outbound_length: u8,
+    pub outbound_quantity: u8,
+    pub inbound_length: u8,
+    pub inbound_quantity: u8,
 }
 impl fmt::Debug for RouterConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -281,6 +289,10 @@ impl Default for RouterConfig {
             ntp_servers: Vec::new(),
             ntp_enabled: false,
             ntp_from_peers: false,
+            outbound_length: 2,
+            outbound_quantity: 3,
+            inbound_length: 2,
+            inbound_quantity: 3,
         }
     }
 }
@@ -433,6 +445,10 @@ impl RouterConfig {
                     }
                     config.ntp_from_peers = false;
                 }
+                "exploratory.outbound.length" => config.outbound_length = number(value)?,
+                "exploratory.inbound.length" => config.inbound_length = number(value)?,
+                "exploratory.outbound.quantity" => config.outbound_quantity = number(value)?,
+                "exploratory.inbound.quantity" => config.inbound_quantity = number(value)?,
                 "nettime.ntpsyncinterval" => config.ntp_interval_hours = number(value)?,
                 "nettime.ntpservers" => {
                     for server in value.split(',') {
@@ -458,6 +474,10 @@ impl RouterConfig {
             || config.ntp_interval_hours == 0
             || config.ntp_interval_hours > 8760
             || (config.ntp_enabled && config.ntp_servers.len() < 3)
+            || !(1..=8).contains(&config.outbound_length)
+            || !(1..=8).contains(&config.inbound_length)
+            || config.outbound_quantity > 16
+            || config.inbound_quantity > 16
         {
             return Err(ConfigError::InvalidValue);
         }
@@ -474,5 +494,9 @@ impl RouterConfig {
             || self.ipv6 != replacement.ipv6
             || self.port != replacement.port
             || self.ntp_from_peers != replacement.ntp_from_peers
+            || self.outbound_length != replacement.outbound_length
+            || self.outbound_quantity != replacement.outbound_quantity
+            || self.inbound_length != replacement.inbound_length
+            || self.inbound_quantity != replacement.inbound_quantity
     }
 }

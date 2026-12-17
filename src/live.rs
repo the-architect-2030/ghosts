@@ -266,6 +266,8 @@ pub struct LiveSettings {
     pub tunnel_quantity: usize,
     /// Outbound tunnel hop count when tunnel_quantity is nonzero.
     pub tunnel_hops: usize,
+    /// Inbound tunnel hop count; zero reuses tunnel_hops for compatibility.
+    pub inbound_hops: usize,
     /// Accept inbound transit/endpoint tunnel builds and TunnelData.
     pub accept_transit: bool,
     /// Number of local inbound tunnels to build; zero disables inbound pools.
@@ -294,6 +296,7 @@ impl Default for LiveSettings {
             cache_save_interval: Duration::from_secs(300),
             tunnel_quantity: 0,
             tunnel_hops: 0,
+            inbound_hops: 0,
             accept_transit: false,
             inbound_quantity: 0,
             auto_dial: 0,
@@ -490,6 +493,22 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     ));
     out.push_str(&format!("bandwidth={}\n", bandwidth_kbps(config)));
     out.push_str(&format!("share={}\n", config.share));
+    out.push_str(&format!(
+        "exploratory.outbound.length={}\n",
+        config.outbound_length
+    ));
+    out.push_str(&format!(
+        "exploratory.outbound.quantity={}\n",
+        config.outbound_quantity
+    ));
+    out.push_str(&format!(
+        "exploratory.inbound.length={}\n",
+        config.inbound_length
+    ));
+    out.push_str(&format!(
+        "exploratory.inbound.quantity={}\n",
+        config.inbound_quantity
+    ));
     out.push_str("reseed.verify=true\n");
     out.push_str(&format!("nettime.enabled={}\n", config.ntp_enabled));
     if !config.ntp_servers.is_empty() {
@@ -516,6 +535,10 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.ntp_enabled == config.ntp_enabled
                 && parsed.ntp_servers == config.ntp_servers
                 && parsed.ntp_interval_hours == config.ntp_interval_hours
+                && parsed.outbound_length == config.outbound_length
+                && parsed.outbound_quantity == config.outbound_quantity
+                && parsed.inbound_length == config.inbound_length
+                && parsed.inbound_quantity == config.inbound_quantity
         })
         .map(|_| out)
 }
@@ -1066,6 +1089,11 @@ impl LiveNode {
         settings: LiveSettings,
         control: Option<Control>,
     ) -> Result<Self, LiveError> {
+        let inbound_hops = if settings.inbound_hops == 0 {
+            settings.tunnel_hops
+        } else {
+            settings.inbound_hops
+        };
         if config.network_id == 0
             || settings.max_connections == 0
             || settings.max_connections > 1024
@@ -1075,10 +1103,9 @@ impl LiveNode {
             || (settings.tunnel_quantity == 0
                 && settings.inbound_quantity == 0
                 && settings.tunnel_hops != 0)
-            || ((settings.tunnel_quantity > 0 || settings.inbound_quantity > 0)
-                && (!(1..=8).contains(&settings.tunnel_hops)
-                    || settings.tunnel_quantity > 16
-                    || settings.inbound_quantity > 16))
+            || (settings.tunnel_quantity > 16 || settings.inbound_quantity > 16)
+            || (settings.tunnel_quantity > 0 && !(1..=8).contains(&settings.tunnel_hops))
+            || (settings.inbound_quantity > 0 && !(1..=8).contains(&inbound_hops))
             || (settings.ssu2_advertised.is_some() && settings.ssu2_listen.is_none())
         {
             return Err(LiveError::Config);
@@ -3169,8 +3196,13 @@ impl LiveNode {
         {
             return Ok(());
         }
+        let incoming_hops = if self.settings.inbound_hops == 0 {
+            self.settings.tunnel_hops
+        } else {
+            self.settings.inbound_hops
+        };
         let peers = self.tunnel_peers(wall)?;
-        if peers.len() < self.settings.tunnel_hops {
+        if peers.len() < incoming_hops {
             return Ok(());
         }
         let candidates: Vec<Candidate> = peers.iter().map(|peer| peer.candidate).collect();
@@ -3180,7 +3212,7 @@ impl LiveNode {
             local_id,
             &candidates,
             &[],
-            self.settings.tunnel_hops,
+            incoming_hops,
             mono,
         ) else {
             return Ok(());
