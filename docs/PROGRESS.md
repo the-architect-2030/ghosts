@@ -70,7 +70,7 @@
   destinations, ratchet delivery, streaming and local client listeners are
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop when explicitly enabled.
-- **Tests:** **539 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **542 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -81,7 +81,8 @@
   full SSU2 third-party peer-test/relay live forwarding, full service
   listener-address/option detail matrix,
   TLS 1.2, automatic peer-derived time (`nettime.frompeers`), legacy I2P
-  cryptography beyond restored subsets, config-file live reload,
+  cryptography beyond restored subsets, runtime log/share hot-apply and daemon
+  restart orchestration,
   non-Linux-x86_64 filesystem backends, actual power-loss testing, legacy
   identity offline signing, or anonymity protection.
 - **Dependencies:** external crates adopted for M07/M09/M10 (OS selector `mio`,
@@ -1951,6 +1952,20 @@ I2P comparison remain external gates pending explicit network authorization.
   status handler assertions, and HTTPS control LocalDestinationInfo lookup with
   Ed25519/RSA certs; workspace **539 passed, 3 ignored, 0 failed**; strict
   Clippy and fmt pass.
+
+## 2026-12-17 — config snapshot and live config-file reload
+
+- Added control `ConfigGet` (bandwidth/log/share/NTP metadata, config-path
+  status, reload request/result) and `RouterManager Reload`.
+- `LiveSettings.config_path` now records `--config`; the live daemon re-reads
+  the bounded file, applies restart-safe changes (bandwidth updated on the
+  transport supervisor, validated metadata updated) and rejects restart-required
+  changes with a deterministic status message. `DaemonClient` adds
+  `config_get()` and `reload_config()`.
+- Tests cover control snapshot/reload semantics and a full live reload from a
+  temporary config file (successful update then restart-required rejection).
+  Workspace tests pass at **542 passed, 3 ignored, 0 failed**; strict Clippy and
+  fmt pass.
 
 ## Future session template
 

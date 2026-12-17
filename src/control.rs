@@ -236,6 +236,17 @@ pub struct LocalDestinationStatus {
     pub streams: Vec<StreamStatus>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ConfigView {
+    pub bandwidth_kbps: u64,
+    pub log_level: String,
+    pub share: u8,
+    pub ntp_enabled: bool,
+    pub ntp_interval_hours: u32,
+    pub ntp_servers: Vec<String>,
+    pub config_path_configured: bool,
+}
+
 pub struct Control {
     password: String,
     tokens: BTreeMap<String, u64>,
@@ -249,6 +260,9 @@ pub struct Control {
     bandwidth_kbps: u64,
     pending_bandwidth: Option<u64>,
     destinations: Vec<LocalDestinationStatus>,
+    config_snapshot: ConfigView,
+    reload_requested: bool,
+    reload_result: Option<(bool, String)>,
 }
 impl Control {
     pub fn new(password: impl Into<String>) -> Self {
@@ -265,6 +279,9 @@ impl Control {
             bandwidth_kbps: 0,
             pending_bandwidth: None,
             destinations: Vec::new(),
+            config_snapshot: ConfigView::default(),
+            reload_requested: false,
+            reload_result: None,
         }
     }
     /// Same-user local transport mode: the caller has already enforced
@@ -297,6 +314,19 @@ impl Control {
     }
     pub fn set_local_destinations(&mut self, destinations: Vec<LocalDestinationStatus>) {
         self.destinations = destinations;
+    }
+    pub fn set_config_snapshot(&mut self, config: ConfigView) {
+        self.bandwidth_kbps = config.bandwidth_kbps;
+        self.config_snapshot = config;
+    }
+    pub fn take_reload_request(&mut self) -> bool {
+        std::mem::take(&mut self.reload_requested)
+    }
+    pub fn set_reload_result(&mut self, result: Result<(), String>) {
+        self.reload_result = Some(match result {
+            Ok(()) => (true, "configuration applied".to_owned()),
+            Err(message) => (false, message),
+        });
     }
     fn valid_token(&mut self, token: &str, now: u64) -> bool {
         self.tokens.retain(|_, expiry| *expiry > now);
@@ -529,7 +559,42 @@ impl Control {
                 body.push_str("]}");
                 result_response(id, &body)
             }
+            "ConfigGet" => {
+                let servers = self
+                    .config_snapshot
+                    .ntp_servers
+                    .iter()
+                    .map(|server| string_json(server))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let last_reload = match &self.reload_result {
+                    Some((ok, message)) => {
+                        format!("{{\"ok\":{},\"message\":{}}}", ok, string_json(message))
+                    }
+                    None => "null".to_owned(),
+                };
+                result_response(
+                    id,
+                    &format!(
+                        "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"ConfigPathConfigured\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload}}}",
+                        self.config_snapshot.bandwidth_kbps,
+                        string_json(&self.config_snapshot.log_level),
+                        self.config_snapshot.share,
+                        self.config_snapshot.ntp_enabled,
+                        self.config_snapshot.ntp_interval_hours,
+                        self.config_snapshot.config_path_configured,
+                        self.reload_requested
+                    ),
+                )
+            }
             "RouterManager" => {
+                if params.contains_key("Reload") {
+                    if !matches!(params.get("Reload"), Some(Value::Null) | None) {
+                        return error_response(id, -32602, "Reload takes no value");
+                    }
+                    self.reload_requested = true;
+                    return result_response(id, "{\"ReloadRequested\":true}");
+                }
                 if params.contains_key("Shutdown") || params.contains_key("ShutdownGraceful") {
                     if params
                         .get("Shutdown")

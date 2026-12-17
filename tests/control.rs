@@ -255,3 +255,51 @@ fn control_reference_method_matrix_and_live_bandwidth_update() {
     .unwrap();
     assert!(bad.contains("Invalid bandwidth limit"));
 }
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn control_config_snapshot_and_reload_request_are_bounded() {
+    use ghosts::control::{ConfigView, Control};
+    let mut control = Control::local();
+    control.set_config_snapshot(ConfigView {
+        bandwidth_kbps: 64,
+        log_level: "warn".into(),
+        share: 100,
+        ntp_enabled: false,
+        ntp_interval_hours: 72,
+        ntp_servers: vec!["127.0.0.2:123".into()],
+        config_path_configured: true,
+    });
+    let out =
+        String::from_utf8(control.handle(br#"{"id":1,"method":"ConfigGet","params":{}}"#, 10))
+            .unwrap();
+    assert!(out.contains(r#""BandwidthKbps":64"#), "{out}");
+    assert!(out.contains(r#""LogLevel":"warn""#), "{out}");
+    assert!(out.contains(r#""ConfigPathConfigured":true"#), "{out}");
+    assert!(out.contains(r#""NtpServers":["127.0.0.2:123"]"#), "{out}");
+    assert!(out.contains(r#""LastReload":null"#), "{out}");
+    let reload = String::from_utf8(control.handle(
+        br#"{"id":2,"method":"RouterManager","params":{"Reload":null}}"#,
+        11,
+    ))
+    .unwrap();
+    assert!(reload.contains(r#""ReloadRequested":true"#), "{reload}");
+    assert!(control.take_reload_request());
+    assert!(!control.take_reload_request());
+    control.set_reload_result(Err("configuration change requires restart".into()));
+    let out =
+        String::from_utf8(control.handle(br#"{"id":3,"method":"ConfigGet","params":{}}"#, 12))
+            .unwrap();
+    assert!(
+        out.contains(
+            r#""LastReload":{"ok":false,"message":"configuration change requires restart"}"#
+        ),
+        "{out}"
+    );
+    let bad = String::from_utf8(control.handle(
+        br#"{"id":4,"method":"RouterManager","params":{"Reload":1}}"#,
+        13,
+    ))
+    .unwrap();
+    assert!(bad.contains("Reload takes no value"), "{bad}");
+}

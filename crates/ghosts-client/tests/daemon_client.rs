@@ -114,3 +114,44 @@ fn daemon_client_parses_network_setting_update() {
     server.join().unwrap();
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn daemon_client_parses_config_snapshot_and_reload() {
+    let dir = std::env::temp_dir();
+    let path = dir.join(format!("ghosts-ui-cfg-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).unwrap();
+    let server = std::thread::spawn(move || {
+        for _ in 0..2 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut input = String::new();
+            stream.read_to_string(&mut input).unwrap();
+            if input.contains("ConfigGet") {
+                stream
+                    .write_all(
+                        br#"{"id":5,"result":{"BandwidthKbps":128,"LogLevel":"warn","Share":50,"NtpEnabled":true,"NtpIntervalHours":24,"NtpServers":["127.0.0.2:123"],"ConfigPathConfigured":true,"ReloadRequested":false,"LastReload":{"ok":true,"message":"configuration applied"}},"error":null}"#,
+                    )
+                    .unwrap();
+            } else {
+                assert!(input.contains("RouterManager"));
+                assert!(input.contains("Reload"));
+                stream
+                    .write_all(br#"{"id":6,"result":{"ReloadRequested":true},"error":null}"#)
+                    .unwrap();
+            }
+        }
+    });
+    let client = DaemonClient::new(&path);
+    let config = client.config_get().unwrap();
+    assert_eq!(config.bandwidth_kbps, 128);
+    assert_eq!(config.log_level, "warn");
+    assert_eq!(config.share, 50);
+    assert!(config.ntp_enabled);
+    assert_eq!(config.ntp_interval_hours, 24);
+    assert!(config.config_path_configured);
+    assert_eq!(config.last_reload_ok, Some(true));
+    assert_eq!(config.last_reload_message, "configuration applied");
+    client.reload_config().unwrap();
+    server.join().unwrap();
+    let _ = std::fs::remove_file(&path);
+}

@@ -7,7 +7,8 @@ mod control_tls;
 mod ssu2;
 use crate::{
     control::{
-        Control, LeaseSetStatus, LocalDestinationStatus, MAX_REQUEST, RuntimeStats, StreamStatus,
+        ConfigView, Control, LeaseSetStatus, LocalDestinationStatus, MAX_REQUEST, RuntimeStats,
+        StreamStatus,
     },
     engine::{Error as EngineError, RouterEngine},
     nat::{
@@ -269,6 +270,8 @@ pub struct LiveSettings {
     pub inbound_quantity: usize,
     /// Opportunistically dial up to this many stored peers; zero disables.
     pub auto_dial: usize,
+    /// Main config file used for `RouterManager Reload`.
+    pub config_path: Option<std::path::PathBuf>,
 }
 impl Default for LiveSettings {
     fn default() -> Self {
@@ -288,6 +291,7 @@ impl Default for LiveSettings {
             accept_transit: false,
             inbound_quantity: 0,
             auto_dial: 0,
+            config_path: None,
         }
     }
 }
@@ -337,6 +341,29 @@ fn hex_bytes(bytes: &[u8]) -> String {
         let _ = write!(out, "{byte:02x}");
     }
     out
+}
+
+fn config_view(config: &RouterConfig, path_configured: bool) -> ConfigView {
+    ConfigView {
+        bandwidth_kbps: match config.bandwidth {
+            ghosts_core::config::Bandwidth::Limited(kbps) => u64::from(kbps),
+            ghosts_core::config::Bandwidth::Unlimited => 8192,
+        },
+        log_level: match config.log_level {
+            ghosts_core::config::LogLevel::Debug => "debug",
+            ghosts_core::config::LogLevel::Info => "info",
+            ghosts_core::config::LogLevel::Warn => "warn",
+            ghosts_core::config::LogLevel::Error => "error",
+            ghosts_core::config::LogLevel::Critical => "critical",
+            ghosts_core::config::LogLevel::None => "none",
+        }
+        .to_owned(),
+        share: config.share,
+        ntp_enabled: config.ntp_enabled,
+        ntp_interval_hours: config.ntp_interval_hours,
+        ntp_servers: config.ntp_servers.clone(),
+        config_path_configured: path_configured,
+    }
 }
 
 fn router_has_valid_ntcp2_address(
@@ -809,6 +836,8 @@ pub struct LiveNode {
     last_refresh: Instant,
     last_cache_save: Instant,
     started: Instant,
+    config: RouterConfig,
+    config_path: Option<std::path::PathBuf>,
     address_book: AddressBook,
     socks_listener: Option<ServiceListener>,
     http_listener: Option<ServiceListener>,
@@ -851,6 +880,8 @@ impl LiveNode {
         {
             return Err(LiveError::Config);
         }
+        let config_state = config.clone();
+        let config_path = settings.config_path.clone();
         let clock = SystemClock::default();
         let wall = clock.wall().map_err(|_| LiveError::Config)?;
         let mono = clock.monotonic().map_err(|_| LiveError::Config)?;
@@ -963,11 +994,7 @@ impl LiveNode {
         let mut control = control;
         if let Some(control) = control.as_mut() {
             control.set_router_info(env!("CARGO_PKG_VERSION"), "live", 0);
-            let kbps = match config.bandwidth {
-                ghosts_core::config::Bandwidth::Limited(kbps) => u64::from(kbps),
-                ghosts_core::config::Bandwidth::Unlimited => 0,
-            };
-            control.set_bandwidth_kbps(kbps);
+            control.set_config_snapshot(config_view(&config_state, config_path.is_some()));
         }
         let poll = Poll::new()?;
         let events = Events::with_capacity(128);
@@ -1088,6 +1115,8 @@ impl LiveNode {
             last_refresh: Instant::now(),
             last_cache_save: Instant::now(),
             started: Instant::now(),
+            config: config_state,
+            config_path,
             address_book: AddressBook::new(),
             socks_listener: None,
             http_listener: None,
@@ -3241,6 +3270,37 @@ impl LiveNode {
             self.ntp_offset_ms = adjusted.millis().saturating_sub(wall.millis()) as i64;
         }
     }
+    fn reload_config_from_file(&mut self) -> Result<(), String> {
+        let path = self
+            .config_path
+            .clone()
+            .ok_or_else(|| "no config file configured".to_owned())?;
+        let metadata =
+            std::fs::metadata(&path).map_err(|_| "cannot read config file".to_owned())?;
+        if metadata.len() > 65_536 {
+            return Err("config file too large".to_owned());
+        }
+        let text =
+            std::fs::read_to_string(&path).map_err(|_| "cannot read config file".to_owned())?;
+        let next = RouterConfig::load(&text, &[], ghosts_core::config::ParseLimits::default())
+            .map_err(|_| "invalid configuration".to_owned())?;
+        if next.reload_requires_restart(&self.config) {
+            return Err("configuration change requires restart".to_owned());
+        }
+        if next.bandwidth != self.config.bandwidth {
+            let kbps = match next.bandwidth {
+                ghosts_core::config::Bandwidth::Limited(kbps) => u64::from(kbps),
+                ghosts_core::config::Bandwidth::Unlimited => 8192,
+            };
+            let mono = self.mono().map_err(|_| "clock unavailable".to_owned())?;
+            self.engine
+                .set_bandwidth_limit(kbps, mono)
+                .map_err(|_| "bandwidth update failed".to_owned())?;
+        }
+        self.config = next;
+        Ok(())
+    }
+
     fn wall(&self) -> Result<Timestamp, LiveError> {
         let wall = self.clock.wall().map_err(|_| LiveError::Config)?;
         if self.ntp_offset_ms == 0 {
@@ -4122,19 +4182,33 @@ impl LiveNode {
             let _ = self.save_cache();
             self.last_cache_save = Instant::now();
         }
-        if let Some(kbps) = self
+        let bandwidth_update = self
             .control
             .as_mut()
-            .and_then(|c| c.take_bandwidth_update())
+            .and_then(|c| c.take_bandwidth_update());
+        if let Some(kbps) = bandwidth_update
             && let Ok(mono) = self.mono()
-            && let Err(_) = self.engine.set_bandwidth_limit(kbps, mono)
+            && self.engine.set_bandwidth_limit(kbps, mono).is_ok()
         {
-            // Keep the previous transport policy if the update is rejected.
+            self.config.bandwidth =
+                ghosts_core::config::Bandwidth::Limited(kbps.min(u64::from(u32::MAX)) as u32);
+        }
+        let reload_requested = self
+            .control
+            .as_mut()
+            .is_some_and(|c| c.take_reload_request());
+        if reload_requested {
+            let result = self.reload_config_from_file();
+            if let Some(control) = self.control.as_mut() {
+                control.set_reload_result(result);
+            }
         }
         let network = self.network();
         let destinations = self.collect_local_destination_statuses();
+        let current_config = config_view(&self.config, self.config_path.is_some());
         if let Some(control) = self.control.as_mut() {
             control.set_local_destinations(destinations);
+            control.set_config_snapshot(current_config);
             let tcp_client_forwards = self
                 .tcp_forwards
                 .values()

@@ -384,6 +384,12 @@ and serves bounded Unix control requests inside the poll loop.
   alias addresses, LeaseSet type/encryption metadata and stream sent/received
   counters; the Slint Commands tab displays the live bandwidth limit and applies
   new KiB/s settings through `NetworkSetting`/`DaemonClient::network_setting`.
-- Remaining: live SSU2 Relay/PeerTest NAT probing/relay forwarding, full
-  config-file reload, complete service listener detail matrix, and public
-  deployment/interop validation.
+- `ConfigGet`/`RouterManager Reload` let the daemon expose a redacted config
+  snapshot and re-read its `--config` file. Restart-safe changes apply live
+  (bandwidth through the transport supervisor, validated log/share/NTP
+  metadata updated); restart-required changes are rejected with a status result
+  (`DaemonClient::config_get`/`reload_config`). Slint wiring for config editing
+  remains part of UI-04.
+- Remaining: live SSU2 Relay/PeerTest NAT probing/relay forwarding, full UI-04
+  config editor and runtime log/share hot-apply, complete service listener
+  detail matrix, and public deployment/interop validation.

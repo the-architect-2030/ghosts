@@ -60,6 +60,18 @@ pub struct NetworkSetting {
     pub inbound_kbps: u64,
     pub outbound_kbps: u64,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigSnapshot {
+    pub bandwidth_kbps: u64,
+    pub log_level: String,
+    pub share: u64,
+    pub ntp_enabled: bool,
+    pub ntp_interval_hours: u64,
+    pub config_path_configured: bool,
+    pub last_reload_ok: Option<bool>,
+    pub last_reload_message: String,
+}
 pub struct DaemonClient {
     path: PathBuf,
 }
@@ -149,6 +161,38 @@ impl DaemonClient {
             ssu2_enabled: extract_bool(&response, "\"Ssu2\":"),
             bandwidth_kbps: extract_number(&response, "\"BandwidthKbps\":").unwrap_or(0),
         })
+    }
+    pub fn config_get(&self) -> Result<ConfigSnapshot, Error> {
+        let response = self.call(r#"{"id":5,"method":"ConfigGet","params":{}}"#)?;
+        if !response.contains("\"error\":null") {
+            return Err(Error::Malformed);
+        }
+        let last_reload_ok = if response.contains("\"LastReload\":null") {
+            None
+        } else {
+            Some(extract_bool(&response, "\"ok\":"))
+        };
+        Ok(ConfigSnapshot {
+            bandwidth_kbps: extract_number(&response, "\"BandwidthKbps\":")
+                .ok_or(Error::Malformed)?,
+            log_level: extract_string(&response, "\"LogLevel\":").ok_or(Error::Malformed)?,
+            share: extract_number(&response, "\"Share\":").ok_or(Error::Malformed)?,
+            ntp_enabled: extract_bool(&response, "\"NtpEnabled\":"),
+            ntp_interval_hours: extract_number(&response, "\"NtpIntervalHours\":")
+                .ok_or(Error::Malformed)?,
+            config_path_configured: extract_bool(&response, "\"ConfigPathConfigured\":"),
+            last_reload_ok,
+            last_reload_message: extract_string(&response, "\"message\":").unwrap_or_default(),
+        })
+    }
+    pub fn reload_config(&self) -> Result<(), Error> {
+        let response =
+            self.call(r#"{"id":6,"method":"RouterManager","params":{"Reload":null}}"#)?;
+        if response.contains("\"error\":null") {
+            Ok(())
+        } else {
+            Err(Error::Malformed)
+        }
     }
     pub fn network_setting(&self, kbps: u64) -> Result<NetworkSetting, Error> {
         let request = format!(

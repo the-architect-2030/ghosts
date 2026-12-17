@@ -709,6 +709,7 @@ fn main() -> ExitCode {
                     );
                     return ExitCode::FAILURE;
                 }
+                let live_config_path = config.clone();
                 let config = match config {
                     Some(config_path) => {
                         let metadata = match std::fs::metadata(&config_path) {
@@ -814,6 +815,7 @@ fn main() -> ExitCode {
                     tunnel_hops: 2,
                     accept_transit: true,
                     inbound_quantity: 2,
+                    config_path: live_config_path,
                     ..LiveSettings::default()
                 };
                 let mut node = match LiveNode::new(router, &config, settings, Some(control)) {

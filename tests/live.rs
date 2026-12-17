@@ -3263,3 +3263,109 @@ fn live_sam_v3_udp_forwarding_and_master_subsession() {
     b.shutdown();
     x.shutdown();
 }
+
+#[test]
+fn live_node_reloads_config_file_and_rejects_restart_settings() {
+    use ghosts_core::config::ParseLimits;
+    use std::{
+        io::{Read, Write},
+        os::unix::net::{UnixListener, UnixStream},
+    };
+    fn call(node: &mut LiveNode, socket: &std::path::Path, request: &str) -> String {
+        let mut stream = UnixStream::connect(socket).unwrap();
+        stream.set_nonblocking(true).unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        stream.write_all(b"\n").unwrap();
+        stream.shutdown(std::net::Shutdown::Write).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut out = Vec::new();
+        loop {
+            node.poll_once(Duration::from_millis(5)).unwrap();
+            let mut buffer = [0u8; 4096];
+            match stream.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(n) => out.extend_from_slice(&buffer[..n]),
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(error) => panic!("control read failed: {error}"),
+            }
+            assert!(Instant::now() < deadline, "control call timed out");
+        }
+        String::from_utf8(out).unwrap()
+    }
+    let tmp = Fixture::new();
+    let config_path = tmp.path().join("reload.conf");
+    std::fs::write(&config_path, "bandwidth=64\nloglevel=info\n").unwrap();
+    let config =
+        RouterConfig::load("bandwidth=64\nloglevel=info\n", &[], ParseLimits::default()).unwrap();
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), "reload").unwrap(),
+        &config,
+        SystemClock::default().wall().unwrap(),
+    )
+    .unwrap();
+    let mut node = LiveNode::new(
+        router,
+        &config,
+        LiveSettings {
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+            config_path: Some(config_path.clone()),
+            ..LiveSettings::default()
+        },
+        None,
+    )
+    .unwrap();
+    let socket = tmp.path().join("reload-control.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    node.attach_control_socket(listener).unwrap();
+    let config = call(
+        &mut node,
+        &socket,
+        r#"{"id":1,"method":"ConfigGet","params":{}}"#,
+    );
+    assert!(config.contains(r#""BandwidthKbps":64"#), "{config}");
+    assert!(config.contains(r#""LogLevel":"info""#), "{config}");
+    assert!(
+        config.contains(r#""ConfigPathConfigured":true"#),
+        "{config}"
+    );
+
+    std::fs::write(&config_path, "bandwidth=192\nloglevel=debug\nshare=50\n").unwrap();
+    let reload = call(
+        &mut node,
+        &socket,
+        r#"{"id":2,"method":"RouterManager","params":{"Reload":null}}"#,
+    );
+    assert!(reload.contains(r#""ReloadRequested":true"#), "{reload}");
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    let config = call(
+        &mut node,
+        &socket,
+        r#"{"id":3,"method":"ConfigGet","params":{}}"#,
+    );
+    assert!(config.contains(r#""BandwidthKbps":192"#), "{config}");
+    assert!(config.contains(r#""LogLevel":"debug""#), "{config}");
+    assert!(config.contains(r#""Share":50"#), "{config}");
+    assert!(config.contains(r#""LastReload":{"ok":true"#), "{config}");
+
+    std::fs::write(&config_path, "port=1234\n").unwrap();
+    let _ = call(
+        &mut node,
+        &socket,
+        r#"{"id":4,"method":"RouterManager","params":{"Reload":null}}"#,
+    );
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    let config = call(
+        &mut node,
+        &socket,
+        r#"{"id":5,"method":"ConfigGet","params":{}}"#,
+    );
+    assert!(
+        config.contains(
+            r#""LastReload":{"ok":false,"message":"configuration change requires restart"}"#
+        ),
+        "{config}"
+    );
+    assert!(config.contains(r#""BandwidthKbps":192"#), "{config}");
+    node.shutdown();
+}
