@@ -517,6 +517,7 @@ fn live_trust_routers_restricts_outbound_and_inbound_peers() {
     let config = RouterConfig {
         network_id: 2,
         trust_enabled: true,
+        trust_hidden: true,
         trust_routers: vec![trusted_id],
         ..RouterConfig::default()
     };
@@ -559,6 +560,37 @@ fn live_trust_routers_restricts_outbound_and_inbound_peers() {
             "trusted NTCP2 handshake timed out"
         );
     }
+    assert_eq!(a.publish_router_info(&[trusted_id]).unwrap(), 0);
+    assert!(matches!(
+        a.publish_router_info_tracked(trusted_id),
+        Err(ghosts::live::LiveError::HiddenRouter)
+    ));
+    assert!(!a.publication_pending());
+    let wall = SystemClock::default().wall().unwrap();
+    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let store = database_store(0, a.descriptor(), None).unwrap();
+    let message = Message::new(Kind::DatabaseStore, MessageId::new(75), expires, &store).unwrap();
+    assert!(matches!(
+        a.send_i2np(trusted_id, &message),
+        Err(ghosts::live::LiveError::HiddenRouter)
+    ));
+    let lookup = Lookup {
+        key: Hash32::from_bytes(*a_id.as_bytes()),
+        from: trusted_id,
+        kind: LookupKind::RouterInfo,
+        tunnel: None,
+        excluded: vec![],
+        encryption: None,
+    }
+    .encode()
+    .unwrap();
+    let message = Message::new(Kind::DatabaseLookup, MessageId::new(76), expires, &lookup).unwrap();
+    trusted.send_i2np(a_id, &message).unwrap();
+    drive(&mut trusted, &mut a, Duration::from_secs(5), |peer, _| {
+        let replies = peer.take_received();
+        assert!(!replies.iter().any(|m| m.kind == Kind::DatabaseStore));
+        replies.iter().any(|m| m.kind == Kind::DatabaseSearchReply)
+    });
     let _ = untrusted
         .connect(a.descriptor().to_vec(), a.listener_addr())
         .unwrap();
@@ -3753,7 +3785,7 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     let restart_apply = call(
         &mut node,
         &socket,
-        r#"{"id":15,"method":"ConfigApply","params":{"BandwidthKbps":256,"LogLevel":"warn","Share":25,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[],"Port":7654,"Ipv4":true,"Ipv6":true,"TrustEnabled":true,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="]}}"#,
+        r#"{"id":15,"method":"ConfigApply","params":{"BandwidthKbps":256,"LogLevel":"warn","Share":25,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[],"Port":7654,"Ipv4":true,"Ipv6":true,"TrustEnabled":true,"TrustHidden":true,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="]}}"#,
     );
     assert!(
         restart_apply.contains(r#""Accepted":true"#),
@@ -3779,6 +3811,8 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     assert!(saved.contains("limits.transittunnels=32"), "{saved}");
     assert!(saved.contains("notransit=false"), "{saved}");
     assert!(saved.contains("trust.enabled=true"), "{saved}");
+    assert!(saved.contains("trust.hidden=true"), "{saved}");
+    assert!(config.contains(r#""TrustHidden":false"#), "{config}");
     assert!(
         saved.contains("trust.routers=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="),
         "{saved}"

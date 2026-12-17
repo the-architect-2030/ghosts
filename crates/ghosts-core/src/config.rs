@@ -207,6 +207,7 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "persist.addressbook"
             | "persist.netdbinterval"
             | "trust.enabled"
+            | "trust.hidden"
             | "trust.routers"
             | "notransit"
             | "limits.transittunnels"
@@ -277,6 +278,7 @@ pub struct RouterConfig {
     pub persist_addressbook: bool,
     pub persist_netdb_interval_seconds: u32,
     pub trust_enabled: bool,
+    pub trust_hidden: bool,
     pub trust_routers: Vec<RouterHash>,
     pub notransit: bool,
     pub max_transit_tunnels: u32,
@@ -309,6 +311,7 @@ impl Default for RouterConfig {
             persist_addressbook: true,
             persist_netdb_interval_seconds: 60,
             trust_enabled: false,
+            trust_hidden: false,
             trust_routers: Vec::new(),
             notransit: false,
             max_transit_tunnels: 25_000,
@@ -467,6 +470,7 @@ impl RouterConfig {
                 "persist.addressbook" => config.persist_addressbook = boolean(value)?,
                 "persist.netdbinterval" => config.persist_netdb_interval_seconds = number(value)?,
                 "trust.enabled" => config.trust_enabled = boolean(value)?,
+                "trust.hidden" => config.trust_hidden = boolean(value)?,
                 "notransit" => config.notransit = boolean(value)?,
                 "limits.transittunnels" => config.max_transit_tunnels = number(value)?,
                 "trust.routers" => {
@@ -529,6 +533,7 @@ impl RouterConfig {
             || (config.ntp_enabled && config.ntp_servers.len() < 3)
             || !(15..=1800).contains(&config.persist_netdb_interval_seconds)
             || (config.trust_enabled && config.trust_routers.is_empty())
+            || (config.trust_hidden && !config.trust_enabled)
             || !(2..=25_000).contains(&config.max_transit_tunnels)
             || !(1..=8).contains(&config.outbound_length)
             || !(1..=8).contains(&config.inbound_length)
@@ -555,6 +560,7 @@ impl RouterConfig {
             || self.inbound_length != replacement.inbound_length
             || self.inbound_quantity != replacement.inbound_quantity
             || self.trust_enabled != replacement.trust_enabled
+            || self.trust_hidden != replacement.trust_hidden
             || self.trust_routers != replacement.trust_routers
     }
 }

@@ -145,6 +145,7 @@ pub enum LiveError {
     NoTunnel,
     NotConfigured,
     Untrusted,
+    HiddenRouter,
     Encrypted,
     Stream(StreamError),
     Datagram(ghosts_destination::datagram::Error),
@@ -393,6 +394,7 @@ fn config_view(config: &RouterConfig, path_configured: bool) -> Result<ConfigVie
         persist_addressbook: config.persist_addressbook,
         persist_netdb_interval_seconds: config.persist_netdb_interval_seconds,
         trust_enabled: config.trust_enabled,
+        trust_hidden: config.trust_hidden,
         trust_routers,
         notransit: config.notransit,
         max_transit_tunnels: config.max_transit_tunnels,
@@ -543,6 +545,7 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
         config.persist_netdb_interval_seconds
     ));
     out.push_str(&format!("trust.enabled={}\n", config.trust_enabled));
+    out.push_str(&format!("trust.hidden={}\n", config.trust_hidden));
     if !config.trust_routers.is_empty() {
         let mut list = Vec::with_capacity(config.trust_routers.len());
         for hash in &config.trust_routers {
@@ -581,6 +584,7 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.persist_addressbook == config.persist_addressbook
                 && parsed.persist_netdb_interval_seconds == config.persist_netdb_interval_seconds
                 && parsed.trust_enabled == config.trust_enabled
+                && parsed.trust_hidden == config.trust_hidden
                 && parsed.trust_routers == config.trust_routers
                 && parsed.ntp_servers == config.ntp_servers
                 && parsed.ntp_interval_hours == config.ntp_interval_hours
@@ -1158,6 +1162,7 @@ impl LiveNode {
             || (settings.inbound_quantity > 0 && !(1..=8).contains(&inbound_hops))
             || (settings.ssu2_advertised.is_some() && settings.ssu2_listen.is_none())
             || (config.trust_enabled && config.trust_routers.is_empty())
+            || (config.trust_hidden && !config.trust_enabled)
             || config.trust_routers.len() > 64
         {
             return Err(LiveError::Config);
@@ -1824,7 +1829,7 @@ impl LiveNode {
                                 let local_hash = Hash32::from_bytes(*self.identity().as_bytes());
                                 let local_id = self.identity();
                                 let record = if lookup.key == local_hash {
-                                    Some(self.local_record.clone())
+                                    (!self.config.trust_hidden).then(|| self.local_record.clone())
                                 } else {
                                     self.engine
                                         .get_router(
@@ -3694,6 +3699,9 @@ impl LiveNode {
     /// Send a DatabaseStore advertisement of this router's signed RouterInfo
     /// to the given currently-connected peers.
     pub fn publish_router_info(&mut self, peers: &[RouterHash]) -> Result<usize, LiveError> {
+        if self.config.trust_hidden {
+            return Ok(0);
+        }
         let wall = self.wall()?;
         let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
         let payload = database_store(0, &self.local_record, None)?;
@@ -3720,6 +3728,12 @@ impl LiveNode {
         &mut self,
         peer: RouterHash,
     ) -> Result<MessageId, LiveError> {
+        if self.config.trust_hidden {
+            return Err(LiveError::HiddenRouter);
+        }
+        if !self.is_trusted_router(&peer) {
+            return Err(LiveError::Untrusted);
+        }
         let wall = self.wall()?;
         let mono = self.mono()?;
         let token = self.publication.begin(peer, mono)?;
@@ -4911,6 +4925,7 @@ impl LiveNode {
         next.persist_addressbook = proposal.persist_addressbook;
         next.persist_netdb_interval_seconds = proposal.persist_netdb_interval_seconds;
         next.trust_enabled = proposal.trust_enabled;
+        next.trust_hidden = proposal.trust_hidden;
         next.notransit = proposal.notransit;
         next.max_transit_tunnels = proposal.max_transit_tunnels;
         next.trust_routers.clear();
@@ -6168,6 +6183,13 @@ impl LiveNode {
             return Err(LiveError::Untrusted);
         }
         let wall = self.wall()?;
+        if self.config.trust_hidden
+            && message.kind() == Kind::DatabaseStore
+            && let Payload::Store(store) = message.decode(wall)?
+            && store.key.as_bytes() == self.identity().as_bytes()
+        {
+            return Err(LiveError::HiddenRouter);
+        }
         let handle = if let Some(conn_id) = self.by_peer.get(&peer).copied() {
             self.connections
                 .get(&conn_id)

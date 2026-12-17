@@ -2592,6 +2592,23 @@ Java I2P comparison remain external gates pending explicit network authorization
 - Verified workspace **598 passed, 3 ignored, 0 failed**; 6 doctests; strict
   Clippy, fmt and release build pass (packages not rebuilt).
 
+## 2026-12-17 — M04 hidden RouterInfo publication policy
+
+- Implemented restart-only `trust.hidden` / `TrustHidden` in config, control
+  and live routing (25 supported, 151 deferred, 14 rejected). Following
+  daemon/Daemon.cpp:461 and RouterContext.cpp:1478, hidden mode requires trust
+  and skips publication. Reject inactive trust rather than ignoring the flag.
+- Extended NTCP2 loopback coverage: trusted handshakes work, advertisements
+  send zero records, tracked and direct self-stores fail, and a self-lookup
+  returns a search reply. Trusted neighbors still see handshake identities.
+- The initial negative RPC fixture omitted required NTP fields; corrected it.
+  `cargo test --locked --offline --workspace --all-targets`: 598 passed,
+  3 ignored; `--doc`: 6 passed. Strict workspace Clippy and fmt check passed.
+  `cargo build --locked --offline --release --workspace` passed.
+  No dependency changes. Family verification remains deferred.
+- Next: M28 SSU2 trusted admission loopback, then M23 direct versus tunneled
+  lookup policy tests.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

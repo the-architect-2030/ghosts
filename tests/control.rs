@@ -280,6 +280,7 @@ fn control_config_snapshot_and_reload_request_are_bounded() {
         persist_addressbook: true,
         persist_netdb_interval_seconds: 60,
         trust_enabled: false,
+        trust_hidden: false,
         trust_routers: vec![],
         notransit: false,
         max_transit_tunnels: 25000,
@@ -393,6 +394,7 @@ fn control_state_snapshot_revision_sections_and_bounds() {
         persist_addressbook: true,
         persist_netdb_interval_seconds: 60,
         trust_enabled: false,
+        trust_hidden: false,
         trust_routers: vec![],
         notransit: false,
         max_transit_tunnels: 25000,
@@ -617,6 +619,7 @@ fn control_config_validate_and_apply_queue() {
         persist_addressbook: true,
         persist_netdb_interval_seconds: 60,
         trust_enabled: false,
+        trust_hidden: false,
         trust_routers: vec![],
         notransit: false,
         max_transit_tunnels: 25000,
@@ -660,6 +663,7 @@ fn control_config_validate_and_apply_queue() {
             persist_addressbook: true,
             persist_netdb_interval_seconds: 60,
             trust_enabled: false,
+            trust_hidden: false,
             trust_routers: vec![],
             notransit: false,
             max_transit_tunnels: 25000,
@@ -755,6 +759,7 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
         persist_addressbook: true,
         persist_netdb_interval_seconds: 60,
         trust_enabled: false,
+        trust_hidden: false,
         trust_routers: vec![],
         notransit: false,
         max_transit_tunnels: 25000,
@@ -770,13 +775,19 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
     assert!(validate.contains(r#""ipv6""#), "{validate}");
     assert!(validate.contains("restart required"), "{validate}");
     let trust = String::from_utf8(control.handle(
-        br#"{"id":4,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"TrustEnabled":true,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"Port":4567,"Ipv4":true,"Ipv6":false}}"#,
+        br#"{"id":4,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"TrustEnabled":true,"TrustHidden":true,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"Port":4567,"Ipv4":true,"Ipv6":false}}"#,
         10,
     ))
     .unwrap();
     assert!(trust.contains(r#""Valid":true"#), "{trust}");
     assert!(trust.contains(r#""RestartRequired":true"#), "{trust}");
     assert!(trust.contains(r#""trust_enabled""#), "{trust}");
+    assert!(trust.contains(r#""trust_hidden""#), "{trust}");
+    let hidden = String::from_utf8(control.handle(
+        br#"{"id":11,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"TrustHidden":true}}"#,
+        10,
+    )).unwrap();
+    assert!(hidden.contains("Hidden mode requires trust"), "{hidden}");
     assert!(trust.contains(r#""trust_routers""#), "{trust}");
     let trust_bad = String::from_utf8(control.handle(
         br#"{"id":5,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"TrustEnabled":true,"TrustRouters":[]}}"#,

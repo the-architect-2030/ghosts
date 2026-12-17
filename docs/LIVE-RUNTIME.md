@@ -60,8 +60,11 @@ and serves bounded Unix control requests inside the poll loop.
   SessionConfirmed, direct `send_i2np` targets, control peer-connect requests
   and tunnel/endpoint candidate selection all reject or skip untrusted routers.
   Existing NetDb records are retained; trust policy changes require restart.
-- `trust.family` and `trust.hidden` remain deferred fail-closed until family
-  certificate/ECDSA verification and hidden publication semantics are ported.
+- `trust.hidden=true` requires enabled trust. Local RouterInfo refresh still
+  signs the descriptor for authenticated transport handshakes, so trusted
+  neighbors see it. The daemon skips advertisements, refuses tracked and
+  direct self-stores, and answers self-lookups with a search reply instead of
+  a RouterInfo. `trust.family` still requires family certificate verification.
 
 ## Outbound tunnel build and data path
 

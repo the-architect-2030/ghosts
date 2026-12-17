@@ -341,6 +341,7 @@ pub struct ConfigProposal {
     pub persist_addressbook: bool,
     pub persist_netdb_interval_seconds: u32,
     pub trust_enabled: bool,
+    pub trust_hidden: bool,
     pub trust_routers: Vec<String>,
     pub notransit: bool,
     pub max_transit_tunnels: u32,
@@ -398,6 +399,7 @@ pub struct ConfigView {
     pub persist_addressbook: bool,
     pub persist_netdb_interval_seconds: u32,
     pub trust_enabled: bool,
+    pub trust_hidden: bool,
     pub trust_routers: Vec<String>,
     pub notransit: bool,
     pub max_transit_tunnels: u32,
@@ -864,6 +866,14 @@ impl Control {
             }
             _ => return Err("Invalid trusted router list".to_owned()),
         };
+        let trust_hidden = match params.get("TrustHidden") {
+            None | Some(Value::Null) => self.config_snapshot.trust_hidden,
+            Some(Value::Bool(value)) => *value,
+            _ => return Err("Invalid hidden mode flag".to_owned()),
+        };
+        if trust_hidden && !trust_enabled {
+            return Err("Hidden mode requires trust".to_owned());
+        }
         if trust_enabled && trust_routers.is_empty() {
             return Err("Trust requires at least one trusted router".to_owned());
         }
@@ -906,6 +916,7 @@ impl Control {
             persist_addressbook,
             persist_netdb_interval_seconds,
             trust_enabled,
+            trust_hidden,
             trust_routers,
             notransit,
             max_transit_tunnels,
@@ -944,6 +955,9 @@ impl Control {
         }
         if self.config_snapshot.trust_enabled != proposal.trust_enabled {
             changed.push("trust_enabled");
+        }
+        if self.config_snapshot.trust_hidden != proposal.trust_hidden {
+            changed.push("trust_hidden");
         }
         if self.config_snapshot.trust_routers != proposal.trust_routers {
             changed.push("trust_routers");
@@ -1022,7 +1036,7 @@ impl Control {
             None => ("null".to_owned(), "\"\"".to_owned()),
         };
         format!(
-            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"PersistProfiles\":{},\"PersistAddressbook\":{},\"PersistNetdbIntervalSeconds\":{},\"TrustEnabled\":{},\"TrustRouters\":[{trust_routers}],\"Notransit\":{},\"MaxTransitTunnels\":{},\"ConfigPathConfigured\":{},\"Port\":{},\"Ipv4\":{},\"Ipv6\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
+            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"PersistProfiles\":{},\"PersistAddressbook\":{},\"PersistNetdbIntervalSeconds\":{},\"TrustEnabled\":{},\"TrustHidden\":{},\"TrustRouters\":[{trust_routers}],\"Notransit\":{},\"MaxTransitTunnels\":{},\"ConfigPathConfigured\":{},\"Port\":{},\"Ipv4\":{},\"Ipv6\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
             self.config_snapshot.bandwidth_kbps,
             string_json(&self.config_snapshot.log_level),
             self.config_snapshot.share,
@@ -1032,6 +1046,7 @@ impl Control {
             self.config_snapshot.persist_addressbook,
             self.config_snapshot.persist_netdb_interval_seconds,
             self.config_snapshot.trust_enabled,
+            self.config_snapshot.trust_hidden,
             self.config_snapshot.notransit,
             self.config_snapshot.max_transit_tunnels,
             self.config_snapshot.config_path_configured,
@@ -1867,7 +1882,12 @@ impl Control {
                     let restart_required = changed.iter().any(|name| {
                         matches!(
                             *name,
-                            "port" | "ipv4" | "ipv6" | "trust_enabled" | "trust_routers"
+                            "port"
+                                | "ipv4"
+                                | "ipv6"
+                                | "trust_enabled"
+                                | "trust_routers"
+                                | "trust_hidden"
                         )
                     });
                     let changed_json = changed

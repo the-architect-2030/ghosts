@@ -8,8 +8,9 @@
 > **Trust update 2026-12-17:** explicit `trust.enabled`/`trust.routers` now
 > restrict live outbound/inbound connections, direct I2NP sends and tunnel
 > candidates to the configured RouterHashes, with fail-closed validation.
-> `trust.family`/`trust.hidden` remain deferred until family certificate/ECDSA
-> verification and hidden publication semantics are implemented.
+> `trust.hidden` suppresses local RouterInfo publication (RouterContext.cpp:1478)
+> and withholds it from lookup replies. `trust.family` remains deferred pending
+> family certificate/ECDSA verification.
 
 
 Every active main C++ implementation unit has a planned owner. This is not
