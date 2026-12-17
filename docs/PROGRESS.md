@@ -70,7 +70,7 @@
   destinations, ratchet delivery, streaming and local client listeners are
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop when explicitly enabled.
-- **Tests:** **537 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **538 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -78,8 +78,8 @@
   offline identity operations, a snapshot projection, client-service flags,
   tunnel/hosts config, and UDP forwarders for the Slint viewer.
 - **Not implemented:** public-network interoperability and Java I2P comparison,
-  full SSU2 third-party peer-test/relay live forwarding, I2PControl TLS
-  listener and full destination/service detail matrix,
+  full SSU2 third-party peer-test/relay live forwarding, full destination/
+  service detail matrix,
   TLS 1.2, automatic peer-derived time (`nettime.frompeers`), legacy I2P
   cryptography beyond restored subsets, full config compatibility/live reload,
   non-Linux-x86_64 filesystem backends, actual power-loss testing, legacy
@@ -122,8 +122,9 @@ explicit network authorization.
    with a local provider (TLS 1.3, X25519, ChaCha20-Poly1305, RSA/Ed25519/ECDSA
    P-256/P-384/P-521 certificate verification) plus `rustls-webpki`/
    `webpki-roots`. No `ring` or AWS-LC backend is enabled. Public-network reseed
-   validation, TLS 1.2, and any TLS-enabled I2PControl listener remain open;
-   independent review is not required by the user's test-based acceptance policy.
+   validation and TLS 1.2 remain open; the optional local HTTPS I2PControl
+   listener is now implemented with Ed25519/RSA operator certs. Independent
+   review is not required by the user's test-based acceptance policy.
 2. Legacy/RedDSA/Elligator provider suitability unverified. Full parity
    is conditional on satisfying the implementation and review rules.
 3. No protocol conformance, interop, performance baseline, security review or
@@ -1911,6 +1912,19 @@ explicit network authorization.
   feature references from comments, tests and reference config.
 - Verification after cleanup: workspace tests **537 passed, 3 ignored, 0 failed**;
   strict Clippy and fmt pass; cleanup committed to the standalone Git repository.
+
+## 2026-12-17 — HTTPS I2PControl listener over pure-Rust TLS
+
+- Added pure-Rust TLS 1.3 server configuration (`server_config_from_pem`) and
+  Ed25519 PKCS#8 + RSA PKCS#8/PKCS#1 signing support to `reseed_tls`, reusing
+  the reviewed provider and existing `rustls`/`rustls-webpki` dependencies.
+- Added a nonblocking HTTPS I2PControl listener in `LiveNode` with bounded HTTP
+  POST JSON handling, connection limits/timeouts, close-notify cleanup and CLI
+  flags `--i2pcontrol-tls`, `--i2pcontrol-cert`, `--i2pcontrol-key`.
+- Local loopback test (`tests/control_tls.rs`) verifies authenticated
+  `Authenticate` + `RouterInfo` over HTTPS with both Ed25519 and RSA certificate
+  chains and rejects an invalid password; `cargo fmt`, strict Clippy and the
+  full workspace test suite pass at **538 passed, 3 ignored, 0 failed**.
 
 ## Future session template
 

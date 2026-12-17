@@ -374,6 +374,12 @@ and serves bounded Unix control requests inside the poll loop.
   to the default daemon socket; `contrib/ghosts.service` uses it as `ExecStop`.
 - Control RuntimeStatus now reports client-service/forwarder/SSU2/address-book
   metrics and the Slint Commands tab shows them with a shutdown control.
-- Remaining: live SSU2 Relay/PeerTest NAT probing/relay forwarding, I2PControl
-  TLS listener, full config reload/UI editing, and public deployment/interop
-  validation.
+- HTTPS I2PControl listener: `--i2pcontrol-tls ADDR --i2pcontrol-cert FILE
+  --i2pcontrol-key FILE` (or `LiveNode::enable_control_tls`) serves bounded
+  HTTP POST JSON-RPC over the pure-Rust TLS 1.3 provider. Certificates can be
+  Ed25519 or RSA PEM chains; RSA-PSS signing is implemented with `num-bigint`.
+  Local loopback tests verify Ed25519 and RSA chains with authenticated
+  `Authenticate` + `RouterInfo` requests and wrong-password rejection.
+- Remaining: live SSU2 Relay/PeerTest NAT probing/relay forwarding, full
+  config reload/UI editing, complete destination/service detail matrix, and
+  public deployment/interop validation.

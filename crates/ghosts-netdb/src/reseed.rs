@@ -137,6 +137,45 @@ pub fn pem_certificate_der(pem: &str) -> Result<Vec<u8>, ReseedError> {
     Ok(der)
 }
 
+/// Decode all standard-Base64 PEM blocks carrying `label`. Used by the root
+/// TLS listener for certificate chains and private keys; bounded to 8 blocks
+/// and 64 KiB per block.
+pub fn pem_der_blocks(pem: &str, label: &str) -> Result<Vec<Vec<u8>>, ReseedError> {
+    if pem.len() > MAX_CERT_PEM * 2
+        || label.is_empty()
+        || label.len() > 32
+        || !label
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b == b' ' || b == b'-')
+    {
+        return Err(ReseedError::Pem);
+    }
+    let begin = format!("-----BEGIN {label}-----");
+    let end = format!("-----END {label}-----");
+    let mut rest = pem;
+    let mut out = Vec::new();
+    while let Some(start) = rest.find(&begin) {
+        if out.len() >= 8 {
+            return Err(ReseedError::Oversized);
+        }
+        let after = &rest[start + begin.len()..];
+        let Some(finish) = after.find(&end) else {
+            return Err(ReseedError::Pem);
+        };
+        let body = &after[..finish];
+        let der = pem_base64_decode(body.as_bytes(), MAX_RESEED_DER)?;
+        if der.is_empty() {
+            return Err(ReseedError::Pem);
+        }
+        out.push(der);
+        rest = &after[finish + end.len()..];
+    }
+    if out.is_empty() {
+        return Err(ReseedError::Pem);
+    }
+    Ok(out)
+}
+
 /// Trusted SU3 signer keys indexed by certificate CN.
 #[derive(Clone, Default)]
 pub struct TrustStore {

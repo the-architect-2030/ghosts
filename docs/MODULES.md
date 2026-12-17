@@ -676,7 +676,7 @@ Rust primitives, not new low-level cryptosystems.
 
 ### M52 — I2PControl and handlers — 64–128 h (implementation complete; expanded matrix)
 
-- **Status:** implementation complete for bounded JSON-RPC control engine, token auth/expiry and supported methods; TLS listener and full method matrix remain integration scope. [M52](M52.md).
+- **Status:** implementation complete for bounded JSON-RPC control engine, token auth/expiry, expanded reference methods and optional HTTPS TLS 1.3 listener with Ed25519/RSA certs; full destination/service detail matrix remains integration scope. [M52](M52.md).
 
 - **Source:** `daemon/I2PControl.cpp`, `I2PControlHandlers.cpp`.
 - **Target:** root `control` module. **Depends:** M04/M07/M08/M20/M42;

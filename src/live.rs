@@ -3,6 +3,7 @@
 //! NTCP2 is the first live transport; NetDb/tunnel routing still sits above it.
 #![allow(clippy::too_many_arguments)]
 mod client;
+mod control_tls;
 mod ssu2;
 use crate::{
     control::{Control, MAX_REQUEST, RuntimeStats},
@@ -103,11 +104,13 @@ const TOKEN_I2CP_LISTENER: Token = Token(6);
 const TOKEN_SSU2_UDP: Token = Token(7);
 const TOKEN_NTP_UDP: Token = Token(8);
 const TOKEN_SAM_UDP: Token = Token(9);
+const TOKEN_CONTROL_TLS_LISTENER: Token = Token(10);
 const TOKEN_NTCP_BASE: usize = 16;
 const TOKEN_FORWARD_BASE: usize = 300_000;
 const TOKEN_UDP_BASE: usize = 400_000;
 const TOKEN_CLIENT_BASE: usize = 500_000;
 const TOKEN_CONTROL_BASE: usize = 1_000_000;
+const TOKEN_TLS_CONTROL_BASE: usize = 1_200_000;
 const MAX_HANDSHAKE: usize = 944;
 const MAX_PADDING: usize = MAX_HANDSHAKE - 64;
 const MAX_READ_BUFFER: usize = 128 * 1024;
@@ -739,6 +742,10 @@ pub struct LiveNode {
     control: Option<Control>,
     control_conns: BTreeMap<usize, ControlConn>,
     next_control_id: usize,
+    control_tls_listener: Option<mio::net::TcpListener>,
+    control_tls_config: Option<std::sync::Arc<rustls::ServerConfig>>,
+    control_tls_conns: BTreeMap<usize, control_tls::TlsControlConn>,
+    next_tls_control_id: usize,
     connections: BTreeMap<usize, Connection>,
     by_peer: BTreeMap<RouterHash, usize>,
     next_connection_id: usize,
@@ -1014,6 +1021,10 @@ impl LiveNode {
             control,
             control_conns: BTreeMap::new(),
             next_control_id: 0,
+            control_tls_listener: None,
+            control_tls_config: None,
+            control_tls_conns: BTreeMap::new(),
+            next_tls_control_id: 1,
             connections: BTreeMap::new(),
             by_peer: BTreeMap::new(),
             next_connection_id: 0,
@@ -3919,6 +3930,8 @@ impl LiveNode {
                 self.accept_ntcp2()?;
             } else if token == TOKEN_CONTROL_LISTENER && readable {
                 self.accept_control()?;
+            } else if token == TOKEN_CONTROL_TLS_LISTENER && readable {
+                self.accept_control_tls()?;
             } else if token == TOKEN_SOCKS_LISTENER && readable {
                 self.accept_service_client(client::ServiceKind::Socks)?;
             } else if token == TOKEN_HTTP_LISTENER && readable {
@@ -3978,6 +3991,11 @@ impl LiveNode {
                 if readable {
                     let _ = self.client_readable(id);
                 }
+            } else if (TOKEN_TLS_CONTROL_BASE..TOKEN_TLS_CONTROL_BASE + 300_000)
+                .contains(&token_index)
+            {
+                let id = token_index - TOKEN_TLS_CONTROL_BASE;
+                self.tls_control_event(id, readable, writable)?;
             } else if token_index >= TOKEN_CONTROL_BASE {
                 let id = token_index - TOKEN_CONTROL_BASE;
                 if readable {
@@ -3997,6 +4015,7 @@ impl LiveNode {
         self.tunnel_tick()?;
         self.stream_tick()?;
         self.client_tick()?;
+        self.tls_control_tick();
         self.ssu2_tick()?;
         self.ntp_tick();
         self.flush_pending_outbound()?;
@@ -4141,6 +4160,9 @@ impl LiveNode {
             self.close_connection(connection);
         }
         self.control_conns.clear();
+        self.control_tls_conns.clear();
+        self.control_tls_listener = None;
+        self.control_tls_config = None;
         self.client_conns.clear();
         self.socks_listener = None;
         self.http_listener = None;

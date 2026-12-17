@@ -295,8 +295,10 @@ introduced by those direct edges.
   existing reviewed RustCrypto/dalek adapters (`sha2`, `hmac`, `chacha20poly1305`,
   `x25519-dalek`, `ed25519-dalek`, `getrandom`). RSA PKCS#1 v1.5 and RSA-PSS
   verification is project-authored public-key-only padding/`num-bigint`
-  exponentiation code; it never handles private keys or secret exponents. This
-  is a documented residual risk, not a reviewed low-level crypto provider.
+  exponentiation code. The optional local HTTPS I2PControl server also accepts
+  operator-provided Ed25519 or RSA PKCS#8/PKCS#1 keys; RSA-PSS server signing
+  uses `num-bigint` secret exponentiation without a constant-time claim. These
+  are documented residual risks, not a reviewed low-level crypto provider.
 - Default tests include RFC 8032 Ed25519 verification and OpenSSL-generated RSA
   PKCS#1 (SHA-256/384/512) and RSA-PSS (salt length 0/32) known-answer vectors,
   plus provider metadata assertions. Opt-in local loopback tests
@@ -311,4 +313,6 @@ introduced by those direct edges.
   other EC curves, TLS 1.2 and all other cipher suites. Online reseed traffic is
   not validated against public endpoints yet. ECDSA verification is
   project-authored public-key-only arithmetic over `num-bigint` (same residual
-  timing/review posture as RSA padding, no secret exponents).
+  timing/review posture as RSA padding, no secret exponents). HTTPS I2PControl
+  server tests cover Ed25519 and RSA chains with authenticated requests and
+  wrong-password rejection.

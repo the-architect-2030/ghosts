@@ -97,6 +97,9 @@ The custom provider composes reviewed workspace primitives:
   on-curve/range/DER checks, accepting uncompressed points and TLS ECDSA
   CertificateVerify schemes.
 - OS entropy through `getrandom`; no fallback entropy.
+- Optional local HTTPS I2PControl server signing: Ed25519 PKCS#8 keys via
+  `ed25519-dalek`, and RSA PKCS#8/PKCS#1 keys with RSA-PSS signing over
+  `num-bigint` public/private modular exponentiation for operator-provided certs.
 
 Supported TLS scope is intentionally narrow and fails closed otherwise: TLS
 1.3 only, X25519 only, ChaCha20-Poly1305/SHA-256 only, `rsaEncryption`, Ed25519
@@ -106,10 +109,11 @@ TLS 1.2 and all other cipher suites are unsupported. Certificate and hostname
 verification are mandatory; there is no insecure verifier, plaintext fallback,
 skipped hostname check, native TLS or foreign crypto backend.
 
-The RSA PKCS#1/PSS padding and ECDSA curve verification are project-authored
-public-key-only code, not externally reviewed primitives; independent
-specialist review is not required by the user's test-based acceptance policy,
-but it remains a documented residual risk. Known-answer tests cover RSA
+The RSA PKCS#1/PSS padding, RSA-PSS signing and ECDSA curve verification are
+project-authored code, not externally reviewed primitives; RSA signing uses
+generic big-integer secret exponentiation without a constant-time claim, and
+independent specialist review is not required by the user's test-based
+acceptance policy but remains a documented residual risk. Known-answer tests cover RSA
 PKCS#1/PSS and Ed25519; opt-in local OpenSSL TLS 1.3 interop tests cover RSA,
 Ed25519 and ECDSA P-256/P-384/P-521 server chains and untrusted-root rejection.
 Public-network reseed validation remains open. Future TLS-enabled features must

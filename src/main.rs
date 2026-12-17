@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 
 const STATUS: &str = "ghosts is not yet a working I2P router.\nLive NTCP2 TCP handshake and verified peer message exchange are available with --daemon-live,\nalong with SSU2, NetDb, tunnel pools, destinations, streaming and local client listeners.\nNo anonymity protection is active. Use --help for commands.\n";
-const HELP: &str = "ghosts — pure-Rust I2P router rewrite\n\nUsage: ghosts [--help | --version | --status | --stop]\n       ghosts --check-config < FILE (validate main INI on stdin)\n       ghosts --init-offline DIR\n       ghosts --snapshot-offline DIR (redacted viewer JSON)\n       ghosts --check-offline DIR\n       ghosts --refresh-offline DIR\n       ghosts --daemon-offline DIR\n       ghosts --daemon-init-offline DIR\n       ghosts --daemon-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] --certs DIR [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n       ghosts --daemon-init-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] --certs DIR [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n\nWith no arguments, show status. Offline commands require Linux x86_64,\nan absolute path and the default network (2). Live commands run the mio router\nloop with a Unix control socket and nonblocking NTCP2 TCP / optional SSU2 UDP\nlisteners; --listen defaults to 0.0.0.0:4567 (or config port), and --advertise\nis required on first init to publish a public NTCP2 address. Local signed SU3\nreseed files or HTTPS URLs are verified with trusted SU3 signer certs (--certs);\nHTTPS chains use pure-Rust rustls with webpki roots. Stored peers are dialed\n(up to --dial-peers). No anonymity protection is active.\n";
+const HELP: &str = "ghosts — pure-Rust I2P router rewrite\n\nUsage: ghosts [--help | --version | --status | --stop]\n       ghosts --check-config < FILE (validate main INI on stdin)\n       ghosts --init-offline DIR\n       ghosts --snapshot-offline DIR (redacted viewer JSON)\n       ghosts --check-offline DIR\n       ghosts --refresh-offline DIR\n       ghosts --daemon-offline DIR\n       ghosts --daemon-init-offline DIR\n       ghosts --daemon-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] --certs DIR [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n       ghosts --daemon-init-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] --certs DIR [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n\nWith no arguments, show status. Offline commands require Linux x86_64,\nan absolute path and the default network (2). Live commands run the mio router\nloop with a Unix control socket and nonblocking NTCP2 TCP / optional SSU2 UDP\nlisteners; --listen defaults to 0.0.0.0:4567 (or config port), and --advertise\nis required on first init to publish a public NTCP2 address. Local signed SU3\nreseed files or HTTPS URLs are verified with trusted SU3 signer certs (--certs);\nHTTPS chains use pure-Rust rustls with webpki roots. Stored peers are dialed\n(up to --dial-peers). No anonymity protection is active.\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Action {
@@ -36,6 +36,9 @@ struct LiveServices {
     clients_config: Option<std::path::PathBuf>,
     hosts: Option<std::path::PathBuf>,
     udp_forwarders: Vec<UdpForwardSpec>,
+    i2pcontrol_tls: Option<std::net::SocketAddr>,
+    i2pcontrol_cert: Option<std::path::PathBuf>,
+    i2pcontrol_key: Option<std::path::PathBuf>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -98,6 +101,9 @@ fn parse_command(mut args: impl Iterator<Item = OsString>) -> Result<Command, &'
             let mut clients_config = None;
             let mut hosts = None;
             let mut udp_forwarders = Vec::new();
+            let mut i2pcontrol_tls = None;
+            let mut i2pcontrol_cert = None;
+            let mut i2pcontrol_key = None;
             while let Some(option) = args.next() {
                 let value = args.next().ok_or("expected an option value")?;
                 match option.to_str() {
@@ -326,6 +332,38 @@ fn parse_command(mut args: impl Iterator<Item = OsString>) -> Result<Command, &'
                             port,
                         });
                     }
+                    Some("--i2pcontrol-tls") => {
+                        if i2pcontrol_tls.is_some() {
+                            return Err("duplicate --i2pcontrol-tls");
+                        }
+                        i2pcontrol_tls = Some(
+                            value
+                                .to_str()
+                                .ok_or("invalid --i2pcontrol-tls address")?
+                                .parse()
+                                .map_err(|_| "invalid --i2pcontrol-tls address")?,
+                        );
+                    }
+                    Some("--i2pcontrol-cert") => {
+                        if i2pcontrol_cert.is_some() {
+                            return Err("duplicate --i2pcontrol-cert");
+                        }
+                        let path = std::path::PathBuf::from(value);
+                        if path.file_name().is_none() {
+                            return Err("--i2pcontrol-cert must be a file path");
+                        }
+                        i2pcontrol_cert = Some(path);
+                    }
+                    Some("--i2pcontrol-key") => {
+                        if i2pcontrol_key.is_some() {
+                            return Err("duplicate --i2pcontrol-key");
+                        }
+                        let path = std::path::PathBuf::from(value);
+                        if path.file_name().is_none() {
+                            return Err("--i2pcontrol-key must be a file path");
+                        }
+                        i2pcontrol_key = Some(path);
+                    }
                     _ => return Err("unknown live daemon option; use --help"),
                 }
             }
@@ -337,6 +375,12 @@ fn parse_command(mut args: impl Iterator<Item = OsString>) -> Result<Command, &'
             }
             if ssu2_advertise.is_some() && ssu2_listen.is_none() {
                 return Err("--ssu2-advertise requires --ssu2-listen");
+            }
+            if i2pcontrol_tls.is_some() && (i2pcontrol_cert.is_none() || i2pcontrol_key.is_none()) {
+                return Err("--i2pcontrol-tls requires --i2pcontrol-cert and --i2pcontrol-key");
+            }
+            if i2pcontrol_tls.is_none() && (i2pcontrol_cert.is_some() || i2pcontrol_key.is_some()) {
+                return Err("--i2pcontrol-cert/--i2pcontrol-key require --i2pcontrol-tls");
             }
             return Ok(Command::Live {
                 init,
@@ -360,6 +404,9 @@ fn parse_command(mut args: impl Iterator<Item = OsString>) -> Result<Command, &'
                     clients_config,
                     hosts,
                     udp_forwarders,
+                    i2pcontrol_tls,
+                    i2pcontrol_cert,
+                    i2pcontrol_key,
                 }),
             });
         }
@@ -639,6 +686,9 @@ fn main() -> ExitCode {
                     clients_config,
                     hosts,
                     udp_forwarders,
+                    i2pcontrol_tls,
+                    i2pcontrol_cert,
+                    i2pcontrol_key,
                 } = *services;
                 use ghosts::{
                     control::Control,
@@ -773,6 +823,34 @@ fn main() -> ExitCode {
                         return ExitCode::FAILURE;
                     }
                 };
+                if let Some(addr) = i2pcontrol_tls {
+                    let loaded = (|| -> Result<(), ghosts::live::LiveError> {
+                        let cert_path = i2pcontrol_cert
+                            .as_ref()
+                            .ok_or(ghosts::live::LiveError::Config)?;
+                        let key_path = i2pcontrol_key
+                            .as_ref()
+                            .ok_or(ghosts::live::LiveError::Config)?;
+                        let read_pem = |path: &std::path::Path| {
+                            let metadata = std::fs::metadata(path)
+                                .map_err(|_| ghosts::live::LiveError::Config)?;
+                            if metadata.len() > 128 * 1024 {
+                                return Err(ghosts::live::LiveError::Oversized);
+                            }
+                            std::fs::read_to_string(path)
+                                .map_err(|_| ghosts::live::LiveError::Config)
+                        };
+                        let cert = read_pem(cert_path)?;
+                        let key = read_pem(key_path)?;
+                        node.enable_control_tls(addr, &cert, &key)?;
+                        Ok(())
+                    })();
+                    if let Err(error) = loaded {
+                        node.shutdown();
+                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                }
                 if socks.is_some()
                     || http.is_some()
                     || sam.is_some()
@@ -1067,6 +1145,9 @@ mod tests {
                     clients_config: None,
                     hosts: None,
                     udp_forwarders: Vec::new(),
+                    i2pcontrol_tls: None,
+                    i2pcontrol_cert: None,
+                    i2pcontrol_key: None,
                 }),
             })
         );
@@ -1241,5 +1322,42 @@ mod tests {
             ])
             .is_err()
         );
+        assert!(
+            parse(&[
+                "--daemon-live",
+                "/tmp/a",
+                "--i2pcontrol-tls",
+                "127.0.0.1:7650"
+            ])
+            .is_err()
+        );
+        let tls_control = parse(&[
+            "--daemon-live",
+            "/tmp/a",
+            "--i2pcontrol-tls",
+            "127.0.0.1:7650",
+            "--i2pcontrol-cert",
+            "/tmp/control.crt",
+            "--i2pcontrol-key",
+            "/tmp/control.key",
+        ])
+        .unwrap();
+        match tls_control {
+            Command::Live { services, .. } => {
+                assert_eq!(
+                    services.i2pcontrol_tls,
+                    Some("127.0.0.1:7650".parse().unwrap())
+                );
+                assert_eq!(
+                    services.i2pcontrol_cert,
+                    Some(std::path::PathBuf::from("/tmp/control.crt"))
+                );
+                assert_eq!(
+                    services.i2pcontrol_key,
+                    Some(std::path::PathBuf::from("/tmp/control.key"))
+                );
+            }
+            _ => panic!("expected live command"),
+        }
     }
 }

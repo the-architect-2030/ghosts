@@ -6,13 +6,15 @@ use ghosts_core::{
 };
 use ghosts_netdb::reseed::{
     FetchPolicy, HttpResponse, MAX_RESEED_CONTENT, ReseedError, ReseedTransport, fetch_https_su3,
+    pem_der_blocks,
 };
 use hmac::{Hmac, Mac};
 use num_bigint::BigUint;
 use rustls::{
     CipherSuite, CipherSuiteCommon, ClientConfig, ClientConnection, ConnectionTrafficSecrets,
     ContentType, Error as RustlsError, NamedGroup, PeerMisbehaved, ProtocolVersion, RootCertStore,
-    SignatureScheme, StreamOwned, SupportedCipherSuite, Tls13CipherSuite,
+    ServerConfig, SignatureAlgorithm, SignatureScheme, StreamOwned, SupportedCipherSuite,
+    Tls13CipherSuite,
     crypto::{
         ActiveKeyExchange, CryptoProvider, GetRandomFailed, KeyProvider, SecureRandom,
         SharedSecret, SupportedKxGroup, WebPkiSupportedAlgorithms,
@@ -25,10 +27,10 @@ use rustls::{
         tls13::HkdfUsingHmac,
     },
     pki_types::{
-        AlgorithmIdentifier, InvalidSignature, PrivateKeyDer, ServerName,
+        AlgorithmIdentifier, CertificateDer, InvalidSignature, PrivateKeyDer, ServerName,
         SignatureVerificationAlgorithm, alg_id,
     },
-    sign::SigningKey,
+    sign::{CertifiedKey, Signer, SigningKey, SingleCertAndKey},
 };
 use sha2::{Digest, Sha256, Sha384, Sha512};
 use std::{
@@ -1180,6 +1182,281 @@ impl ReseedTransport for TlsReseedTransport {
 pub fn fetch_https_su3_verified(url: &str, policy: &FetchPolicy) -> Result<Vec<u8>, ReseedError> {
     let mut transport = TlsReseedTransport::new()?;
     fetch_https_su3(url, policy, &mut transport)
+}
+
+// --- Pure-Rust TLS server support for local I2PControl ---------------------
+const RSA_OID: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01];
+const ED25519_OID: &[u8] = &[0x2b, 0x65, 0x70];
+
+fn der_positive_integer(bytes: &[u8]) -> Option<BigUint> {
+    if bytes.is_empty() || bytes[0] & 0x80 != 0 || bytes.len() > 1026 {
+        return None;
+    }
+    let value = if bytes[0] == 0 { &bytes[1..] } else { bytes };
+    if value.is_empty() {
+        return None;
+    }
+    Some(BigUint::from_bytes_be(value))
+}
+
+#[derive(Clone)]
+struct RsaPrivateKey {
+    n: BigUint,
+    d: BigUint,
+    size: usize,
+}
+fn parse_rsa_private_key_der(der: &[u8]) -> Option<RsaPrivateKey> {
+    let (tag, seq, rest) = der_tlv(der)?;
+    if tag != 0x30 || !rest.is_empty() {
+        return None;
+    }
+    let (tag, _version, rest) = der_tlv(seq)?;
+    if tag != 0x02 {
+        return None;
+    }
+    let (tag, modulus, rest) = der_tlv(rest)?;
+    if tag != 0x02 {
+        return None;
+    }
+    let (tag, _public_exp, rest) = der_tlv(rest)?;
+    if tag != 0x02 {
+        return None;
+    }
+    let (tag, private_exp, _rest) = der_tlv(rest)?;
+    if tag != 0x02 {
+        return None;
+    }
+    let n = der_positive_integer(modulus)?;
+    let d = der_positive_integer(private_exp)?;
+    let bits = n.bits();
+    if !(2048..=8192).contains(&bits) || d < BigUint::from(2u8) || d >= n {
+        return None;
+    }
+    Some(RsaPrivateKey {
+        size: n.to_bytes_be().len(),
+        n,
+        d,
+    })
+}
+#[derive(Clone)]
+enum ServerKeyKind {
+    Ed25519([u8; 32]),
+    Rsa(RsaPrivateKey),
+}
+#[derive(Debug)]
+struct ServerSigningKey {
+    kind: ServerKeyKind,
+}
+impl std::fmt::Debug for RsaPrivateKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RsaPrivateKey(..)")
+    }
+}
+impl std::fmt::Debug for ServerKeyKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Ed25519(_) => f.write_str("Ed25519(..)"),
+            Self::Rsa(key) => f.debug_tuple("Rsa").field(key).finish(),
+        }
+    }
+}
+impl ServerSigningKey {
+    fn from_pkcs8(der: &[u8]) -> Option<Self> {
+        let (tag, seq, rest) = der_tlv(der)?;
+        if tag != 0x30 || !rest.is_empty() {
+            return None;
+        }
+        let (tag, _version, rest) = der_tlv(seq)?;
+        if tag != 0x02 {
+            return None;
+        }
+        let (tag, alg, rest) = der_tlv(rest)?;
+        if tag != 0x30 {
+            return None;
+        }
+        let (tag, oid, _params) = der_tlv(alg)?;
+        if tag != 0x06 {
+            return None;
+        }
+        let (tag, private_key, rest) = der_tlv(rest)?;
+        if tag != 0x04 || !rest.is_empty() {
+            return None;
+        }
+        if oid == RSA_OID {
+            return parse_rsa_private_key_der(private_key).map(|key| Self {
+                kind: ServerKeyKind::Rsa(key),
+            });
+        }
+        if oid == ED25519_OID {
+            let seed: [u8; 32] = if private_key.len() == 32 {
+                private_key.try_into().ok()?
+            } else {
+                let (tag, inner, rest) = der_tlv(private_key)?;
+                if tag != 0x04 || !rest.is_empty() || inner.len() != 32 {
+                    return None;
+                }
+                inner.try_into().ok()?
+            };
+            return Some(Self {
+                kind: ServerKeyKind::Ed25519(seed),
+            });
+        }
+        None
+    }
+    fn scheme_for(&self, offered: &[SignatureScheme]) -> Option<SignatureScheme> {
+        match &self.kind {
+            ServerKeyKind::Ed25519(_) => offered
+                .iter()
+                .copied()
+                .find(|scheme| *scheme == SignatureScheme::ED25519),
+            ServerKeyKind::Rsa(_) => offered.iter().copied().find(|scheme| {
+                matches!(
+                    scheme,
+                    SignatureScheme::RSA_PSS_SHA512
+                        | SignatureScheme::RSA_PSS_SHA384
+                        | SignatureScheme::RSA_PSS_SHA256
+                )
+            }),
+        }
+    }
+}
+impl SigningKey for ServerSigningKey {
+    fn choose_scheme(&self, offered: &[SignatureScheme]) -> Option<Box<dyn Signer>> {
+        let scheme = self.scheme_for(offered)?;
+        Some(Box::new(ServerSigner {
+            key: self.kind.clone(),
+            scheme,
+        }))
+    }
+    fn algorithm(&self) -> SignatureAlgorithm {
+        match self.kind {
+            ServerKeyKind::Ed25519(_) => SignatureAlgorithm::ED25519,
+            ServerKeyKind::Rsa(_) => SignatureAlgorithm::RSA,
+        }
+    }
+}
+struct ServerSigner {
+    key: ServerKeyKind,
+    scheme: SignatureScheme,
+}
+impl std::fmt::Debug for ServerSigner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ServerSigner(..)")
+    }
+}
+impl Signer for ServerSigner {
+    fn sign(&self, message: &[u8]) -> Result<Vec<u8>, RustlsError> {
+        match (&self.key, self.scheme) {
+            (ServerKeyKind::Ed25519(seed), SignatureScheme::ED25519) => {
+                let keys = ghosts_crypto::modern::ed25519::Ed25519Private::from_seed(seed);
+                Ok(keys.sign(message).to_vec())
+            }
+            (
+                ServerKeyKind::Rsa(key),
+                SignatureScheme::RSA_PSS_SHA512
+                | SignatureScheme::RSA_PSS_SHA384
+                | SignatureScheme::RSA_PSS_SHA256,
+            ) => {
+                let kind = match self.scheme {
+                    SignatureScheme::RSA_PSS_SHA512 => HashKind::Sha512,
+                    SignatureScheme::RSA_PSS_SHA384 => HashKind::Sha384,
+                    _ => HashKind::Sha256,
+                };
+                rsa_pss_sign(key, kind, message)
+            }
+            _ => Err(RustlsError::General("unsupported server signature".into())),
+        }
+    }
+    fn scheme(&self) -> SignatureScheme {
+        self.scheme
+    }
+}
+fn rsa_pss_sign(
+    key: &RsaPrivateKey,
+    kind: HashKind,
+    message: &[u8],
+) -> Result<Vec<u8>, RustlsError> {
+    let mod_bits = key.n.bits() as usize;
+    let em_bits = mod_bits.saturating_sub(1);
+    let em_len = em_bits.div_ceil(8);
+    let hlen = kind.len();
+    let db_len = em_len
+        .checked_sub(hlen + 1)
+        .ok_or(RustlsError::EncryptError)?;
+    let ps_len = db_len
+        .checked_sub(hlen + 1)
+        .ok_or(RustlsError::EncryptError)?;
+    let mut salt = vec![0u8; hlen];
+    getrandom::getrandom(&mut salt).map_err(|_| RustlsError::EncryptError)?;
+    let mut m_prime = vec![0u8; 8];
+    m_prime.extend_from_slice(&kind.digest(message));
+    m_prime.extend_from_slice(&salt);
+    let h = kind.digest(&m_prime);
+    let mut db = vec![0u8; db_len];
+    db[ps_len] = 1;
+    db[ps_len + 1..].copy_from_slice(&salt);
+    let mask = mgf1(kind, &h, db_len);
+    for (slot, mask) in db.iter_mut().zip(mask) {
+        *slot ^= mask;
+    }
+    let top_bits = em_len * 8 - em_bits;
+    if top_bits > 0 {
+        db[0] &= 0xffu8 >> top_bits;
+    }
+    let mut em = Vec::with_capacity(em_len);
+    em.extend_from_slice(&db);
+    em.extend_from_slice(&h);
+    em.push(0xbc);
+    let value = BigUint::from_bytes_be(&em);
+    let signature = value.modpow(&key.d, &key.n).to_bytes_be();
+    if signature.len() > key.size {
+        return Err(RustlsError::EncryptError);
+    }
+    let mut out = vec![0u8; key.size];
+    out[key.size - signature.len()..].copy_from_slice(&signature);
+    Ok(out)
+}
+
+/// Build a TLS 1.3 server config from PEM certificate chain and private key
+/// (PKCS#8 Ed25519 or PKCS#8/PKCS#1 RSA). Used for local I2PControl HTTPS.
+pub fn server_config_from_pem(
+    cert_pem: &str,
+    key_pem: &str,
+) -> Result<Arc<ServerConfig>, ReseedError> {
+    let certs: Vec<CertificateDer<'static>> = pem_der_blocks(cert_pem, "CERTIFICATE")?
+        .into_iter()
+        .map(CertificateDer::from)
+        .collect();
+    if certs.is_empty() || certs.len() > 8 {
+        return Err(ReseedError::Pem);
+    }
+    let key_der = if let Ok(mut blocks) = pem_der_blocks(key_pem, "PRIVATE KEY") {
+        blocks.drain(..).next().ok_or(ReseedError::Pem)?
+    } else {
+        pem_der_blocks(key_pem, "RSA PRIVATE KEY")?
+            .into_iter()
+            .next()
+            .ok_or(ReseedError::Pem)?
+    };
+    let key = if let Ok(blocks) = pem_der_blocks(key_pem, "RSA PRIVATE KEY") {
+        parse_rsa_private_key_der(&blocks[0])
+            .map(|key| ServerSigningKey {
+                kind: ServerKeyKind::Rsa(key),
+            })
+            .ok_or(ReseedError::Pem)?
+    } else {
+        ServerSigningKey::from_pkcs8(&key_der).ok_or(ReseedError::Pem)?
+    };
+    let provider = Arc::new(crypto_provider());
+    let config = ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|_| ReseedError::Tls)?
+        .with_no_client_auth()
+        .with_cert_resolver(Arc::new(SingleCertAndKey::from(CertifiedKey::new(
+            certs,
+            Arc::new(key),
+        ))));
+    Ok(Arc::new(config))
 }
 
 #[cfg(test)]
