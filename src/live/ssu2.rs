@@ -150,6 +150,20 @@ impl LiveNode {
             .collect()
     }
 
+    pub(super) fn ssu2_established_socket_endpoints(&self) -> Vec<(RouterHash, SocketAddr)> {
+        let Some(runtime) = self.ssu2.as_ref() else {
+            return Vec::new();
+        };
+        runtime
+            .by_peer
+            .iter()
+            .filter_map(|(peer, addr)| {
+                let entry = runtime.peers.get(addr)?;
+                matches!(entry.state, Ssu2PeerState::Data { .. }).then_some((*peer, *addr))
+            })
+            .collect()
+    }
+
     pub(super) fn ssu2_established_endpoints(&self) -> Vec<(RouterHash, IpAddr)> {
         let Some(runtime) = self.ssu2.as_ref() else {
             return Vec::new();

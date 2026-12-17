@@ -27,7 +27,8 @@
   certificate chains; public-network validation and TLS 1.2 remain open),
   M53 (UPnP/NAT-PMP done; mesh/interface selection out of scope). All active
   modern logic is implemented, including live SNTP, SAM datagram/raw,
-  config-driven forwarders, expanded I2PControl, and the Slint service/control
+  config-driven forwarders, expanded I2PControl, the first UI-01 revisioned
+  snapshot/log/peer/service control core, and the Slint service/control
   dashboard;
   public-network interop and deployment validation remain external gates.
 - **Review policy:** test-based acceptance per user decision (2026-12-16);
@@ -70,7 +71,7 @@
   destinations, ratchet delivery, streaming and local client listeners are
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop when explicitly enabled.
-- **Tests:** **542 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **544 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -79,7 +80,7 @@
   tunnel/hosts config, and UDP forwarders for the Slint viewer.
 - **Not implemented:** public-network interoperability and Java I2P comparison,
   full SSU2 third-party peer-test/relay live forwarding, full service
-  listener-address/option detail matrix,
+  listener-address/option detail matrix and UI-02..07 desktop slices,
   TLS 1.2, automatic peer-derived time (`nettime.frompeers`), legacy I2P
   cryptography beyond restored subsets, runtime log/share hot-apply and daemon
   restart orchestration,
@@ -118,7 +119,10 @@ offline country flags/map for public peer endpoints, and fast bounded updates
 minimized). The concrete UI-01–UI-07 slices, control API additions, privacy
 rules for country data and measurable performance/UX acceptance criteria are in
 `docs/UI-ARCHITECTURE.md`; these are tracked separately from the 49 module
-ledger and remain active planned work.
+ledger and remain active planned work. **Implemented UI-01 core (2026-12-17):**
+revisioned bounded `StateSnapshot` + `Since` unchanged replies, `LogsTail` ring,
+live peer/service status lists, `DaemonClient::state_snapshot` and ~200 ms
+cached Slint polling; remaining UI-01 actions/deltas and UI-02..07 stay active.
 
 ## Next two-module batch
 
@@ -1966,6 +1970,27 @@ I2P comparison remain external gates pending explicit network authorization.
   temporary config file (successful update then restart-required rejection).
   Workspace tests pass at **542 passed, 3 ignored, 0 failed**; strict Clippy and
   fmt pass.
+
+## 2026-12-17 — UI-01 control core: revisioned snapshot, logs and live peer/service status
+
+- `StateSnapshot` now exposes a monotonic `Revision` and bounded sections:
+  router, stats (including pending tunnel counts), redacted config,
+  destinations, peer list, service list, tunnel counts and tail logs. `Since`
+  returns `Unchanged` when the revision matches; oversized peer/service/
+  destination/log inputs are capped/truncated and malformed revisions fail
+  closed.
+- `LogsTail` serves a bounded (256-entry) redacted in-memory log ring with
+  `Limit`/`Level` filters and a dropped counter. Control actions, startup,
+  bandwidth changes, config reloads and NTCP2 session establishment push entries.
+- Live runtime now collects established NTCP2/SSU2 peer endpoints and local
+  service listener summaries (SOCKS/HTTP/SAM/I2CP/TCP/UDP) into the control
+  snapshot; country remains `Unknown` until the offline GeoIP slice.
+- `DaemonClient` adds `state_snapshot(Since)` with a typed revision/runtime/
+  config view; the Slint worker polls it every ~200 ms using `Since`, skipping
+  unchanged updates, and shows pending tunnel counts.
+- Tests: control snapshot revision/sections/bounds/logs; live snapshot/logs/
+  service integration; daemon client revisioned snapshot parse; workspace
+  **544 passed, 3 ignored, 0 failed**; strict Clippy and fmt pass.
 
 ## Future session template
 

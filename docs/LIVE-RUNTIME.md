@@ -390,6 +390,13 @@ and serves bounded Unix control requests inside the poll loop.
   metadata updated); restart-required changes are rejected with a status result
   (`DaemonClient::config_get`/`reload_config`). Slint wiring for config editing
   remains part of UI-04.
-- Remaining: live SSU2 Relay/PeerTest NAT probing/relay forwarding, full UI-04
-  config editor and runtime log/share hot-apply, complete service listener
-  detail matrix, and public deployment/interop validation.
+- UI-01 control core: monotonic `StateSnapshot` revisions with bounded router/
+  stats/config/destination/peer/service/tunnel/log sections, `Since` unchanged
+  replies, and a bounded `LogsTail` ring fed by control actions plus startup,
+  bandwidth, reload and NTCP2 session events. Live peer/service status lists
+  feed the snapshot (peer country stays `Unknown` pending offline GeoIP).
+- Remaining: live SSU2 Relay/PeerTest NAT probing/relay forwarding, UI-02..07
+  full-control/rich-presentation desktop slices (config editor, service/
+  destination actions, country GeoIP, logs UI), runtime log/share hot-apply,
+  complete service listener detail matrix, and public deployment/interop
+  validation.

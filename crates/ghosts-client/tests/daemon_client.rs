@@ -155,3 +155,43 @@ fn daemon_client_parses_config_snapshot_and_reload() {
     server.join().unwrap();
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn daemon_client_parses_revisioned_state_snapshot() {
+    let dir = std::env::temp_dir();
+    let path = dir.join(format!("ghosts-ui-snap-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).unwrap();
+    let server = std::thread::spawn(move || {
+        for _ in 0..2 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut input = String::new();
+            stream.read_to_string(&mut input).unwrap();
+            if input.contains("\"Since\":7") {
+                stream
+                    .write_all(br#"{"id":8,"result":{"Revision":7,"Unchanged":true},"error":null}"#)
+                    .unwrap();
+            } else {
+                assert!(input.contains("StateSnapshot"));
+                stream
+                    .write_all(
+                        br#"{"id":8,"result":{"Revision":7,"Router":{"Version":"1.2.3","Status":"live","Uptime":42,"Network":2,"DescriptorBytes":300},"Stats":{"Peers":3,"NtcpConnections":2,"OutboundTunnels":1,"OutboundTunnelPending":1,"InboundTunnels":2,"InboundTunnelPending":0,"NetDbRouters":9,"Streams":1,"ClientConnections":4,"ClientListeners":2,"Socks":true,"HttpProxy":false,"Sam":true,"I2cp":false,"TcpClientForwards":1,"TcpServerForwards":0,"UdpForwarders":1,"AddressBookEntries":5,"Ssu2":true,"BandwidthKbps":128},"Config":{"BandwidthKbps":128,"LogLevel":"warn","Share":50,"NtpEnabled":true,"NtpIntervalHours":24,"NtpServers":[],"ConfigPathConfigured":true,"ReloadRequested":false,"LastReload":null},"DestinationList":[],"PeerList":[],"ServiceList":[],"TunnelList":{"Outbound":1,"OutboundPending":1,"Inbound":2,"InboundPending":0},"Logs":[],"LogsDropped":0},"error":null}"#,
+                    )
+                    .unwrap();
+            }
+        }
+    });
+    let client = DaemonClient::new(&path);
+    let snapshot = client.state_snapshot(None).unwrap().unwrap();
+    assert_eq!(snapshot.revision, 7);
+    assert_eq!(snapshot.runtime.version, "1.2.3");
+    assert_eq!(snapshot.runtime.peers, 3);
+    assert_eq!(snapshot.runtime.outbound_tunnel_pending, 1);
+    assert_eq!(snapshot.runtime.inbound_tunnel_pending, 0);
+    assert_eq!(snapshot.runtime.bandwidth_kbps, 128);
+    assert_eq!(snapshot.config.log_level, "warn");
+    assert!(snapshot.config.ntp_enabled);
+    assert!(client.state_snapshot(Some(7)).unwrap().is_none());
+    server.join().unwrap();
+    let _ = std::fs::remove_file(&path);
+}

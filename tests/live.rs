@@ -3315,6 +3315,9 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
         None,
     )
     .unwrap();
+    let destination = node.create_local_destination().unwrap();
+    node.enable_socks_proxy(SocketAddr::from(([127, 0, 0, 1], 0)), destination)
+        .unwrap();
     let socket = tmp.path().join("reload-control.sock");
     let listener = UnixListener::bind(&socket).unwrap();
     node.attach_control_socket(listener).unwrap();
@@ -3347,6 +3350,26 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     assert!(config.contains(r#""LogLevel":"debug""#), "{config}");
     assert!(config.contains(r#""Share":50"#), "{config}");
     assert!(config.contains(r#""LastReload":{"ok":true"#), "{config}");
+    let snapshot = call(
+        &mut node,
+        &socket,
+        r#"{"id":6,"method":"StateSnapshot","params":{}}"#,
+    );
+    assert!(snapshot.contains(r#""Revision":"#), "{snapshot}");
+    assert!(snapshot.contains(r#""BandwidthKbps":192"#), "{snapshot}");
+    assert!(
+        snapshot.contains(r#""name":"SOCKS","kind":"socks","enabled":true"#),
+        "{snapshot}"
+    );
+    assert!(snapshot.contains(r#""Logs":[{"time":"#), "{snapshot}");
+    let logs = call(
+        &mut node,
+        &socket,
+        r#"{"id":7,"method":"LogsTail","params":{"Limit":10}}"#,
+    );
+    assert!(logs.contains("live runtime started"), "{logs}");
+    assert!(logs.contains("configuration reload requested"), "{logs}");
+    assert!(logs.contains("configuration applied"), "{logs}");
 
     std::fs::write(&config_path, "port=1234\n").unwrap();
     let _ = call(

@@ -74,6 +74,15 @@ shutdown request), tray/menu and `--minimized`; the daemon remains the sole owne
 of router state. The full-control/rich-presentation roadmap below is the
 authoritative plan for the remaining Slint desktop work.
 
+**UI-01 progress (2026-12-17):** control API core has a monotonic `Revision`,
+bounded `StateSnapshot` sections (router, stats, config, destinations, peers,
+services, tunnels, logs), `Since` unchanged replies for cheap polling, and a
+bounded redacted `LogsTail` ring. The Slint worker polls `StateSnapshot` every
+~200 ms using `Since` and avoids full parsing/UI updates when unchanged; a small
+live peer/service status collector feeds the daemon snapshot (country remains
+`Unknown` until the offline GeoIP slice). Remaining UI-01 work: richer
+method/action matrix and delta/event stream, then UI-02..UI-07.
+
 ## Full-control desktop product workstream (user decision, 2026-12-17)
 
 **Goal:** make the separate Slint UI the complete, fast, attractive operator

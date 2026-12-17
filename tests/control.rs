@@ -103,7 +103,9 @@ fn control_runtime_status_reports_live_metrics() {
         peers: 3,
         ntcp_connections: 2,
         outbound_tunnels: 1,
+        outbound_tunnel_pending: 2,
         inbound_tunnels: 1,
+        inbound_tunnel_pending: 1,
         netdb_routers: 9,
         streams: 4,
         client_connections: 5,
@@ -131,7 +133,9 @@ fn control_runtime_status_reports_live_metrics() {
         r#""Peers":3"#,
         r#""NtcpConnections":2"#,
         r#""OutboundTunnels":1"#,
+        r#""OutboundTunnelPending":2"#,
         r#""InboundTunnels":1"#,
+        r#""InboundTunnelPending":1"#,
         r#""NetDbRouters":9"#,
         r#""Streams":4"#,
         r#""ClientConnections":5"#,
@@ -302,4 +306,138 @@ fn control_config_snapshot_and_reload_request_are_bounded() {
     ))
     .unwrap();
     assert!(bad.contains("Reload takes no value"), "{bad}");
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn control_state_snapshot_revision_sections_and_bounds() {
+    use ghosts::control::{
+        ConfigView, Control, LocalDestinationStatus, MAX_LOG_ENTRIES, MAX_SNAPSHOT_PEERS,
+        PeerStatus, RuntimeStats, ServiceStatus, TunnelStatus,
+    };
+    let mut control = Control::local();
+    control.set_router_info("0.2.0", "live", 9);
+    control.set_runtime_stats(RuntimeStats {
+        peers: 2,
+        ntcp_connections: 1,
+        outbound_tunnels: 1,
+        outbound_tunnel_pending: 1,
+        inbound_tunnels: 1,
+        inbound_tunnel_pending: 0,
+        netdb_routers: 6,
+        streams: 1,
+        socks: true,
+        ssu2_enabled: true,
+        ..RuntimeStats::default()
+    });
+    control.set_config_snapshot(ConfigView {
+        bandwidth_kbps: 96,
+        log_level: "info".into(),
+        share: 80,
+        ntp_enabled: false,
+        ntp_interval_hours: 72,
+        ntp_servers: vec![],
+        config_path_configured: true,
+    });
+    control.set_local_destinations(vec![LocalDestinationStatus {
+        address: "site.i2p".into(),
+        aliases: vec!["site.i2p".into()],
+        ..LocalDestinationStatus::default()
+    }]);
+    control.set_peer_statuses(vec![PeerStatus {
+        router: "aa".into(),
+        transport: "ssu2".into(),
+        endpoint: "192.0.2.1:1234".into(),
+        country: "Unknown".into(),
+    }]);
+    control.set_service_statuses(vec![ServiceStatus {
+        name: "SOCKS".into(),
+        kind: "socks".into(),
+        enabled: true,
+        listen: "127.0.0.1:4447".into(),
+        destination: "site.i2p".into(),
+    }]);
+    control.set_tunnel_status(TunnelStatus {
+        outbound: 1,
+        outbound_pending: 1,
+        inbound: 1,
+        inbound_pending: 0,
+    });
+    control.push_log(100, "info", "router", "live runtime started");
+    let revision = control.revision();
+    let snapshot =
+        String::from_utf8(control.handle(br#"{"id":1,"method":"StateSnapshot","params":{}}"#, 100))
+            .unwrap();
+    for expected in [
+        format!(r#""Revision":{revision}"#),
+        r#""Version":"0.2.0""#.to_owned(),
+        r#""Status":"live""#.to_owned(),
+        r#""OutboundTunnelPending":1"#.to_owned(),
+        r#""DestinationList":[{"address":"site.i2p""#.to_owned(),
+        r#""PeerList":[{"router":"aa","transport":"ssu2","endpoint":"192.0.2.1:1234","country":"Unknown"}]"#.to_owned(),
+        r#""ServiceList":[{"name":"SOCKS","kind":"socks","enabled":true,"listen":"127.0.0.1:4447","destination":"site.i2p"}]"#.to_owned(),
+        r#""TunnelList":{"Outbound":1,"OutboundPending":1,"Inbound":1,"InboundPending":0}"#.to_owned(),
+        r#""Logs":[{"time":100,"level":"info","source":"router","message":"live runtime started"}]"#.to_owned(),
+    ] {
+        assert!(snapshot.contains(&expected), "missing {expected} in {snapshot}");
+    }
+    let since = format!(r#"{{"id":2,"method":"StateSnapshot","params":{{"Since":{revision}}}}}"#);
+    let unchanged = String::from_utf8(control.handle(since.as_bytes(), 101)).unwrap();
+    assert!(unchanged.contains(r#""Unchanged":true"#), "{unchanged}");
+    let future = String::from_utf8(control.handle(
+        br#"{"id":3,"method":"StateSnapshot","params":{"Since":99999}}"#,
+        101,
+    ))
+    .unwrap();
+    assert!(future.contains("Revision is in the future"), "{future}");
+    let bad = String::from_utf8(control.handle(
+        br#"{"id":4,"method":"StateSnapshot","params":{"Since":"bad"}}"#,
+        101,
+    ))
+    .unwrap();
+    assert!(bad.contains("Invalid revision"), "{bad}");
+
+    // Mutation advances the monotonic revision; oversized peer/log sets stay bounded.
+    control.set_peer_statuses(
+        (0..MAX_SNAPSHOT_PEERS + 10)
+            .map(|i| PeerStatus {
+                router: format!("{i:04}"),
+                transport: "ntcp2".into(),
+                endpoint: format!("192.0.2.{i}:1000"),
+                country: "Unknown".into(),
+            })
+            .collect(),
+    );
+    assert!(control.revision() > revision);
+    for i in 0..MAX_LOG_ENTRIES + 5 {
+        control.push_log(i as u64, "warn", "test", format!("entry {i}"));
+    }
+    let snapshot =
+        String::from_utf8(control.handle(br#"{"id":5,"method":"StateSnapshot","params":{}}"#, 200))
+            .unwrap();
+    assert_eq!(
+        snapshot.matches(r#""transport":"ntcp2""#).count(),
+        MAX_SNAPSHOT_PEERS
+    );
+    assert!(snapshot.contains(r#""LogsDropped":6"#), "{snapshot}");
+    let logs = String::from_utf8(control.handle(
+        br#"{"id":6,"method":"LogsTail","params":{"Limit":2,"Level":"warn"}}"#,
+        200,
+    ))
+    .unwrap();
+    assert!(logs.contains("entry 260"), "{logs}");
+    assert!(logs.contains("entry 259"), "{logs}");
+    assert!(!logs.contains("entry 258"), "{logs}");
+    assert!(logs.contains(r#""Dropped":6"#), "{logs}");
+    let bad_limit = String::from_utf8(
+        control.handle(br#"{"id":7,"method":"LogsTail","params":{"Limit":0}}"#, 200),
+    )
+    .unwrap();
+    assert!(bad_limit.contains("Invalid log limit"), "{bad_limit}");
+    let bad_level = String::from_utf8(control.handle(
+        br#"{"id":8,"method":"LogsTail","params":{"Level":"trace"}}"#,
+        200,
+    ))
+    .unwrap();
+    assert!(bad_level.contains("Invalid log level"), "{bad_level}");
 }

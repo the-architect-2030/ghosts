@@ -7,8 +7,8 @@ mod control_tls;
 mod ssu2;
 use crate::{
     control::{
-        ConfigView, Control, LeaseSetStatus, LocalDestinationStatus, MAX_REQUEST, RuntimeStats,
-        StreamStatus,
+        ConfigView, Control, LeaseSetStatus, LocalDestinationStatus, MAX_REQUEST, PeerStatus,
+        RuntimeStats, ServiceStatus, StreamStatus, TunnelStatus,
     },
     engine::{Error as EngineError, RouterEngine},
     nat::{
@@ -995,6 +995,7 @@ impl LiveNode {
         if let Some(control) = control.as_mut() {
             control.set_router_info(env!("CARGO_PKG_VERSION"), "live", 0);
             control.set_config_snapshot(config_view(&config_state, config_path.is_some()));
+            control.push_log(wall.seconds(), "info", "router", "live runtime started");
         }
         let poll = Poll::new()?;
         let events = Events::with_capacity(128);
@@ -1198,8 +1199,13 @@ impl LiveNode {
             .registry()
             .register(&mut listener, TOKEN_CONTROL_LISTENER, Interest::READABLE)?;
         self.control_listener = Some(listener);
+        let now = self.wall().map(|wall| wall.seconds()).unwrap_or(0);
+        let had_control = self.control.is_some();
         let control = self.control.get_or_insert_with(Control::local);
         control.set_router_info(env!("CARGO_PKG_VERSION"), "live", 0);
+        if !had_control {
+            control.push_log(now, "info", "router", "live runtime started");
+        }
         Ok(())
     }
 
@@ -1685,6 +1691,115 @@ impl LiveNode {
             .get(&destination)
             .map(|local| local.keys.identity().to_bytes())
             .ok_or(LiveError::NotConfigured)
+    }
+
+    fn note_log(&mut self, level: &str, source: &str, message: impl Into<String>) {
+        let now = self.wall().map(|wall| wall.seconds()).unwrap_or(0);
+        if let Some(control) = self.control.as_mut() {
+            control.push_log(now, level, source, message);
+        }
+    }
+
+    fn collect_peer_statuses(&self) -> Vec<PeerStatus> {
+        let mut peers = Vec::new();
+        for connection in self.connections.values() {
+            if !matches!(connection.state, State::Data { .. }) {
+                continue;
+            }
+            let Some(peer) = connection.peer else {
+                continue;
+            };
+            peers.push(PeerStatus {
+                router: hex_bytes(peer.as_bytes()),
+                transport: "ntcp2".to_owned(),
+                endpoint: connection
+                    .stream
+                    .peer_addr()
+                    .map(|address| address.to_string())
+                    .unwrap_or_default(),
+                country: "Unknown".to_owned(),
+            });
+        }
+        for (peer, address) in self.ssu2_established_socket_endpoints() {
+            peers.push(PeerStatus {
+                router: hex_bytes(peer.as_bytes()),
+                transport: "ssu2".to_owned(),
+                endpoint: address.to_string(),
+                country: "Unknown".to_owned(),
+            });
+        }
+        peers
+    }
+
+    fn collect_service_statuses(&self) -> Vec<ServiceStatus> {
+        let mut services = Vec::new();
+        let mut fixed = |name: &str, kind: &str, listener: &Option<ServiceListener>| {
+            if let Some(listener) = listener {
+                services.push(ServiceStatus {
+                    name: name.to_owned(),
+                    kind: kind.to_owned(),
+                    enabled: true,
+                    listen: listener
+                        .listener
+                        .local_addr()
+                        .map(|address| address.to_string())
+                        .unwrap_or_default(),
+                    destination: b32_destination(listener.local_destination).unwrap_or_default(),
+                });
+            }
+        };
+        fixed("SOCKS", "socks", &self.socks_listener);
+        fixed("HTTP proxy", "http", &self.http_listener);
+        fixed("SAM", "sam", &self.sam_listener);
+        fixed("I2CP", "i2cp", &self.i2cp_listener);
+        for (id, forward) in &self.tcp_forwards {
+            let (kind, listen, destination) = match &forward.target {
+                TcpForwardTarget::Destination { hash } => (
+                    "tcp-client",
+                    forward
+                        .listener
+                        .as_ref()
+                        .and_then(|listener| listener.local_addr().ok())
+                        .map(|address| address.to_string())
+                        .unwrap_or_default(),
+                    b32_destination(*hash).unwrap_or_default(),
+                ),
+                TcpForwardTarget::Local(target) => {
+                    ("tcp-server", String::new(), target.to_string())
+                }
+            };
+            services.push(ServiceStatus {
+                name: format!("TCP forward {id}"),
+                kind: kind.to_owned(),
+                enabled: forward.listener.is_some()
+                    || matches!(forward.target, TcpForwardTarget::Local(_)),
+                listen,
+                destination,
+            });
+        }
+        for (id, listener) in &self.udp_listeners {
+            services.push(ServiceStatus {
+                name: format!("UDP forward {id}"),
+                kind: "udp".to_owned(),
+                enabled: true,
+                listen: listener.local_addr.to_string(),
+                destination: b32_destination(listener.local_destination).unwrap_or_default(),
+            });
+        }
+        if let Some(listener) = &self.sam_udp {
+            services.push(ServiceStatus {
+                name: "SAM UDP".to_owned(),
+                kind: "sam-udp".to_owned(),
+                enabled: true,
+                listen: listener
+                    .socket
+                    .local_addr()
+                    .map(|address| address.to_string())
+                    .unwrap_or_default(),
+                destination: String::new(),
+            });
+        }
+        services
     }
 
     fn collect_local_destination_statuses(&self) -> Vec<LocalDestinationStatus> {
@@ -3829,6 +3944,11 @@ impl LiveNode {
                     self.by_peer.insert(peer, connection.id);
                     let _ = self.admit_peer_record(connection, &peer_record, time.wall);
                     connection.state = State::Data { session };
+                    self.note_log(
+                        "info",
+                        "ntcp2",
+                        format!("session established with {}", hex_bytes(peer.as_bytes())),
+                    );
                 }
                 State::InitiatorWaitCreated { .. } => {
                     let needed = match &connection.state {
@@ -3861,6 +3981,14 @@ impl LiveNode {
                         .establish_session(handle, remote_id, time.mono)?;
                     let _ = self.admit_peer_record(connection, &peer_record, time.wall);
                     connection.state = State::Data { session };
+                    self.note_log(
+                        "info",
+                        "ntcp2",
+                        format!(
+                            "session established with {}",
+                            hex_bytes(remote_id.as_bytes())
+                        ),
+                    );
                     let _ = Self::flush_connection(connection)?;
                 }
                 State::Data { .. } => {
@@ -4192,22 +4320,43 @@ impl LiveNode {
         {
             self.config.bandwidth =
                 ghosts_core::config::Bandwidth::Limited(kbps.min(u64::from(u32::MAX)) as u32);
+            let now = self.wall().map(|wall| wall.seconds()).unwrap_or(0);
+            if let Some(control) = self.control.as_mut() {
+                control.push_log(
+                    now,
+                    "info",
+                    "network",
+                    format!("bandwidth limit applied: {kbps} KiB/s"),
+                );
+            }
         }
         let reload_requested = self
             .control
             .as_mut()
             .is_some_and(|c| c.take_reload_request());
         if reload_requested {
+            let now = self.wall().map(|wall| wall.seconds()).unwrap_or(0);
             let result = self.reload_config_from_file();
             if let Some(control) = self.control.as_mut() {
-                control.set_reload_result(result);
+                control.set_reload_result_at(result, now);
             }
         }
         let network = self.network();
         let destinations = self.collect_local_destination_statuses();
         let current_config = config_view(&self.config, self.config_path.is_some());
+        let peers = self.collect_peer_statuses();
+        let services = self.collect_service_statuses();
+        let tunnels = TunnelStatus {
+            outbound: self.outbound_pool.as_ref().map_or(0, |pool| pool.active()),
+            outbound_pending: self.tunnel_pending(),
+            inbound: self.inbound_ready.len(),
+            inbound_pending: self.inbound_pending_count(),
+        };
         if let Some(control) = self.control.as_mut() {
             control.set_local_destinations(destinations);
+            control.set_peer_statuses(peers);
+            control.set_service_statuses(services);
+            control.set_tunnel_status(tunnels);
             control.set_config_snapshot(current_config);
             let tcp_client_forwards = self
                 .tcp_forwards
@@ -4238,8 +4387,10 @@ impl LiveNode {
             control.set_runtime_stats(RuntimeStats {
                 peers: self.by_peer.len(),
                 ntcp_connections: self.connections.len(),
-                outbound_tunnels: self.outbound_pool.as_ref().map_or(0, |pool| pool.active()),
-                inbound_tunnels: self.inbound_ready.len(),
+                outbound_tunnels: tunnels.outbound,
+                outbound_tunnel_pending: tunnels.outbound_pending,
+                inbound_tunnels: tunnels.inbound,
+                inbound_tunnel_pending: tunnels.inbound_pending,
                 netdb_routers: self.engine.router_count(),
                 streams: self.streams.len(),
                 client_connections: self.client_conns.len(),

@@ -125,10 +125,30 @@ fn main() {
     let stop_worker = stop.clone();
     let client = socket.map(DaemonClient::new);
     thread::spawn(move || {
+        let mut revision = None;
         while !stop_worker.load(Ordering::Relaxed) {
-            let status = match &client {
-                Some(client) => client.runtime_status().ok(),
-                None => None,
+            let update = match &client {
+                Some(client) => match client.state_snapshot(revision) {
+                    Ok(Some(snapshot)) => {
+                        revision = Some(snapshot.revision);
+                        Some(Some(snapshot.runtime))
+                    }
+                    Ok(None) => None,
+                    Err(_) => {
+                        revision = None;
+                        Some(None)
+                    }
+                },
+                None => Some(None),
+            };
+            let Some(status) = update else {
+                for _ in 0..4 {
+                    if stop_worker.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(50));
+                }
+                continue;
             };
             let weak = weak.clone();
             if let Some(status) = status {
@@ -138,7 +158,13 @@ fn main() {
                     status.netdb_routers, status.streams
                 );
                 let peers = format!("{} ({} NTCP2)", status.peers, status.ntcp_connections);
-                let tunnels = format!("{} / {}", status.outbound_tunnels, status.inbound_tunnels);
+                let tunnels = format!(
+                    "{} / {} (+{} / +{})",
+                    status.outbound_tunnels,
+                    status.inbound_tunnels,
+                    status.outbound_tunnel_pending,
+                    status.inbound_tunnel_pending
+                );
                 let netdb = status.netdb_routers.to_string();
                 let uptime = format!("{}s", status.uptime_seconds);
                 let bytes = i32::try_from(status.descriptor_bytes).unwrap_or(i32::MAX);
@@ -226,11 +252,11 @@ fn main() {
                     }
                 });
             }
-            for _ in 0..10 {
+            for _ in 0..4 {
                 if stop_worker.load(Ordering::Relaxed) {
                     break;
                 }
-                thread::sleep(Duration::from_millis(100));
+                thread::sleep(Duration::from_millis(50));
             }
         }
     });

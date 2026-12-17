@@ -2,11 +2,17 @@
 //! Supports Authenticate, Echo, RouterInfo, I2PControl password change and
 //! RouterManager Shutdown with OS-random expiring tokens; unknown methods fail.
 use ghosts_crypto::modern::rng::random_array;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 pub const MAX_REQUEST: usize = 64 * 1024;
 pub const TOKEN_LIFETIME: u64 = 600;
 pub const MAX_TOKENS: usize = 64;
+pub const MAX_SNAPSHOT_PEERS: usize = 128;
+pub const MAX_SNAPSHOT_SERVICES: usize = 64;
+pub const MAX_SNAPSHOT_DESTINATIONS: usize = 64;
+pub const MAX_SNAPSHOT_STREAMS: usize = 64;
+pub const MAX_LOG_ENTRIES: usize = 256;
+pub const MAX_LOG_MESSAGE: usize = 256;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Value {
@@ -195,7 +201,9 @@ pub struct RuntimeStats {
     pub peers: usize,
     pub ntcp_connections: usize,
     pub outbound_tunnels: usize,
+    pub outbound_tunnel_pending: usize,
     pub inbound_tunnels: usize,
+    pub inbound_tunnel_pending: usize,
     pub netdb_routers: usize,
     pub streams: usize,
     pub client_connections: usize,
@@ -237,6 +245,39 @@ pub struct LocalDestinationStatus {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PeerStatus {
+    pub router: String,
+    pub transport: String,
+    pub endpoint: String,
+    pub country: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ServiceStatus {
+    pub name: String,
+    pub kind: String,
+    pub enabled: bool,
+    pub listen: String,
+    pub destination: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TunnelStatus {
+    pub outbound: usize,
+    pub outbound_pending: usize,
+    pub inbound: usize,
+    pub inbound_pending: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LogEntry {
+    pub time: u64,
+    pub level: String,
+    pub source: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ConfigView {
     pub bandwidth_kbps: u64,
     pub log_level: String,
@@ -259,7 +300,13 @@ pub struct Control {
     stats: RuntimeStats,
     bandwidth_kbps: u64,
     pending_bandwidth: Option<u64>,
+    revision: u64,
     destinations: Vec<LocalDestinationStatus>,
+    peers: Vec<PeerStatus>,
+    services: Vec<ServiceStatus>,
+    tunnels: TunnelStatus,
+    logs: VecDeque<LogEntry>,
+    logs_dropped: u64,
     config_snapshot: ConfigView,
     reload_requested: bool,
     reload_result: Option<(bool, String)>,
@@ -278,7 +325,13 @@ impl Control {
             stats: RuntimeStats::default(),
             bandwidth_kbps: 0,
             pending_bandwidth: None,
+            revision: 0,
             destinations: Vec::new(),
+            peers: Vec::new(),
+            services: Vec::new(),
+            tunnels: TunnelStatus::default(),
+            logs: VecDeque::new(),
+            logs_dropped: 0,
             config_snapshot: ConfigView::default(),
             reload_requested: false,
             reload_result: None,
@@ -295,16 +348,32 @@ impl Control {
     pub fn shutdown_requested(&self) -> bool {
         self.shutdown_requested
     }
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+    fn touch(&mut self) {
+        self.revision = self.revision.saturating_add(1);
+    }
     pub fn set_router_info(&mut self, version: &str, status: &str, uptime_seconds: u64) {
-        self.version = version.into();
-        self.status = status.into();
-        self.uptime_seconds = uptime_seconds;
+        if self.version != version || self.status != status || self.uptime_seconds != uptime_seconds
+        {
+            self.version = version.into();
+            self.status = status.into();
+            self.uptime_seconds = uptime_seconds;
+            self.touch();
+        }
     }
     pub fn set_runtime_stats(&mut self, stats: RuntimeStats) {
-        self.stats = stats;
+        if self.stats != stats {
+            self.stats = stats;
+            self.touch();
+        }
     }
     pub fn set_bandwidth_kbps(&mut self, kbps: u64) {
-        self.bandwidth_kbps = kbps;
+        if self.bandwidth_kbps != kbps {
+            self.bandwidth_kbps = kbps;
+            self.touch();
+        }
     }
     pub fn bandwidth_kbps(&self) -> u64 {
         self.bandwidth_kbps
@@ -312,21 +381,285 @@ impl Control {
     pub fn take_bandwidth_update(&mut self) -> Option<u64> {
         self.pending_bandwidth.take()
     }
-    pub fn set_local_destinations(&mut self, destinations: Vec<LocalDestinationStatus>) {
-        self.destinations = destinations;
+    pub fn set_local_destinations(&mut self, mut destinations: Vec<LocalDestinationStatus>) {
+        if destinations.len() > MAX_SNAPSHOT_DESTINATIONS {
+            destinations.truncate(MAX_SNAPSHOT_DESTINATIONS);
+        }
+        if self.destinations != destinations {
+            self.destinations = destinations;
+            self.touch();
+        }
+    }
+    pub fn set_peer_statuses(&mut self, mut peers: Vec<PeerStatus>) {
+        peers.sort_by(|a, b| {
+            (&a.transport, &a.router, &a.endpoint).cmp(&(&b.transport, &b.router, &b.endpoint))
+        });
+        if peers.len() > MAX_SNAPSHOT_PEERS {
+            peers.truncate(MAX_SNAPSHOT_PEERS);
+        }
+        if self.peers != peers {
+            self.peers = peers;
+            self.touch();
+        }
+    }
+    pub fn set_service_statuses(&mut self, mut services: Vec<ServiceStatus>) {
+        services.sort_by(|a, b| (&a.kind, &a.name, &a.listen).cmp(&(&b.kind, &b.name, &b.listen)));
+        if services.len() > MAX_SNAPSHOT_SERVICES {
+            services.truncate(MAX_SNAPSHOT_SERVICES);
+        }
+        if self.services != services {
+            self.services = services;
+            self.touch();
+        }
+    }
+    pub fn set_tunnel_status(&mut self, tunnels: TunnelStatus) {
+        if self.tunnels != tunnels {
+            self.tunnels = tunnels;
+            self.touch();
+        }
+    }
+    pub fn push_log(&mut self, time: u64, level: &str, source: &str, message: impl Into<String>) {
+        let level = match level {
+            "debug" | "info" | "warn" | "error" => level,
+            _ => "info",
+        };
+        let mut message = message.into();
+        if message.len() > MAX_LOG_MESSAGE {
+            let mut end = MAX_LOG_MESSAGE;
+            while !message.is_char_boundary(end) {
+                end -= 1;
+            }
+            message.truncate(end);
+        }
+        let mut source = source.to_owned();
+        if source.len() > 32 {
+            let mut end = 32;
+            while !source.is_char_boundary(end) {
+                end -= 1;
+            }
+            source.truncate(end);
+        }
+        if self.logs.len() >= MAX_LOG_ENTRIES {
+            self.logs.pop_front();
+            self.logs_dropped = self.logs_dropped.saturating_add(1);
+        }
+        self.logs.push_back(LogEntry {
+            time,
+            level: level.to_owned(),
+            source,
+            message,
+        });
+        self.touch();
     }
     pub fn set_config_snapshot(&mut self, config: ConfigView) {
-        self.bandwidth_kbps = config.bandwidth_kbps;
-        self.config_snapshot = config;
+        if self.config_snapshot != config || self.bandwidth_kbps != config.bandwidth_kbps {
+            self.bandwidth_kbps = config.bandwidth_kbps;
+            self.config_snapshot = config;
+            self.touch();
+        }
     }
     pub fn take_reload_request(&mut self) -> bool {
-        std::mem::take(&mut self.reload_requested)
+        let requested = std::mem::take(&mut self.reload_requested);
+        if requested {
+            self.touch();
+        }
+        requested
     }
     pub fn set_reload_result(&mut self, result: Result<(), String>) {
-        self.reload_result = Some(match result {
+        self.set_reload_result_at(result, 0);
+    }
+    pub fn set_reload_result_at(&mut self, result: Result<(), String>, now: u64) {
+        let (ok, message) = match result {
             Ok(()) => (true, "configuration applied".to_owned()),
             Err(message) => (false, message),
-        });
+        };
+        self.reload_result = Some((ok, message.clone()));
+        self.touch();
+        self.push_log(
+            now,
+            if ok { "info" } else { "warn" },
+            "config",
+            if ok {
+                "configuration applied"
+            } else {
+                message.as_str()
+            },
+        );
+    }
+    fn config_json(&self) -> String {
+        let servers = self
+            .config_snapshot
+            .ntp_servers
+            .iter()
+            .map(|server| string_json(server))
+            .collect::<Vec<_>>()
+            .join(",");
+        let last_reload = match &self.reload_result {
+            Some((ok, message)) => {
+                format!("{{\"ok\":{},\"message\":{}}}", ok, string_json(message))
+            }
+            None => "null".to_owned(),
+        };
+        format!(
+            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"ConfigPathConfigured\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload}}}",
+            self.config_snapshot.bandwidth_kbps,
+            string_json(&self.config_snapshot.log_level),
+            self.config_snapshot.share,
+            self.config_snapshot.ntp_enabled,
+            self.config_snapshot.ntp_interval_hours,
+            self.config_snapshot.config_path_configured,
+            self.reload_requested
+        )
+    }
+    fn destinations_json(&self) -> String {
+        let mut out = String::from("[");
+        for (index, destination) in self.destinations.iter().enumerate() {
+            if index > 0 {
+                out.push(',');
+            }
+            out.push_str(&format!(
+                "{{\"address\":{},\"aliases\":[",
+                string_json(&destination.address)
+            ));
+            for (i, alias) in destination.aliases.iter().take(8).enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                out.push_str(&string_json(alias));
+            }
+            out.push_str("],\"leasesets\":[");
+            for (i, lease) in destination.leasesets.iter().take(8).enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                out.push_str(&format!(
+                    "{{\"address\":{},\"type\":{},\"encType\":{}}}",
+                    string_json(&lease.address),
+                    lease.store_type,
+                    lease.enc_type
+                ));
+            }
+            out.push_str("],\"streams\":[");
+            for (i, stream) in destination
+                .streams
+                .iter()
+                .take(MAX_SNAPSHOT_STREAMS)
+                .enumerate()
+            {
+                if i > 0 {
+                    out.push(',');
+                }
+                out.push_str(&format!(
+                    "{{\"id\":{},\"destination\":{},\"sent\":{},\"received\":{}}}",
+                    stream.id,
+                    string_json(&stream.destination),
+                    stream.sent,
+                    stream.received
+                ));
+            }
+            out.push_str("]}");
+        }
+        out.push(']');
+        out
+    }
+    fn peers_json(&self) -> String {
+        let mut out = String::from("[");
+        for (index, peer) in self.peers.iter().enumerate() {
+            if index > 0 {
+                out.push(',');
+            }
+            out.push_str(&format!(
+                "{{\"router\":{},\"transport\":{},\"endpoint\":{},\"country\":{}}}",
+                string_json(&peer.router),
+                string_json(&peer.transport),
+                string_json(&peer.endpoint),
+                string_json(&peer.country)
+            ));
+        }
+        out.push(']');
+        out
+    }
+    fn services_json(&self) -> String {
+        let mut out = String::from("[");
+        for (index, service) in self.services.iter().enumerate() {
+            if index > 0 {
+                out.push(',');
+            }
+            out.push_str(&format!(
+                "{{\"name\":{},\"kind\":{},\"enabled\":{},\"listen\":{},\"destination\":{}}}",
+                string_json(&service.name),
+                string_json(&service.kind),
+                service.enabled,
+                string_json(&service.listen),
+                string_json(&service.destination)
+            ));
+        }
+        out.push(']');
+        out
+    }
+    fn logs_json(&self, limit: usize, level: Option<&str>) -> String {
+        let matching: Vec<&LogEntry> = self
+            .logs
+            .iter()
+            .filter(|entry| level.is_none_or(|level| entry.level == level))
+            .collect();
+        let start = matching.len().saturating_sub(limit);
+        let mut out = String::from("[");
+        for (i, entry) in matching[start..].iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push_str(&format!(
+                "{{\"time\":{},\"level\":{},\"source\":{},\"message\":{}}}",
+                entry.time,
+                string_json(&entry.level),
+                string_json(&entry.source),
+                string_json(&entry.message)
+            ));
+        }
+        out.push(']');
+        out
+    }
+    fn snapshot_json(&self) -> String {
+        format!(
+            "{{\"Revision\":{},\"Router\":{{\"Version\":{},\"Status\":{},\"Uptime\":{},\"Network\":{},\"DescriptorBytes\":{}}},\"Stats\":{{\"Peers\":{},\"NtcpConnections\":{},\"OutboundTunnels\":{},\"OutboundTunnelPending\":{},\"InboundTunnels\":{},\"InboundTunnelPending\":{},\"NetDbRouters\":{},\"Streams\":{},\"ClientConnections\":{},\"ClientListeners\":{},\"Socks\":{},\"HttpProxy\":{},\"Sam\":{},\"I2cp\":{},\"TcpClientForwards\":{},\"TcpServerForwards\":{},\"UdpForwarders\":{},\"AddressBookEntries\":{},\"Ssu2\":{},\"BandwidthKbps\":{}}},\"Config\":{},\"DestinationList\":{},\"PeerList\":{},\"ServiceList\":{},\"TunnelList\":{{\"Outbound\":{},\"OutboundPending\":{},\"Inbound\":{},\"InboundPending\":{}}},\"Logs\":{},\"LogsDropped\":{}}}",
+            self.revision,
+            string_json(&self.version),
+            string_json(&self.status),
+            self.uptime_seconds,
+            self.stats.network,
+            self.stats.descriptor_bytes,
+            self.stats.peers,
+            self.stats.ntcp_connections,
+            self.stats.outbound_tunnels,
+            self.tunnels.outbound_pending,
+            self.stats.inbound_tunnels,
+            self.tunnels.inbound_pending,
+            self.stats.netdb_routers,
+            self.stats.streams,
+            self.stats.client_connections,
+            self.stats.client_listeners,
+            self.stats.socks,
+            self.stats.http_proxy,
+            self.stats.sam,
+            self.stats.i2cp,
+            self.stats.tcp_client_forwards,
+            self.stats.tcp_server_forwards,
+            self.stats.udp_forwarders,
+            self.stats.address_book_entries,
+            self.stats.ssu2_enabled,
+            self.bandwidth_kbps,
+            self.config_json(),
+            self.destinations_json(),
+            self.peers_json(),
+            self.services_json(),
+            self.tunnels.outbound,
+            self.tunnels.outbound_pending,
+            self.tunnels.inbound,
+            self.tunnels.inbound_pending,
+            self.logs_json(MAX_LOG_ENTRIES.min(32), None),
+            self.logs_dropped
+        )
     }
     fn valid_token(&mut self, token: &str, now: u64) -> bool {
         self.tokens.retain(|_, expiry| *expiry > now);
@@ -438,7 +771,7 @@ impl Control {
             "RuntimeStatus" => result_response(
                 id,
                 &format!(
-                    "{{\"Version\":{},\"Status\":{},\"Uptime\":{},\"Network\":{},\"DescriptorBytes\":{},\"Peers\":{},\"NtcpConnections\":{},\"OutboundTunnels\":{},\"InboundTunnels\":{},\"NetDbRouters\":{},\"Streams\":{},\"ClientConnections\":{},\"ClientListeners\":{},\"Socks\":{},\"HttpProxy\":{},\"Sam\":{},\"I2cp\":{},\"TcpClientForwards\":{},\"TcpServerForwards\":{},\"UdpForwarders\":{},\"AddressBookEntries\":{},\"Ssu2\":{},\"BandwidthKbps\":{}}}",
+                    "{{\"Version\":{},\"Status\":{},\"Uptime\":{},\"Network\":{},\"DescriptorBytes\":{},\"Peers\":{},\"NtcpConnections\":{},\"OutboundTunnels\":{},\"OutboundTunnelPending\":{},\"InboundTunnels\":{},\"InboundTunnelPending\":{},\"NetDbRouters\":{},\"Streams\":{},\"ClientConnections\":{},\"ClientListeners\":{},\"Socks\":{},\"HttpProxy\":{},\"Sam\":{},\"I2cp\":{},\"TcpClientForwards\":{},\"TcpServerForwards\":{},\"UdpForwarders\":{},\"AddressBookEntries\":{},\"Ssu2\":{},\"BandwidthKbps\":{}}}",
                     string_json(&self.version),
                     string_json(&self.status),
                     self.uptime_seconds,
@@ -447,7 +780,9 @@ impl Control {
                     self.stats.peers,
                     self.stats.ntcp_connections,
                     self.stats.outbound_tunnels,
+                    self.stats.outbound_tunnel_pending,
                     self.stats.inbound_tunnels,
+                    self.stats.inbound_tunnel_pending,
                     self.stats.netdb_routers,
                     self.stats.streams,
                     self.stats.client_connections,
@@ -483,8 +818,18 @@ impl Control {
                 {
                     match value {
                         Value::Number(kbps) if (1..=1_000_000).contains(kbps) => {
-                            self.bandwidth_kbps = *kbps as u64;
-                            self.pending_bandwidth = Some(self.bandwidth_kbps);
+                            let kbps = *kbps as u64;
+                            if self.bandwidth_kbps != kbps {
+                                self.bandwidth_kbps = kbps;
+                                self.touch();
+                            }
+                            self.pending_bandwidth = Some(kbps);
+                            self.push_log(
+                                now,
+                                "info",
+                                "network",
+                                format!("bandwidth limit set to {kbps} KiB/s"),
+                            );
                         }
                         Value::Null => {}
                         _ => return error_response(id, -32602, "Invalid bandwidth limit"),
@@ -559,31 +904,51 @@ impl Control {
                 body.push_str("]}");
                 result_response(id, &body)
             }
-            "ConfigGet" => {
-                let servers = self
-                    .config_snapshot
-                    .ntp_servers
-                    .iter()
-                    .map(|server| string_json(server))
-                    .collect::<Vec<_>>()
-                    .join(",");
-                let last_reload = match &self.reload_result {
-                    Some((ok, message)) => {
-                        format!("{{\"ok\":{},\"message\":{}}}", ok, string_json(message))
+            "ConfigGet" => result_response(id, &self.config_json()),
+            "StateSnapshot" => {
+                let since = match params.get("Since") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::Number(value)) if *value >= 0 => Some(*value as u64),
+                    _ => return error_response(id, -32602, "Invalid revision"),
+                };
+                if let Some(since) = since {
+                    if since > self.revision {
+                        return error_response(id, -32602, "Revision is in the future");
                     }
-                    None => "null".to_owned(),
+                    if since == self.revision {
+                        return result_response(
+                            id,
+                            &format!("{{\"Revision\":{},\"Unchanged\":true}}", self.revision),
+                        );
+                    }
+                }
+                result_response(id, &self.snapshot_json())
+            }
+            "LogsTail" => {
+                let limit = match params.get("Limit") {
+                    None | Some(Value::Null) => 100,
+                    Some(Value::Number(value)) if (1..=MAX_LOG_ENTRIES as i64).contains(value) => {
+                        *value as usize
+                    }
+                    _ => return error_response(id, -32602, "Invalid log limit"),
+                };
+                let level = match params.get("Level") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::String(level)) if level.is_empty() => None,
+                    Some(Value::String(level))
+                        if matches!(level.as_str(), "debug" | "info" | "warn" | "error") =>
+                    {
+                        Some(level.as_str())
+                    }
+                    _ => return error_response(id, -32602, "Invalid log level"),
                 };
                 result_response(
                     id,
                     &format!(
-                        "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"ConfigPathConfigured\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload}}}",
-                        self.config_snapshot.bandwidth_kbps,
-                        string_json(&self.config_snapshot.log_level),
-                        self.config_snapshot.share,
-                        self.config_snapshot.ntp_enabled,
-                        self.config_snapshot.ntp_interval_hours,
-                        self.config_snapshot.config_path_configured,
-                        self.reload_requested
+                        "{{\"Logs\":{},\"Dropped\":{},\"Revision\":{}}}",
+                        self.logs_json(limit, level),
+                        self.logs_dropped,
+                        self.revision
                     ),
                 )
             }
@@ -593,6 +958,8 @@ impl Control {
                         return error_response(id, -32602, "Reload takes no value");
                     }
                     self.reload_requested = true;
+                    self.touch();
+                    self.push_log(now, "info", "config", "configuration reload requested");
                     return result_response(id, "{\"ReloadRequested\":true}");
                 }
                 if params.contains_key("Shutdown") || params.contains_key("ShutdownGraceful") {
@@ -604,6 +971,7 @@ impl Control {
                         return error_response(id, -32602, "Shutdown takes no value");
                     }
                     self.shutdown_requested = true;
+                    self.push_log(now, "info", "router", "graceful shutdown requested");
                     result_response(id, "{}")
                 } else {
                     error_response(id, -32601, "Unsupported RouterManager parameter")

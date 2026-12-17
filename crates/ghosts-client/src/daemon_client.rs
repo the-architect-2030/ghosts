@@ -38,7 +38,9 @@ pub struct RuntimeStatus {
     pub peers: u64,
     pub ntcp_connections: u64,
     pub outbound_tunnels: u64,
+    pub outbound_tunnel_pending: u64,
     pub inbound_tunnels: u64,
+    pub inbound_tunnel_pending: u64,
     pub netdb_routers: u64,
     pub streams: u64,
     pub client_connections: u64,
@@ -59,6 +61,13 @@ pub struct RuntimeStatus {
 pub struct NetworkSetting {
     pub inbound_kbps: u64,
     pub outbound_kbps: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StateSnapshot {
+    pub revision: u64,
+    pub runtime: RuntimeStatus,
+    pub config: ConfigSnapshot,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,61 +138,33 @@ impl DaemonClient {
         if !response.contains("\"error\":null") {
             return Err(Error::Malformed);
         }
-        Ok(RuntimeStatus {
-            version: extract_string(&response, "\"Version\":").ok_or(Error::Malformed)?,
-            status: extract_string(&response, "\"Status\":").ok_or(Error::Malformed)?,
-            uptime_seconds: extract_number(&response, "\"Uptime\":").ok_or(Error::Malformed)?,
-            network: extract_number(&response, "\"Network\":").ok_or(Error::Malformed)?,
-            descriptor_bytes: extract_number(&response, "\"DescriptorBytes\":")
-                .ok_or(Error::Malformed)?,
-            peers: extract_number(&response, "\"Peers\":").ok_or(Error::Malformed)?,
-            ntcp_connections: extract_number(&response, "\"NtcpConnections\":")
-                .ok_or(Error::Malformed)?,
-            outbound_tunnels: extract_number(&response, "\"OutboundTunnels\":")
-                .ok_or(Error::Malformed)?,
-            inbound_tunnels: extract_number(&response, "\"InboundTunnels\":")
-                .ok_or(Error::Malformed)?,
-            netdb_routers: extract_number(&response, "\"NetDbRouters\":")
-                .ok_or(Error::Malformed)?,
-            streams: extract_number(&response, "\"Streams\":").ok_or(Error::Malformed)?,
-            client_connections: extract_number(&response, "\"ClientConnections\":")
-                .ok_or(Error::Malformed)?,
-            client_listeners: extract_number(&response, "\"ClientListeners\":")
-                .ok_or(Error::Malformed)?,
-            socks: extract_bool(&response, "\"Socks\":"),
-            http_proxy: extract_bool(&response, "\"HttpProxy\":"),
-            sam: extract_bool(&response, "\"Sam\":"),
-            i2cp: extract_bool(&response, "\"I2cp\":"),
-            tcp_client_forwards: extract_number(&response, "\"TcpClientForwards\":").unwrap_or(0),
-            tcp_server_forwards: extract_number(&response, "\"TcpServerForwards\":").unwrap_or(0),
-            udp_forwarders: extract_number(&response, "\"UdpForwarders\":").unwrap_or(0),
-            address_book_entries: extract_number(&response, "\"AddressBookEntries\":").unwrap_or(0),
-            ssu2_enabled: extract_bool(&response, "\"Ssu2\":"),
-            bandwidth_kbps: extract_number(&response, "\"BandwidthKbps\":").unwrap_or(0),
-        })
+        parse_runtime_status(&response)
+    }
+    pub fn state_snapshot(&self, since: Option<u64>) -> Result<Option<StateSnapshot>, Error> {
+        let params = match since {
+            Some(revision) => format!("{{\"Since\":{revision}}}"),
+            None => "{}".to_owned(),
+        };
+        let request = format!("{{\"id\":8,\"method\":\"StateSnapshot\",\"params\":{params}}}");
+        let response = self.call(&request)?;
+        if !response.contains("\"error\":null") {
+            return Err(Error::Malformed);
+        }
+        if response.contains("\"Unchanged\":true") {
+            return Ok(None);
+        }
+        Ok(Some(StateSnapshot {
+            revision: extract_number(&response, "\"Revision\":").ok_or(Error::Malformed)?,
+            runtime: parse_runtime_status(&response)?,
+            config: parse_config_snapshot(&response)?,
+        }))
     }
     pub fn config_get(&self) -> Result<ConfigSnapshot, Error> {
         let response = self.call(r#"{"id":5,"method":"ConfigGet","params":{}}"#)?;
         if !response.contains("\"error\":null") {
             return Err(Error::Malformed);
         }
-        let last_reload_ok = if response.contains("\"LastReload\":null") {
-            None
-        } else {
-            Some(extract_bool(&response, "\"ok\":"))
-        };
-        Ok(ConfigSnapshot {
-            bandwidth_kbps: extract_number(&response, "\"BandwidthKbps\":")
-                .ok_or(Error::Malformed)?,
-            log_level: extract_string(&response, "\"LogLevel\":").ok_or(Error::Malformed)?,
-            share: extract_number(&response, "\"Share\":").ok_or(Error::Malformed)?,
-            ntp_enabled: extract_bool(&response, "\"NtpEnabled\":"),
-            ntp_interval_hours: extract_number(&response, "\"NtpIntervalHours\":")
-                .ok_or(Error::Malformed)?,
-            config_path_configured: extract_bool(&response, "\"ConfigPathConfigured\":"),
-            last_reload_ok,
-            last_reload_message: extract_string(&response, "\"message\":").unwrap_or_default(),
-        })
+        parse_config_snapshot(&response)
     }
     pub fn reload_config(&self) -> Result<(), Error> {
         let response =
@@ -220,6 +201,60 @@ impl DaemonClient {
     }
 }
 
+fn parse_runtime_status(response: &str) -> Result<RuntimeStatus, Error> {
+    Ok(RuntimeStatus {
+        version: extract_string(response, "\"Version\":").ok_or(Error::Malformed)?,
+        status: extract_string(response, "\"Status\":").ok_or(Error::Malformed)?,
+        uptime_seconds: extract_number(response, "\"Uptime\":").ok_or(Error::Malformed)?,
+        network: extract_number(response, "\"Network\":").ok_or(Error::Malformed)?,
+        descriptor_bytes: extract_number(response, "\"DescriptorBytes\":")
+            .ok_or(Error::Malformed)?,
+        peers: extract_number(response, "\"Peers\":").ok_or(Error::Malformed)?,
+        ntcp_connections: extract_number(response, "\"NtcpConnections\":")
+            .ok_or(Error::Malformed)?,
+        outbound_tunnels: extract_number(response, "\"OutboundTunnels\":")
+            .ok_or(Error::Malformed)?,
+        outbound_tunnel_pending: extract_number(response, "\"OutboundTunnelPending\":")
+            .unwrap_or(0),
+        inbound_tunnels: extract_number(response, "\"InboundTunnels\":").ok_or(Error::Malformed)?,
+        inbound_tunnel_pending: extract_number(response, "\"InboundTunnelPending\":").unwrap_or(0),
+        netdb_routers: extract_number(response, "\"NetDbRouters\":").ok_or(Error::Malformed)?,
+        streams: extract_number(response, "\"Streams\":").ok_or(Error::Malformed)?,
+        client_connections: extract_number(response, "\"ClientConnections\":")
+            .ok_or(Error::Malformed)?,
+        client_listeners: extract_number(response, "\"ClientListeners\":")
+            .ok_or(Error::Malformed)?,
+        socks: extract_bool(response, "\"Socks\":"),
+        http_proxy: extract_bool(response, "\"HttpProxy\":"),
+        sam: extract_bool(response, "\"Sam\":"),
+        i2cp: extract_bool(response, "\"I2cp\":"),
+        tcp_client_forwards: extract_number(response, "\"TcpClientForwards\":").unwrap_or(0),
+        tcp_server_forwards: extract_number(response, "\"TcpServerForwards\":").unwrap_or(0),
+        udp_forwarders: extract_number(response, "\"UdpForwarders\":").unwrap_or(0),
+        address_book_entries: extract_number(response, "\"AddressBookEntries\":").unwrap_or(0),
+        ssu2_enabled: extract_bool(response, "\"Ssu2\":"),
+        bandwidth_kbps: extract_number(response, "\"BandwidthKbps\":").unwrap_or(0),
+    })
+}
+fn parse_config_snapshot(response: &str) -> Result<ConfigSnapshot, Error> {
+    let last_reload_ok =
+        if response.contains("\"LastReload\":null") || !response.contains("\"LastReload\"") {
+            None
+        } else {
+            Some(extract_bool(response, "\"ok\":"))
+        };
+    Ok(ConfigSnapshot {
+        bandwidth_kbps: extract_number(response, "\"BandwidthKbps\":").ok_or(Error::Malformed)?,
+        log_level: extract_string(response, "\"LogLevel\":").ok_or(Error::Malformed)?,
+        share: extract_number(response, "\"Share\":").ok_or(Error::Malformed)?,
+        ntp_enabled: extract_bool(response, "\"NtpEnabled\":"),
+        ntp_interval_hours: extract_number(response, "\"NtpIntervalHours\":")
+            .ok_or(Error::Malformed)?,
+        config_path_configured: extract_bool(response, "\"ConfigPathConfigured\":"),
+        last_reload_ok,
+        last_reload_message: extract_string(response, "\"message\":").unwrap_or_default(),
+    })
+}
 fn extract_string(text: &str, key: &str) -> Option<String> {
     let rest = text.split_once(key)?.1.trim_start();
     let rest = rest.strip_prefix('"')?;
