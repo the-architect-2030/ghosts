@@ -6,6 +6,7 @@ After=network.target
 # Run once before enabling: ghosts --daemon-init-live %h/.ghosts --listen 0.0.0.0:4567 --advertise PUBLIC_IP:4567
 ExecStart=%h/.local/bin/ghosts --daemon-live %h/.ghosts --listen 0.0.0.0:4567
 ExecStop=%h/.local/bin/ghosts --stop
+# `ghosts --restart` exits 75 so on-failure relaunches the daemon.
 Restart=on-failure
 RestartSec=2
 

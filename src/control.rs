@@ -258,7 +258,10 @@ pub struct ServiceStatus {
     pub kind: String,
     pub enabled: bool,
     pub listen: String,
-    pub destination: String,
+    pub local_destination: String,
+    pub target: String,
+    pub acl: String,
+    pub max_connections: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -293,6 +296,7 @@ pub struct Control {
     tokens: BTreeMap<String, u64>,
     token_lifetime: u64,
     shutdown_requested: bool,
+    restart_requested: bool,
     require_auth: bool,
     version: String,
     status: String,
@@ -318,6 +322,7 @@ impl Control {
             tokens: BTreeMap::new(),
             token_lifetime: TOKEN_LIFETIME,
             shutdown_requested: false,
+            restart_requested: false,
             require_auth: true,
             version: "0.1.0-dev".into(),
             status: "OK".into(),
@@ -347,6 +352,9 @@ impl Control {
     }
     pub fn shutdown_requested(&self) -> bool {
         self.shutdown_requested
+    }
+    pub fn restart_requested(&self) -> bool {
+        self.restart_requested
     }
     pub fn revision(&self) -> u64 {
         self.revision
@@ -430,6 +438,22 @@ impl Control {
                 end -= 1;
             }
             message.truncate(end);
+        }
+        let rank = |value: &str| match value {
+            "debug" => 0,
+            "info" => 1,
+            "warn" => 2,
+            "error" => 3,
+            "critical" => 4,
+            "none" => 5,
+            _ => 0,
+        };
+        if matches!(
+            self.config_snapshot.log_level.as_str(),
+            "debug" | "info" | "warn" | "error" | "critical" | "none"
+        ) && rank(level) < rank(&self.config_snapshot.log_level)
+        {
+            return;
         }
         let mut source = source.to_owned();
         if source.len() > 32 {
@@ -586,12 +610,15 @@ impl Control {
                 out.push(',');
             }
             out.push_str(&format!(
-                "{{\"name\":{},\"kind\":{},\"enabled\":{},\"listen\":{},\"destination\":{}}}",
+                "{{\"name\":{},\"kind\":{},\"enabled\":{},\"listen\":{},\"localDestination\":{},\"target\":{},\"acl\":{},\"maxConnections\":{}}}",
                 string_json(&service.name),
                 string_json(&service.kind),
                 service.enabled,
                 string_json(&service.listen),
-                string_json(&service.destination)
+                string_json(&service.local_destination),
+                string_json(&service.target),
+                string_json(&service.acl),
+                service.max_connections
             ));
         }
         out.push(']');
@@ -961,6 +988,18 @@ impl Control {
                     self.touch();
                     self.push_log(now, "info", "config", "configuration reload requested");
                     return result_response(id, "{\"ReloadRequested\":true}");
+                }
+                if params.contains_key("Restart") || params.contains_key("RestartGraceful") {
+                    if params
+                        .get("Restart")
+                        .or_else(|| params.get("RestartGraceful"))
+                        .is_some_and(|value| !matches!(value, Value::Null))
+                    {
+                        return error_response(id, -32602, "Restart takes no value");
+                    }
+                    self.restart_requested = true;
+                    self.push_log(now, "info", "router", "restart requested");
+                    return result_response(id, "{}");
                 }
                 if params.contains_key("Shutdown") || params.contains_key("ShutdownGraceful") {
                     if params

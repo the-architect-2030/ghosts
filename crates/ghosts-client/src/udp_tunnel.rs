@@ -98,6 +98,9 @@ impl UdpForwarder {
         self.listeners.insert(id, listener);
         Ok(id)
     }
+    pub fn listener(&self, id: u16) -> Option<&Listener> {
+        self.listeners.get(&id)
+    }
     pub fn remove_listener(&mut self, id: u16) -> bool {
         if self.listeners.remove(&id).is_some() {
             self.flows.retain(|_, f| f.listener != id);

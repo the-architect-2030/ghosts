@@ -279,7 +279,10 @@ impl LiveNode {
         self.poll
             .registry()
             .register(&mut socket, super::TOKEN_SAM_UDP, Interest::READABLE)?;
-        self.sam_udp = Some(super::SamUdpListener { socket });
+        self.sam_udp = Some(super::SamUdpListener {
+            socket,
+            local_destination,
+        });
         Ok(addr)
     }
 

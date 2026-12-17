@@ -48,6 +48,7 @@ pub struct DaemonReport {
     pub connections: usize,
     pub requests: usize,
     pub shutdown_requested: bool,
+    pub restart_requested: bool,
 }
 
 pub struct Daemon {
@@ -149,6 +150,7 @@ impl Daemon {
             connections: 0,
             requests: 0,
             shutdown_requested: false,
+            restart_requested: false,
         };
         for incoming in listener.incoming() {
             let stream = match incoming {
@@ -157,6 +159,10 @@ impl Daemon {
             };
             report.connections += 1;
             report.requests += self.handle_client(stream)?;
+            if self.control.restart_requested() {
+                report.restart_requested = true;
+                break;
+            }
             if self.control.shutdown_requested() {
                 report.shutdown_requested = true;
                 break;

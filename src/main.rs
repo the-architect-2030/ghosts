@@ -5,7 +5,8 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 
 const STATUS: &str = "ghosts is not yet a working I2P router.\nLive NTCP2 TCP handshake and verified peer message exchange are available with --daemon-live,\nalong with SSU2, NetDb, tunnel pools, destinations, streaming and local client listeners.\nNo anonymity protection is active. Use --help for commands.\n";
-const HELP: &str = "ghosts — pure-Rust I2P router rewrite\n\nUsage: ghosts [--help | --version | --status | --stop]\n       ghosts --check-config < FILE (validate main INI on stdin)\n       ghosts --init-offline DIR\n       ghosts --snapshot-offline DIR (redacted viewer JSON)\n       ghosts --check-offline DIR\n       ghosts --refresh-offline DIR\n       ghosts --daemon-offline DIR\n       ghosts --daemon-init-offline DIR\n       ghosts --daemon-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] --certs DIR [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n       ghosts --daemon-init-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] --certs DIR [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n\nWith no arguments, show status. Offline commands require Linux x86_64,\nan absolute path and the default network (2). Live commands run the mio router\nloop with a Unix control socket and nonblocking NTCP2 TCP / optional SSU2 UDP\nlisteners; --listen defaults to 0.0.0.0:4567 (or config port), and --advertise\nis required on first init to publish a public NTCP2 address. Local signed SU3\nreseed files or HTTPS URLs are verified with trusted SU3 signer certs (--certs);\nHTTPS chains use pure-Rust rustls with webpki roots. Stored peers are dialed\n(up to --dial-peers). No anonymity protection is active.\n";
+const RESTART_EXIT_CODE: u8 = 75;
+const HELP: &str = "ghosts — pure-Rust I2P router rewrite\n\nUsage: ghosts [--help | --version | --status | --stop | --restart]\n       ghosts --check-config < FILE (validate main INI on stdin)\n       ghosts --init-offline DIR\n       ghosts --snapshot-offline DIR (redacted viewer JSON)\n       ghosts --check-offline DIR\n       ghosts --refresh-offline DIR\n       ghosts --daemon-offline DIR\n       ghosts --daemon-init-offline DIR\n       ghosts --daemon-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] --certs DIR [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n       ghosts --daemon-init-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] --certs DIR [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n\nWith no arguments, show status. Offline commands require Linux x86_64,\nan absolute path and the default network (2). Live commands run the mio router\nloop with a Unix control socket and nonblocking NTCP2 TCP / optional SSU2 UDP\nlisteners; --listen defaults to 0.0.0.0:4567 (or config port), and --advertise\nis required on first init to publish a public NTCP2 address. Local signed SU3\nreseed files or HTTPS URLs are verified with trusted SU3 signer certs (--certs);\nHTTPS chains use pure-Rust rustls with webpki roots. Stored peers are dialed\n(up to --dial-peers). No anonymity protection is active.\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Action {
@@ -47,6 +48,7 @@ enum Command {
     Version,
     Status,
     Stop,
+    Restart,
     CheckConfig,
     Offline(Action, std::path::PathBuf),
     Live {
@@ -70,6 +72,7 @@ fn parse_command(mut args: impl Iterator<Item = OsString>) -> Result<Command, &'
         Some(arg) if arg == "--version" || arg == "-V" => Command::Version,
         Some(arg) if arg == "--status" => Command::Status,
         Some(arg) if arg == "--stop" => Command::Stop,
+        Some(arg) if arg == "--restart" => Command::Restart,
         Some(arg) if arg == "--check-config" => Command::CheckConfig,
         Some(flag) if flag == "--daemon-live" || flag == "--daemon-init-live" => {
             let init = flag == "--daemon-init-live";
@@ -564,6 +567,23 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         }
+        Command::Restart => {
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            {
+                let result = ghosts_client::daemon_client::DaemonClient::default_socket()
+                    .and_then(|client| client.restart());
+                if result.is_err() {
+                    let _ = writeln!(io::stderr().lock(), "ghosts: cannot send restart request");
+                    return ExitCode::FAILURE;
+                }
+                "Restart requested.\n".to_owned()
+            }
+            #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+            {
+                let _ = writeln!(io::stderr().lock(), "ghosts: unsupported platform");
+                return ExitCode::FAILURE;
+            }
+        }
         Command::CheckConfig => {
             use ghosts_core::config::{ParseLimits, RouterConfig};
             if let Err(e) = RouterConfig::from_reader(io::stdin().lock(), ParseLimits::default()) {
@@ -642,11 +662,21 @@ fn main() -> ExitCode {
                 let result = daemon.serve(listener, None);
                 remove_control_socket(&socket_base);
                 match result {
-                    Ok(report) => format!(
-                        "Daemon stopped: {} connections, {} requests, shutdown_requested={}.
+                    Ok(report) => {
+                        let message = format!(
+                            "Daemon stopped: {} connections, {} requests, shutdown_requested={}, restart_requested={}.
 ",
-                        report.connections, report.requests, report.shutdown_requested
-                    ),
+                            report.connections,
+                            report.requests,
+                            report.shutdown_requested,
+                            report.restart_requested
+                        );
+                        if report.restart_requested {
+                            let _ = io::stdout().lock().write_all(message.as_bytes());
+                            return ExitCode::from(RESTART_EXIT_CODE);
+                        }
+                        message
+                    }
                     Err(error) => {
                         let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
                         return ExitCode::FAILURE;
@@ -1039,9 +1069,14 @@ fn main() -> ExitCode {
                     return ExitCode::FAILURE;
                 }
                 let result = node.serve_until_shutdown(Duration::from_secs(2));
+                let restart = node.restart_requested();
                 remove_control_socket(&socket_base);
                 node.shutdown();
                 match result {
+                    Ok(()) if restart => {
+                        let _ = io::stdout().lock().write_all(b"Live daemon restarting.\n");
+                        return ExitCode::from(RESTART_EXIT_CODE);
+                    }
                     Ok(()) => "Live daemon stopped.\n".to_owned(),
                     Err(error) => {
                         let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
@@ -1100,6 +1135,7 @@ mod tests {
         }
         assert_eq!(parse(&["--status"]), Ok(Command::Status));
         assert_eq!(parse(&["--stop"]), Ok(Command::Stop));
+        assert_eq!(parse(&["--restart"]), Ok(Command::Restart));
     }
 
     #[test]

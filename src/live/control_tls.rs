@@ -294,6 +294,14 @@ impl LiveNode {
             Some(control) => control.handle(&body, now),
             None => b"{\"id\":null,\"result\":null,\"error\":{\"code\":-32603,\"message\":\"control unavailable\"}}".to_vec(),
         };
+        if let Some(control) = self.control.as_ref() {
+            if control.shutdown_requested() {
+                self.shutdown_requested = true;
+            }
+            if control.restart_requested() {
+                self.restart_requested = true;
+            }
+        }
         let response = std::str::from_utf8(&response)
             .unwrap_or("{}")
             .as_bytes()

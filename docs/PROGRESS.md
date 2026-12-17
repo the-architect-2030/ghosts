@@ -71,7 +71,7 @@
   destinations, ratchet delivery, streaming and local client listeners are
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop when explicitly enabled.
-- **Tests:** **544 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **548 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -79,11 +79,10 @@
   offline identity operations, a snapshot projection, client-service flags,
   tunnel/hosts config, and UDP forwarders for the Slint viewer.
 - **Not implemented:** public-network interoperability and Java I2P comparison,
-  full SSU2 third-party peer-test/relay live forwarding, full service
-  listener-address/option detail matrix and UI-02..07 desktop slices,
+  full SSU2 third-party peer-test/relay live forwarding, UI-02..07 desktop
+  slices, and public deployment/network validation,
   TLS 1.2, automatic peer-derived time (`nettime.frompeers`), legacy I2P
-  cryptography beyond restored subsets, runtime log/share hot-apply and daemon
-  restart orchestration,
+  cryptography beyond restored subsets, and public deployment/network validation,
   non-Linux-x86_64 filesystem backends, actual power-loss testing, legacy
   identity offline signing, or anonymity protection.
 - **Dependencies:** external crates adopted for M07/M09/M10 (OS selector `mio`,
@@ -127,10 +126,10 @@ cached Slint polling; remaining UI-01 actions/deltas and UI-02..07 stay active.
 ## Next two-module batch
 
 Next bounded slices: (1) live SSU2 Relay/PeerTest session handling and relay
-data forwarding using the M28/M30 block codecs; (2) full config-file reload and
-service-listener detail matrix, followed by the UI-01–UI-07 full-control Slint
-workstream and installer/deployment validation. Public-network interop and Java
-I2P comparison remain external gates pending explicit network authorization.
+data forwarding using the M28/M30 block codecs; (2) installer/deployment
+validation, followed by the UI-01–UI-07 full-control Slint workstream.
+Public-network interop and Java I2P comparison remain external gates pending
+explicit network authorization.
 
 ## Open decisions and blockers
 
@@ -1991,6 +1990,27 @@ I2P comparison remain external gates pending explicit network authorization.
 - Tests: control snapshot revision/sections/bounds/logs; live snapshot/logs/
   service integration; daemon client revisioned snapshot parse; workspace
   **544 passed, 3 ignored, 0 failed**; strict Clippy and fmt pass.
+
+## 2026-12-17 — runtime hot-apply, restart orchestration and service detail matrix
+
+- Config reload now hot-applies bandwidth, log level threshold, SNTP runtime
+  (rebuild/re-register, reset offset on disable) and transit share 0/nonzero;
+  config reload classification allows SNTP changes without restart while
+  directory/network/address-family/port/frompeers still require restart.
+- Added `RouterManager Restart`/`RestartGraceful`, `Control::restart_requested`,
+  `DaemonClient::restart` and `ghosts --restart`; live and offline daemon loops
+  stop on restart, flush request handling, and exit status 75 so systemd
+  `Restart=on-failure` relaunches. TLS control listener also observes control
+  shutdown/restart flags.
+- `ServiceStatus`/`StateSnapshot` now expose full listener detail: name, kind,
+  enabled, listen address, bound local destination, target, ACL summary and max
+  connections for SOCKS/HTTP/SAM/SAM-UDP/I2CP/TCP/UDP services. Added UDP
+  forwarder listener getter and retained local destination on SAM UDP.
+- Tests: config reload classification; control log threshold/restart flags;
+  live reload with NTP/share/bandwidth/log changes and restart-required
+  rejection; live restart control request; live full service detail snapshot;
+  daemon client restart. Workspace **548 passed, 3 ignored, 0 failed**; strict
+  Clippy and fmt pass.
 
 ## Future session template
 

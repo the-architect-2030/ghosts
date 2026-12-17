@@ -306,6 +306,44 @@ fn control_config_snapshot_and_reload_request_are_bounded() {
     ))
     .unwrap();
     assert!(bad.contains("Reload takes no value"), "{bad}");
+    let restart = String::from_utf8(control.handle(
+        br#"{"id":5,"method":"RouterManager","params":{"Restart":null}}"#,
+        14,
+    ))
+    .unwrap();
+    assert!(restart.contains(r#""error":null"#), "{restart}");
+    assert!(control.restart_requested());
+    assert!(!control.shutdown_requested());
+    let bad_restart = String::from_utf8(control.handle(
+        br#"{"id":6,"method":"RouterManager","params":{"RestartGraceful":1}}"#,
+        15,
+    ))
+    .unwrap();
+    assert!(
+        bad_restart.contains("Restart takes no value"),
+        "{bad_restart}"
+    );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn control_log_threshold_suppresses_lower_levels() {
+    use ghosts::control::{ConfigView, Control};
+    let mut control = Control::local();
+    control.set_config_snapshot(ConfigView {
+        log_level: "warn".into(),
+        ..ConfigView::default()
+    });
+    control.push_log(1, "info", "router", "hidden info");
+    control.push_log(2, "warn", "router", "visible warning");
+    control.push_log(3, "error", "router", "visible error");
+    let out = String::from_utf8(
+        control.handle(br#"{"id":1,"method":"LogsTail","params":{"Limit":10}}"#, 10),
+    )
+    .unwrap();
+    assert!(!out.contains("hidden info"), "{out}");
+    assert!(out.contains("visible warning"), "{out}");
+    assert!(out.contains("visible error"), "{out}");
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -355,7 +393,10 @@ fn control_state_snapshot_revision_sections_and_bounds() {
         kind: "socks".into(),
         enabled: true,
         listen: "127.0.0.1:4447".into(),
-        destination: "site.i2p".into(),
+        local_destination: "site.i2p".into(),
+        target: String::new(),
+        acl: "local service".into(),
+        max_connections: 0,
     }]);
     control.set_tunnel_status(TunnelStatus {
         outbound: 1,
@@ -375,7 +416,7 @@ fn control_state_snapshot_revision_sections_and_bounds() {
         r#""OutboundTunnelPending":1"#.to_owned(),
         r#""DestinationList":[{"address":"site.i2p""#.to_owned(),
         r#""PeerList":[{"router":"aa","transport":"ssu2","endpoint":"192.0.2.1:1234","country":"Unknown"}]"#.to_owned(),
-        r#""ServiceList":[{"name":"SOCKS","kind":"socks","enabled":true,"listen":"127.0.0.1:4447","destination":"site.i2p"}]"#.to_owned(),
+        r#""ServiceList":[{"name":"SOCKS","kind":"socks","enabled":true,"listen":"127.0.0.1:4447","localDestination":"site.i2p","target":"","acl":"local service","maxConnections":0}]"#.to_owned(),
         r#""TunnelList":{"Outbound":1,"OutboundPending":1,"Inbound":1,"InboundPending":0}"#.to_owned(),
         r#""Logs":[{"time":100,"level":"info","source":"router","message":"live runtime started"}]"#.to_owned(),
     ] {

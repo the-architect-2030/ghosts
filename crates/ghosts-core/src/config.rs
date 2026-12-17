@@ -464,17 +464,15 @@ impl RouterConfig {
         Ok(config)
     }
 
-    /// Only the implementable log/bandwidth/share policy changes are reloadable
-    /// metadata. Applying them to real services is explicitly M50 work.
+    /// Log level, bandwidth, transit share and SNTP configuration can be
+    /// applied live by the live runtime; identity/network, listen port and
+    /// unsupported peer-derived time still require a restart.
     pub fn reload_requires_restart(&self, replacement: &Self) -> bool {
         self.data_dir != replacement.data_dir
             || self.network_id != replacement.network_id
             || self.ipv4 != replacement.ipv4
             || self.ipv6 != replacement.ipv6
             || self.port != replacement.port
-            || self.ntp_interval_hours != replacement.ntp_interval_hours
-            || self.ntp_servers != replacement.ntp_servers
-            || self.ntp_enabled != replacement.ntp_enabled
             || self.ntp_from_peers != replacement.ntp_from_peers
     }
 }

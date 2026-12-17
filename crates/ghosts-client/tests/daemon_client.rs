@@ -195,3 +195,25 @@ fn daemon_client_parses_revisioned_state_snapshot() {
     server.join().unwrap();
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn daemon_client_sends_restart_request() {
+    let dir = std::env::temp_dir();
+    let path = dir.join(format!("ghosts-ui-restart-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut input = String::new();
+        stream.read_to_string(&mut input).unwrap();
+        assert!(input.contains("RouterManager"));
+        assert!(input.contains("Restart"));
+        stream
+            .write_all(br#"{"id":9,"result":{},"error":null}"#)
+            .unwrap();
+    });
+    let client = DaemonClient::new(&path);
+    client.restart().unwrap();
+    server.join().unwrap();
+    let _ = std::fs::remove_file(&path);
+}

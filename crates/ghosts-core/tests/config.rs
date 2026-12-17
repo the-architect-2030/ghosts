@@ -109,13 +109,13 @@ fn bandwidth_values_and_reload_classification_are_typed() {
     let old = load("", &[]).unwrap();
     let reload = load("loglevel=debug\nshare=50", &[]).unwrap();
     assert!(!old.reload_requires_restart(&reload));
-    for text in [
-        "port=1234",
-        "datadir=separate",
-        "netid=3",
-        "ipv6=true",
-        "nettime.ntpsyncinterval=1",
-    ] {
+    let ntp = load(
+        "nettime.enabled=true\nnettime.ntpsyncinterval=1\nnettime.ntpservers=127.0.0.2:123,127.0.0.3:123,127.0.0.4:123",
+        &[],
+    )
+    .unwrap();
+    assert!(!old.reload_requires_restart(&ntp));
+    for text in ["port=1234", "datadir=separate", "netid=3", "ipv6=true"] {
         assert!(old.reload_requires_restart(&load(text, &[]).unwrap()));
     }
 }

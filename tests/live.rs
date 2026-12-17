@@ -3309,6 +3309,7 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
         LiveSettings {
             listen: SocketAddr::from(([127, 0, 0, 1], 0)),
             advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+            accept_transit: true,
             config_path: Some(config_path.clone()),
             ..LiveSettings::default()
         },
@@ -3333,7 +3334,12 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
         "{config}"
     );
 
-    std::fs::write(&config_path, "bandwidth=192\nloglevel=debug\nshare=50\n").unwrap();
+    assert!(node.transit_enabled());
+    std::fs::write(
+        &config_path,
+        "bandwidth=192\nloglevel=debug\nshare=0\nnettime.enabled=true\nnettime.ntpservers=127.0.0.2:123,127.0.0.3:123,127.0.0.4:123\nnettime.ntpsyncinterval=1\n",
+    )
+    .unwrap();
     let reload = call(
         &mut node,
         &socket,
@@ -3348,8 +3354,35 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     );
     assert!(config.contains(r#""BandwidthKbps":192"#), "{config}");
     assert!(config.contains(r#""LogLevel":"debug""#), "{config}");
-    assert!(config.contains(r#""Share":50"#), "{config}");
+    assert!(config.contains(r#""Share":0"#), "{config}");
+    assert!(config.contains(r#""NtpEnabled":true"#), "{config}");
+    assert!(
+        config.contains(r#""NtpServers":["127.0.0.2:123","127.0.0.3:123","127.0.0.4:123"]"#),
+        "{config}"
+    );
+    assert!(config.contains(r#""NtpIntervalHours":1"#), "{config}");
     assert!(config.contains(r#""LastReload":{"ok":true"#), "{config}");
+    assert!(!node.transit_enabled());
+    assert!(node.ntp_active());
+
+    // Re-enabling transit share hot-applies without a restart.
+    std::fs::write(&config_path, "bandwidth=192\nloglevel=debug\nshare=50\n").unwrap();
+    let reload = call(
+        &mut node,
+        &socket,
+        r#"{"id":8,"method":"RouterManager","params":{"Reload":null}}"#,
+    );
+    assert!(reload.contains(r#""ReloadRequested":true"#), "{reload}");
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    let config = call(
+        &mut node,
+        &socket,
+        r#"{"id":9,"method":"ConfigGet","params":{}}"#,
+    );
+    assert!(config.contains(r#""Share":50"#), "{config}");
+    assert!(config.contains(r#""NtpEnabled":false"#), "{config}");
+    assert!(node.transit_enabled());
+    assert!(!node.ntp_active());
     let snapshot = call(
         &mut node,
         &socket,
@@ -3390,5 +3423,146 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
         "{config}"
     );
     assert!(config.contains(r#""BandwidthKbps":192"#), "{config}");
+    assert!(config.contains(r#""Share":50"#), "{config}");
+    assert!(node.transit_enabled());
+    node.shutdown();
+}
+
+#[test]
+fn live_node_handles_control_restart_request() {
+    use std::{
+        io::{Read, Write},
+        os::unix::net::{UnixListener, UnixStream},
+    };
+    let tmp = Fixture::new();
+    let mut node = live_node(&tmp, "restart", 2);
+    let socket = tmp.path().join("restart-control.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    node.attach_control_socket(listener).unwrap();
+    let mut client = UnixStream::connect(&socket).unwrap();
+    client.set_nonblocking(true).unwrap();
+    client
+        .write_all(b"{\"id\":1,\"method\":\"RouterManager\",\"params\":{\"Restart\":null}}\n")
+        .unwrap();
+    client.shutdown(std::net::Shutdown::Write).unwrap();
+    let mut response = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        node.poll_once(Duration::from_millis(5)).unwrap();
+        let mut chunk = [0u8; 2048];
+        match client.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => response.extend_from_slice(&chunk[..n]),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+            Err(error) => panic!("restart control read failed: {error}"),
+        }
+        assert!(Instant::now() < deadline, "restart control timed out");
+    }
+    let text = String::from_utf8(response).unwrap();
+    assert!(text.contains(r#""error":null"#), "{text}");
+    assert!(node.restart_requested());
+    assert!(!node.shutdown_requested());
+    node.shutdown();
+}
+
+#[test]
+fn live_node_snapshot_reports_full_service_listener_details() {
+    use std::{
+        io::{Read, Write},
+        os::unix::net::{UnixListener, UnixStream},
+    };
+    let tmp = Fixture::new();
+    let mut node = live_node(&tmp, "services", 2);
+    let local = node.create_local_destination().unwrap();
+    let socks = node
+        .enable_socks_proxy(SocketAddr::from(([127, 0, 0, 1], 0)), local)
+        .unwrap();
+    let sam_udp = node
+        .enable_sam_udp(SocketAddr::from(([127, 0, 0, 1], 0)), local)
+        .unwrap();
+    let target = Hash32::from_bytes([7; 32]);
+    let tcp_client = node
+        .enable_tcp_client_forwarder(
+            "client",
+            SocketAddr::from(([127, 0, 0, 1], 0)),
+            local,
+            target,
+            8080,
+        )
+        .unwrap();
+    let tcp_server = node
+        .enable_tcp_server_forwarder(
+            "server",
+            SocketAddr::from(([127, 0, 0, 1], 9001)),
+            local,
+            SocketAddr::from(([127, 0, 0, 1], 9002)),
+        )
+        .unwrap();
+    let udp = node
+        .enable_udp_forwarder(SocketAddr::from(([127, 0, 0, 1], 0)), local, target, 5353)
+        .unwrap();
+    let socket = tmp.path().join("services-control.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    node.attach_control_socket(listener).unwrap();
+    let mut stream = UnixStream::connect(&socket).unwrap();
+    stream
+        .write_all(b"{\"id\":1,\"method\":\"StateSnapshot\",\"params\":{}}\n")
+        .unwrap();
+    stream.shutdown(std::net::Shutdown::Write).unwrap();
+    stream.set_nonblocking(true).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut out = Vec::new();
+    loop {
+        node.poll_once(Duration::from_millis(5)).unwrap();
+        let mut chunk = [0u8; 4096];
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => out.extend_from_slice(&chunk[..n]),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+            Err(error) => panic!("service control read failed: {error}"),
+        }
+        assert!(Instant::now() < deadline, "service control timed out");
+    }
+    let snapshot = String::from_utf8(out).unwrap();
+    assert!(
+        snapshot.contains(&format!(
+            r#"{{"name":"SOCKS","kind":"socks","enabled":true,"listen":"{socks}""#
+        )),
+        "{snapshot}"
+    );
+    assert!(snapshot.contains(r#""acl":"local service"#), "{snapshot}");
+    assert!(
+        snapshot.contains(&format!(
+            r#"{{"name":"client","kind":"tcp-client","enabled":true,"listen":"{tcp_client}""#
+        )),
+        "{snapshot}"
+    );
+    assert!(
+        snapshot.contains(r#":8080","acl":"open","maxConnections":16"#),
+        "{snapshot}"
+    );
+    assert!(
+        snapshot.contains(&format!(
+            r#"{{"name":"server","kind":"tcp-server","enabled":true,"listen":"{tcp_server}""#
+        )),
+        "{snapshot}"
+    );
+    assert!(
+        snapshot.contains(r#""target":"127.0.0.1:9002","acl":"open","maxConnections":16"#),
+        "{snapshot}"
+    );
+    assert!(
+        snapshot.contains(&format!(
+            r#"{{"name":"UDP forward 1","kind":"udp","enabled":true,"listen":"{udp}""#
+        )),
+        "{snapshot}"
+    );
+    assert!(snapshot.contains(r#":5353","acl":"open""#), "{snapshot}");
+    assert!(
+        snapshot.contains(&format!(
+            r#"{{"name":"SAM UDP","kind":"sam-udp","enabled":true,"listen":"{sam_udp}""#
+        )),
+        "{snapshot}"
+    );
     node.shutdown();
 }

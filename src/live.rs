@@ -366,6 +366,87 @@ fn config_view(config: &RouterConfig, path_configured: bool) -> ConfigView {
     }
 }
 
+fn bandwidth_kbps(config: &RouterConfig) -> u64 {
+    match config.bandwidth {
+        ghosts_core::config::Bandwidth::Limited(kbps) => u64::from(kbps),
+        ghosts_core::config::Bandwidth::Unlimited => 8192,
+    }
+}
+
+fn build_transit(
+    local: RouterHash,
+    config: &RouterConfig,
+    now: Monotonic,
+) -> Result<Registry, LiveError> {
+    if config.share == 0 {
+        return Err(LiveError::Config);
+    }
+    Ok(Registry::new(
+        local,
+        TransitPolicy {
+            enabled: true,
+            tunnels: 64,
+            per_peer: 8,
+            bytes_per_second: 1024 * 1024,
+            peer_bytes_per_second: 64 * 1024,
+            burst: 64 * 1024,
+            cells_per_tunnel: 1024,
+        },
+        now,
+    )?)
+}
+
+fn build_ntp_runtime(config: &RouterConfig) -> Result<Option<NtpRuntime>, LiveError> {
+    if !config.ntp_enabled {
+        return Ok(None);
+    }
+    let mut servers = Vec::new();
+    for (index, text) in config.ntp_servers.iter().enumerate() {
+        let endpoint = if let Ok(address) = text.parse::<SocketAddr>() {
+            address
+        } else {
+            (text.as_str(), 123u16)
+                .to_socket_addrs()
+                .map_err(|_| LiveError::Config)?
+                .next()
+                .ok_or(LiveError::Config)?
+        };
+        servers.push(NtpServer {
+            endpoint,
+            source: index as u64,
+        });
+    }
+    let interval = Duration::from_secs(u64::from(config.ntp_interval_hours) * 3600);
+    let freshness = interval
+        .min(Duration::from_secs(24 * 3600))
+        .max(Duration::from_secs(600));
+    let supervisor = NtpSupervisor::new(
+        AdjustmentPolicy {
+            max_offset_ms: 300_000,
+            max_rtt: Duration::from_secs(3),
+            freshness,
+            quorum: 3,
+            capacity: 16,
+            max_spread_ms: 1_000,
+        },
+        &servers,
+        interval,
+        Duration::from_secs(30),
+    )
+    .map_err(|_| LiveError::Config)?;
+    let bind = if config.ipv4 {
+        SocketAddr::from(([0, 0, 0, 0], 0))
+    } else {
+        SocketAddr::from(([0u16; 8], 0))
+    };
+    let socket = mio::net::UdpSocket::bind(bind)?;
+    Ok(Some(NtpRuntime {
+        supervisor,
+        socket,
+        last_tick: Instant::now(),
+    }))
+}
+
 fn router_has_valid_ntcp2_address(
     descriptor: &[u8],
     static_key: [u8; 32],
@@ -783,6 +864,7 @@ struct UdpForwardListener {
 
 struct SamUdpListener {
     socket: mio::net::UdpSocket,
+    local_destination: Hash32,
 }
 
 pub struct LiveNode {
@@ -854,6 +936,7 @@ pub struct LiveNode {
     ntp_offset_ms: i64,
     ssu2: Option<ssu2::Ssu2Runtime>,
     shutdown_requested: bool,
+    restart_requested: bool,
 }
 
 impl LiveNode {
@@ -973,19 +1056,7 @@ impl LiveNode {
             None
         };
         let transit = if settings.accept_transit && config.share > 0 {
-            Some(Registry::new(
-                local_id,
-                TransitPolicy {
-                    enabled: true,
-                    tunnels: 64,
-                    per_peer: 8,
-                    bytes_per_second: 1024 * 1024,
-                    peer_bytes_per_second: 64 * 1024,
-                    burst: 64 * 1024,
-                    cells_per_tunnel: 1024,
-                },
-                mono,
-            )?)
+            Some(build_transit(local_id, &config_state, mono)?)
         } else {
             None
         };
@@ -1013,57 +1084,11 @@ impl LiveNode {
             }
             None => None,
         };
-        let ntp = if config.ntp_enabled {
-            let mut servers = Vec::new();
-            for (index, text) in config.ntp_servers.iter().enumerate() {
-                let endpoint = if let Ok(address) = text.parse::<SocketAddr>() {
-                    address
-                } else {
-                    (text.as_str(), 123u16)
-                        .to_socket_addrs()
-                        .map_err(|_| LiveError::Config)?
-                        .next()
-                        .ok_or(LiveError::Config)?
-                };
-                servers.push(NtpServer {
-                    endpoint,
-                    source: index as u64,
-                });
-            }
-            let interval = Duration::from_secs(u64::from(config.ntp_interval_hours) * 3600);
-            let freshness = interval
-                .min(Duration::from_secs(24 * 3600))
-                .max(Duration::from_secs(600));
-            let supervisor = NtpSupervisor::new(
-                AdjustmentPolicy {
-                    max_offset_ms: 300_000,
-                    max_rtt: Duration::from_secs(3),
-                    freshness,
-                    quorum: 3,
-                    capacity: 16,
-                    max_spread_ms: 1_000,
-                },
-                &servers,
-                interval,
-                Duration::from_secs(30),
-            )
-            .map_err(|_| LiveError::Config)?;
-            let bind = if config.ipv4 {
-                SocketAddr::from(([0, 0, 0, 0], 0))
-            } else {
-                SocketAddr::from(([0u16; 8], 0))
-            };
-            let mut socket = mio::net::UdpSocket::bind(bind)?;
+        let mut ntp = build_ntp_runtime(&config_state)?;
+        if let Some(runtime) = ntp.as_mut() {
             poll.registry()
-                .register(&mut socket, TOKEN_NTP_UDP, Interest::READABLE)?;
-            Some(NtpRuntime {
-                supervisor,
-                socket,
-                last_tick: Instant::now(),
-            })
-        } else {
-            None
-        };
+                .register(&mut runtime.socket, TOKEN_NTP_UDP, Interest::READABLE)?;
+        }
         let replay = ReplayCache::new(4096)?;
         Ok(Self {
             engine,
@@ -1134,6 +1159,7 @@ impl LiveNode {
             ntp_offset_ms: 0,
             ssu2,
             shutdown_requested: false,
+            restart_requested: false,
         })
     }
 
@@ -1172,16 +1198,26 @@ impl LiveNode {
     pub fn shutdown_requested(&self) -> bool {
         self.shutdown_requested
     }
+    pub fn restart_requested(&self) -> bool {
+        self.restart_requested
+    }
+    pub fn transit_enabled(&self) -> bool {
+        self.transit.is_some()
+    }
+    pub fn ntp_active(&self) -> bool {
+        self.ntp.is_some()
+    }
     pub fn control_connections(&self) -> usize {
         self.control_conns.len()
     }
 
-    /// Poll until control shutdown is requested and response/flush grace ends.
+    /// Poll until control shutdown or restart is requested and response/flush
+    /// grace ends.
     pub fn serve_until_shutdown(&mut self, grace: Duration) -> Result<(), LiveError> {
         let mut requested_at: Option<Instant> = None;
         loop {
             self.poll_once(Duration::from_millis(100))?;
-            if self.shutdown_requested {
+            if self.shutdown_requested || self.restart_requested {
                 let started = *requested_at.get_or_insert_with(Instant::now);
                 if self.control_conns.is_empty() || started.elapsed() >= grace {
                     break;
@@ -1744,7 +1780,11 @@ impl LiveNode {
                         .local_addr()
                         .map(|address| address.to_string())
                         .unwrap_or_default(),
-                    destination: b32_destination(listener.local_destination).unwrap_or_default(),
+                    local_destination: b32_destination(listener.local_destination)
+                        .unwrap_or_default(),
+                    target: String::new(),
+                    acl: "local service".to_owned(),
+                    max_connections: 0,
                 });
             }
         };
@@ -1753,37 +1793,84 @@ impl LiveNode {
         fixed("SAM", "sam", &self.sam_listener);
         fixed("I2CP", "i2cp", &self.i2cp_listener);
         for (id, forward) in &self.tcp_forwards {
-            let (kind, listen, destination) = match &forward.target {
-                TcpForwardTarget::Destination { hash } => (
-                    "tcp-client",
-                    forward
-                        .listener
-                        .as_ref()
-                        .and_then(|listener| listener.local_addr().ok())
-                        .map(|address| address.to_string())
-                        .unwrap_or_default(),
-                    b32_destination(*hash).unwrap_or_default(),
-                ),
-                TcpForwardTarget::Local(target) => {
-                    ("tcp-server", String::new(), target.to_string())
-                }
-            };
+            let config = self.tcp_forwarder.forward(*id);
+            let (name, listen, local_destination, target, acl, max_connections) =
+                if let Some(config) = config {
+                    let target = match &config.target {
+                        ghosts_client::tcp_tunnel::Target::Destination { hash, port } => {
+                            let b32 = b32_destination(Hash32::from_bytes(*hash.as_bytes()))
+                                .unwrap_or_default();
+                            format!("{b32}:{port}")
+                        }
+                        ghosts_client::tcp_tunnel::Target::Local(address) => address.to_string(),
+                    };
+                    let acl = match &config.allowed_peers {
+                        None => "open".to_owned(),
+                        Some(peers) => format!("allowlist:{}", peers.len()),
+                    };
+                    (
+                        config.name.clone(),
+                        config.listen.to_string(),
+                        b32_destination(forward.local_destination).unwrap_or_default(),
+                        target,
+                        acl,
+                        config.max_connections,
+                    )
+                } else {
+                    let target = match &forward.target {
+                        TcpForwardTarget::Destination { hash } => b32_destination(*hash)
+                            .map(|b32| format!("{b32}:0"))
+                            .unwrap_or_default(),
+                        TcpForwardTarget::Local(address) => address.to_string(),
+                    };
+                    (
+                        format!("TCP forward {id}"),
+                        forward
+                            .listener
+                            .as_ref()
+                            .and_then(|listener| listener.local_addr().ok())
+                            .map(|address| address.to_string())
+                            .unwrap_or_default(),
+                        b32_destination(forward.local_destination).unwrap_or_default(),
+                        target,
+                        "open".to_owned(),
+                        0,
+                    )
+                };
             services.push(ServiceStatus {
-                name: format!("TCP forward {id}"),
-                kind: kind.to_owned(),
+                name,
+                kind: match forward.target {
+                    TcpForwardTarget::Destination { .. } => "tcp-client".to_owned(),
+                    TcpForwardTarget::Local(_) => "tcp-server".to_owned(),
+                },
                 enabled: forward.listener.is_some()
                     || matches!(forward.target, TcpForwardTarget::Local(_)),
                 listen,
-                destination,
+                local_destination,
+                target,
+                acl,
+                max_connections,
             });
         }
         for (id, listener) in &self.udp_listeners {
+            let target = self
+                .udp_forwarder
+                .listener(*id)
+                .map(|config| {
+                    let b32 = b32_destination(Hash32::from_bytes(*config.target.as_bytes()))
+                        .unwrap_or_default();
+                    format!("{b32}:{}", config.target_port)
+                })
+                .unwrap_or_default();
             services.push(ServiceStatus {
                 name: format!("UDP forward {id}"),
                 kind: "udp".to_owned(),
                 enabled: true,
                 listen: listener.local_addr.to_string(),
-                destination: b32_destination(listener.local_destination).unwrap_or_default(),
+                local_destination: b32_destination(listener.local_destination).unwrap_or_default(),
+                target,
+                acl: "open".to_owned(),
+                max_connections: 0,
             });
         }
         if let Some(listener) = &self.sam_udp {
@@ -1796,7 +1883,10 @@ impl LiveNode {
                     .local_addr()
                     .map(|address| address.to_string())
                     .unwrap_or_default(),
-                destination: String::new(),
+                local_destination: b32_destination(listener.local_destination).unwrap_or_default(),
+                target: String::new(),
+                acl: "local service".to_owned(),
+                max_connections: 0,
             });
         }
         services
@@ -3402,15 +3492,50 @@ impl LiveNode {
         if next.reload_requires_restart(&self.config) {
             return Err("configuration change requires restart".to_owned());
         }
-        if next.bandwidth != self.config.bandwidth {
-            let kbps = match next.bandwidth {
-                ghosts_core::config::Bandwidth::Limited(kbps) => u64::from(kbps),
-                ghosts_core::config::Bandwidth::Unlimited => 8192,
-            };
+        let mut next_ntp =
+            build_ntp_runtime(&next).map_err(|_| "NTP configuration failed".to_owned())?;
+        let mut new_transit = None;
+        if self.settings.accept_transit && next.share > 0 && self.transit.is_none() {
             let mono = self.mono().map_err(|_| "clock unavailable".to_owned())?;
+            new_transit = Some(
+                build_transit(self.identity(), &next, mono)
+                    .map_err(|_| "transit configuration failed".to_owned())?,
+            );
+        }
+        let old_kbps = bandwidth_kbps(&self.config);
+        let new_kbps = bandwidth_kbps(&next);
+        let bandwidth_changed = next.bandwidth != self.config.bandwidth;
+        let mono = self.mono().map_err(|_| "clock unavailable".to_owned())?;
+        if bandwidth_changed {
             self.engine
-                .set_bandwidth_limit(kbps, mono)
+                .set_bandwidth_limit(new_kbps, mono)
                 .map_err(|_| "bandwidth update failed".to_owned())?;
+        }
+        if let Some(runtime) = next_ntp.as_mut()
+            && self
+                .poll
+                .registry()
+                .register(&mut runtime.socket, TOKEN_NTP_UDP, Interest::READABLE)
+                .is_err()
+        {
+            if bandwidth_changed {
+                let _ = self.engine.set_bandwidth_limit(old_kbps, mono);
+            }
+            return Err("NTP runtime update failed".to_owned());
+        }
+        if let Some(mut old) = self.ntp.take() {
+            let _ = self.poll.registry().deregister(&mut old.socket);
+        }
+        self.ntp = next_ntp;
+        if self.ntp.is_none() {
+            self.ntp_offset_ms = 0;
+        }
+        if !self.settings.accept_transit || next.share == 0 {
+            if let Some(mut old) = self.transit.take() {
+                old.drain();
+            }
+        } else if self.transit.is_none() {
+            self.transit = new_transit;
         }
         self.config = next;
         Ok(())
@@ -3666,6 +3791,7 @@ impl LiveNode {
             connection.close_after_write = true;
         }
         let mut shutdown = false;
+        let mut restart = false;
         if let Some(control) = self.control.as_mut() {
             for line in lines {
                 let response = control.handle(&line, wall.seconds());
@@ -3678,9 +3804,13 @@ impl LiveNode {
                 connection.write_buf.push(b'\n');
             }
             shutdown = control.shutdown_requested();
+            restart = control.restart_requested();
         }
         if shutdown {
             self.shutdown_requested = true;
+        }
+        if restart {
+            self.restart_requested = true;
         }
         Ok(())
     }

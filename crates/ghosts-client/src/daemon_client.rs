@@ -199,6 +199,15 @@ impl DaemonClient {
             Err(Error::Malformed)
         }
     }
+    pub fn restart(&self) -> Result<(), Error> {
+        let response =
+            self.call(r#"{"id":9,"method":"RouterManager","params":{"Restart":null}}"#)?;
+        if response.contains("\"error\":null") {
+            Ok(())
+        } else {
+            Err(Error::Malformed)
+        }
+    }
 }
 
 fn parse_runtime_status(response: &str) -> Result<RuntimeStatus, Error> {

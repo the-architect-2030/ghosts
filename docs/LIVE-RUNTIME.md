@@ -385,18 +385,23 @@ and serves bounded Unix control requests inside the poll loop.
   counters; the Slint Commands tab displays the live bandwidth limit and applies
   new KiB/s settings through `NetworkSetting`/`DaemonClient::network_setting`.
 - `ConfigGet`/`RouterManager Reload` let the daemon expose a redacted config
-  snapshot and re-read its `--config` file. Restart-safe changes apply live
-  (bandwidth through the transport supervisor, validated log/share/NTP
-  metadata updated); restart-required changes are rejected with a status result
-  (`DaemonClient::config_get`/`reload_config`). Slint wiring for config editing
-  remains part of UI-04.
+  snapshot and re-read its `--config` file. Restart-safe changes apply live:
+  bandwidth updates the engine/token bucket, log level updates the control log
+  threshold, SNTP enable/servers/interval rebuilds and re-registers the live
+  supervisor (disabling resets the protocol offset), and transit share
+  disables/enables the live transit registry. Restart-required changes are
+  rejected atomically. `RouterManager Restart`/`DaemonClient::restart` and
+  `ghosts --restart` request a managed restart (daemon exits 75 for systemd
+  `Restart=on-failure`). Slint wiring for config editing remains UI-04.
 - UI-01 control core: monotonic `StateSnapshot` revisions with bounded router/
   stats/config/destination/peer/service/tunnel/log sections, `Since` unchanged
   replies, and a bounded `LogsTail` ring fed by control actions plus startup,
   bandwidth, reload and NTCP2 session events. Live peer/service status lists
   feed the snapshot (peer country stays `Unknown` pending offline GeoIP).
+- Service status snapshots now include full listener address, local destination,
+  target, ACL summary and connection cap for SOCKS/HTTP/SAM/SAM-UDP/I2CP and
+  TCP client/server/UDP forwarders.
 - Remaining: live SSU2 Relay/PeerTest NAT probing/relay forwarding, UI-02..07
   full-control/rich-presentation desktop slices (config editor, service/
-  destination actions, country GeoIP, logs UI), runtime log/share hot-apply,
-  complete service listener detail matrix, and public deployment/interop
+  destination actions, country GeoIP, logs UI), and public deployment/interop
   validation.
