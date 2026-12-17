@@ -22,6 +22,7 @@ struct LogFilter {
     level: String,
     query: String,
     version: u64,
+    paused: bool,
 }
 
 #[derive(Default)]
@@ -43,6 +44,10 @@ fn current_log_filter(filter: &Arc<Mutex<LogFilter>>) -> (String, String) {
         .lock()
         .map(|value| (value.level.clone(), value.query.clone()))
         .unwrap_or_default()
+}
+
+fn logs_paused(filter: &Arc<Mutex<LogFilter>>) -> bool {
+    filter.lock().map(|value| value.paused).unwrap_or(false)
 }
 
 struct ViewData {
@@ -886,6 +891,29 @@ fn main() {
         dashboard.set_control_note("Log filter cleared.".into());
     });
 
+    let toggle_log_pause_weak = dashboard.as_weak();
+    let toggle_log_pause_state = log_filter.clone();
+    dashboard.on_toggle_log_pause(move || {
+        let Some(dashboard) = toggle_log_pause_weak.upgrade() else {
+            return;
+        };
+        let paused = toggle_log_pause_state
+            .lock()
+            .map(|mut filter| {
+                filter.paused = !filter.paused;
+                filter.paused
+            })
+            .unwrap_or(false);
+        dashboard.set_logs_paused(paused);
+        if paused {
+            dashboard.set_logs_note("Log polling paused; cached entries remain filtered.".into());
+            dashboard.set_control_note("Log polling paused.".into());
+        } else {
+            dashboard.set_logs_note("Log polling resumed.".into());
+            dashboard.set_control_note("Log polling resumed.".into());
+        }
+    });
+
     let save_diagnostics_weak = dashboard.as_weak();
     let save_diagnostics_socket = socket.clone();
     dashboard.on_save_diagnostics(move || {
@@ -1350,6 +1378,7 @@ fn main() {
         let mut last_filter_version = 0u64;
         let mut last_peer_filter_version = 0u64;
         let mut logs_dirty = true;
+        let mut logs_were_paused = false;
         let mut offline_backoff_ms = 200u64;
         let mut last_visible = worker_visible.load(Ordering::Relaxed);
         while !stop_worker.load(Ordering::Relaxed) {
@@ -1364,6 +1393,11 @@ fn main() {
                 last_peer_filter_version = peer_filter_version;
                 needs_publish = true;
             }
+            let paused_now = logs_paused(&worker_filter);
+            if !paused_now && logs_were_paused {
+                last_log_poll = Instant::now() - Duration::from_secs(2);
+            }
+            logs_were_paused = paused_now;
             let interval = if !visible_now {
                 Duration::from_secs(5)
             } else if was_live == Some(false) {
@@ -1414,6 +1448,7 @@ fn main() {
                     }
                     if visible_now
                         && was_live == Some(true)
+                        && !paused_now
                         && last_log_poll.elapsed() >= Duration::from_secs(1)
                     {
                         last_log_poll = Instant::now();

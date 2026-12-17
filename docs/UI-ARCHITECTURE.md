@@ -122,11 +122,18 @@ unit test checks bounded iterations/metric presence. This gives a repeatable
 CPU/model/memory regression signal without a display; GPU present/frame timing
 still needs a real desktop session.
 
+**UI-06 logs pause progress (2026-12-17):** Logs page adds Pause/Resume
+control that stops daemon `LogsTail` polling while keeping cached filtered
+entries visible; resuming triggers an immediate log refresh. Diagnostics and
+country summaries include GeoIP dataset status.
+
 **UI-06 keyboard shortcuts progress (2026-12-17):** the Dashboard root is
 wrapped in a forwarding `FocusScope` with `Ctrl+1..7` page navigation,
 `Ctrl+R` config reload (when live), and `Escape` to dismiss the confirmation
 overlay. The sidebar status card advertises the page shortcuts. Country summary
-rows now include proportional text bars for quick peer-country comparison.
+rows now include proportional text bars for quick peer-country comparison and
+show explicit offline GeoIP status (not configured / loaded prefixes and
+countries / unavailable message) from the snapshot's `GeoIP` section.
 
 **UI-06 confirmation progress (2026-12-17):** destructive UI actions
 (restart daemon, shut down router, remove destination, remove client service)

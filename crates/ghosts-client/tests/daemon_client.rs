@@ -244,7 +244,7 @@ fn daemon_client_parses_services_and_logs_tail() {
                 assert!(input.contains("StateSnapshot"));
                 stream
                     .write_all(
-                        br#"{"id":8,"result":{"Revision":4,"Router":{"Version":"1.0","Status":"live","Uptime":5,"Network":2,"DescriptorBytes":512},"Stats":{"Peers":1,"NtcpConnections":1,"OutboundTunnels":0,"InboundTunnels":0,"NetDbRouters":2,"Streams":0,"ClientConnections":0,"ClientListeners":1,"Socks":true,"HttpProxy":false,"Sam":false,"I2cp":false,"TcpClientForwards":0,"TcpServerForwards":0,"UdpForwarders":0,"AddressBookEntries":0,"Ssu2":true,"BandwidthKbps":64},"Config":{"BandwidthKbps":64,"LogLevel":"info","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"ConfigPathConfigured":false,"ReloadRequested":false,"LastReload":null},"DestinationList":[{"address":"site.i2p","aliases":["site.i2p","abc.b32.i2p"],"leasesets":[{"address":"abc.b32.i2p","type":3,"encType":4}],"streams":[{"id":7,"destination":"remote.b32.i2p","sent":10,"received":20}]}],"TunnelEntries":[{"direction":"outbound","state":"active","firstHop":"aabb","hops":2,"ageSeconds":12,"tunnelId":0}],"PeerList":[{"router":"aa","transport":"ssu2","endpoint":"8.8.8.8:4567","country":"US","countryName":"United States"}],"ServiceList":[{"name":"SOCKS","kind":"socks","enabled":true,"listen":"127.0.0.1:4447","localDestination":"site.i2p","target":"","acl":"local service","maxConnections":0}],"TunnelList":{"Outbound":0,"OutboundPending":0,"Inbound":0,"InboundPending":0},"Logs":[],"LogsDropped":0},"error":null}"#,
+                        br#"{"id":8,"result":{"Revision":4,"Router":{"Version":"1.0","Status":"live","Uptime":5,"Network":2,"DescriptorBytes":512},"Stats":{"Peers":1,"NtcpConnections":1,"OutboundTunnels":0,"InboundTunnels":0,"NetDbRouters":2,"Streams":0,"ClientConnections":0,"ClientListeners":1,"Socks":true,"HttpProxy":false,"Sam":false,"I2cp":false,"TcpClientForwards":0,"TcpServerForwards":0,"UdpForwarders":0,"AddressBookEntries":0,"Ssu2":true,"BandwidthKbps":64},"Config":{"BandwidthKbps":64,"LogLevel":"info","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"ConfigPathConfigured":false,"ReloadRequested":false,"LastReload":null},"DestinationList":[{"address":"site.i2p","aliases":["site.i2p","abc.b32.i2p"],"leasesets":[{"address":"abc.b32.i2p","type":3,"encType":4}],"streams":[{"id":7,"destination":"remote.b32.i2p","sent":10,"received":20}]}],"TunnelEntries":[{"direction":"outbound","state":"active","firstHop":"aabb","hops":2,"ageSeconds":12,"tunnelId":0}],"PeerList":[{"router":"aa","transport":"ssu2","endpoint":"8.8.8.8:4567","country":"US","countryName":"United States"}],"ServiceList":[{"name":"SOCKS","kind":"socks","enabled":true,"listen":"127.0.0.1:4447","localDestination":"site.i2p","target":"","acl":"local service","maxConnections":0}],"TunnelList":{"Outbound":0,"OutboundPending":0,"Inbound":0,"InboundPending":0},"GeoIP":{"Configured":true,"Loaded":true,"Prefixes":10,"Countries":2,"Message":"Offline GeoIP dataset loaded"},"Logs":[],"LogsDropped":0},"error":null}"#,
                     )
                     .unwrap();
             }
@@ -270,6 +270,11 @@ fn daemon_client_parses_services_and_logs_tail() {
     assert_eq!(snapshot.services[0].name, "SOCKS");
     assert_eq!(snapshot.services[0].listen, "127.0.0.1:4447");
     assert_eq!(snapshot.services[0].acl, "local service");
+    assert!(snapshot.geoip.configured);
+    assert!(snapshot.geoip.loaded);
+    assert_eq!(snapshot.geoip.prefixes, 10);
+    assert_eq!(snapshot.geoip.countries, 2);
+    assert_eq!(snapshot.geoip.message, "Offline GeoIP dataset loaded");
     let logs = client.logs_tail(10, Some("warn")).unwrap();
     assert_eq!(logs.len(), 2);
     assert_eq!(logs[0].time, 55);

@@ -228,6 +228,7 @@ export component Dashboard inherits Window {
     in-out property <string> log-level-input: "";
     in-out property <string> log-search-input: "";
     in property <string> logs-note: "Save a local redacted diagnostics report.";
+    in property <bool> logs-paused: false;
     in property <string> destination-note: "Enter a destination alias/b32, or create a new one.";
 
     callback shutdown-requested();
@@ -247,6 +248,7 @@ export component Dashboard inherits Window {
     callback reconnect-peer();
     callback apply-log-filter();
     callback clear-log-filter();
+    callback toggle-log-pause();
     callback save-diagnostics();
     callback validate-config();
     callback apply-config();
@@ -547,7 +549,8 @@ export component Dashboard inherits Window {
             ActionButton { x: 378px; y: 70px; width: 70px; label: "Filter"; activate => { root.apply-log-filter(); } }
             ActionButton { x: 456px; y: 70px; width: 70px; label: "Clear"; secondary: true; activate => { root.clear-log-filter(); } }
             ActionButton { x: 20px; y: 110px; width: 150px; label: "Save diagnostics"; secondary: true; activate => { root.save-diagnostics(); } }
-            Text { x: 182px; y: 110px; width: parent.width - 202px; height: 34px; text: root.logs-note; color: Theme.muted; font-size: 11px; vertical-alignment: center; overflow: elide; }
+            ActionButton { x: 178px; y: 110px; width: 72px; label: root.logs-paused ? "Resume" : "Pause"; secondary: true; activate => { root.toggle-log-pause(); } }
+            Text { x: 258px; y: 110px; width: parent.width - 278px; height: 34px; text: root.logs-note; color: Theme.muted; font-size: 11px; vertical-alignment: center; overflow: elide; }
             Rectangle {
                 x: 20px; y: 154px; width: parent.width - 40px; height: parent.height - 174px; clip: true; background: transparent;
                 Text {

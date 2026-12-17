@@ -494,6 +494,26 @@ impl DashboardModel {
         lines.join("\n")
     }
 
+    pub fn geoip_status_text(&self) -> String {
+        let Some(snapshot) = &self.snapshot else {
+            return "GeoIP: no daemon snapshot".to_owned();
+        };
+        let geoip = &snapshot.geoip;
+        if !geoip.configured {
+            return "GeoIP: not configured (offline dataset optional)".to_owned();
+        }
+        if geoip.loaded {
+            format!(
+                "GeoIP: loaded · {} prefixes · {} countries",
+                geoip.prefixes, geoip.countries
+            )
+        } else if geoip.message.is_empty() {
+            "GeoIP: configured but unavailable".to_owned()
+        } else {
+            format!("GeoIP: unavailable · {}", geoip.message)
+        }
+    }
+
     pub fn country_summary_text(&self) -> String {
         self.country_summary_text_filtered("", "")
     }
@@ -503,7 +523,10 @@ impl DashboardModel {
             return "No daemon snapshot loaded.".to_owned();
         };
         if snapshot.peers.is_empty() {
-            return "No active peers to attribute.\n\nCountry attribution is optional and local-only: load an offline GeoIP dataset in the daemon; no DNS or clearnet lookups are performed.".to_owned();
+            return format!(
+                "{}\n\nNo active peers to attribute.\n\nCountry attribution is optional and local-only: load an offline GeoIP dataset in the daemon; no DNS or clearnet lookups are performed.",
+                self.geoip_status_text()
+            );
         }
         let peers = self.matching_peers(query, transport).unwrap_or_default();
         if peers.is_empty() {
@@ -528,7 +551,7 @@ impl DashboardModel {
         let mut ranked: Vec<((String, String), u64)> = countries.into_iter().collect();
         ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         let max_count = ranked.first().map_or(1, |(_, count)| (*count).max(1));
-        let mut lines = Vec::new();
+        let mut lines = vec![self.geoip_status_text(), String::new()];
         for ((iso, name), count) in ranked.iter().take(8) {
             let filled = ((*count * 10).div_ceil(max_count) as usize).clamp(1, 10);
             let bar = format!("{}{}", "█".repeat(filled), "░".repeat(10 - filled));
@@ -620,6 +643,8 @@ impl DashboardModel {
         out.push_str(&self.services_list_text());
         out.push_str("\n\n[destinations]\n");
         out.push_str(&self.destinations_list_text());
+        out.push_str("\n\n[geoip]\n");
+        out.push_str(&self.geoip_status_text());
         out.push_str("\n\n[peers]\n");
         out.push_str(&self.peers_list_text());
         out.push_str("\n\n[countries]\n");
@@ -770,6 +795,13 @@ fn benchmark_snapshot(peers: u64) -> StateSnapshot {
                     .collect(),
             })
             .collect(),
+        geoip: ghosts_client::daemon_client::GeoIpSnapshot {
+            configured: true,
+            loaded: true,
+            prefixes: 512,
+            countries: 96,
+            message: "Offline GeoIP dataset loaded".into(),
+        },
         tunnels: (0..32)
             .map(|index| ghosts_client::daemon_client::TunnelSnapshot {
                 direction: if index < 16 { "outbound" } else { "inbound" }.into(),
@@ -937,6 +969,13 @@ mod tests {
                     received: 20,
                 }],
             }],
+            geoip: ghosts_client::daemon_client::GeoIpSnapshot {
+                configured: true,
+                loaded: true,
+                prefixes: 123,
+                countries: 45,
+                message: "Offline GeoIP dataset loaded".into(),
+            },
             peers: vec![
                 PeerSnapshot {
                     router: "aa".into(),
@@ -1026,6 +1065,8 @@ mod tests {
         assert!(peers.contains("version 0.9.71"), "{peers}");
         assert!(peers.contains("2 addresses"), "{peers}");
         let countries = model.country_summary_text();
+        assert!(countries.contains("GeoIP: loaded"), "{countries}");
+        assert!(countries.contains("123 prefixes"), "{countries}");
         assert!(countries.contains("US"), "{countries}");
         assert!(countries.contains("United States"), "{countries}");
         assert!(countries.contains("2 peers"), "{countries}");

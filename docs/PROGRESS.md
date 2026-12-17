@@ -142,8 +142,9 @@ actions now use a modal confirmation overlay; config snapshots/validation cover
 Port/IPv4/IPv6 with restart-required preview and atomic save for the next
 restart. A
 repeatable headless `ghosts-ui --benchmark` reports model/format/filter CPU and
-RSS metrics. Keyboard shortcuts (`Ctrl+1..7`, `Ctrl+R`, `Escape`) and country
-summary bars are implemented. Rust `xtask` packaging now builds validated reproducible Arch
+RSS metrics. Keyboard shortcuts (`Ctrl+1..7`, `Ctrl+R`, `Escape`), country
+summary bars, explicit GeoIP dataset status, and Logs pause/resume are
+implemented. Rust `xtask` packaging now builds validated reproducible Arch
 `.pkg.tar.zst`, Debian/Ubuntu `.deb`, Fedora/RHEL/openSUSE `.rpm` and generic
 Linux `.tar.gz` packages (`docs/PACKAGING.md`), including an idempotent
 packaged-unit `--prepare-live` pre-start and unpublished/local-UI daemon
@@ -2396,6 +2397,18 @@ Java I2P comparison remain external gates pending explicit network authorization
   stays unchanged; control test updated.
 - Workspace tests **588 passed, 3 ignored, 0 failed**; 6 doctests; strict
   Clippy, fmt and release build pass. Packages were not rebuilt.
+
+## 2026-12-17 — GeoIP status display and log polling pause
+
+- Client `StateSnapshot` now parses the daemon `GeoIP` section into
+  `GeoIpSnapshot` (configured/loaded/prefixes/countries/message). Country
+  summary and diagnostics show explicit dataset status (not configured, loaded
+  counts, or unavailable message) plus proportional bars.
+- Logs page adds Pause/Resume: paused workers skip `LogsTail` polling while
+  cached filtered entries remain visible; resuming triggers an immediate fetch.
+  Tests updated for GeoIP parsing/display; workspace **588 passed, 3 ignored,
+  0 failed**; 6 doctests; strict Clippy, fmt, release build and headless Slint
+  check pass. Packages were not rebuilt.
 
 ## Future session template
 

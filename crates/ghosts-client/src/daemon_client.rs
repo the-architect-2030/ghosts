@@ -128,6 +128,15 @@ pub struct LogEntry {
     pub message: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct GeoIpSnapshot {
+    pub configured: bool,
+    pub loaded: bool,
+    pub prefixes: u64,
+    pub countries: u64,
+    pub message: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StateSnapshot {
     pub revision: u64,
@@ -137,6 +146,7 @@ pub struct StateSnapshot {
     pub peers: Vec<PeerSnapshot>,
     pub destinations: Vec<DestinationSnapshot>,
     pub tunnels: Vec<TunnelSnapshot>,
+    pub geoip: GeoIpSnapshot,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -244,6 +254,7 @@ impl DaemonClient {
             peers: parse_peers(&response)?,
             destinations: parse_destinations(&response)?,
             tunnels: parse_tunnels(&response)?,
+            geoip: parse_geoip(&response),
         }))
     }
     pub fn config_get(&self) -> Result<ConfigSnapshot, Error> {
@@ -650,6 +661,25 @@ fn parse_string_array(text: &str, key: &str) -> Result<Vec<String>, Error> {
         values.push(value);
     }
     Ok(values)
+}
+
+fn parse_geoip(response: &str) -> GeoIpSnapshot {
+    let Some((_, rest)) = response.split_once("\"GeoIP\":") else {
+        return GeoIpSnapshot::default();
+    };
+    let rest = rest.trim_start();
+    if !rest.starts_with('{') {
+        return GeoIpSnapshot::default();
+    }
+    let end = rest.find('}').map(|index| index + 1).unwrap_or(rest.len());
+    let object = &rest[..end];
+    GeoIpSnapshot {
+        configured: extract_bool(object, "\"Configured\":"),
+        loaded: extract_bool(object, "\"Loaded\":"),
+        prefixes: extract_number(object, "\"Prefixes\":").unwrap_or(0),
+        countries: extract_number(object, "\"Countries\":").unwrap_or(0),
+        message: extract_string(object, "\"Message\":").unwrap_or_default(),
+    }
 }
 
 fn parse_tunnels(response: &str) -> Result<Vec<TunnelSnapshot>, Error> {
