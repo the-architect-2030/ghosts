@@ -706,3 +706,57 @@ fn control_destination_actions_validate_and_queue() {
         "{bad_action}"
     );
 }
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn control_client_services_lifecycle_actions_validate_and_queue() {
+    use ghosts::control::{Control, ServiceAction};
+    let mut control = Control::local();
+    let stop = String::from_utf8(control.handle(
+        br#"{"id":1,"method":"ClientServices","params":{"Action":"stop","Kind":"socks","Name":"SOCKS"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(stop.contains(r#""Accepted":true"#), "{stop}");
+    let start = String::from_utf8(control.handle(
+        br#"{"id":2,"method":"ClientServices","params":{"Action":"start","Kind":"socks","Name":"SOCKS"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(start.contains(r#""Accepted":true"#), "{start}");
+    let update_missing_name = String::from_utf8(control.handle(
+        br#"{"id":3,"method":"ClientServices","params":{"Action":"update","Kind":"tcp-server","Listen":"127.0.0.1:9001","Target":"127.0.0.1","TargetPort":9002}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        update_missing_name.contains("Name is required"),
+        "{update_missing_name}"
+    );
+    let update = String::from_utf8(control.handle(
+        br#"{"id":4,"method":"ClientServices","params":{"Action":"update","Kind":"tcp-server","Name":"web","Listen":"127.0.0.1:9001","Target":"127.0.0.1","TargetPort":9002}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(update.contains(r#""Accepted":true"#), "{update}");
+    assert_eq!(
+        control.take_service_actions(),
+        vec![
+            ServiceAction::Stop {
+                kind: "socks".into(),
+                name: "SOCKS".into(),
+            },
+            ServiceAction::Start {
+                kind: "socks".into(),
+                name: "SOCKS".into(),
+            },
+            ServiceAction::Update {
+                kind: "tcp-server".into(),
+                name: "web".into(),
+                listen: "127.0.0.1:9001".into(),
+                target: "127.0.0.1".into(),
+                target_port: 9002,
+            }
+        ]
+    );
+}

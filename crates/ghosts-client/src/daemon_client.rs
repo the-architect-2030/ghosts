@@ -235,6 +235,54 @@ impl DaemonClient {
         }
         parse_config_snapshot(&response)
     }
+    pub fn start_service(&self, kind: &str, name: &str) -> Result<(), Error> {
+        let request = format!(
+            "{{\"id\":18,\"method\":\"ClientServices\",\"params\":{{\"Action\":\"start\",\"Kind\":{},\"Name\":{}}}}}",
+            json_string(kind)?,
+            json_string(name)?,
+        );
+        let response = self.call(&request)?;
+        if response.contains("\"error\":null") && response.contains("\"Accepted\":true") {
+            Ok(())
+        } else {
+            Err(Error::Malformed)
+        }
+    }
+    pub fn stop_service(&self, kind: &str, name: &str) -> Result<(), Error> {
+        let request = format!(
+            "{{\"id\":19,\"method\":\"ClientServices\",\"params\":{{\"Action\":\"stop\",\"Kind\":{},\"Name\":{}}}}}",
+            json_string(kind)?,
+            json_string(name)?,
+        );
+        let response = self.call(&request)?;
+        if response.contains("\"error\":null") && response.contains("\"Accepted\":true") {
+            Ok(())
+        } else {
+            Err(Error::Malformed)
+        }
+    }
+    pub fn update_service(
+        &self,
+        kind: &str,
+        name: &str,
+        listen: &str,
+        target: &str,
+        target_port: u16,
+    ) -> Result<(), Error> {
+        let request = format!(
+            "{{\"id\":20,\"method\":\"ClientServices\",\"params\":{{\"Action\":\"update\",\"Kind\":{},\"Name\":{},\"Listen\":{},\"Target\":{},\"TargetPort\":{target_port}}}}}",
+            json_string(kind)?,
+            json_string(name)?,
+            json_string(listen)?,
+            json_string(target)?,
+        );
+        let response = self.call(&request)?;
+        if response.contains("\"error\":null") && response.contains("\"Accepted\":true") {
+            Ok(())
+        } else {
+            Err(Error::Malformed)
+        }
+    }
     pub fn create_destination(&self) -> Result<(), Error> {
         let response =
             self.call(r#"{"id":15,"method":"Destinations","params":{"Action":"create"}}"#)?;

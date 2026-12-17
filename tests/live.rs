@@ -3947,6 +3947,85 @@ fn live_node_adds_and_removes_client_services_via_control() {
         "{snapshot}"
     );
 
+    // Stopping keeps the service in the snapshot as disabled; starting restores it.
+    let stop = call(
+        &mut node,
+        &socket,
+        r#"{"id":10,"method":"ClientServices","params":{"Action":"stop","Kind":"tcp-server","Name":"web"}}"#,
+    );
+    assert!(stop.contains(r#""Accepted":true"#), "{stop}");
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    let snapshot = call(
+        &mut node,
+        &socket,
+        r#"{"id":11,"method":"StateSnapshot","params":{}}"#,
+    );
+    assert!(
+        snapshot.contains(r#""name":"web","kind":"tcp-server","enabled":false"#),
+        "{snapshot}"
+    );
+    let start = call(
+        &mut node,
+        &socket,
+        r#"{"id":12,"method":"ClientServices","params":{"Action":"start","Kind":"tcp-server","Name":"web"}}"#,
+    );
+    assert!(start.contains(r#""Accepted":true"#), "{start}");
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    let update = call(
+        &mut node,
+        &socket,
+        r#"{"id":13,"method":"ClientServices","params":{"Action":"update","Kind":"tcp-server","Name":"web","Listen":"127.0.0.1:19002","Target":"127.0.0.1","TargetPort":9002}}"#,
+    );
+    assert!(update.contains(r#""Accepted":true"#), "{update}");
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    let snapshot = call(
+        &mut node,
+        &socket,
+        r#"{"id":14,"method":"StateSnapshot","params":{}}"#,
+    );
+    assert!(
+        snapshot.contains(r#""name":"web","kind":"tcp-server","enabled":true"#),
+        "{snapshot}"
+    );
+    assert!(
+        snapshot.contains(r#""target":"127.0.0.1:9002""#),
+        "{snapshot}"
+    );
+
+    // Fixed listeners support stop/start retention as well.
+    let stop_socks = call(
+        &mut node,
+        &socket,
+        r#"{"id":15,"method":"ClientServices","params":{"Action":"stop","Kind":"socks","Name":"SOCKS"}}"#,
+    );
+    assert!(stop_socks.contains(r#""Accepted":true"#), "{stop_socks}");
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    let snapshot = call(
+        &mut node,
+        &socket,
+        r#"{"id":16,"method":"StateSnapshot","params":{}}"#,
+    );
+    assert!(
+        snapshot.contains(r#""name":"SOCKS","kind":"socks","enabled":false"#),
+        "{snapshot}"
+    );
+    let start_socks = call(
+        &mut node,
+        &socket,
+        r#"{"id":17,"method":"ClientServices","params":{"Action":"start","Kind":"socks","Name":"SOCKS"}}"#,
+    );
+    assert!(start_socks.contains(r#""Accepted":true"#), "{start_socks}");
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    let snapshot = call(
+        &mut node,
+        &socket,
+        r#"{"id":18,"method":"StateSnapshot","params":{}}"#,
+    );
+    assert!(
+        snapshot.contains(r#""name":"SOCKS","kind":"socks","enabled":true"#),
+        "{snapshot}"
+    );
+
     let remove = call(
         &mut node,
         &socket,

@@ -431,3 +431,52 @@ fn daemon_client_sends_destination_actions() {
     );
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn daemon_client_sends_service_lifecycle_actions() {
+    let dir = std::env::temp_dir();
+    let path = dir.join(format!("ghosts-ui-svclife-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).unwrap();
+    let server = std::thread::spawn(move || {
+        let mut requests = Vec::new();
+        for _ in 0..3 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut input = String::new();
+            stream.read_to_string(&mut input).unwrap();
+            requests.push(input);
+            stream
+                .write_all(br#"{"id":18,"result":{"Accepted":true},"error":null}"#)
+                .unwrap();
+        }
+        requests
+    });
+    let client = DaemonClient::new(&path);
+    client.stop_service("tcp-server", "web").unwrap();
+    client.start_service("tcp-server", "web").unwrap();
+    client
+        .update_service("tcp-server", "web", "127.0.0.1:9001", "127.0.0.1", 9002)
+        .unwrap();
+    let requests = server.join().unwrap();
+    assert!(
+        requests[0].contains(r#""Action":"stop""#),
+        "{}",
+        requests[0]
+    );
+    assert!(
+        requests[1].contains(r#""Action":"start""#),
+        "{}",
+        requests[1]
+    );
+    assert!(
+        requests[2].contains(r#""Action":"update""#),
+        "{}",
+        requests[2]
+    );
+    assert!(
+        requests[2].contains(r#""TargetPort":9002"#),
+        "{}",
+        requests[2]
+    );
+    let _ = std::fs::remove_file(&path);
+}

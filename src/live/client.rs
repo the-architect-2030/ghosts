@@ -549,6 +549,17 @@ impl LiveNode {
         target: Hash32,
         target_port: u16,
     ) -> Result<SocketAddr, LiveError> {
+        self.enable_udp_forwarder_named("", listen, local_destination, target, target_port)
+    }
+
+    pub(super) fn enable_udp_forwarder_named(
+        &mut self,
+        name: &str,
+        listen: SocketAddr,
+        local_destination: Hash32,
+        target: Hash32,
+        target_port: u16,
+    ) -> Result<SocketAddr, LiveError> {
         if !self.local_destinations.contains_key(&local_destination) {
             return Err(LiveError::NotConfigured);
         }
@@ -566,12 +577,20 @@ impl LiveNode {
         self.poll
             .registry()
             .register(&mut socket, token, Interest::READABLE)?;
+        let name = if name.is_empty() {
+            format!("UDP forward {listener_id}")
+        } else {
+            name.to_owned()
+        };
         self.udp_listeners.insert(
             listener_id,
             UdpForwardListener {
                 socket,
                 local_destination,
                 local_addr,
+                name,
+                target,
+                target_port,
             },
         );
         Ok(local_addr)

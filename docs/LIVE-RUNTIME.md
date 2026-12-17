@@ -421,6 +421,11 @@ and serves bounded Unix control requests inside the poll loop.
   selection checks the remote SSU2 testing capability. The opt-in local i2pd
   loopback reference test additionally validates PeerTest msg1/msg4 NoCharlie
   and RelayRequest/RelayResponse code 5 against `/usr/bin/i2pd`.
+- Service lifecycle: ClientServices stop/start/update actions keep stopped
+  service specs (SOCKS/HTTP/SAM/I2CP/SAM-UDP/TCP/UDP) visible in snapshots as
+  disabled, restart them on start, and update active/dormant services by
+  rebuilding with the same local destination and rolling back on bind failure.
+  Slint Services page exposes Stop/Start/Update controls.
 - Destination control: `Destinations` actions create persisted local
   destinations, publish LeaseSets to connected peers, and remove unused local
   destinations (rejecting active streams or bound services and cleaning local

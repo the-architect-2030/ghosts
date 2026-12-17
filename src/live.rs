@@ -939,6 +939,22 @@ struct UdpForwardListener {
     socket: mio::net::UdpSocket,
     local_destination: Hash32,
     local_addr: SocketAddr,
+    name: String,
+    target: Hash32,
+    target_port: u16,
+}
+
+#[derive(Debug, Clone)]
+struct StoppedService {
+    kind: String,
+    name: String,
+    listen: SocketAddr,
+    local_destination: Hash32,
+    destination: Option<Hash32>,
+    target_port: u16,
+    local_target: Option<SocketAddr>,
+    acl: String,
+    max_connections: usize,
 }
 
 struct SamUdpListener {
@@ -1006,6 +1022,7 @@ pub struct LiveNode {
     i2cp_listener: Option<ServiceListener>,
     tcp_forwarder: TcpForwarder,
     tcp_forwards: BTreeMap<u16, TcpForwardListener>,
+    stopped_services: BTreeMap<(String, String), StoppedService>,
     udp_forwarder: UdpForwarder,
     udp_listeners: BTreeMap<u16, UdpForwardListener>,
     sam_udp: Option<SamUdpListener>,
@@ -1278,6 +1295,7 @@ impl LiveNode {
             i2cp_listener: None,
             tcp_forwarder: TcpForwarder::new(1024).map_err(|_| LiveError::Config)?,
             tcp_forwards: BTreeMap::new(),
+            stopped_services: BTreeMap::new(),
             udp_forwarder: UdpForwarder::new(),
             udp_listeners: BTreeMap::new(),
             sam_udp: None,
@@ -1994,23 +2012,15 @@ impl LiveNode {
                 max_connections,
             });
         }
-        for (id, listener) in &self.udp_listeners {
-            let target = self
-                .udp_forwarder
-                .listener(*id)
-                .map(|config| {
-                    let b32 = b32_destination(Hash32::from_bytes(*config.target.as_bytes()))
-                        .unwrap_or_default();
-                    format!("{b32}:{}", config.target_port)
-                })
-                .unwrap_or_default();
+        for listener in self.udp_listeners.values() {
+            let b32 = b32_destination(listener.target).unwrap_or_default();
             services.push(ServiceStatus {
-                name: format!("UDP forward {id}"),
+                name: listener.name.clone(),
                 kind: "udp".to_owned(),
                 enabled: true,
                 listen: listener.local_addr.to_string(),
                 local_destination: b32_destination(listener.local_destination).unwrap_or_default(),
-                target,
+                target: format!("{b32}:{}", listener.target_port),
                 acl: "open".to_owned(),
                 max_connections: 0,
             });
@@ -2029,6 +2039,26 @@ impl LiveNode {
                 target: String::new(),
                 acl: "local service".to_owned(),
                 max_connections: 0,
+            });
+        }
+        for spec in self.stopped_services.values() {
+            let target = if let Some(destination) = spec.destination {
+                let b32 = b32_destination(destination).unwrap_or_default();
+                format!("{b32}:{}", spec.target_port)
+            } else if let Some(target) = spec.local_target {
+                target.to_string()
+            } else {
+                String::new()
+            };
+            services.push(ServiceStatus {
+                name: spec.name.clone(),
+                kind: spec.kind.clone(),
+                enabled: false,
+                listen: spec.listen.to_string(),
+                local_destination: b32_destination(spec.local_destination).unwrap_or_default(),
+                target,
+                acl: spec.acl.clone(),
+                max_connections: spec.max_connections,
             });
         }
         services
@@ -3670,9 +3700,16 @@ impl LiveNode {
         {
             return true;
         }
-        self.sam_udp
+        if self
+            .sam_udp
             .as_ref()
             .is_some_and(|listener| listener.local_destination == hash)
+        {
+            return true;
+        }
+        self.stopped_services
+            .values()
+            .any(|spec| spec.local_destination == hash)
     }
 
     fn apply_destination_action(&mut self, action: DestinationAction) -> Result<String, String> {
@@ -3724,6 +3761,364 @@ impl LiveNode {
         }
     }
 
+    fn fixed_service_name(kind: &str) -> Option<&'static str> {
+        match kind {
+            "socks" => Some("SOCKS"),
+            "http" => Some("HTTP proxy"),
+            "sam" => Some("SAM"),
+            "i2cp" => Some("I2CP"),
+            "sam-udp" => Some("SAM UDP"),
+            _ => None,
+        }
+    }
+
+    fn build_stopped_service(
+        &mut self,
+        kind: &str,
+        name: &str,
+        listen: &str,
+        target: &str,
+        target_port: u16,
+        local_override: Option<Hash32>,
+    ) -> Result<StoppedService, String> {
+        let listen: SocketAddr = listen
+            .parse()
+            .map_err(|_| "invalid listen address".to_owned())?;
+        let local_destination = match local_override {
+            Some(destination) => {
+                if !self.local_destinations.contains_key(&destination) {
+                    return Err("local destination unavailable".to_owned());
+                }
+                destination
+            }
+            None => self
+                .ensure_local_destination()
+                .map_err(|_| "local destination unavailable".to_owned())?,
+        };
+        if let Some(canonical) = Self::fixed_service_name(kind) {
+            return Ok(StoppedService {
+                kind: kind.to_owned(),
+                name: canonical.to_owned(),
+                listen,
+                local_destination,
+                destination: None,
+                target_port: 0,
+                local_target: None,
+                acl: "local service".to_owned(),
+                max_connections: 0,
+            });
+        }
+        match kind {
+            "tcp-client" => {
+                let hash = self
+                    .resolve_endpoint_destination(target)
+                    .ok_or_else(|| "invalid destination target".to_owned())?;
+                let name = if name.is_empty() {
+                    format!("tcp-client-{}", listen.port())
+                } else {
+                    name.to_owned()
+                };
+                Ok(StoppedService {
+                    kind: kind.to_owned(),
+                    name,
+                    listen,
+                    local_destination,
+                    destination: Some(hash),
+                    target_port,
+                    local_target: None,
+                    acl: "open".to_owned(),
+                    max_connections: 16,
+                })
+            }
+            "tcp-server" => {
+                let target_addr = if let Ok(addr) = target.parse::<SocketAddr>() {
+                    SocketAddr::new(addr.ip(), target_port)
+                } else {
+                    let ip: IpAddr = target
+                        .parse()
+                        .map_err(|_| "invalid local target address".to_owned())?;
+                    SocketAddr::new(ip, target_port)
+                };
+                let name = if name.is_empty() {
+                    format!("tcp-server-{}", listen.port())
+                } else {
+                    name.to_owned()
+                };
+                Ok(StoppedService {
+                    kind: kind.to_owned(),
+                    name,
+                    listen,
+                    local_destination,
+                    destination: None,
+                    target_port,
+                    local_target: Some(target_addr),
+                    acl: "open".to_owned(),
+                    max_connections: 16,
+                })
+            }
+            "udp" => {
+                let hash = self
+                    .resolve_endpoint_destination(target)
+                    .ok_or_else(|| "invalid destination target".to_owned())?;
+                let name = if name.is_empty() {
+                    format!("udp-{}", listen.port())
+                } else {
+                    name.to_owned()
+                };
+                Ok(StoppedService {
+                    kind: kind.to_owned(),
+                    name,
+                    listen,
+                    local_destination,
+                    destination: Some(hash),
+                    target_port,
+                    local_target: None,
+                    acl: "open".to_owned(),
+                    max_connections: 0,
+                })
+            }
+            _ => Err("unsupported service kind".to_owned()),
+        }
+    }
+
+    fn activate_service(&mut self, spec: &StoppedService) -> Result<String, String> {
+        if !self
+            .local_destinations
+            .contains_key(&spec.local_destination)
+        {
+            return Err("local destination unavailable".to_owned());
+        }
+        let local = spec.local_destination;
+        match spec.kind.as_str() {
+            "socks" => {
+                let addr = self
+                    .enable_socks_proxy(spec.listen, local)
+                    .map_err(|_| "cannot bind SOCKS listener".to_owned())?;
+                Ok(format!("SOCKS listener active at {addr}"))
+            }
+            "http" => {
+                let addr = self
+                    .enable_http_proxy(spec.listen, local)
+                    .map_err(|_| "cannot bind HTTP proxy listener".to_owned())?;
+                Ok(format!("HTTP proxy listener active at {addr}"))
+            }
+            "sam" => {
+                let addr = self
+                    .enable_sam(spec.listen, local)
+                    .map_err(|_| "cannot bind SAM listener".to_owned())?;
+                Ok(format!("SAM listener active at {addr}"))
+            }
+            "i2cp" => {
+                let addr = self
+                    .enable_i2cp(spec.listen, local)
+                    .map_err(|_| "cannot bind I2CP listener".to_owned())?;
+                Ok(format!("I2CP listener active at {addr}"))
+            }
+            "sam-udp" => {
+                if self.sam_udp.is_some() {
+                    return Err("SAM UDP already running".to_owned());
+                }
+                let addr = self
+                    .enable_sam_udp(spec.listen, local)
+                    .map_err(|_| "cannot bind SAM UDP listener".to_owned())?;
+                Ok(format!("SAM UDP listener active at {addr}"))
+            }
+            "tcp-client" => {
+                let target = spec
+                    .destination
+                    .ok_or_else(|| "destination target missing".to_owned())?;
+                let addr = self
+                    .enable_tcp_client_forwarder(
+                        &spec.name,
+                        spec.listen,
+                        local,
+                        target,
+                        spec.target_port,
+                    )
+                    .map_err(|_| "cannot create TCP client forwarder".to_owned())?;
+                Ok(format!(
+                    "TCP client forwarder {} active at {addr}",
+                    spec.name
+                ))
+            }
+            "tcp-server" => {
+                let target = spec
+                    .local_target
+                    .ok_or_else(|| "local target missing".to_owned())?;
+                let addr = self
+                    .enable_tcp_server_forwarder(&spec.name, spec.listen, local, target)
+                    .map_err(|_| "cannot create TCP server forwarder".to_owned())?;
+                Ok(format!(
+                    "TCP server forwarder {} active on {addr}",
+                    spec.name
+                ))
+            }
+            "udp" => {
+                let target = spec
+                    .destination
+                    .ok_or_else(|| "destination target missing".to_owned())?;
+                let addr = self
+                    .enable_udp_forwarder_named(
+                        &spec.name,
+                        spec.listen,
+                        local,
+                        target,
+                        spec.target_port,
+                    )
+                    .map_err(|_| "cannot create UDP forwarder".to_owned())?;
+                Ok(format!("UDP forwarder {} active at {addr}", spec.name))
+            }
+            _ => Err("unsupported service kind".to_owned()),
+        }
+    }
+
+    fn deactivate_service(&mut self, kind: &str, name: &str) -> Result<StoppedService, String> {
+        if let Some(canonical) = Self::fixed_service_name(kind) {
+            if !name.is_empty() && !name.eq_ignore_ascii_case(canonical) {
+                return Err("service name mismatch".to_owned());
+            }
+            if kind == "sam-udp" {
+                let Some(mut service) = self.sam_udp.take() else {
+                    return Err("SAM UDP service is not running".to_owned());
+                };
+                let listen = service
+                    .socket
+                    .local_addr()
+                    .map_err(|_| "listener address unavailable".to_owned())?;
+                let _ = self.poll.registry().deregister(&mut service.socket);
+                return Ok(StoppedService {
+                    kind: "sam-udp".to_owned(),
+                    name: canonical.to_owned(),
+                    listen,
+                    local_destination: service.local_destination,
+                    destination: None,
+                    target_port: 0,
+                    local_target: None,
+                    acl: "local service".to_owned(),
+                    max_connections: 0,
+                });
+            }
+            let mut service = match kind {
+                "socks" => self.socks_listener.take(),
+                "http" => self.http_listener.take(),
+                "sam" => self.sam_listener.take(),
+                "i2cp" => self.i2cp_listener.take(),
+                _ => None,
+            }
+            .ok_or_else(|| "fixed service is not running".to_owned())?;
+            let listen = service
+                .listener
+                .local_addr()
+                .map_err(|_| "listener address unavailable".to_owned())?;
+            let local_destination = service.local_destination;
+            let _ = self.poll.registry().deregister(&mut service.listener);
+            return Ok(StoppedService {
+                kind: kind.to_owned(),
+                name: canonical.to_owned(),
+                listen,
+                local_destination,
+                destination: None,
+                target_port: 0,
+                local_target: None,
+                acl: "local service".to_owned(),
+                max_connections: 0,
+            });
+        }
+        match kind {
+            "tcp-client" | "tcp-server" => {
+                if name.is_empty() {
+                    return Err("service name is required".to_owned());
+                }
+                let id = self.tcp_forwards.iter().find_map(|(id, forward)| {
+                    let kind_matches = matches!(
+                        (&forward.target, kind),
+                        (TcpForwardTarget::Destination { .. }, "tcp-client")
+                            | (TcpForwardTarget::Local(_), "tcp-server")
+                    );
+                    let config = self.tcp_forwarder.forward(*id)?;
+                    (kind_matches && config.name == name).then_some(*id)
+                });
+                let Some(id) = id else {
+                    return Err("TCP forwarder not found".to_owned());
+                };
+                let config = self
+                    .tcp_forwarder
+                    .forward(id)
+                    .cloned()
+                    .ok_or_else(|| "TCP forwarder not found".to_owned())?;
+                let mut service = self
+                    .tcp_forwards
+                    .remove(&id)
+                    .ok_or_else(|| "TCP forwarder not found".to_owned())?;
+                if let Some(mut listener) = service.listener.take() {
+                    let _ = self.poll.registry().deregister(&mut listener);
+                }
+                self.tcp_forwarder.remove(id);
+                let (destination, target_port, local_target) = match config.target {
+                    ghosts_client::tcp_tunnel::Target::Destination { hash, port } => {
+                        (Some(Hash32::from_bytes(*hash.as_bytes())), port, None)
+                    }
+                    ghosts_client::tcp_tunnel::Target::Local(addr) => (None, 0, Some(addr)),
+                };
+                let acl = match &config.allowed_peers {
+                    None => "open".to_owned(),
+                    Some(peers) => format!("allowlist:{}", peers.len()),
+                };
+                Ok(StoppedService {
+                    kind: kind.to_owned(),
+                    name: config.name,
+                    listen: config.listen,
+                    local_destination: service.local_destination,
+                    destination,
+                    target_port,
+                    local_target,
+                    acl,
+                    max_connections: config.max_connections,
+                })
+            }
+            "udp" => {
+                if name.is_empty() {
+                    return Err("service name is required".to_owned());
+                }
+                let id = self
+                    .udp_listeners
+                    .iter()
+                    .find_map(|(id, listener)| {
+                        (listener.name == name || format!("UDP forward {id}") == name)
+                            .then_some(*id)
+                    })
+                    .ok_or_else(|| "UDP forwarder not found".to_owned())?;
+                let mut service = self
+                    .udp_listeners
+                    .remove(&id)
+                    .ok_or_else(|| "UDP forwarder not found".to_owned())?;
+                let _ = self.poll.registry().deregister(&mut service.socket);
+                self.udp_forwarder.remove_listener(id);
+                Ok(StoppedService {
+                    kind: "udp".to_owned(),
+                    name: service.name,
+                    listen: service.local_addr,
+                    local_destination: service.local_destination,
+                    destination: Some(service.target),
+                    target_port: service.target_port,
+                    local_target: None,
+                    acl: "open".to_owned(),
+                    max_connections: 0,
+                })
+            }
+            _ => Err("unsupported service kind".to_owned()),
+        }
+    }
+
+    fn find_stopped_service_key(&self, kind: &str, name: &str) -> Option<(String, String)> {
+        self.stopped_services
+            .keys()
+            .find(|(stored_kind, stored_name)| {
+                stored_kind == kind && (name.is_empty() || stored_name.eq_ignore_ascii_case(name))
+            })
+            .cloned()
+    }
+
     fn apply_service_action(&mut self, action: ServiceAction) -> Result<String, String> {
         match action {
             ServiceAction::Add {
@@ -3733,173 +4128,115 @@ impl LiveNode {
                 target,
                 target_port,
             } => {
-                let listen: SocketAddr = listen
-                    .parse()
-                    .map_err(|_| "invalid listen address".to_owned())?;
-                let local = self
-                    .ensure_local_destination()
-                    .map_err(|_| "local destination unavailable".to_owned())?;
-                match kind.as_str() {
-                    "socks" => {
-                        let addr = self
-                            .enable_socks_proxy(listen, local)
-                            .map_err(|_| "cannot bind SOCKS listener".to_owned())?;
-                        Ok(format!("SOCKS listener added at {addr}"))
+                let spec =
+                    self.build_stopped_service(&kind, &name, &listen, &target, target_port, None)?;
+                self.activate_service(&spec)
+            }
+            ServiceAction::Remove { kind, name } => {
+                if let Ok(spec) = self.deactivate_service(&kind, &name) {
+                    return Ok(format!("service {} removed", spec.name));
+                }
+                let key = self
+                    .find_stopped_service_key(&kind, &name)
+                    .ok_or_else(|| "service not found".to_owned())?;
+                let spec = self
+                    .stopped_services
+                    .remove(&key)
+                    .ok_or_else(|| "service not found".to_owned())?;
+                Ok(format!("stopped service {} removed", spec.name))
+            }
+            ServiceAction::Stop { kind, name } => {
+                let spec = self.deactivate_service(&kind, &name)?;
+                let key = (spec.kind.clone(), spec.name.clone());
+                if self.stopped_services.contains_key(&key) {
+                    let _ = self.activate_service(&spec);
+                    return Err("a stopped service with that name already exists".to_owned());
+                }
+                let label = spec.name.clone();
+                self.stopped_services.insert(key, spec);
+                Ok(format!("service {label} stopped"))
+            }
+            ServiceAction::Start { kind, name } => {
+                let key = self
+                    .find_stopped_service_key(&kind, &name)
+                    .ok_or_else(|| "service is not stopped".to_owned())?;
+                let spec = self
+                    .stopped_services
+                    .remove(&key)
+                    .ok_or_else(|| "service is not stopped".to_owned())?;
+                match self.activate_service(&spec) {
+                    Ok(message) => Ok(message),
+                    Err(error) => {
+                        self.stopped_services.insert(key, spec);
+                        Err(error)
                     }
-                    "http" => {
-                        let addr = self
-                            .enable_http_proxy(listen, local)
-                            .map_err(|_| "cannot bind HTTP proxy listener".to_owned())?;
-                        Ok(format!("HTTP proxy listener added at {addr}"))
-                    }
-                    "sam" => {
-                        let addr = self
-                            .enable_sam(listen, local)
-                            .map_err(|_| "cannot bind SAM listener".to_owned())?;
-                        Ok(format!("SAM listener added at {addr}"))
-                    }
-                    "i2cp" => {
-                        let addr = self
-                            .enable_i2cp(listen, local)
-                            .map_err(|_| "cannot bind I2CP listener".to_owned())?;
-                        Ok(format!("I2CP listener added at {addr}"))
-                    }
-                    "tcp-client" => {
-                        let target_hash = self
-                            .resolve_endpoint_destination(&target)
-                            .ok_or_else(|| "invalid destination target".to_owned())?;
-                        let name = if name.is_empty() {
-                            format!("tcp-client-{}", listen.port())
-                        } else {
-                            name
-                        };
-                        let addr = self
-                            .enable_tcp_client_forwarder(
-                                &name,
-                                listen,
-                                local,
-                                target_hash,
-                                target_port,
-                            )
-                            .map_err(|_| "cannot create TCP client forwarder".to_owned())?;
-                        Ok(format!("TCP client forwarder {name} added at {addr}"))
-                    }
-                    "tcp-server" => {
-                        let target_addr = if let Ok(addr) = target.parse::<SocketAddr>() {
-                            SocketAddr::new(addr.ip(), target_port)
-                        } else {
-                            let ip: IpAddr = target
-                                .parse()
-                                .map_err(|_| "invalid local target address".to_owned())?;
-                            SocketAddr::new(ip, target_port)
-                        };
-                        let name = if name.is_empty() {
-                            format!("tcp-server-{}", listen.port())
-                        } else {
-                            name
-                        };
-                        let addr = self
-                            .enable_tcp_server_forwarder(&name, listen, local, target_addr)
-                            .map_err(|_| "cannot create TCP server forwarder".to_owned())?;
-                        Ok(format!("TCP server forwarder {name} added on {addr}"))
-                    }
-                    "udp" => {
-                        let target_hash = self
-                            .resolve_endpoint_destination(&target)
-                            .ok_or_else(|| "invalid destination target".to_owned())?;
-                        let addr = self
-                            .enable_udp_forwarder(listen, local, target_hash, target_port)
-                            .map_err(|_| "cannot create UDP forwarder".to_owned())?;
-                        Ok(format!("UDP forwarder added at {addr}"))
-                    }
-                    _ => Err("unsupported service kind".to_owned()),
                 }
             }
-            ServiceAction::Remove { kind, name } => match kind.as_str() {
-                "socks" => {
-                    if let Some(mut service) = self.socks_listener.take() {
-                        let _ = self.poll.registry().deregister(&mut service.listener);
-                        Ok("SOCKS listener removed".to_owned())
-                    } else {
-                        Err("SOCKS service is not running".to_owned())
-                    }
+            ServiceAction::Update {
+                kind,
+                name,
+                listen,
+                target,
+                target_port,
+            } => {
+                if name.is_empty() {
+                    return Err("service name is required".to_owned());
                 }
-                "http" => {
-                    if let Some(mut service) = self.http_listener.take() {
-                        let _ = self.poll.registry().deregister(&mut service.listener);
-                        Ok("HTTP proxy listener removed".to_owned())
-                    } else {
-                        Err("HTTP proxy service is not running".to_owned())
-                    }
-                }
-                "sam" => {
-                    if let Some(mut service) = self.sam_listener.take() {
-                        let _ = self.poll.registry().deregister(&mut service.listener);
-                        Ok("SAM listener removed".to_owned())
-                    } else {
-                        Err("SAM service is not running".to_owned())
-                    }
-                }
-                "i2cp" => {
-                    if let Some(mut service) = self.i2cp_listener.take() {
-                        let _ = self.poll.registry().deregister(&mut service.listener);
-                        Ok("I2CP listener removed".to_owned())
-                    } else {
-                        Err("I2CP service is not running".to_owned())
-                    }
-                }
-                "sam-udp" => {
-                    if let Some(mut service) = self.sam_udp.take() {
-                        let _ = self.poll.registry().deregister(&mut service.socket);
-                        Ok("SAM UDP listener removed".to_owned())
-                    } else {
-                        Err("SAM UDP service is not running".to_owned())
-                    }
-                }
-                "tcp-client" | "tcp-server" => {
-                    if name.is_empty() {
-                        return Err("service name is required".to_owned());
-                    }
-                    let id = self.tcp_forwards.iter().find_map(|(id, forward)| {
-                        let kind_matches = matches!(
-                            (&forward.target, kind.as_str()),
-                            (TcpForwardTarget::Destination { .. }, "tcp-client")
-                                | (TcpForwardTarget::Local(_), "tcp-server")
-                        );
-                        let name_matches = self
-                            .tcp_forwarder
-                            .forward(*id)
-                            .is_some_and(|config| config.name == name);
-                        (kind_matches && name_matches).then_some(*id)
-                    });
-                    let Some(id) = id else {
-                        return Err("TCP forwarder not found".to_owned());
-                    };
-                    if let Some(mut service) = self.tcp_forwards.remove(&id) {
-                        if let Some(mut listener) = service.listener.take() {
-                            let _ = self.poll.registry().deregister(&mut listener);
+                if let Ok(old) = self.deactivate_service(&kind, &name) {
+                    let new = self.build_stopped_service(
+                        &kind,
+                        &old.name,
+                        &listen,
+                        &target,
+                        target_port,
+                        Some(old.local_destination),
+                    );
+                    let new = match new {
+                        Ok(spec) => spec,
+                        Err(error) => {
+                            let _ = self.activate_service(&old);
+                            return Err(error);
                         }
-                        self.tcp_forwarder.remove(id);
-                        Ok(format!("TCP forwarder {name} removed"))
-                    } else {
-                        Err("TCP forwarder not found".to_owned())
+                    };
+                    match self.activate_service(&new) {
+                        Ok(message) => Ok(format!("service {} updated: {message}", old.name)),
+                        Err(error) => {
+                            let _ = self.activate_service(&old);
+                            Err(error)
+                        }
+                    }
+                } else {
+                    let key = self
+                        .find_stopped_service_key(&kind, &name)
+                        .ok_or_else(|| "service not found".to_owned())?;
+                    let old = self
+                        .stopped_services
+                        .remove(&key)
+                        .ok_or_else(|| "service not found".to_owned())?;
+                    let new = self.build_stopped_service(
+                        &kind,
+                        &old.name,
+                        &listen,
+                        &target,
+                        target_port,
+                        Some(old.local_destination),
+                    );
+                    let new = match new {
+                        Ok(spec) => spec,
+                        Err(error) => {
+                            self.stopped_services.insert(key, old);
+                            return Err(error);
+                        }
+                    };
+                    match self.activate_service(&new) {
+                        Ok(message) => Ok(format!("service {} updated: {message}", old.name)),
+                        Err(error) => {
+                            self.stopped_services.insert(key, old);
+                            Err(error)
+                        }
                     }
                 }
-                "udp" => {
-                    let id = name
-                        .strip_prefix("UDP forward ")
-                        .and_then(|value| value.parse::<u16>().ok())
-                        .ok_or_else(|| "UDP forwarder name is required".to_owned())?;
-                    if let Some(mut service) = self.udp_listeners.remove(&id) {
-                        let _ = self.poll.registry().deregister(&mut service.socket);
-                        self.udp_forwarder.remove_listener(id);
-                        Ok(format!("UDP forwarder {name} removed"))
-                    } else {
-                        Err("UDP forwarder not found".to_owned())
-                    }
-                }
-                _ => Err("unsupported service kind".to_owned()),
-            },
+            }
         }
     }
 

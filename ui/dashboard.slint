@@ -208,6 +208,9 @@ export component Dashboard inherits Window {
     callback reload-config();
     callback add-service();
     callback remove-service();
+    callback stop-service();
+    callback start-service();
+    callback update-service();
     callback validate-config();
     callback apply-config();
     callback create-destination();
@@ -391,8 +394,8 @@ export component Dashboard inherits Window {
     if root.page == 4: Rectangle {
         x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
         Card {
-            width: 100%; height: 214px; heading: "Manage client services";
-            hint: "Add a listener/forwarder or remove one by kind and name; changes apply in the daemon poll loop";
+            width: 100%; height: 244px; heading: "Manage client services";
+            hint: "Add, stop, start, update or remove by kind and name; changes apply in the daemon poll loop";
             Text { x: 20px; y: 58px; text: "Kind"; color: Theme.dim; font-size: 10px; font-weight: 700; }
             FieldInput { x: 20px; y: 72px; width: 118px; text <=> root.service-kind-input; }
             Text { x: 148px; y: 58px; text: "Name"; color: Theme.dim; font-size: 10px; font-weight: 700; }
@@ -405,10 +408,13 @@ export component Dashboard inherits Window {
             FieldInput { x: 300px; y: 124px; width: 64px; text <=> root.service-port-input; }
             ActionButton { x: 376px; y: 122px; width: 66px; label: "Add"; activate => { root.add-service(); } }
             ActionButton { x: 448px; y: 122px; width: 74px; label: "Remove"; danger: true; activate => { root.remove-service(); } }
-            Text { x: 20px; y: 168px; width: parent.width - 40px; text: root.service-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+            ActionButton { x: 20px; y: 162px; width: 68px; label: "Stop"; secondary: true; activate => { root.stop-service(); } }
+            ActionButton { x: 96px; y: 162px; width: 68px; label: "Start"; secondary: true; activate => { root.start-service(); } }
+            ActionButton { x: 172px; y: 162px; width: 80px; label: "Update"; secondary: true; activate => { root.update-service(); } }
+            Text { x: 264px; y: 162px; width: parent.width - 284px; text: root.service-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
         }
         Card {
-            y: 226px; width: 100%; height: parent.height - 226px; heading: "Running services & forwarders";
+            y: 256px; width: 100%; height: parent.height - 256px; heading: "Services & forwarders (running or stopped)";
             hint: "Live listener addresses, bound destinations, targets and ACL summaries from the daemon snapshot";
             Rectangle {
                 x: 20px; y: 64px; width: parent.width - 40px; height: parent.height - 84px; clip: true; background: transparent;

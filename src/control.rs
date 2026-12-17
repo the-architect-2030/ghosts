@@ -266,6 +266,21 @@ pub enum ServiceAction {
         kind: String,
         name: String,
     },
+    Stop {
+        kind: String,
+        name: String,
+    },
+    Start {
+        kind: String,
+        name: String,
+    },
+    Update {
+        kind: String,
+        name: String,
+        listen: String,
+        target: String,
+        target_port: u16,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -572,6 +587,63 @@ impl Control {
             "config",
             message.clone(),
         );
+    }
+    fn parse_service_kind(params: &BTreeMap<String, Value>) -> Result<String, String> {
+        let kind = match params.get("Kind") {
+            Some(Value::String(value)) => value.to_ascii_lowercase(),
+            _ => return Err("Kind is required".to_owned()),
+        };
+        if !matches!(
+            kind.as_str(),
+            "socks" | "http" | "sam" | "i2cp" | "sam-udp" | "tcp-client" | "tcp-server" | "udp"
+        ) {
+            return Err("Unsupported service kind".to_owned());
+        }
+        Ok(kind)
+    }
+    fn parse_service_name(params: &BTreeMap<String, Value>) -> Result<String, String> {
+        match params.get("Name") {
+            None | Some(Value::Null) => Ok(String::new()),
+            Some(Value::String(value))
+                if value.len() <= 64
+                    && value.is_ascii()
+                    && !value.bytes().any(|byte| byte.is_ascii_control()) =>
+            {
+                Ok(value.clone())
+            }
+            _ => Err("Invalid Name".to_owned()),
+        }
+    }
+    fn parse_service_listen(params: &BTreeMap<String, Value>) -> Result<String, String> {
+        match params.get("Listen") {
+            Some(Value::String(value))
+                if !value.is_empty()
+                    && value.len() <= 64
+                    && value.parse::<std::net::SocketAddr>().is_ok() =>
+            {
+                Ok(value.clone())
+            }
+            _ => Err("Invalid Listen address".to_owned()),
+        }
+    }
+    fn parse_service_target(params: &BTreeMap<String, Value>) -> Result<(String, u16), String> {
+        let target = match params.get("Target") {
+            None | Some(Value::Null) => String::new(),
+            Some(Value::String(value))
+                if value.len() <= 1024
+                    && !value.is_empty()
+                    && !value.bytes().any(|byte| byte.is_ascii_control()) =>
+            {
+                value.clone()
+            }
+            _ => return Err("Invalid Target".to_owned()),
+        };
+        let target_port = match params.get("TargetPort") {
+            None | Some(Value::Null) => 0,
+            Some(Value::Number(value)) if (0..=65535).contains(value) => *value as u16,
+            _ => return Err("Invalid TargetPort".to_owned()),
+        };
+        Ok((target, target_port))
     }
     fn validate_config_proposal(
         &self,
@@ -1313,6 +1385,84 @@ impl Control {
                             id,
                             &format!(
                                 "{{\"Accepted\":true,\"Action\":\"remove\",\"Kind\":{}}}",
+                                string_json(&kind)
+                            ),
+                        )
+                    }
+                    "start" | "stop" => {
+                        let kind = match Self::parse_service_kind(params) {
+                            Ok(kind) => kind,
+                            Err(message) => return error_response(id, -32602, &message),
+                        };
+                        let name = match Self::parse_service_name(params) {
+                            Ok(name) => name,
+                            Err(message) => return error_response(id, -32602, &message),
+                        };
+                        if self.service_actions.len() >= 16 {
+                            return error_response(id, -32000, "Service action queue is full");
+                        }
+                        self.service_actions.push_back(if action == "start" {
+                            ServiceAction::Start {
+                                kind: kind.clone(),
+                                name,
+                            }
+                        } else {
+                            ServiceAction::Stop {
+                                kind: kind.clone(),
+                                name,
+                            }
+                        });
+                        result_response(
+                            id,
+                            &format!(
+                                "{{\"Accepted\":true,\"Action\":\"{action}\",\"Kind\":{}}}",
+                                string_json(&kind)
+                            ),
+                        )
+                    }
+                    "update" => {
+                        let kind = match Self::parse_service_kind(params) {
+                            Ok(kind) => kind,
+                            Err(message) => return error_response(id, -32602, &message),
+                        };
+                        if kind == "sam-udp" {
+                            return error_response(id, -32602, "SAM UDP cannot be updated");
+                        }
+                        let name = match Self::parse_service_name(params) {
+                            Ok(name) if !name.is_empty() => name,
+                            _ => return error_response(id, -32602, "Name is required"),
+                        };
+                        let listen = match Self::parse_service_listen(params) {
+                            Ok(listen) => listen,
+                            Err(message) => return error_response(id, -32602, &message),
+                        };
+                        let (target, target_port) = match Self::parse_service_target(params) {
+                            Ok(value) => value,
+                            Err(message) => return error_response(id, -32602, &message),
+                        };
+                        match kind.as_str() {
+                            "tcp-client" | "udp" | "tcp-server" if target.is_empty() => {
+                                return error_response(id, -32602, "Target is required");
+                            }
+                            "tcp-client" | "udp" | "tcp-server" if target_port == 0 => {
+                                return error_response(id, -32602, "TargetPort is required");
+                            }
+                            _ => {}
+                        }
+                        if self.service_actions.len() >= 16 {
+                            return error_response(id, -32000, "Service action queue is full");
+                        }
+                        self.service_actions.push_back(ServiceAction::Update {
+                            kind: kind.clone(),
+                            name,
+                            listen,
+                            target,
+                            target_port,
+                        });
+                        result_response(
+                            id,
+                            &format!(
+                                "{{\"Accepted\":true,\"Action\":\"update\",\"Kind\":{}}}",
                                 string_json(&kind)
                             ),
                         )
