@@ -97,10 +97,12 @@ unshare -rn sh -c 'ip link set lo up; ip addr add 8.8.8.8/32 dev lo; GHOSTS_RUN_
 GHOSTS_RUN_REFERENCE_TESTS=1 cargo test --locked --offline --test reseed_tls
 ```
 
-Typical local daemon/UI development:
+Typical local daemon/UI development (the parent directory must not be group- or
+world-writable; `/tmp` itself is rejected for store creation):
 
 ```text
-cargo run --offline -- --daemon-init-live /tmp/ghosts-live --listen 127.0.0.1:14567 --advertise 8.8.8.8:4567 --dial-peers 0
+mkdir -m 700 /tmp/ghosts-dev
+cargo run --offline -- --daemon-init-live /tmp/ghosts-dev/live --listen 127.0.0.1:14567 --advertise 8.8.8.8:4567 --dial-peers 0
 cargo run --offline -p ghosts-ui
 cargo run --offline -- --stop
 ```
