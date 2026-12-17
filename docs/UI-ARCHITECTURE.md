@@ -130,6 +130,13 @@ controls adds a confirmed **Import SU3** path field; `DaemonClient::reseed_impor
 is covered by request/validation tests. The window minimum height is 700 px to
 fit the added control cleanly.
 
+**UI-06 inline help progress (2026-12-17):** added a reusable `InfoTip`
+information button (`i` with hover/focus ring styling) beside every major Card
+heading, plus hover tooltips on NavItems, StatCards and descriptive
+ActionButtons. Tooltips explain router/NetDb/tunnel/stream metrics, peer
+actions, destinations, services, logging/diagnostics, config apply/restart
+rules, reseed and lifecycle controls.
+
 **UI-06 focus/visual polish progress (2026-12-17):** `NavItem` and
 `ActionButton` now wrap their touch handling in a `FocusScope`, are reachable
 by Tab traversal, activate on Enter/Space, focus on click, and show an accent

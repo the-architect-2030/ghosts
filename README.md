@@ -73,7 +73,8 @@ Keyboard shortcuts: `Ctrl+1`–`Ctrl+7` switch pages, `Ctrl+R` reloads config
 when live, and `Escape` closes confirmation dialogs. The tray menu can open
 Dashboard, Network, Tunnels, Logs or Settings directly; `ghosts-ui --help`
 lists launch options. List panes are selectable/copyable read-only text, with
-a Logs **Copy logs** button. Start the daemon with
+a Logs **Copy logs** button. Info (`i`) buttons beside card headings and hover
+tooltips on metrics, navigation and actions explain each control. Start the daemon with
 `--certs DIR` to enable the Settings page's confirmed signed-SU3 reseed import.
 
 ## Build and test from source

@@ -145,8 +145,8 @@ repeatable headless `ghosts-ui --benchmark` reports model/format/filter CPU and
 RSS metrics. Keyboard shortcuts (`Ctrl+1..7`, `Ctrl+R`, `Escape`), country
 summary bars, explicit GeoIP dataset status, Logs pause/resume, bounded Lookup
 and Reseed actions, scrollable selectable/copyable list panes with scrollbars,
-focusable keyboard buttons/nav, tray page navigation and UI CLI help/version
-are implemented. Rust `xtask` packaging now builds validated reproducible Arch
+focusable keyboard buttons/nav, tray page navigation, inline info buttons/hover
+tooltips and UI CLI help/version are implemented. Rust `xtask` packaging now builds validated reproducible Arch
 `.pkg.tar.zst`, Debian/Ubuntu `.deb`, Fedora/RHEL/openSUSE `.rpm` and generic
 Linux `.tar.gz` packages (`docs/PACKAGING.md`), including an idempotent
 packaged-unit `--prepare-live` pre-start and unpublished/local-UI daemon
@@ -2483,6 +2483,17 @@ Java I2P comparison remain external gates pending explicit network authorization
 - Verified workspace **594 passed, 3 ignored, 0 failed**; 6 doctests; strict
   Clippy, fmt, release build, headless Slint check and loaded Logs screenshot
   with a visible scrollbar. Packages were not rebuilt.
+
+## 2026-12-17 — inline information buttons and hover tooltips
+
+- Added reusable InfoTip information button beside all 11 Card headings and
+  hover tooltips on sidebar NavItems, all StatCards, and key ActionButtons
+  (peers, tunnels, destinations, services, logs, config, reseed, lifecycle).
+- Updated focus/hover visual states remain intact; tooltips use Slint built-in
+  Tooltip/markdown rendering without new dependencies.
+- Verified workspace **594 passed, 3 ignored, 0 failed**; 6 doctests; strict
+  Clippy, fmt, release build, headless Slint check and screenshot with visible
+  info buttons. Packages were not rebuilt.
 
 ## Future session template
 
