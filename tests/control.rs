@@ -668,7 +668,7 @@ fn control_config_validate_and_apply_queue() {
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
-fn control_config_restart_required_fields_preview_but_reject_live_apply() {
+fn control_config_restart_required_fields_preview_and_queue_save() {
     use ghosts::control::{ConfigView, Control};
     let mut control = Control::local();
     control.set_config_snapshot(ConfigView {
@@ -705,11 +705,13 @@ fn control_config_restart_required_fields_preview_but_reject_live_apply() {
         10,
     ))
     .unwrap();
-    assert!(
-        apply.contains("Configuration change requires restart"),
-        "{apply}"
-    );
-    assert!(control.take_config_proposal().is_none());
+    assert!(apply.contains(r#""Accepted":true"#), "{apply}");
+    let proposal = control
+        .take_config_proposal()
+        .expect("restart save proposal");
+    assert_eq!(proposal.port, 7654);
+    assert!(proposal.ipv4);
+    assert!(!proposal.ipv6);
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

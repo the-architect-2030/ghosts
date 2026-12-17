@@ -139,7 +139,8 @@ page; Logs filtering, destination import and LeaseSet withdrawal are also
 implemented. Peer detail fields, peer search/transport filtering and bounded
 Peers disconnect/connect/reconnect actions are implemented too. Destructive UI
 actions now use a modal confirmation overlay; config snapshots/validation cover
-Port/IPv4/IPv6 with restart-required preview and live-apply rejection. A
+Port/IPv4/IPv6 with restart-required preview and atomic save for the next
+restart. A
 repeatable headless `ghosts-ui --benchmark` reports model/format/filter CPU and
 RSS metrics. Keyboard shortcuts (`Ctrl+1..7`, `Ctrl+R`, `Escape`) and country
 summary bars are implemented. Rust `xtask` packaging now builds validated reproducible Arch
@@ -2383,6 +2384,18 @@ Java I2P comparison remain external gates pending explicit network authorization
 - Verified workspace **588 passed, 3 ignored, 0 failed**; 6 doctests; strict
   Clippy, fmt, release build and headless Slint screenshot. Packages were not
   rebuilt.
+
+## 2026-12-17 — persist restart-required config for next restart
+
+- `ConfigApply` now accepts restart-required `Port`/`Ipv4`/`Ipv6` proposals:
+  the live runtime writes the complete daemon-owned config atomically and
+  returns `configuration saved; restart required` without changing live
+  listeners; no-config-path deployments fail clearly.
+- Tightened config serialization round-trip verification to all supported main
+  fields. Live test verifies saved file has new port/ipv6 while runtime config
+  stays unchanged; control test updated.
+- Workspace tests **588 passed, 3 ignored, 0 failed**; 6 doctests; strict
+  Clippy, fmt and release build pass. Packages were not rebuilt.
 
 ## Future session template
 

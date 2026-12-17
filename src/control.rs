@@ -1702,13 +1702,6 @@ impl Control {
             },
             "ConfigApply" => match self.validate_config_proposal(params) {
                 Ok(proposal) => {
-                    if self
-                        .config_changes(&proposal)
-                        .iter()
-                        .any(|name| matches!(*name, "port" | "ipv4" | "ipv6"))
-                    {
-                        return error_response(id, -32602, "Configuration change requires restart");
-                    }
                     if self.config_proposal.is_some() {
                         return error_response(id, -32000, "Another config apply is pending");
                     }

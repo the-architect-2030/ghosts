@@ -501,8 +501,12 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     RouterConfig::load(&out, &[], ghosts_core::config::ParseLimits::default())
         .ok()
         .filter(|parsed| {
-            !parsed.reload_requires_restart(config)
+            parsed.data_dir == config.data_dir
                 && parsed.network_id == config.network_id
+                && parsed.ipv4 == config.ipv4
+                && parsed.ipv6 == config.ipv6
+                && parsed.port == config.port
+                && parsed.log_level == config.log_level
                 && parsed.bandwidth == config.bandwidth
                 && parsed.share == config.share
                 && parsed.ntp_enabled == config.ntp_enabled
@@ -4671,13 +4675,25 @@ impl LiveNode {
             return Err("NTP requires at least three servers".to_owned());
         }
         next.ntp_servers = proposal.ntp_servers;
+        next.port = proposal.port;
+        next.ipv4 = proposal.ipv4;
+        next.ipv6 = proposal.ipv6;
+        if !next.ipv4 && !next.ipv6 {
+            return Err("at least one address family is required".to_owned());
+        }
         Ok(next)
     }
 
     fn apply_config_proposal(&mut self, proposal: ConfigProposal) -> Result<String, String> {
         let next = self.config_proposal_to_config(proposal)?;
         if next.reload_requires_restart(&self.config) {
-            return Err("configuration change requires restart".to_owned());
+            let path = self.config_path.clone().ok_or_else(|| {
+                "configuration change requires restart and no config file is configured".to_owned()
+            })?;
+            let text = format_config_file(&next)
+                .ok_or_else(|| "configuration serialization failed".to_owned())?;
+            write_config_file(&path, &text)?;
+            return Ok("configuration saved; restart required".to_owned());
         }
         let saved = if let Some(path) = self.config_path.clone() {
             let text = format_config_file(&next)

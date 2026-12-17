@@ -188,9 +188,11 @@ and separate reload/apply/editor feedback. DaemonClient adds
 include listener `Port`, `Ipv4` and `Ipv6` alongside the live-editable fields.
 `ConfigValidate` accepts these optional fields, validates port range and at
 least one address family, reports them in `Changed`, and sets
-`RestartRequired: true` with a clear message; `ConfigApply` refuses
-restart-required changes without queuing, while live-only changes continue to
-apply/write/rollback. The Slint Settings editor exposes Port/IPv4/IPv6 with
+`RestartRequired: true` with a clear message; `ConfigApply` persists restart-required changes atomically to the daemon-owned
+config file for the next restart (leaving the live runtime unchanged and
+reporting `configuration saved; restart required`), while live-only changes
+continue to apply/write/rollback. With no config path configured, restart-only
+changes return a clear error. The Slint Settings editor exposes Port/IPv4/IPv6 with
 restart-required feedback and displays current port/address-family state.
 Remaining UI-04 work: schema-driven tunnel/client sections and richer diff
 preview UI polish.

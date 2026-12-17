@@ -716,7 +716,8 @@ fn main() {
                         values.ipv6,
                     ) {
                         Ok(()) => (
-                            "Apply requested; daemon is validating and applying.".to_owned(),
+                            "Apply requested; daemon validates and applies or saves for restart."
+                                .to_owned(),
                             "Configuration apply requested.".to_owned(),
                         ),
                         Err(error) => (

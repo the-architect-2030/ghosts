@@ -452,7 +452,9 @@ and serves bounded Unix control requests inside the poll loop.
   `ConfigApply` without queueing); `ConfigApply` queues a live-only proposal
   applied in the poll loop through the atomic live-apply path, writes the
   config file atomically when configured (rolling back the previous file on
-  failure) or applies in-memory otherwise. Slint Settings exposes Validate,
+  failure) or applies in-memory otherwise. Restart-required proposals with a
+  configured path are written atomically for the next restart and report
+  `configuration saved; restart required` without mutating live listeners. Slint Settings exposes Validate,
   Apply and Reload with separate feedback lines and Port/IPv4/IPv6 fields.
 - Dynamic client-service control: `ClientServices` add/remove actions are
   queued through `Control` and applied in the live poll loop. Fixed proxies

@@ -3465,6 +3465,7 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     assert!(saved.contains("loglevel=warn"), "{saved}");
     assert!(saved.contains("share=25"), "{saved}");
     assert!(saved.contains("reseed.verify=true"), "{saved}");
+
     let reload = call(
         &mut node,
         &socket,
@@ -3478,6 +3479,32 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
         r#"{"id":14,"method":"ConfigGet","params":{}}"#,
     );
     assert!(config.contains(r#""LastReload":{"ok":true"#), "{config}");
+    // Restart-required fields are saved atomically for the next restart without
+    // changing the live runtime config.
+    let restart_apply = call(
+        &mut node,
+        &socket,
+        r#"{"id":15,"method":"ConfigApply","params":{"BandwidthKbps":256,"LogLevel":"warn","Share":25,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[],"Port":7654,"Ipv4":true,"Ipv6":true}}"#,
+    );
+    assert!(
+        restart_apply.contains(r#""Accepted":true"#),
+        "{restart_apply}"
+    );
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    let config = call(
+        &mut node,
+        &socket,
+        r#"{"id":16,"method":"ConfigGet","params":{}}"#,
+    );
+    assert!(config.contains(r#""Port":0"#), "{config}");
+    assert!(config.contains(r#""LastApplyOk":true"#), "{config}");
+    assert!(
+        config.contains(r#""LastApplyMessage":"configuration saved; restart required""#),
+        "{config}"
+    );
+    let saved = std::fs::read_to_string(&config_path).unwrap();
+    assert!(saved.contains("port=7654"), "{saved}");
+    assert!(saved.contains("ipv6=true"), "{saved}");
     node.shutdown();
 }
 
