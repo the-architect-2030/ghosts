@@ -73,7 +73,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **586 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **587 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -138,7 +138,9 @@ Tunnel details and rebuild action are exposed in the Snapshot/API/UI Tunnels
 page; Logs filtering, destination import and LeaseSet withdrawal are also
 implemented. Peer detail fields, peer search/transport filtering and bounded
 Peers disconnect/connect/reconnect actions are implemented too. Destructive UI
-actions now use a modal confirmation overlay. Rust `xtask` packaging now builds validated reproducible Arch
+actions now use a modal confirmation overlay; config snapshots/validation cover
+Port/IPv4/IPv6 with restart-required preview and live-apply rejection. Rust
+`xtask` packaging now builds validated reproducible Arch
 `.pkg.tar.zst`, Debian/Ubuntu `.deb`, Fedora/RHEL/openSUSE `.rpm` and generic
 Linux `.tar.gz` packages (`docs/PACKAGING.md`), including an idempotent
 packaged-unit `--prepare-live` pre-start and unpublished/local-UI daemon
@@ -2338,6 +2340,22 @@ Java I2P comparison remain external gates pending explicit network authorization
   labelled region with reusable Cancel/Confirm buttons.
 - Verified workspace **586 passed, 3 ignored, 0 failed**; 6 doctests; strict
   Clippy, fmt, release build and headless Slint screenshot.
+
+## 2026-12-17 — config restart-required fields and validation preview
+
+- Extended `ConfigView`/`ConfigProposal`, `ConfigGet` JSON, StateSnapshot config
+  and `ConfigSnapshot` client parsing with `Port`, `Ipv4` and `Ipv6`.
+  `ConfigValidate` validates port range and at least one address family, lists
+  these fields in `Changed`, and returns `RestartRequired: true`; `ConfigApply`
+  rejects restart-required proposals without queueing while existing live-field
+  apply/write/rollback behavior is unchanged.
+- DaemonClient config validate/apply requests include Port/Ipv4/Ipv6. Slint
+  Settings editor exposes the new fields, shows current network config, and
+  reports restart-required status; diagnostics include the fields too.
+- Tests: control validation/restart-required/apply rejection, client request
+  field assertions and backward-compatible snapshot defaults, plus model/UI
+  compilation. Workspace **587 passed, 3 ignored, 0 failed**; 6 doctests;
+  strict Clippy, fmt, release build and headless Slint check pass.
 
 ## Future session template
 

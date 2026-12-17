@@ -148,6 +148,9 @@ pub struct ConfigSnapshot {
     pub ntp_interval_hours: u64,
     pub ntp_servers: Vec<String>,
     pub config_path_configured: bool,
+    pub port: u16,
+    pub ipv4: bool,
+    pub ipv6: bool,
     pub last_reload_ok: Option<bool>,
     pub last_reload_message: String,
     pub last_apply_ok: Option<bool>,
@@ -462,6 +465,9 @@ impl DaemonClient {
         ntp_enabled: bool,
         ntp_interval_hours: u64,
         ntp_servers: &[&str],
+        port: u16,
+        ipv4: bool,
+        ipv6: bool,
     ) -> Result<String, Error> {
         let servers = ntp_servers
             .iter()
@@ -469,7 +475,7 @@ impl DaemonClient {
             .collect::<Result<Vec<_>, _>>()?
             .join(",");
         let request = format!(
-            "{{\"id\":{id},\"method\":\"{method}\",\"params\":{{\"BandwidthKbps\":{bandwidth_kbps},\"LogLevel\":{},\"Share\":{share},\"NtpEnabled\":{ntp_enabled},\"NtpIntervalHours\":{ntp_interval_hours},\"NtpServers\":[{servers}]}}}}",
+            "{{\"id\":{id},\"method\":\"{method}\",\"params\":{{\"BandwidthKbps\":{bandwidth_kbps},\"LogLevel\":{},\"Share\":{share},\"NtpEnabled\":{ntp_enabled},\"NtpIntervalHours\":{ntp_interval_hours},\"NtpServers\":[{servers}],\"Port\":{port},\"Ipv4\":{ipv4},\"Ipv6\":{ipv6}}}}}",
             json_string(log_level)?,
         );
         self.call(&request)
@@ -483,6 +489,9 @@ impl DaemonClient {
         ntp_enabled: bool,
         ntp_interval_hours: u64,
         ntp_servers: &[&str],
+        port: u16,
+        ipv4: bool,
+        ipv6: bool,
     ) -> Result<ConfigValidation, Error> {
         let response = self.config_request(
             "ConfigValidate",
@@ -493,6 +502,9 @@ impl DaemonClient {
             ntp_enabled,
             ntp_interval_hours,
             ntp_servers,
+            port,
+            ipv4,
+            ipv6,
         )?;
         if !response.contains("\"error\":null") {
             return Err(Error::Malformed);
@@ -513,6 +525,9 @@ impl DaemonClient {
         ntp_enabled: bool,
         ntp_interval_hours: u64,
         ntp_servers: &[&str],
+        port: u16,
+        ipv4: bool,
+        ipv6: bool,
     ) -> Result<(), Error> {
         let response = self.config_request(
             "ConfigApply",
@@ -523,6 +538,9 @@ impl DaemonClient {
             ntp_enabled,
             ntp_interval_hours,
             ntp_servers,
+            port,
+            ipv4,
+            ipv6,
         )?;
         if response.contains("\"error\":null") && response.contains("\"Accepted\":true") {
             Ok(())
@@ -847,6 +865,15 @@ fn parse_config_snapshot(response: &str) -> Result<ConfigSnapshot, Error> {
             Vec::new()
         },
         config_path_configured: extract_bool(response, "\"ConfigPathConfigured\":"),
+        port: extract_number(response, "\"Port\":")
+            .map(|value| value.min(65_535) as u16)
+            .unwrap_or(0),
+        ipv4: if response.contains("\"Ipv4\":") {
+            extract_bool(response, "\"Ipv4\":")
+        } else {
+            true
+        },
+        ipv6: extract_bool(response, "\"Ipv6\":"),
         last_reload_ok,
         last_reload_message: extract_string(response, "\"message\":").unwrap_or_default(),
         last_apply_ok,

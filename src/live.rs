@@ -378,6 +378,9 @@ fn config_view(config: &RouterConfig, path_configured: bool) -> ConfigView {
         ntp_interval_hours: config.ntp_interval_hours,
         ntp_servers: config.ntp_servers.clone(),
         config_path_configured: path_configured,
+        port: config.port,
+        ipv4: config.ipv4,
+        ipv6: config.ipv6,
     }
 }
 

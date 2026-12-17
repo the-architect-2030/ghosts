@@ -447,11 +447,13 @@ and serves bounded Unix control requests inside the poll loop.
   only the public address; withdraw publishes a zero-lease immediate-expiry
   standard LeaseSet2.
 - Config editor API: `ConfigValidate` previews valid/diff/restart status for
-  log level, bandwidth, transit share and SNTP fields; `ConfigApply` queues a
-  proposal applied in the poll loop through the atomic live-apply path, writes
-  the config file atomically when configured (rolling back the previous file on
+  log level, bandwidth, transit share, SNTP fields and listener
+  `Port`/`Ipv4`/`Ipv6` (the latter three are restart-required and rejected by
+  `ConfigApply` without queueing); `ConfigApply` queues a live-only proposal
+  applied in the poll loop through the atomic live-apply path, writes the
+  config file atomically when configured (rolling back the previous file on
   failure) or applies in-memory otherwise. Slint Settings exposes Validate,
-  Apply and Reload with separate feedback lines.
+  Apply and Reload with separate feedback lines and Port/IPv4/IPv6 fields.
 - Dynamic client-service control: `ClientServices` add/remove actions are
   queued through `Control` and applied in the live poll loop. Fixed proxies
   (SOCKS/HTTP/SAM/I2CP/SAM-UDP) and TCP client/server or UDP forwarders can be

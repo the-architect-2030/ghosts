@@ -325,6 +325,9 @@ pub struct ConfigProposal {
     pub ntp_enabled: bool,
     pub ntp_interval_hours: u32,
     pub ntp_servers: Vec<String>,
+    pub port: u16,
+    pub ipv4: bool,
+    pub ipv6: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -373,6 +376,9 @@ pub struct ConfigView {
     pub ntp_interval_hours: u32,
     pub ntp_servers: Vec<String>,
     pub config_path_configured: bool,
+    pub port: u16,
+    pub ipv4: bool,
+    pub ipv6: bool,
 }
 
 pub struct Control {
@@ -769,6 +775,24 @@ impl Control {
         if ntp_enabled && ntp_servers.len() < 3 {
             return Err("NTP requires at least three servers".to_owned());
         }
+        let port = match params.get("Port") {
+            None | Some(Value::Null) => self.config_snapshot.port,
+            Some(Value::Number(value)) if (0..=65535).contains(value) => *value as u16,
+            _ => return Err("Invalid port".to_owned()),
+        };
+        let ipv4 = match params.get("Ipv4") {
+            None | Some(Value::Null) => self.config_snapshot.ipv4,
+            Some(Value::Bool(value)) => *value,
+            _ => return Err("Invalid IPv4 flag".to_owned()),
+        };
+        let ipv6 = match params.get("Ipv6") {
+            None | Some(Value::Null) => self.config_snapshot.ipv6,
+            Some(Value::Bool(value)) => *value,
+            _ => return Err("Invalid IPv6 flag".to_owned()),
+        };
+        if !ipv4 && !ipv6 {
+            return Err("At least one address family is required".to_owned());
+        }
         Ok(ConfigProposal {
             bandwidth_kbps,
             log_level,
@@ -776,6 +800,9 @@ impl Control {
             ntp_enabled,
             ntp_interval_hours,
             ntp_servers,
+            port,
+            ipv4,
+            ipv6,
         })
     }
     fn config_changes(&self, proposal: &ConfigProposal) -> Vec<&'static str> {
@@ -794,6 +821,15 @@ impl Control {
             || self.config_snapshot.ntp_servers != proposal.ntp_servers
         {
             changed.push("ntp");
+        }
+        if self.config_snapshot.port != proposal.port {
+            changed.push("port");
+        }
+        if self.config_snapshot.ipv4 != proposal.ipv4 {
+            changed.push("ipv4");
+        }
+        if self.config_snapshot.ipv6 != proposal.ipv6 {
+            changed.push("ipv6");
         }
         changed
     }
@@ -847,13 +883,16 @@ impl Control {
             None => ("null".to_owned(), "\"\"".to_owned()),
         };
         format!(
-            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"ConfigPathConfigured\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
+            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"ConfigPathConfigured\":{},\"Port\":{},\"Ipv4\":{},\"Ipv6\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
             self.config_snapshot.bandwidth_kbps,
             string_json(&self.config_snapshot.log_level),
             self.config_snapshot.share,
             self.config_snapshot.ntp_enabled,
             self.config_snapshot.ntp_interval_hours,
             self.config_snapshot.config_path_configured,
+            self.config_snapshot.port,
+            self.config_snapshot.ipv4,
+            self.config_snapshot.ipv6,
             self.reload_requested
         )
     }
@@ -1633,6 +1672,9 @@ impl Control {
             "ConfigValidate" => match self.validate_config_proposal(params) {
                 Ok(proposal) => {
                     let changed = self.config_changes(&proposal);
+                    let restart_required = changed
+                        .iter()
+                        .any(|name| matches!(*name, "port" | "ipv4" | "ipv6"));
                     let changed_json = changed
                         .iter()
                         .map(|name| string_json(name))
@@ -1641,7 +1683,12 @@ impl Control {
                     result_response(
                         id,
                         &format!(
-                            "{{\"Valid\":true,\"RestartRequired\":false,\"Changed\":[{changed_json}],\"Message\":\"valid configuration\"}}"
+                            "{{\"Valid\":true,\"RestartRequired\":{restart_required},\"Changed\":[{changed_json}],\"Message\":{}}}",
+                            if restart_required {
+                                "\"valid configuration; restart required\""
+                            } else {
+                                "\"valid configuration\""
+                            }
                         ),
                     )
                 }
@@ -1655,6 +1702,13 @@ impl Control {
             },
             "ConfigApply" => match self.validate_config_proposal(params) {
                 Ok(proposal) => {
+                    if self
+                        .config_changes(&proposal)
+                        .iter()
+                        .any(|name| matches!(*name, "port" | "ipv4" | "ipv6"))
+                    {
+                        return error_response(id, -32602, "Configuration change requires restart");
+                    }
                     if self.config_proposal.is_some() {
                         return error_response(id, -32000, "Another config apply is pending");
                     }

@@ -149,6 +149,9 @@ fn daemon_client_parses_config_snapshot_and_reload() {
     assert!(config.ntp_enabled);
     assert_eq!(config.ntp_interval_hours, 24);
     assert!(config.config_path_configured);
+    assert_eq!(config.port, 0);
+    assert!(config.ipv4);
+    assert!(!config.ipv6);
     assert_eq!(config.last_reload_ok, Some(true));
     assert_eq!(config.last_reload_message, "configuration applied");
     client.reload_config().unwrap();
@@ -356,6 +359,9 @@ fn daemon_client_validates_and_applies_config_changes() {
             true,
             24,
             &["127.0.0.2:123", "127.0.0.3:123", "127.0.0.4:123"],
+            4567,
+            true,
+            false,
         )
         .unwrap();
     assert!(validation.valid);
@@ -370,6 +376,9 @@ fn daemon_client_validates_and_applies_config_changes() {
             true,
             24,
             &["127.0.0.2:123", "127.0.0.3:123", "127.0.0.4:123"],
+            4567,
+            true,
+            false,
         )
         .unwrap();
     let requests = server.join().unwrap();
@@ -384,6 +393,9 @@ fn daemon_client_validates_and_applies_config_changes() {
         "{}",
         requests[0]
     );
+    assert!(requests[0].contains(r#""Port":4567"#), "{}", requests[0]);
+    assert!(requests[0].contains(r#""Ipv4":true"#), "{}", requests[0]);
+    assert!(requests[0].contains(r#""Ipv6":false"#), "{}", requests[0]);
     assert!(requests[1].contains("ConfigApply"), "{}", requests[1]);
     let _ = std::fs::remove_file(&path);
 }

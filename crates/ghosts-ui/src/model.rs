@@ -610,6 +610,9 @@ impl DashboardModel {
             "config_path_configured={}\n",
             config.config_path_configured
         ));
+        out.push_str(&format!("port={}\n", config.port));
+        out.push_str(&format!("ipv4={}\n", config.ipv4));
+        out.push_str(&format!("ipv6={}\n", config.ipv6));
         out.push_str("\n[services]\n");
         out.push_str(&self.services_list_text());
         out.push_str("\n\n[destinations]\n");
@@ -694,6 +697,9 @@ mod tests {
                 ntp_interval_hours: 24,
                 ntp_servers: vec!["127.0.0.2:123".into()],
                 config_path_configured: true,
+                port: 4567,
+                ipv4: true,
+                ipv6: false,
                 last_reload_ok: Some(true),
                 last_reload_message: "configuration applied".into(),
                 last_apply_ok: Some(true),

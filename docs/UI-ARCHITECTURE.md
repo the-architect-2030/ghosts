@@ -172,9 +172,16 @@ daemon-owned config file atomically when configured, restores the old file if
 live apply fails, and applies in-memory when no config path is configured.
 The Slint Settings page now has an editor with Validate/Apply/Reload buttons
 and separate reload/apply/editor feedback. DaemonClient adds
-`config_validate`/`config_apply` and NTP-server snapshot parsing. Remaining
-UI-04 work: schema-driven editor for additional config/tunnel sections and
-diff preview UI polish.
+`config_validate`/`config_apply` and NTP-server snapshot parsing. **UI-04 restart-required progress (2026-12-17):** `ConfigGet`/snapshots now
+include listener `Port`, `Ipv4` and `Ipv6` alongside the live-editable fields.
+`ConfigValidate` accepts these optional fields, validates port range and at
+least one address family, reports them in `Changed`, and sets
+`RestartRequired: true` with a clear message; `ConfigApply` refuses
+restart-required changes without queuing, while live-only changes continue to
+apply/write/rollback. The Slint Settings editor exposes Port/IPv4/IPv6 with
+restart-required feedback and displays current port/address-family state.
+Remaining UI-04 work: schema-driven tunnel/client sections and richer diff
+preview UI polish.
 
 **UI-03 progress (2026-12-17):** added `ClientServices` control actions
 (`list`/`add`/`remove`) with validation and a bounded daemon action queue;

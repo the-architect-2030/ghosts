@@ -85,6 +85,7 @@ struct ViewData {
     config_share: String,
     config_ntp: String,
     config_path: String,
+    config_network: String,
     config_note: String,
     config_apply_note: String,
     editor_log_level: String,
@@ -93,6 +94,9 @@ struct ViewData {
     editor_ntp_enabled: String,
     editor_ntp_interval: String,
     editor_ntp_servers: String,
+    editor_port: String,
+    editor_ipv4: String,
+    editor_ipv6: String,
 }
 
 impl ViewData {
@@ -137,6 +141,7 @@ impl ViewData {
             config_share: "—".into(),
             config_ntp: "—".into(),
             config_path: "—".into(),
+            config_network: "—".into(),
             config_note: String::new(),
             config_apply_note: String::new(),
             editor_log_level: "info".into(),
@@ -145,6 +150,9 @@ impl ViewData {
             editor_ntp_enabled: "false".into(),
             editor_ntp_interval: "72".into(),
             editor_ntp_servers: String::new(),
+            editor_port: "0".into(),
+            editor_ipv4: "true".into(),
+            editor_ipv6: "false".into(),
         }
     }
 
@@ -214,6 +222,10 @@ impl ViewData {
             } else {
                 "Not configured".into()
             },
+            config_network: format!(
+                "port {} · ipv4 {} · ipv6 {}",
+                config.port, config.ipv4, config.ipv6
+            ),
             config_note: model.config_reload_note(),
             config_apply_note: model.config_apply_note(),
             editor_log_level: config.log_level.clone(),
@@ -222,6 +234,9 @@ impl ViewData {
             editor_ntp_enabled: if config.ntp_enabled { "true" } else { "false" }.into(),
             editor_ntp_interval: config.ntp_interval_hours.to_string(),
             editor_ntp_servers: config.ntp_servers.join(", "),
+            editor_port: config.port.to_string(),
+            editor_ipv4: if config.ipv4 { "true" } else { "false" }.into(),
+            editor_ipv6: if config.ipv6 { "true" } else { "false" }.into(),
         })
     }
 }
@@ -266,6 +281,7 @@ fn publish(dashboard: &Dashboard, view: ViewData, init_editor: bool) {
     dashboard.set_config_share(view.config_share.into());
     dashboard.set_config_ntp(view.config_ntp.into());
     dashboard.set_config_path(view.config_path.into());
+    dashboard.set_config_network(view.config_network.into());
     dashboard.set_config_note(view.config_note.into());
     dashboard.set_config_apply_note(view.config_apply_note.into());
     if init_editor {
@@ -275,10 +291,23 @@ fn publish(dashboard: &Dashboard, view: ViewData, init_editor: bool) {
         dashboard.set_cfg_ntp_enabled_input(view.editor_ntp_enabled.into());
         dashboard.set_cfg_ntp_interval_input(view.editor_ntp_interval.into());
         dashboard.set_cfg_ntp_servers_input(view.editor_ntp_servers.into());
+        dashboard.set_cfg_port_input(view.editor_port.into());
+        dashboard.set_cfg_ipv4_input(view.editor_ipv4.into());
+        dashboard.set_cfg_ipv6_input(view.editor_ipv6.into());
     }
 }
 
-type ConfigEditorValues = (String, u64, u64, bool, u64, Vec<String>);
+struct ConfigEditorValues {
+    log_level: String,
+    bandwidth: u64,
+    share: u64,
+    ntp_enabled: bool,
+    ntp_interval: u64,
+    servers: Vec<String>,
+    port: u16,
+    ipv4: bool,
+    ipv6: bool,
+}
 
 fn read_config_editor(dashboard: &Dashboard) -> Result<ConfigEditorValues, String> {
     let log_level = dashboard.get_cfg_log_level_input().trim().to_owned();
@@ -320,14 +349,32 @@ fn read_config_editor(dashboard: &Dashboard) -> Result<ConfigEditorValues, Strin
         .filter(|server| !server.is_empty())
         .map(str::to_owned)
         .collect::<Vec<_>>();
-    Ok((
+    let port = dashboard
+        .get_cfg_port_input()
+        .trim()
+        .parse::<u16>()
+        .map_err(|_| "Port must be 0..65535".to_owned())?;
+    let bool_input = |text: String, label: &str| match text.trim().to_ascii_lowercase().as_str() {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        _ => Err(format!("{label} must be true or false")),
+    };
+    let ipv4 = bool_input(dashboard.get_cfg_ipv4_input().to_string(), "IPv4")?;
+    let ipv6 = bool_input(dashboard.get_cfg_ipv6_input().to_string(), "IPv6")?;
+    if !ipv4 && !ipv6 {
+        return Err("At least one of IPv4/IPv6 must be true".to_owned());
+    }
+    Ok(ConfigEditorValues {
         log_level,
         bandwidth,
         share,
         ntp_enabled,
         ntp_interval,
         servers,
-    ))
+        port,
+        ipv4,
+        ipv6,
+    })
 }
 
 fn diagnostics_state_home() -> Result<PathBuf, String> {
@@ -547,33 +594,41 @@ fn main() {
         let Some(dashboard) = validate_weak.upgrade() else {
             return;
         };
-        let (log_level, bandwidth, share, ntp_enabled, ntp_interval, servers) =
-            match read_config_editor(&dashboard) {
-                Ok(values) => values,
-                Err(note) => {
-                    dashboard.set_config_editor_note(note.into());
-                    return;
-                }
-            };
+        let values = match read_config_editor(&dashboard) {
+            Ok(values) => values,
+            Err(note) => {
+                dashboard.set_config_editor_note(note.into());
+                return;
+            }
+        };
         let weak = validate_weak.clone();
         let path = validate_socket.clone();
         thread::spawn(move || {
             let (note, footer) = match path {
                 Some(path) => {
-                    let server_refs: Vec<&str> = servers.iter().map(String::as_str).collect();
+                    let server_refs: Vec<&str> =
+                        values.servers.iter().map(String::as_str).collect();
                     match DaemonClient::new(path).config_validate(
-                        bandwidth,
-                        &log_level,
-                        share,
-                        ntp_enabled,
-                        ntp_interval,
+                        values.bandwidth,
+                        &values.log_level,
+                        values.share,
+                        values.ntp_enabled,
+                        values.ntp_interval,
                         &server_refs,
+                        values.port,
+                        values.ipv4,
+                        values.ipv6,
                     ) {
                         Ok(result) => (
                             format!(
-                                "{}: {}{}",
+                                "{}: {} · {}{}",
                                 if result.valid { "Valid" } else { "Invalid" },
                                 result.message,
+                                if result.restart_required {
+                                    "restart required"
+                                } else {
+                                    "live apply"
+                                },
                                 if result.changed.is_empty() {
                                     String::new()
                                 } else {
@@ -608,27 +663,30 @@ fn main() {
         let Some(dashboard) = apply_weak.upgrade() else {
             return;
         };
-        let (log_level, bandwidth, share, ntp_enabled, ntp_interval, servers) =
-            match read_config_editor(&dashboard) {
-                Ok(values) => values,
-                Err(note) => {
-                    dashboard.set_config_editor_note(note.into());
-                    return;
-                }
-            };
+        let values = match read_config_editor(&dashboard) {
+            Ok(values) => values,
+            Err(note) => {
+                dashboard.set_config_editor_note(note.into());
+                return;
+            }
+        };
         let weak = apply_weak.clone();
         let path = apply_socket.clone();
         thread::spawn(move || {
             let (note, footer) = match path {
                 Some(path) => {
-                    let server_refs: Vec<&str> = servers.iter().map(String::as_str).collect();
+                    let server_refs: Vec<&str> =
+                        values.servers.iter().map(String::as_str).collect();
                     match DaemonClient::new(path).config_apply(
-                        bandwidth,
-                        &log_level,
-                        share,
-                        ntp_enabled,
-                        ntp_interval,
+                        values.bandwidth,
+                        &values.log_level,
+                        values.share,
+                        values.ntp_enabled,
+                        values.ntp_interval,
                         &server_refs,
+                        values.port,
+                        values.ipv4,
+                        values.ipv6,
                     ) {
                         Ok(()) => (
                             "Apply requested; daemon is validating and applying.".to_owned(),

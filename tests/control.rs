@@ -273,6 +273,9 @@ fn control_config_snapshot_and_reload_request_are_bounded() {
         ntp_interval_hours: 72,
         ntp_servers: vec!["127.0.0.2:123".into()],
         config_path_configured: true,
+        port: 4567,
+        ipv4: true,
+        ipv6: false,
     });
     let out =
         String::from_utf8(control.handle(br#"{"id":1,"method":"ConfigGet","params":{}}"#, 10))
@@ -376,6 +379,9 @@ fn control_state_snapshot_revision_sections_and_bounds() {
         ntp_interval_hours: 72,
         ntp_servers: vec![],
         config_path_configured: true,
+        port: 4567,
+        ipv4: true,
+        ipv6: false,
     });
     control.set_local_destinations(vec![LocalDestinationStatus {
         address: "site.i2p".into(),
@@ -590,6 +596,9 @@ fn control_config_validate_and_apply_queue() {
         ntp_interval_hours: 72,
         ntp_servers: vec![],
         config_path_configured: true,
+        port: 4567,
+        ipv4: true,
+        ipv6: false,
     });
     let valid = String::from_utf8(control.handle(
         br#"{"id":1,"method":"ConfigValidate","params":{"BandwidthKbps":128,"LogLevel":"debug","Share":50,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[]}}"#,
@@ -626,6 +635,9 @@ fn control_config_validate_and_apply_queue() {
             ntp_enabled: false,
             ntp_interval_hours: 24,
             ntp_servers: vec![],
+            port: 4567,
+            ipv4: true,
+            ipv6: false,
         })
     );
     let _ = String::from_utf8(control.handle(
@@ -652,6 +664,52 @@ fn control_config_validate_and_apply_queue() {
         out.contains(r#""LastApplyMessage":"configuration applied and saved""#),
         "{out}"
     );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn control_config_restart_required_fields_preview_but_reject_live_apply() {
+    use ghosts::control::{ConfigView, Control};
+    let mut control = Control::local();
+    control.set_config_snapshot(ConfigView {
+        bandwidth_kbps: 64,
+        log_level: "warn".into(),
+        share: 100,
+        ntp_enabled: false,
+        ntp_interval_hours: 72,
+        ntp_servers: vec![],
+        config_path_configured: true,
+        port: 4567,
+        ipv4: true,
+        ipv6: false,
+    });
+    let validate = String::from_utf8(control.handle(
+        br#"{"id":1,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Port":7654,"Ipv4":true,"Ipv6":true}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(validate.contains(r#""Valid":true"#), "{validate}");
+    assert!(validate.contains(r#""RestartRequired":true"#), "{validate}");
+    assert!(validate.contains(r#""port""#), "{validate}");
+    assert!(validate.contains(r#""ipv6""#), "{validate}");
+    assert!(validate.contains("restart required"), "{validate}");
+    let invalid = String::from_utf8(control.handle(
+        br#"{"id":2,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Ipv4":false,"Ipv6":false}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(invalid.contains(r#""Valid":false"#), "{invalid}");
+    assert!(invalid.contains("At least one address family"), "{invalid}");
+    let apply = String::from_utf8(control.handle(
+        br#"{"id":3,"method":"ConfigApply","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Port":7654}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        apply.contains("Configuration change requires restart"),
+        "{apply}"
+    );
+    assert!(control.take_config_proposal().is_none());
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
