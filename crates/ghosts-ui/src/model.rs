@@ -15,6 +15,10 @@ pub enum Series {
     Streams,
 }
 
+pub fn next_reconnect_backoff(current_ms: u64, max_ms: u64) -> u64 {
+    current_ms.saturating_mul(2).clamp(200, max_ms.max(200))
+}
+
 #[derive(Debug, Default)]
 pub struct DashboardModel {
     pub snapshot: Option<StateSnapshot>,
@@ -626,5 +630,20 @@ mod tests {
         model.set_offline();
         assert!(model.runtime().is_none());
         assert_eq!(model.uptime_text(), "—");
+    }
+}
+
+#[cfg(test)]
+mod backoff_tests {
+    use super::next_reconnect_backoff;
+
+    #[test]
+    fn reconnect_backoff_is_bounded_and_exponential() {
+        assert_eq!(next_reconnect_backoff(50, 5_000), 200);
+        let mut delay = 200;
+        for expected in [400, 800, 1600, 3200, 5000, 5000] {
+            delay = next_reconnect_backoff(delay, 5_000);
+            assert_eq!(delay, expected);
+        }
     }
 }

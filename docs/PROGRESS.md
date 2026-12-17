@@ -73,7 +73,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **573 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **574 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -2230,6 +2230,16 @@ Java I2P comparison remain external gates pending explicit network authorization
   worker caches fetched logs and redraws only when filter version or log cache
   changes, avoiding redundant event-loop updates.
 - Workspace **572 passed, 3 ignored, 0 failed**; strict Clippy, fmt, doctests
+  and release build pass.
+
+## 2026-12-17 — UI visibility backoff and bounded reconnect
+
+- Slint client tracks window visibility via explicit close-to-tray callback and
+  a 250 ms visibility timer; hidden/minimized worker backs off to a 5 s health
+  poll and skips UI/log updates, republishing immediately when visible again.
+- Added bounded exponential reconnect backoff (200 ms up to 5 s, reset on
+  success) with `next_reconnect_backoff` model test.
+- Workspace **574 passed, 3 ignored, 0 failed**; strict Clippy, fmt, doctests
   and release build pass.
 
 ## Future session template

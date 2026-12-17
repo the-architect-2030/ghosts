@@ -6,7 +6,7 @@ slint::include_modules!();
 mod model;
 
 use ghosts_client::daemon_client::DaemonClient;
-use model::{DashboardModel, Series};
+use model::{DashboardModel, Series, next_reconnect_backoff};
 use std::{
     path::PathBuf,
     sync::{
@@ -341,18 +341,42 @@ fn main() {
     let dashboard = Dashboard::new().expect("create Slint dashboard");
     let tray = Tray::new().expect("create Slint tray icon");
     let stop = Arc::new(AtomicBool::new(false));
+    let visible = Arc::new(AtomicBool::new(!minimized));
     {
         let dashboard = dashboard.as_weak();
         let stop = stop.clone();
+        let visible = visible.clone();
         tray.on_open(move || {
             if let Some(dashboard) = dashboard.upgrade() {
                 let _ = dashboard.show();
+                visible.store(true, Ordering::Relaxed);
             }
         });
         tray.on_quit(move || {
             stop.store(true, Ordering::Relaxed);
             let _ = slint::quit_event_loop();
         });
+    }
+    {
+        let close_visible = visible.clone();
+        dashboard.window().on_close_requested(move || {
+            close_visible.store(false, Ordering::Relaxed);
+            slint::CloseRequestResponse::HideWindow
+        });
+    }
+    let visibility_timer = slint::Timer::default();
+    {
+        let weak = dashboard.as_weak();
+        let visible = visible.clone();
+        visibility_timer.start(
+            slint::TimerMode::Repeated,
+            Duration::from_millis(250),
+            move || {
+                if let Some(dashboard) = weak.upgrade() {
+                    visible.store(dashboard.window().is_visible(), Ordering::Relaxed);
+                }
+            },
+        );
     }
     if minimized {
         let _ = dashboard.hide();
@@ -1036,87 +1060,131 @@ fn main() {
     let weak = dashboard.as_weak();
     let stop_worker = stop.clone();
     let worker_filter = log_filter.clone();
+    let worker_visible = visible.clone();
     let client = socket.map(DaemonClient::new);
     thread::spawn(move || {
         let mut revision = None;
         let mut model = DashboardModel::default();
         let mut was_live = None;
+        let mut pending_init_editor = false;
+        let mut needs_publish = true;
+        let mut last_poll = Instant::now() - Duration::from_secs(5);
         let mut last_log_poll = Instant::now() - Duration::from_secs(5);
         let mut last_filter_version = 0u64;
         let mut logs_dirty = true;
+        let mut offline_backoff_ms = 200u64;
+        let mut last_visible = worker_visible.load(Ordering::Relaxed);
         while !stop_worker.load(Ordering::Relaxed) {
-            let snapshot = match &client {
-                Some(client) => match client.state_snapshot(revision) {
-                    Ok(Some(snapshot)) => {
-                        revision = Some(snapshot.revision);
-                        model.apply_snapshot(snapshot);
-                        Some(true)
-                    }
-                    Ok(None) => {
-                        model.sample();
-                        None
-                    }
-                    Err(_) => {
-                        revision = None;
-                        model.set_offline();
-                        Some(false)
-                    }
-                },
-                None => {
-                    model.set_offline();
-                    Some(false)
-                }
+            let visible_now = worker_visible.load(Ordering::Relaxed);
+            if visible_now && !last_visible {
+                needs_publish = true;
+            }
+            last_visible = visible_now;
+            let interval = if !visible_now {
+                Duration::from_secs(5)
+            } else if was_live == Some(false) {
+                Duration::from_millis(offline_backoff_ms)
+            } else {
+                Duration::from_millis(200)
             };
-            if let Some(is_live) = snapshot
-                && (was_live != Some(is_live) || is_live)
-            {
-                let view = if is_live {
-                    let (level, query) = current_log_filter(&worker_filter);
-                    ViewData::from_model(&model).map(|mut view| {
-                        view.logs = model.logs_text_filtered(&level, &query);
-                        view
-                    })
-                } else {
-                    None
-                };
-                let published = if is_live {
-                    String::new()
-                } else {
-                    match &client {
-                        Some(client) => match client.router_info() {
-                            Ok(info) => format!("{} · {}", info.status, info.version),
-                            Err(_) => "Daemon unavailable".to_owned(),
+            let should_poll = last_poll.elapsed() >= interval;
+            let should_publish = visible_now && needs_publish;
+            if should_poll || should_publish {
+                if should_poll {
+                    last_poll = Instant::now();
+                    let polled = match &client {
+                        Some(client) => match client.state_snapshot(revision) {
+                            Ok(Some(snapshot)) => {
+                                revision = Some(snapshot.revision);
+                                model.apply_snapshot(snapshot);
+                                Some(Some(true))
+                            }
+                            Ok(None) => {
+                                model.sample();
+                                None
+                            }
+                            Err(_) => {
+                                revision = None;
+                                model.set_offline();
+                                Some(Some(false))
+                            }
                         },
-                        None => "No runtime socket".to_owned(),
-                    }
-                };
-                let init_editor = was_live != Some(true);
-                was_live = Some(is_live);
-                let weak = weak.clone();
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(dashboard) = weak.upgrade() {
-                        if let Some(view) = view {
-                            publish(&dashboard, view, init_editor);
-                        } else {
-                            publish(&dashboard, ViewData::offline(published), false);
+                        None => {
+                            model.set_offline();
+                            Some(Some(false))
+                        }
+                    };
+                    if let Some(Some(is_live)) = polled {
+                        if was_live != Some(is_live) {
+                            pending_init_editor = is_live;
+                            needs_publish = true;
+                        } else if is_live {
+                            needs_publish = true;
+                        }
+                        was_live = Some(is_live);
+                        if is_live {
+                            offline_backoff_ms = 200;
+                        } else if visible_now {
+                            offline_backoff_ms = next_reconnect_backoff(offline_backoff_ms, 5_000);
                         }
                     }
-                });
-            }
-            if was_live == Some(true) && last_log_poll.elapsed() >= Duration::from_secs(1) {
-                last_log_poll = Instant::now();
-                if let Some(client) = &client
-                    && let Ok(logs) = client.logs_tail(64, None)
-                {
-                    model.apply_logs(logs);
-                    logs_dirty = true;
+                    if visible_now
+                        && was_live == Some(true)
+                        && last_log_poll.elapsed() >= Duration::from_secs(1)
+                    {
+                        last_log_poll = Instant::now();
+                        if let Some(client) = &client
+                            && let Ok(logs) = client.logs_tail(64, None)
+                        {
+                            model.apply_logs(logs);
+                            logs_dirty = true;
+                        }
+                    }
+                }
+                if visible_now && needs_publish {
+                    let view = if was_live == Some(true) {
+                        let (level, query) = current_log_filter(&worker_filter);
+                        ViewData::from_model(&model).map(|mut view| {
+                            view.logs = model.logs_text_filtered(&level, &query);
+                            view
+                        })
+                    } else {
+                        None
+                    };
+                    let published = if was_live == Some(true) {
+                        String::new()
+                    } else {
+                        match &client {
+                            Some(client) => match client.router_info() {
+                                Ok(info) => format!("{} · {}", info.status, info.version),
+                                Err(_) => "Daemon unavailable".to_owned(),
+                            },
+                            None => "No runtime socket".to_owned(),
+                        }
+                    };
+                    let init_editor = pending_init_editor;
+                    pending_init_editor = false;
+                    needs_publish = false;
+                    let weak = weak.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(dashboard) = weak.upgrade() {
+                            if let Some(view) = view {
+                                publish(&dashboard, view, init_editor);
+                            } else {
+                                publish(&dashboard, ViewData::offline(published), false);
+                            }
+                        }
+                    });
                 }
             }
             let (filter_level, filter_query, filter_version) = worker_filter
                 .lock()
                 .map(|value| (value.level.clone(), value.query.clone(), value.version))
                 .unwrap_or_default();
-            if was_live == Some(true) && (filter_version != last_filter_version || logs_dirty) {
+            if visible_now
+                && was_live == Some(true)
+                && (filter_version != last_filter_version || logs_dirty)
+            {
                 last_filter_version = filter_version;
                 logs_dirty = false;
                 let text = model.logs_text_filtered(&filter_level, &filter_query);
@@ -1127,7 +1195,8 @@ fn main() {
                     }
                 });
             }
-            for _ in 0..4 {
+            let sleep_chunks = if visible_now { 1 } else { 10 };
+            for _ in 0..sleep_chunks {
                 if stop_worker.load(Ordering::Relaxed) {
                     break;
                 }
