@@ -114,6 +114,17 @@ local/UI mode without `--advertise`. Package install/uninstall, unit verify,
 desktop validation and reproducibility were exercised locally. Remaining UI-07:
 repeatable frame/CPU/memory benchmark.
 
+**UI-06 accessibility/diagnostics progress (2026-12-17):** every custom input
+now exposes a labelled `text-input` accessibility role with its current value
+and placeholder hint, focused fields get an accent border, and the Logs page
+adds **Save diagnostics**. The daemon-backed export writes a bounded redacted
+report (router/config/services/destinations/peers/countries/tunnels/logs) to
+`$XDG_STATE_HOME/ghosts/diagnostics-<unix>-<pid>.txt` (or
+`~/.local/state/...`) with 0700 directory and 0600 file permissions; no private
+key material enters the report. Unit tests cover report sections/redaction,
+private file creation/collision/1 MiB bound, and the end-to-end daemon query
+path via a loopback Unix-socket fixture.
+
 **UI-06 logs progress (2026-12-17):** Logs page now has level/search filters
 with Apply/Clear controls. The worker keeps the bounded fetched log cache and
 re-renders only when the filter or fetched logs change (no redundant redraws);

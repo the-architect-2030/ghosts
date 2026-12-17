@@ -73,7 +73,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **577 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **580 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -140,8 +140,9 @@ implemented. Rust `xtask` packaging now builds a validated reproducible
 CachyOS/Arch `.pkg.tar.zst` package (`docs/PACKAGING.md`), including an
 idempotent packaged-unit `--prepare-live` pre-start and unpublished/local-UI
 daemon startup. Remaining UI-01 actions/deltas, remaining config schemas,
-accessibility/tray polish and the UI-07 repeatable performance benchmark remain
-active.
+accessibility/tray polish polish and the UI-07 repeatable performance benchmark
+remain active; labelled/focus-visible fields and redacted diagnostics export
+are implemented.
 
 ## Next two-module batch
 
@@ -2267,6 +2268,21 @@ Java I2P comparison remain external gates pending explicit network authorization
   installed binary prepare/live/`--stop` lifecycle, `systemd-analyze verify`
   (zero errors), `desktop-file-validate`, and `pacman -Rdd` uninstall preserving
   user config/identity all passed.
+
+## 2026-12-17 — UI field accessibility and redacted diagnostics export
+
+- Slint `FieldInput` now exposes a labelled `text-input` accessibility role and
+  value, shows placeholder hints, and highlights focused fields; all destination,
+  service, log, config and bandwidth inputs carry explicit labels.
+- Logs page adds **Save diagnostics**: worker-thread export queries RouterInfo,
+  StateSnapshot and LogsTail, builds a redacted router/config/services/
+  destinations/peers/countries/tunnels/logs report in the pure UI model, and
+  writes it privately (0700 dir, 0600 file, 1 MiB cap, collision suffix) under
+  `$XDG_STATE_HOME/ghosts` with path feedback in the page/footer.
+- Tests: diagnostics report sections/redaction, private bounded file writing,
+  and end-to-end daemon-query export over a loopback Unix-socket fixture.
+  Workspace **580 passed, 3 ignored, 0 failed**; 6 doctests; strict Clippy, fmt
+  and release build pass.
 
 ## Future session template
 

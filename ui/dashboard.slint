@@ -60,10 +60,23 @@ component NavItem inherits Rectangle {
 
 component FieldInput inherits Rectangle {
     in-out property <string> text;
+    in property <string> label;
+    in property <string> placeholder;
+    accessible-role: text-input;
+    accessible-label: root.label;
+    accessible-value <=> root.text;
     height: 30px;
-    background: #111622; border-color: Theme.border; border-width: 1px; border-radius: 7px;
-    TextInput {
+    background: #111622;
+    border-color: input.has-focus ? Theme.accent : Theme.border;
+    border-width: 1px; border-radius: 7px;
+    if root.text == "" && !input.has-focus && root.placeholder != "": Text {
         x: 7px; y: 4px; width: parent.width - 14px; height: 22px;
+        text: root.placeholder; color: Theme.dim; font-size: 12px;
+        vertical-alignment: center; overflow: elide;
+    }
+    input := TextInput {
+        x: 7px; y: 4px; width: parent.width - 14px; height: 22px;
+        accessible-role: none;
         text <=> root.text;
         color: Theme.text; font-size: 12px;
     }
@@ -205,6 +218,7 @@ export component Dashboard inherits Window {
     in-out property <string> destination-import-path: "";
     in-out property <string> log-level-input: "";
     in-out property <string> log-search-input: "";
+    in property <string> logs-note: "Save a local redacted diagnostics report.";
     in property <string> destination-note: "Enter a destination alias/b32, or create a new one.";
 
     callback shutdown-requested();
@@ -219,6 +233,7 @@ export component Dashboard inherits Window {
     callback rebuild-tunnels();
     callback apply-log-filter();
     callback clear-log-filter();
+    callback save-diagnostics();
     callback validate-config();
     callback apply-config();
     callback create-destination();
@@ -406,14 +421,14 @@ export component Dashboard inherits Window {
             width: 100%; height: 206px; heading: "Manage local destinations";
             hint: "Private keys never leave the daemon; import reads an explicit daemon-local key file";
             Text { x: 20px; y: 54px; text: "Destination alias or b32"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 20px; y: 68px; width: 300px; text <=> root.destination-input; }
+            FieldInput { x: 20px; y: 68px; width: 300px; label: "Destination alias or b32"; placeholder: "site.i2p or ....b32.i2p"; text <=> root.destination-input; }
             ActionButton { x: 328px; y: 66px; width: 84px; label: "Publish"; activate => { root.publish-destination(); } }
             ActionButton { x: 420px; y: 66px; width: 108px; label: "Withdraw"; secondary: true; activate => { root.withdraw-destination(); } }
             ActionButton { x: 20px; y: 108px; width: 140px; label: "Create destination"; secondary: true; activate => { root.create-destination(); } }
             ActionButton { x: 170px; y: 108px; width: 96px; label: "Remove"; danger: true; activate => { root.remove-destination(); } }
             Text { x: 276px; y: 108px; width: parent.width - 296px; text: root.destination-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
             Text { x: 20px; y: 146px; text: "Import key file (daemon-local path, binary or base64 private keys)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 20px; y: 160px; width: 320px; text <=> root.destination-import-path; }
+            FieldInput { x: 20px; y: 160px; width: 320px; label: "Import key file path"; placeholder: "/home/.../privatekeys.dat"; text <=> root.destination-import-path; }
             ActionButton { x: 348px; y: 158px; width: 92px; label: "Import"; secondary: true; activate => { root.import-destination(); } }
         }
         Card {
@@ -436,15 +451,15 @@ export component Dashboard inherits Window {
             width: 100%; height: 244px; heading: "Manage client services";
             hint: "Add, stop, start, update or remove by kind and name; changes apply in the daemon poll loop";
             Text { x: 20px; y: 58px; text: "Kind"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 20px; y: 72px; width: 118px; text <=> root.service-kind-input; }
+            FieldInput { x: 20px; y: 72px; width: 118px; label: "Service kind"; placeholder: "socks"; text <=> root.service-kind-input; }
             Text { x: 148px; y: 58px; text: "Name"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 148px; y: 72px; width: 146px; text <=> root.service-name-input; }
+            FieldInput { x: 148px; y: 72px; width: 146px; label: "Service name"; placeholder: "SOCKS"; text <=> root.service-name-input; }
             Text { x: 304px; y: 58px; text: "Listen"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 304px; y: 72px; width: 176px; text <=> root.service-listen-input; }
+            FieldInput { x: 304px; y: 72px; width: 176px; label: "Service listen address"; placeholder: "127.0.0.1:4447"; text <=> root.service-listen-input; }
             Text { x: 20px; y: 110px; text: "Target (destination or local IP)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 20px; y: 124px; width: 270px; text <=> root.service-target-input; }
+            FieldInput { x: 20px; y: 124px; width: 270px; label: "Service target destination or local IP"; placeholder: "destination.i2p or 127.0.0.1"; text <=> root.service-target-input; }
             Text { x: 300px; y: 110px; text: "Port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 300px; y: 124px; width: 64px; text <=> root.service-port-input; }
+            FieldInput { x: 300px; y: 124px; width: 64px; label: "Service target port"; placeholder: "0"; text <=> root.service-port-input; }
             ActionButton { x: 376px; y: 122px; width: 66px; label: "Add"; activate => { root.add-service(); } }
             ActionButton { x: 448px; y: 122px; width: 74px; label: "Remove"; danger: true; activate => { root.remove-service(); } }
             ActionButton { x: 20px; y: 162px; width: 68px; label: "Stop"; secondary: true; activate => { root.stop-service(); } }
@@ -472,13 +487,15 @@ export component Dashboard inherits Window {
             width: 100%; height: parent.height; heading: "Logs & diagnostics";
             hint: "Bounded redacted in-memory ring; newest entries at the bottom";
             Text { x: 20px; y: 58px; text: "Level (blank = all)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 20px; y: 72px; width: 112px; text <=> root.log-level-input; }
+            FieldInput { x: 20px; y: 72px; width: 112px; label: "Log level filter"; placeholder: "warn"; text <=> root.log-level-input; }
             Text { x: 144px; y: 58px; text: "Search message/source"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 144px; y: 72px; width: 224px; text <=> root.log-search-input; }
+            FieldInput { x: 144px; y: 72px; width: 224px; label: "Log search message or source"; placeholder: "message or source"; text <=> root.log-search-input; }
             ActionButton { x: 378px; y: 70px; width: 70px; label: "Filter"; activate => { root.apply-log-filter(); } }
             ActionButton { x: 456px; y: 70px; width: 70px; label: "Clear"; secondary: true; activate => { root.clear-log-filter(); } }
+            ActionButton { x: 20px; y: 110px; width: 150px; label: "Save diagnostics"; secondary: true; activate => { root.save-diagnostics(); } }
+            Text { x: 182px; y: 110px; width: parent.width - 202px; height: 34px; text: root.logs-note; color: Theme.muted; font-size: 11px; vertical-alignment: center; overflow: elide; }
             Rectangle {
-                x: 20px; y: 116px; width: parent.width - 40px; height: parent.height - 136px; clip: true; background: transparent;
+                x: 20px; y: 154px; width: parent.width - 40px; height: parent.height - 174px; clip: true; background: transparent;
                 Text {
                     width: 100%; height: 100%;
                     text: root.logs-text; color: Theme.text; font-size: 11px; font-family: "monospace";
@@ -494,17 +511,17 @@ export component Dashboard inherits Window {
             width: 100%; height: 320px; heading: "Configuration editor";
             hint: "Daemon-owned config: validate values, then apply live with rollback on failure";
             Text { x: 20px; y: 54px; text: "Log level"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 20px; y: 68px; width: 110px; text <=> root.cfg-log-level-input; }
+            FieldInput { x: 20px; y: 68px; width: 110px; label: "Config log level"; text <=> root.cfg-log-level-input; }
             Text { x: 140px; y: 54px; text: "Bandwidth KiB/s"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 140px; y: 68px; width: 96px; text <=> root.cfg-bandwidth-input; }
+            FieldInput { x: 140px; y: 68px; width: 96px; label: "Config bandwidth KiB/s"; text <=> root.cfg-bandwidth-input; }
             Text { x: 246px; y: 54px; text: "Share %"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 246px; y: 68px; width: 72px; text <=> root.cfg-share-input; }
+            FieldInput { x: 246px; y: 68px; width: 72px; label: "Config transit share percent"; text <=> root.cfg-share-input; }
             Text { x: 328px; y: 54px; text: "NTP enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 328px; y: 68px; width: 84px; text <=> root.cfg-ntp-enabled-input; }
+            FieldInput { x: 328px; y: 68px; width: 84px; label: "Config NTP enabled"; text <=> root.cfg-ntp-enabled-input; }
             Text { x: 422px; y: 54px; text: "NTP hours"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 422px; y: 68px; width: 76px; text <=> root.cfg-ntp-interval-input; }
+            FieldInput { x: 422px; y: 68px; width: 76px; label: "Config NTP interval hours"; text <=> root.cfg-ntp-interval-input; }
             Text { x: 20px; y: 106px; text: "NTP servers (comma separated)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 20px; y: 120px; width: 478px; text <=> root.cfg-ntp-servers-input; }
+            FieldInput { x: 20px; y: 120px; width: 478px; label: "Config NTP servers"; placeholder: "pool.ntp.org, time.example"; text <=> root.cfg-ntp-servers-input; }
             Text { x: 20px; y: 162px; text: "Config file: \{root.config-path} · \{root.config-ntp}"; color: Theme.muted; font-size: 11px; }
             ActionButton { x: 20px; y: 190px; width: 84px; label: "Validate"; secondary: true; activate => { root.validate-config(); } }
             ActionButton { x: 112px; y: 190px; width: 82px; label: "Apply"; activate => { root.apply-config(); } }
@@ -517,11 +534,7 @@ export component Dashboard inherits Window {
             y: 332px; width: 100%; height: parent.height - 332px; heading: "Daemon controls";
             hint: "Commands run in a worker thread; the UI never blocks";
             Text { x: 20px; y: 64px; text: "Quick bandwidth limit (KiB/s)"; color: Theme.muted; font-size: 12px; }
-            Rectangle {
-                x: 210px; y: 58px; width: 84px; height: 28px;
-                background: #111622; border-color: Theme.border; border-width: 1px; border-radius: 7px;
-                TextInput { x: 6px; y: 3px; width: 72px; height: 22px; text <=> root.bandwidth-input; color: Theme.text; font-size: 12px; horizontal-alignment: right; }
-            }
+            FieldInput { x: 210px; y: 56px; width: 84px; label: "Quick bandwidth limit KiB/s"; text <=> root.bandwidth-input; }
             ActionButton { x: 302px; y: 58px; width: 64px; label: "Apply"; activate => { root.apply-bandwidth(); } }
             Text { x: 374px; y: 62px; text: "\{root.bandwidth-current} · \{root.bandwidth-note}"; color: Theme.muted; font-size: 11px; }
             Rectangle { x: 20px; y: 98px; width: parent.width - 40px; height: 1px; background: Theme.border; }

@@ -6,15 +6,15 @@ slint::include_modules!();
 mod model;
 
 use ghosts_client::daemon_client::DaemonClient;
-use model::{DashboardModel, Series, next_reconnect_backoff};
+use model::{DashboardModel, Series, next_reconnect_backoff, write_diagnostics_file};
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 #[derive(Default)]
@@ -314,6 +314,40 @@ fn read_config_editor(dashboard: &Dashboard) -> Result<ConfigEditorValues, Strin
         ntp_interval,
         servers,
     ))
+}
+
+fn diagnostics_state_home() -> Result<PathBuf, String> {
+    match std::env::var_os("XDG_STATE_HOME") {
+        Some(value) if !value.is_empty() => Ok(PathBuf::from(value)),
+        _ => match std::env::var_os("HOME") {
+            Some(value) if !value.is_empty() => Ok(PathBuf::from(value).join(".local/state")),
+            _ => Err("HOME or XDG_STATE_HOME required".to_owned()),
+        },
+    }
+}
+
+fn save_diagnostics_file(socket: Option<&Path>, state_home: &Path) -> Result<PathBuf, String> {
+    let socket = socket.ok_or_else(|| "No runtime socket".to_owned())?;
+    let client = DaemonClient::new(socket);
+    let info = client
+        .router_info()
+        .map_err(|error| format!("RouterInfo query failed: {error}"))?;
+    let snapshot = client
+        .state_snapshot(None)
+        .map_err(|error| format!("StateSnapshot query failed: {error}"))?
+        .ok_or_else(|| "Daemon returned no snapshot".to_owned())?;
+    let logs = client
+        .logs_tail(256, None)
+        .map_err(|error| format!("LogsTail query failed: {error}"))?;
+    let mut model = DashboardModel::default();
+    model.apply_snapshot(snapshot);
+    model.apply_logs(logs);
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .map_err(|_| "System clock unavailable".to_owned())?;
+    let report = model.diagnostics_report(Some(&info), now);
+    write_diagnostics_file(state_home, now, std::process::id(), &report)
 }
 
 fn main() {
@@ -635,6 +669,33 @@ fn main() {
             filter.version = filter.version.wrapping_add(1);
         }
         dashboard.set_control_note("Log filter cleared.".into());
+    });
+
+    let save_diagnostics_weak = dashboard.as_weak();
+    let save_diagnostics_socket = socket.clone();
+    dashboard.on_save_diagnostics(move || {
+        let weak = save_diagnostics_weak.clone();
+        let path = save_diagnostics_socket.clone();
+        thread::spawn(move || {
+            let result = diagnostics_state_home()
+                .and_then(|home| save_diagnostics_file(path.as_deref(), &home));
+            let (note, footer) = match result {
+                Ok(saved) => (
+                    format!("Saved {}", saved.display()),
+                    format!("Diagnostics saved: {}", saved.display()),
+                ),
+                Err(error) => (
+                    format!("Save failed: {error}"),
+                    format!("Diagnostics save failed: {error}"),
+                ),
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(dashboard) = weak.upgrade() {
+                    dashboard.set_logs_note(note.into());
+                    dashboard.set_control_note(footer.into());
+                }
+            });
+        });
     });
 
     let rebuild_tunnels_weak = dashboard.as_weak();
@@ -1207,4 +1268,71 @@ fn main() {
 
     let _ = slint::run_event_loop();
     stop.store(true, Ordering::Relaxed);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        io::{Read, Write},
+        os::unix::net::UnixListener,
+    };
+
+    #[test]
+    fn save_diagnostics_file_queries_daemon_and_writes_private_report() {
+        use std::os::unix::fs::PermissionsExt;
+        let nonce = std::time::SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let base = std::env::temp_dir().join(format!(
+            "ghosts-ui-main-diag-{}-{nonce}",
+            std::process::id()
+        ));
+        let socket = base.join("control.sock");
+        let state_home = base.join("state");
+        std::fs::create_dir_all(&base).unwrap();
+        let listener = UnixListener::bind(&socket).unwrap();
+        let server = thread::spawn(move || {
+            for _ in 0..3 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut input = String::new();
+                stream.read_to_string(&mut input).unwrap();
+                if input.contains("RouterInfo") {
+                    stream
+                        .write_all(
+                            br#"{"id":1,"result":{"Version":"0.1.0-dev","Status":"live","Uptime":42},"error":null}"#,
+                        )
+                        .unwrap();
+                } else if input.contains("StateSnapshot") {
+                    stream
+                        .write_all(
+                            br#"{"id":8,"result":{"Revision":9,"Router":{"Version":"0.1.0-dev","Status":"live","Uptime":42,"Network":2,"DescriptorBytes":300},"Stats":{"Peers":1,"NtcpConnections":1,"OutboundTunnels":1,"OutboundTunnelPending":0,"InboundTunnels":1,"InboundTunnelPending":0,"NetDbRouters":9,"Streams":1,"ClientConnections":1,"ClientListeners":1,"Socks":true,"HttpProxy":false,"Sam":false,"I2cp":false,"TcpClientForwards":0,"TcpServerForwards":0,"UdpForwarders":0,"AddressBookEntries":2,"Ssu2":true,"BandwidthKbps":128},"Config":{"BandwidthKbps":128,"LogLevel":"info","Share":50,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"ConfigPathConfigured":true,"ReloadRequested":false,"LastReload":null},"DestinationList":[{"address":"site.i2p","aliases":["site.i2p"],"leasesets":[],"streams":[]}],"TunnelEntries":[],"PeerList":[{"router":"aa","transport":"ssu2","endpoint":"8.8.8.8:4567","country":"US","countryName":"United States"}],"ServiceList":[],"TunnelList":{"Outbound":1,"OutboundPending":0,"Inbound":1,"InboundPending":0},"Logs":[],"LogsDropped":0},"error":null}"#,
+                        )
+                        .unwrap();
+                } else {
+                    assert!(input.contains("LogsTail"));
+                    stream
+                        .write_all(
+                            br#"{"id":10,"result":{"Logs":[{"time":42,"level":"info","source":"router","message":"live runtime started"}],"Dropped":0,"Revision":9},"error":null}"#,
+                        )
+                        .unwrap();
+                }
+            }
+        });
+        let path = save_diagnostics_file(Some(&socket), &state_home).unwrap();
+        server.join().unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("[router]"), "{text}");
+        assert!(text.contains("daemon_version=0.1.0-dev"), "{text}");
+        assert!(text.contains("site.i2p"), "{text}");
+        assert!(text.contains("live runtime started"), "{text}");
+        assert!(text.contains("redacted"), "{text}");
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert!(save_diagnostics_file(None, &state_home).is_err());
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

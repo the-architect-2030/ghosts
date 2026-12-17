@@ -1,7 +1,7 @@
 //! Pure UI state/history model for the Slint client. Kept independent from the
 //! Slint event loop so formatting and sparkline generation are unit-testable.
 use ghosts_client::daemon_client::{
-    ConfigSnapshot, LogEntry, RuntimeStatus, ServiceSnapshot, StateSnapshot,
+    ConfigSnapshot, LogEntry, RouterInfo, RuntimeStatus, ServiceSnapshot, StateSnapshot,
 };
 use std::collections::VecDeque;
 
@@ -17,6 +17,58 @@ pub enum Series {
 
 pub fn next_reconnect_backoff(current_ms: u64, max_ms: u64) -> u64 {
     current_ms.saturating_mul(2).clamp(200, max_ms.max(200))
+}
+
+/// Write a bounded diagnostics report with a private 0600 file and 0700 parent
+/// directory under the caller-provided XDG state root.
+pub fn write_diagnostics_file(
+    state_home: &std::path::Path,
+    generated_unix: u64,
+    pid: u32,
+    report: &str,
+) -> Result<std::path::PathBuf, String> {
+    use std::{
+        fs,
+        io::Write,
+        os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    };
+    if report.len() > 1_048_576 {
+        return Err("diagnostics report too large".to_owned());
+    }
+    let dir = state_home.join("ghosts");
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)
+        .map_err(|error| format!("cannot create diagnostics directory: {error}"))?;
+    let metadata = fs::symlink_metadata(&dir)
+        .map_err(|error| format!("cannot inspect diagnostics directory: {error}"))?;
+    if !metadata.is_dir() {
+        return Err("diagnostics path is not a directory".to_owned());
+    }
+    for attempt in 0..16u32 {
+        let name = if attempt == 0 {
+            format!("diagnostics-{generated_unix}-{pid}.txt")
+        } else {
+            format!("diagnostics-{generated_unix}-{pid}-{attempt}.txt")
+        };
+        let path = dir.join(name);
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+        {
+            Ok(mut file) => {
+                file.write_all(report.as_bytes())
+                    .map_err(|error| format!("cannot write diagnostics report: {error}"))?;
+                return Ok(path);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(format!("cannot create diagnostics report: {error}")),
+        }
+    }
+    Err("too many diagnostics files for this timestamp".to_owned())
 }
 
 #[derive(Debug, Default)]
@@ -423,6 +475,86 @@ impl DashboardModel {
         lines.join("\n")
     }
 
+    /// Build a bounded local diagnostics report from public snapshot data and
+    /// redacted daemon logs. Private key material never enters the UI model.
+    pub fn diagnostics_report(&self, info: Option<&RouterInfo>, generated_unix: u64) -> String {
+        let mut out = String::new();
+        out.push_str("Ghosts diagnostics (redacted)\n");
+        out.push_str(&format!("generated_unix={generated_unix}\n"));
+        if let Some(info) = info {
+            out.push_str(&format!(
+                "daemon_version={}\ndaemon_status={}\ndaemon_uptime_seconds={}\n",
+                info.version, info.status, info.uptime_seconds
+            ));
+        }
+        let Some(snapshot) = &self.snapshot else {
+            out.push_str("daemon_state=offline\n");
+            out.push_str(
+                "\n-- redacted: private keys, passwords and raw key material are never present --\n",
+            );
+            return out;
+        };
+        let runtime = &snapshot.runtime;
+        let config = &snapshot.config;
+        out.push_str("\n[router]\n");
+        out.push_str(&format!("revision={}\n", snapshot.revision));
+        out.push_str(&format!("network={}\n", runtime.network));
+        out.push_str(&format!("descriptor_bytes={}\n", runtime.descriptor_bytes));
+        out.push_str(&format!("peers={}\n", runtime.peers));
+        out.push_str(&format!("ntcp_connections={}\n", runtime.ntcp_connections));
+        out.push_str(&format!("ssu2_enabled={}\n", runtime.ssu2_enabled));
+        out.push_str(&format!("outbound_tunnels={}\n", runtime.outbound_tunnels));
+        out.push_str(&format!(
+            "outbound_tunnel_pending={}\n",
+            runtime.outbound_tunnel_pending
+        ));
+        out.push_str(&format!("inbound_tunnels={}\n", runtime.inbound_tunnels));
+        out.push_str(&format!(
+            "inbound_tunnel_pending={}\n",
+            runtime.inbound_tunnel_pending
+        ));
+        out.push_str(&format!("netdb_routers={}\n", runtime.netdb_routers));
+        out.push_str(&format!("streams={}\n", runtime.streams));
+        out.push_str(&format!(
+            "client_connections={}\n",
+            runtime.client_connections
+        ));
+        out.push_str(&format!("client_listeners={}\n", runtime.client_listeners));
+        out.push_str(&format!("bandwidth_kbps={}\n", runtime.bandwidth_kbps));
+        out.push_str(&format!(
+            "address_book_entries={}\n",
+            runtime.address_book_entries
+        ));
+        out.push_str("\n[config]\n");
+        out.push_str(&format!("log_level={}\n", config.log_level));
+        out.push_str(&format!("share={}\n", config.share));
+        out.push_str(&format!("ntp_enabled={}\n", config.ntp_enabled));
+        out.push_str(&format!(
+            "ntp_interval_hours={}\n",
+            config.ntp_interval_hours
+        ));
+        out.push_str(&format!(
+            "config_path_configured={}\n",
+            config.config_path_configured
+        ));
+        out.push_str("\n[services]\n");
+        out.push_str(&self.services_list_text());
+        out.push_str("\n\n[destinations]\n");
+        out.push_str(&self.destinations_list_text());
+        out.push_str("\n\n[peers]\n");
+        out.push_str(&self.peers_list_text());
+        out.push_str("\n\n[countries]\n");
+        out.push_str(&self.country_summary_text());
+        out.push_str("\n\n[tunnels]\n");
+        out.push_str(&self.tunnels_list_text());
+        out.push_str("\n\n[logs]\n");
+        out.push_str(&self.logs_text());
+        out.push_str(
+            "\n-- redacted: private keys, passwords and raw key material are never present --\n",
+        );
+        out
+    }
+
     pub fn config_reload_note(&self) -> String {
         let Some(config) = self.config() else {
             return String::new();
@@ -630,6 +762,75 @@ mod tests {
         model.set_offline();
         assert!(model.runtime().is_none());
         assert_eq!(model.uptime_text(), "—");
+    }
+    #[test]
+    fn diagnostics_file_is_private_bounded_and_written() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!(
+            "ghosts-ui-diag-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let path = write_diagnostics_file(&root, 100, 7, "line1\nline2\n").unwrap();
+        assert_eq!(path.file_name().unwrap(), "diagnostics-100-7.txt");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "line1\nline2\n");
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        let dir_mode = std::fs::metadata(root.join("ghosts"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(dir_mode, 0o700);
+        let second = write_diagnostics_file(&root, 100, 7, "again").unwrap();
+        assert_eq!(second.file_name().unwrap(), "diagnostics-100-7-1.txt");
+        let huge = "x".repeat(1_048_577);
+        assert!(write_diagnostics_file(&root, 100, 7, &huge).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn diagnostics_report_is_redacted_and_contains_sections() {
+        let mut model = DashboardModel::default();
+        assert!(
+            model
+                .diagnostics_report(None, 42)
+                .contains("daemon_state=offline")
+        );
+        model.apply_snapshot(snapshot(3, 9, 2, 1));
+        model.apply_logs(vec![LogEntry {
+            time: 3_661,
+            level: "info".into(),
+            source: "router".into(),
+            message: "live runtime started".into(),
+        }]);
+        let info = RouterInfo {
+            version: "0.1.0-dev".into(),
+            status: "live".into(),
+            uptime_seconds: 3_661,
+        };
+        let report = model.diagnostics_report(Some(&info), 1234);
+        for section in [
+            "[router]",
+            "[config]",
+            "[services]",
+            "[destinations]",
+            "[peers]",
+            "[countries]",
+            "[tunnels]",
+            "[logs]",
+            "generated_unix=1234",
+            "daemon_version=0.1.0-dev",
+            "site.i2p",
+            "live runtime started",
+            "redacted: private keys, passwords and raw key material are never present",
+        ] {
+            assert!(report.contains(section), "missing {section}\n{report}");
+        }
+        assert!(!report.contains("PRIVATE KEY"));
     }
 }
 
