@@ -53,11 +53,33 @@ fn packaged_systemd_and_autostart_entries_keep_required_lifecycle_contract() {
     ] {
         assert!(unit.contains(required), "missing unit line: {required}");
     }
+    let package_unit =
+        std::fs::read_to_string(root.join("contrib/ghosts-package.service")).unwrap();
+    for required in [
+        "[Unit]",
+        "Description=Ghosts I2P router daemon",
+        "[Service]",
+        "ExecStartPre=/usr/bin/ghosts --prepare-live %h/.local/share/ghosts/router --config %h/.config/ghosts/ghosts.conf",
+        "ExecStart=/usr/bin/ghosts --daemon-live %h/.local/share/ghosts/router --config %h/.config/ghosts/ghosts.conf",
+        "ExecStop=/usr/bin/ghosts --stop",
+        "Restart=on-failure",
+        "RestartSec=2",
+        "[Install]",
+        "WantedBy=default.target",
+    ] {
+        assert!(
+            package_unit.contains(required),
+            "missing package unit line: {required}"
+        );
+    }
     let desktop = std::fs::read_to_string(root.join("contrib/ghosts-ui.desktop")).unwrap();
     for required in [
         "Type=Application",
+        "Name=Ghosts UI",
         "Exec=ghosts-ui --minimized",
+        "Icon=ghosts",
         "Terminal=false",
+        "Categories=Network;",
         "X-GNOME-Autostart-enabled=true",
     ] {
         assert!(
@@ -198,4 +220,100 @@ fn install_user_writes_xdg_assets_and_initializes_store_idempotently() {
     let mut bad_geoip = options.clone();
     bad_geoip.geoip = Some(tmp.path().join("missing"));
     assert!(matches!(install_user(&bad_geoip), Err(Error::InvalidPath)));
+}
+
+#[test]
+fn prepare_live_store_initializes_config_and_identity_idempotently() {
+    use ghosts::install::{Error, prepare_live_store};
+    let tmp = support::Fixture::new();
+    let config = tmp.path().join("config/ghosts/ghosts.conf");
+    let store = tmp.path().join("data/ghosts/router");
+    let first = prepare_live_store(&config, &store).unwrap();
+    assert!(first.config_created);
+    assert!(first.store_initialized);
+    assert!(config.is_file());
+    assert!(store.join("router-state").is_file());
+    assert!(first.config_path == config);
+    assert!(first.store_path == store);
+
+    let marker = "loglevel=warn\nbandwidth=128\nshare=50\n";
+    std::fs::write(&config, marker).unwrap();
+    let second = prepare_live_store(&config, &store).unwrap();
+    assert!(!second.config_created);
+    assert!(!second.store_initialized);
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), marker);
+
+    assert!(matches!(
+        prepare_live_store(Path::new("relative.conf"), &store),
+        Err(Error::InvalidPath)
+    ));
+    std::fs::write(&config, "not a valid config\n").unwrap();
+    assert!(matches!(
+        prepare_live_store(&config, &store),
+        Err(Error::Config)
+    ));
+}
+
+#[test]
+fn prepared_store_starts_and_stops_packaged_live_daemon() {
+    let tmp = support::Fixture::new();
+    let runtime = tmp.path().join("runtime");
+    std::fs::create_dir_all(&runtime).unwrap();
+    let config = tmp.path().join("config/ghosts/ghosts.conf");
+    let store = tmp.path().join("data/ghosts/router");
+    let socket = runtime.join("ghosts/control.sock");
+    let prepared = Command::new(env!("CARGO_BIN_EXE_ghosts"))
+        .args([
+            "--prepare-live",
+            store.to_str().unwrap(),
+            "--config",
+            config.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(prepared.status.success(), "{prepared:?}");
+    assert!(String::from_utf8_lossy(&prepared.stdout).contains("prepared"));
+    let mut daemon = Command::new(env!("CARGO_BIN_EXE_ghosts"))
+        .args([
+            "--daemon-live",
+            store.to_str().unwrap(),
+            "--config",
+            config.to_str().unwrap(),
+            "--listen",
+            "127.0.0.1:0",
+            "--dial-peers",
+            "0",
+        ])
+        .env("XDG_RUNTIME_DIR", &runtime)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    wait_for(&socket, &mut daemon);
+    let stop = Command::new(env!("CARGO_BIN_EXE_ghosts"))
+        .arg("--stop")
+        .env("XDG_RUNTIME_DIR", &runtime)
+        .output()
+        .unwrap();
+    assert!(stop.status.success(), "{stop:?}");
+    let status = wait_exit(&mut daemon, Duration::from_secs(5));
+    assert!(status.success());
+    assert!(!socket.exists());
+    // Re-preparing the existing store must keep the same identity.
+    let again = prepare_again(&store, &config);
+    assert!(again.contains("existing"));
+}
+
+fn prepare_again(store: &Path, config: &Path) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_ghosts"))
+        .args([
+            "--prepare-live",
+            store.to_str().unwrap(),
+            "--config",
+            config.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8_lossy(&output.stdout).into_owned()
 }

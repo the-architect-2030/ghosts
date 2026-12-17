@@ -104,8 +104,15 @@ check and skips UI/log updates; when visible it resumes 200 ms revisioned
 polling and republishes immediately. Daemon-unavailable reconnect uses bounded
 exponential backoff (200 ms doubling to 5 s, reset on success), and hidden windows
 avoid redundant event-loop updates. A `next_reconnect_backoff` model test covers
-the bounded schedule. Remaining UI-07: repeatable frame/CPU/memory benchmark and
-clean Arch/CachyOS package build validation.
+the bounded schedule. **UI-07 packaging progress (2026-12-17):** Rust `xtask` now builds a real Arch
+`.pkg.tar.zst` package (root-owned metadata/MTREE, reproducible timestamps,
+reproducible hashes) containing the daemon, UI, user unit, launcher, icon and
+docs. The packaged unit uses a new idempotent `ghosts --prepare-live` pre-start
+step to create the user config/identity, and the daemon now accepts a valid
+empty unpublished RouterInfo so packaged and `--install-user` routers start in
+local/UI mode without `--advertise`. Package install/uninstall, unit verify,
+desktop validation and reproducibility were exercised locally. Remaining UI-07:
+repeatable frame/CPU/memory benchmark.
 
 **UI-06 logs progress (2026-12-17):** Logs page now has level/search filters
 with Apply/Clear controls. The worker keeps the bounded fetched log cache and

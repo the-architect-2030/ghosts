@@ -1,0 +1,11 @@
+[package]
+name = "xtask"
+version = "0.1.0-dev"
+edition = "2024"
+rust-version = "1.89"
+license = "BSD-3-Clause"
+description = "Rust packaging automation for Ghosts"
+publish = false
+
+[lints]
+workspace = true

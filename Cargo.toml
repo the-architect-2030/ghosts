@@ -38,6 +38,7 @@ members = [
     "crates/ghosts-destination",
     "crates/ghosts-client",
     "crates/ghosts-ui",
+    "xtask",
 ]
 resolver = "3"
 

@@ -1,7 +1,7 @@
 use std::process::Command;
 
 #[test]
-fn default_invocation_does_not_claim_to_route() {
+fn default_invocation_is_honest_about_experimental_status() {
     let output = Command::new(env!("CARGO_BIN_EXE_ghosts"))
         .output()
         .expect("run ghosts");
@@ -9,13 +9,13 @@ fn default_invocation_does_not_claim_to_route() {
     assert!(output.status.success());
     assert!(output.stderr.is_empty());
     let stdout = String::from_utf8(output.stdout).expect("UTF-8 output");
-    assert!(stdout.contains("not yet a working I2P router"));
-    assert!(stdout.contains("Live NTCP2 TCP handshake"));
+    assert!(stdout.contains("experimental pure-Rust I2P router"));
+    assert!(stdout.contains("Live NTCP2 TCP"));
     assert!(stdout.contains("No anonymity protection"));
 }
 
 #[test]
-fn version_identifies_the_scaffold() {
+fn version_identifies_the_build() {
     let output = Command::new(env!("CARGO_BIN_EXE_ghosts"))
         .arg("--version")
         .output()
@@ -24,7 +24,7 @@ fn version_identifies_the_scaffold() {
     assert!(output.status.success());
     assert_eq!(
         String::from_utf8(output.stdout).expect("UTF-8 output"),
-        format!("ghosts {} (planning scaffold)\n", env!("CARGO_PKG_VERSION"))
+        format!("ghosts {}\n", env!("CARGO_PKG_VERSION"))
     );
 }
 

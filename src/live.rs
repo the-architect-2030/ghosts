@@ -1136,7 +1136,12 @@ impl LiveNode {
         } else {
             let descriptor = router.descriptor()?.to_vec();
             if !router_has_valid_ntcp2_address(&descriptor, static_key, wall)? {
-                return Err(LiveError::MissingAddress);
+                let info = RouterInfo::parse(&descriptor)?;
+                let unpublished_empty =
+                    info.addresses().is_empty() && info.options().get("caps").copied() == Some("U");
+                if !unpublished_empty {
+                    return Err(LiveError::MissingAddress);
+                }
             }
         }
         let local_record = router.descriptor()?.to_vec();

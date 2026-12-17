@@ -4,9 +4,10 @@ use std::ffi::OsString;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-const STATUS: &str = "ghosts is not yet a working I2P router.\nLive NTCP2 TCP handshake and verified peer message exchange are available with --daemon-live,\nalong with SSU2, NetDb, tunnel pools, destinations, streaming and local client listeners.\nNo anonymity protection is active. Use --help for commands.\n";
+const STATUS: &str = "ghosts is an experimental pure-Rust I2P router.\nLive NTCP2 TCP and optional SSU2 UDP operation are available with --daemon-live,\nalong with NetDb, tunnel pools, destinations, streaming and local client listeners.\nNo anonymity protection is active. Use --help for commands.\n";
 const RESTART_EXIT_CODE: u8 = 75;
-const HELP: &str = "ghosts — pure-Rust I2P router rewrite\n\nUsage: ghosts [--help | --version | --status | --stop | --restart]\n       ghosts --install-user [--listen ADDR] [--advertise ADDR] [--geoip DIR] [--no-enable]\n       ghosts --check-config < FILE (validate main INI on stdin)\n       ghosts --init-offline DIR\n       ghosts --snapshot-offline DIR (redacted viewer JSON)\n       ghosts --check-offline DIR\n       ghosts --refresh-offline DIR\n       ghosts --daemon-offline DIR\n       ghosts --daemon-init-offline DIR\n       ghosts --daemon-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] --certs DIR [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n       ghosts --daemon-init-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] --certs DIR [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n\nWith no arguments, show status. Offline commands require Linux x86_64,\nan absolute path and the default network (2). Live commands run the mio router\nloop with a Unix control socket and nonblocking NTCP2 TCP / optional SSU2 UDP\nlisteners; --listen defaults to 0.0.0.0:4567 (or config port), and --advertise\nis required on first init to publish a public NTCP2 address. Local signed SU3\nreseed files or HTTPS URLs are verified with trusted SU3 signer certs (--certs);\nHTTPS chains use pure-Rust rustls with webpki roots. Stored peers are dialed\n(up to --dial-peers). No anonymity protection is active.\n";
+const HELP: &str = "ghosts — pure-Rust I2P router rewrite\n\nUsage: ghosts [--help | --version | --status | --stop | --restart]\n       ghosts --install-user [--listen ADDR] [--advertise ADDR] [--geoip DIR] [--no-enable]
+       ghosts --prepare-live DIR [--config FILE]\n       ghosts --check-config < FILE (validate main INI on stdin)\n       ghosts --init-offline DIR\n       ghosts --snapshot-offline DIR (redacted viewer JSON)\n       ghosts --check-offline DIR\n       ghosts --refresh-offline DIR\n       ghosts --daemon-offline DIR\n       ghosts --daemon-init-offline DIR\n       ghosts --daemon-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] --certs DIR [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n       ghosts --daemon-init-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] --certs DIR [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n\nWith no arguments, show status. Offline commands require Linux x86_64,\nan absolute path and the default network (2). Live commands run the mio router\nloop with a Unix control socket and nonblocking NTCP2 TCP / optional SSU2 UDP\nlisteners; --listen defaults to 0.0.0.0:4567 (or config port), and --advertise\nis required on first init to publish a public NTCP2 address. Local signed SU3\nreseed files or HTTPS URLs are verified with trusted SU3 signer certs (--certs);\nHTTPS chains use pure-Rust rustls with webpki roots. Stored peers are dialed\n(up to --dial-peers). No anonymity protection is active.\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Action {
@@ -55,6 +56,10 @@ enum Command {
         advertise: Option<std::net::SocketAddr>,
         geoip: Option<std::path::PathBuf>,
         enable: bool,
+    },
+    PrepareLive {
+        path: std::path::PathBuf,
+        config: Option<std::path::PathBuf>,
     },
     CheckConfig,
     Offline(Action, std::path::PathBuf),
@@ -134,6 +139,41 @@ fn parse_command(mut args: impl Iterator<Item = OsString>) -> Result<Command, &'
                 geoip,
                 enable,
             }
+        }
+        Some(arg) if arg == "--prepare-live" => {
+            let path =
+                std::path::PathBuf::from(args.next().ok_or("expected an absolute directory path")?);
+            if !path.is_absolute()
+                || path.file_name().is_none()
+                || path
+                    .components()
+                    .any(|c| c == std::path::Component::ParentDir)
+            {
+                return Err("expected an absolute directory path without parent traversal");
+            }
+            let mut config = None;
+            while let Some(option) = args.next() {
+                match option.to_str() {
+                    Some("--config") => {
+                        if config.is_some() {
+                            return Err("duplicate --config");
+                        }
+                        let value = args.next().ok_or("expected an option value")?;
+                        let path = std::path::PathBuf::from(value);
+                        if !path.is_absolute()
+                            || path.file_name().is_none()
+                            || path
+                                .components()
+                                .any(|c| c == std::path::Component::ParentDir)
+                        {
+                            return Err("--config must be an absolute file path");
+                        }
+                        config = Some(path);
+                    }
+                    _ => return Err("unknown prepare-live option; use --help"),
+                }
+            }
+            Command::PrepareLive { path, config }
         }
         Some(arg) if arg == "--check-config" => Command::CheckConfig,
         Some(flag) if flag == "--daemon-live" || flag == "--daemon-init-live" => {
@@ -622,7 +662,7 @@ fn main() -> ExitCode {
 
     let output = match command {
         Command::Help => HELP.to_owned(),
-        Command::Version => format!("ghosts {} (planning scaffold)\n", env!("CARGO_PKG_VERSION")),
+        Command::Version => format!("ghosts {}\n", env!("CARGO_PKG_VERSION")),
         Command::Status => STATUS.to_owned(),
         Command::Stop => {
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -758,6 +798,62 @@ fn main() -> ExitCode {
                 let _ = writeln!(
                     io::stderr().lock(),
                     "ghosts: install-user requires Linux x86_64"
+                );
+                return ExitCode::FAILURE;
+            }
+        }
+        Command::PrepareLive { path, config } => {
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            {
+                let config_path = match config {
+                    Some(path) => path,
+                    None => {
+                        let config_home = std::env::var_os("XDG_CONFIG_HOME")
+                            .map(std::path::PathBuf::from)
+                            .or_else(|| {
+                                std::env::var_os("HOME")
+                                    .map(|home| std::path::PathBuf::from(home).join(".config"))
+                            })
+                            .unwrap_or_default();
+                        config_home.join("ghosts/ghosts.conf")
+                    }
+                };
+                match ghosts::install::prepare_live_store(&config_path, &path) {
+                    Ok(report) => {
+                        let mut out = String::new();
+                        out.push_str("Ghosts live store prepared.\n");
+                        out.push_str(&format!(
+                            "  config: {}{}\n",
+                            report.config_path.display(),
+                            if report.config_created {
+                                " (created)"
+                            } else {
+                                ""
+                            }
+                        ));
+                        out.push_str(&format!(
+                            "  data:   {}{}\n",
+                            report.store_path.display(),
+                            if report.store_initialized {
+                                " (initialized)"
+                            } else {
+                                " (existing)"
+                            }
+                        ));
+                        out
+                    }
+                    Err(error) => {
+                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                }
+            }
+            #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+            {
+                let _ = (path, config);
+                let _ = writeln!(
+                    io::stderr().lock(),
+                    "ghosts: prepare-live requires Linux x86_64"
                 );
                 return ExitCode::FAILURE;
             }
@@ -1346,6 +1442,29 @@ mod tests {
             }
         );
         assert!(parse(&["--install-user", "--nope"]).is_err());
+        assert_eq!(
+            parse(&[
+                "--prepare-live",
+                "/tmp/ghosts-store",
+                "--config",
+                "/tmp/ghosts.conf"
+            ])
+            .unwrap(),
+            Command::PrepareLive {
+                path: std::path::PathBuf::from("/tmp/ghosts-store"),
+                config: Some(std::path::PathBuf::from("/tmp/ghosts.conf")),
+            }
+        );
+        assert_eq!(
+            parse(&["--prepare-live", "/tmp/ghosts-store"]).unwrap(),
+            Command::PrepareLive {
+                path: std::path::PathBuf::from("/tmp/ghosts-store"),
+                config: None,
+            }
+        );
+        assert!(parse(&["--prepare-live", "relative"]).is_err());
+        assert!(parse(&["--prepare-live", "/tmp/a", "--config", "relative"]).is_err());
+        assert!(parse(&["--prepare-live", "/tmp/a", "--nope", "x"]).is_err());
     }
 
     #[test]

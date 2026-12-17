@@ -112,6 +112,63 @@ fn absolute(path: &Path) -> Result<PathBuf, Error> {
     }
 }
 
+/// Idempotently create the user config template and initialize a missing live
+/// router store. Used by the packaged systemd service `ExecStartPre` so enabling
+/// the installed user unit works without a separate manual identity bootstrap.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrepareReport {
+    pub config_path: PathBuf,
+    pub store_path: PathBuf,
+    pub config_created: bool,
+    pub store_initialized: bool,
+}
+
+pub fn prepare_live_store(config_path: &Path, store_path: &Path) -> Result<PrepareReport, Error> {
+    let clean = |path: &Path| {
+        path.is_absolute()
+            && path.file_name().is_some()
+            && !path
+                .components()
+                .any(|component| component == std::path::Component::ParentDir)
+    };
+    if !clean(config_path) || !clean(store_path) {
+        return Err(Error::InvalidPath);
+    }
+    let config_dir = config_path.parent().ok_or(Error::InvalidPath)?;
+    ensure_private_dir(config_dir)?;
+    let config_created = !config_path.exists();
+    if config_created {
+        fs::write(config_path, CONFIG_TEMPLATE).map_err(|error| Error::Io(error.kind()))?;
+        let _ = fs::set_permissions(config_path, fs::Permissions::from_mode(0o600));
+    }
+    let text = fs::read_to_string(config_path).map_err(|error| Error::Io(error.kind()))?;
+    let config =
+        RouterConfig::load(&text, &[], ParseLimits::default()).map_err(|_| Error::Config)?;
+    let store_parent = store_path.parent().ok_or(Error::InvalidPath)?;
+    ensure_private_dir(store_parent)?;
+    let name = store_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or(Error::InvalidPath)?;
+    let store_initialized = !store_path.exists();
+    if store_initialized {
+        let dir = DataDir::create(store_parent, name)
+            .map_err(|error| Error::Storage(format!("{error:?}")))?;
+        let now = SystemClock::default().wall().map_err(|_| Error::Config)?;
+        let router = Router::initialize(dir, &config, now)
+            .map_err(|error| Error::Storage(format!("{error}")))?;
+        drop(router);
+    } else if !store_path.is_dir() {
+        return Err(Error::InvalidPath);
+    }
+    Ok(PrepareReport {
+        config_path: config_path.to_owned(),
+        store_path: store_path.to_owned(),
+        config_created,
+        store_initialized,
+    })
+}
+
 pub fn install_user(options: &InstallOptions) -> Result<InstallReport, Error> {
     let daemon = absolute(&options.daemon_binary)?;
     let ui = absolute(&options.ui_binary)?;

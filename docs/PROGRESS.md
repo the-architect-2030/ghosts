@@ -73,7 +73,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **574 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **577 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -136,9 +136,12 @@ and the Slint Destinations page are implemented. Service stop/start/update lifec
 services appear disabled and can be restarted; updates roll back on failure).
 Tunnel details and rebuild action are exposed in the Snapshot/API/UI Tunnels
 page; Logs filtering, destination import and LeaseSet withdrawal are also
-implemented. Remaining UI-01 actions/deltas, remaining config schemas,
-accessibility/tray polish and UI-07 packaging are active; packaging plan is in
-`docs/PACKAGING.md`.
+implemented. Rust `xtask` packaging now builds a validated reproducible
+CachyOS/Arch `.pkg.tar.zst` package (`docs/PACKAGING.md`), including an
+idempotent packaged-unit `--prepare-live` pre-start and unpublished/local-UI
+daemon startup. Remaining UI-01 actions/deltas, remaining config schemas,
+accessibility/tray polish and the UI-07 repeatable performance benchmark remain
+active.
 
 ## Next two-module batch
 
@@ -2241,6 +2244,29 @@ Java I2P comparison remain external gates pending explicit network authorization
   success) with `next_reconnect_backoff` model test.
 - Workspace **574 passed, 3 ignored, 0 failed**; strict Clippy, fmt, doctests
   and release build pass.
+
+## 2026-12-17 — CachyOS/Arch package and packaged service bootstrap
+
+- Added Rust `xtask` `package-arch` command: builds workspace release binaries
+  (offline/locked), stages the standard Arch package layout, generates
+  `.PKGINFO` and root-owned gzip `.MTREE`, normalizes timestamps (supports
+  `SOURCE_DATE_EPOCH`), writes a root-owned zstd `.pkg.tar.zst` with `bsdtar` +
+  `zstd`, and includes the daemon, UI, user unit, launcher, icon and docs.
+  Declared full runtime UI dependencies (X11/Wayland/GL/font).
+- Added idempotent `ghosts --prepare-live DIR [--config FILE]` and packaged
+  `contrib/ghosts-package.service` `ExecStartPre` so enabling the installed user
+  unit creates the 0600 config template and private identity store on first
+  start. `LiveNode` now accepts a valid empty unpublished RouterInfo (`caps=U`,
+  no addresses), fixing unpublished/local-UI startup for both packaged and
+  `--install-user` installs.
+- Updated `ghosts --version`/status to current experimental-router wording and
+  refreshed README/PACKAGING/UI-ARCHITECTURE/M50 docs.
+- Validation: workspace **577 passed, 3 ignored, 0 failed**, 6 doctests; strict
+  Clippy, fmt, release build; reproducible package hash with fixed
+  `SOURCE_DATE_EPOCH`; `pacman -Qip/-Qpl`, temp-root `pacman -Udd` install,
+  installed binary prepare/live/`--stop` lifecycle, `systemd-analyze verify`
+  (zero errors), `desktop-file-validate`, and `pacman -Rdd` uninstall preserving
+  user config/identity all passed.
 
 ## Future session template
 
