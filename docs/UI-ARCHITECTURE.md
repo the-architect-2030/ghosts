@@ -135,7 +135,9 @@ information button (`i` with hover/focus ring styling) beside every major Card
 heading, plus hover tooltips on NavItems, StatCards and descriptive
 ActionButtons. Tooltips explain router/NetDb/tunnel/stream metrics, peer
 actions, destinations, services, logging/diagnostics, config apply/restart
-rules, reseed and lifecycle controls.
+rules, reseed and lifecycle controls. Hover handling places the synthesized
+TooltipArea after interactive children and avoids an overlapping TouchArea on
+the info icon so pointer hover reaches the tooltip zone.
 
 **UI-06 focus/visual polish progress (2026-12-17):** `NavItem` and
 `ActionButton` now wrap their touch handling in a `FocusScope`, are reachable

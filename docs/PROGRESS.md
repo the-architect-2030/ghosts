@@ -2491,9 +2491,12 @@ Java I2P comparison remain external gates pending explicit network authorization
   (peers, tunnels, destinations, services, logs, config, reseed, lifecycle).
 - Updated focus/hover visual states remain intact; tooltips use Slint built-in
   Tooltip/markdown rendering without new dependencies.
+- Follow-up: moved Tooltip elements after TouchArea/FocusScope children and
+  removed the overlapping TouchArea from InfoTip so hover reaches the
+  TooltipArea; info icon now uses accent `i` styling.
 - Verified workspace **594 passed, 3 ignored, 0 failed**; 6 doctests; strict
-  Clippy, fmt, release build, headless Slint check and screenshot with visible
-  info buttons. Packages were not rebuilt.
+  Clippy, fmt, release build and headless Slint check. Packages were not
+  rebuilt.
 
 ## Future session template
 

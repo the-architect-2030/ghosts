@@ -34,18 +34,17 @@ component InfoTip inherits Rectangle {
     in property <string> tip;
     width: 16px; height: 16px;
     border-radius: 8px;
-    background: area.has-hover ? Theme.surface-hi : #111622;
-    border-color: area.has-hover ? Theme.accent : Theme.border;
+    background: #111622;
+    border-color: Theme.border;
     border-width: 1px;
     accessible-role: button;
     accessible-label: root.tip;
     Text {
-        text: "i"; color: area.has-hover ? Theme.accent : Theme.muted;
+        text: "i"; color: Theme.accent;
         font-size: 10px; font-weight: 800;
         horizontal-alignment: center; vertical-alignment: center;
     }
     Tooltip { text: @markdown("\{root.tip}"); }
-    area := TouchArea { mouse-cursor: pointer; }
 }
 
 component NavItem inherits Rectangle {
@@ -54,7 +53,6 @@ component NavItem inherits Rectangle {
     in property <bool> active;
     in property <string> tip: "";
     callback activate();
-    if root.tip != "": Tooltip { text: @markdown("\{root.tip}"); }
     accessible-role: button;
     accessible-label: label;
     accessible-action-default => { root.activate(); }
@@ -89,6 +87,7 @@ component NavItem inherits Rectangle {
         }
         area := TouchArea { mouse-cursor: pointer; clicked => { focus.focus(); root.activate(); } }
     }
+    if root.tip != "": Tooltip { text: @markdown("\{root.tip}"); }
 }
 
 component FieldInput inherits Rectangle {
@@ -144,7 +143,6 @@ component StatCard inherits Rectangle {
     in property <string> spark;
     in property <color> stroke: Theme.accent;
     in property <string> tip: "";
-    if root.tip != "": Tooltip { text: @markdown("\{root.tip}"); }
     background: Theme.surface;
     border-color: Theme.border; border-width: 1px; border-radius: Theme.radius;
     Text { x: 16px; y: 14px; text: root.title; color: Theme.muted; font-size: 12px; font-weight: 700; letter-spacing: 0.6px; }
@@ -156,6 +154,7 @@ component StatCard inherits Rectangle {
         commands: root.spark;
         stroke: root.stroke; stroke-width: 2px; fill: transparent; clip: true;
     }
+    if root.tip != "": Tooltip { text: @markdown("\{root.tip}"); }
 }
 
 component ActionButton inherits Rectangle {
@@ -164,7 +163,6 @@ component ActionButton inherits Rectangle {
     in property <bool> secondary: false;
     in property <string> tip: "";
     callback activate();
-    if root.tip != "": Tooltip { text: @markdown("\{root.tip}"); }
     accessible-role: button;
     accessible-label: label;
     accessible-action-default => { root.activate(); }
@@ -194,6 +192,7 @@ component ActionButton inherits Rectangle {
         }
         area := TouchArea { mouse-cursor: pointer; clicked => { focus.focus(); root.activate(); } }
     }
+    if root.tip != "": Tooltip { text: @markdown("\{root.tip}"); }
 }
 
 component ScrollText inherits Rectangle {
