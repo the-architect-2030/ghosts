@@ -137,6 +137,9 @@ impl RouterEngine {
     pub fn encryption_key(&self) -> &X25519Private {
         self.router.encryption_key()
     }
+    pub fn sign(&self, message: &[u8]) -> [u8; 64] {
+        self.router.sign(message)
+    }
     pub fn update_descriptor(
         &mut self,
         addresses: &[BuildAddress<'_>],

@@ -159,6 +159,10 @@ impl Router {
     pub fn encryption_key(&self) -> &X25519Private {
         self.keys.encryption_key()
     }
+    /// Sign protocol block data with the router identity key.
+    pub fn sign(&self, message: &[u8]) -> [u8; 64] {
+        self.keys.sign(message)
+    }
 
     pub(crate) fn data_dir(&self) -> &DataDir {
         &self.dir

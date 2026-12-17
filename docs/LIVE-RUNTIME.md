@@ -352,11 +352,12 @@ and serves bounded Unix control requests inside the poll loop.
 - Local loopback i2pd interop is automated; external Java I2P/i2pd public
   network interoperability requires explicit network authorization and is not
   run in offline tests.
-- Public-network HTTPS reseed validation is pending. ECDSA TLS certificate
-  chains are not supported by the offline pure-Rust provider and fail closed.
-- SSU2 full third-party peer-test NAT probing and relay data forwarding.
-- SAM datagram/raw modes, richer I2CP/HTTP option matrices, and production
-  deployment validation of systemd/KDE service installation.
+- Public-network HTTPS reseed validation and TLS 1.2 remain open; ECDSA
+  P-256/P-384/P-521 certificate verification/signing is supported by the
+  pure-Rust provider.
+- Richer I2CP/HTTP option matrices, actual systemd/KDE user-session installation
+  validation, and public-network deployment checks remain open. SSU2 Relay/
+  PeerTest NAT flows are implemented (see latest live SSU2 section below).
 
 
 ## SAM UDP forwarding, master sessions, CLI stop and SNTP/UI controls
@@ -405,6 +406,15 @@ and serves bounded Unix control requests inside the poll loop.
   runs the binary lifecycle across init-live, restart (exit 75), resume and stop
   with control-socket cleanup; actual systemd/KDE user-session installation
   remains environment-specific.
-- Remaining: live SSU2 Relay/PeerTest NAT probing/relay forwarding, UI-02..07
-  full-control/rich-presentation desktop slices (config editor, service/
-  destination actions, country GeoIP, logs UI), and public-network validation.
+- Live SSU2 NAT support: `start_ssu2_relay` sends RelayRequest through Bob,
+  Bob forwards RelayIntro with Alice RouterInfo to Charlie, Charlie verifies the
+  Alice signature and returns RelayResponse plus HolePunch, Bob forwards the
+  response to Alice, and Alice verifies Charlie's `RelayAgreementOK` signature
+  and connects after introduction with the returned token. `start_ssu2_peer_test`
+  sends PeerTest msg1 to Bob, which relays msg2 to a Charlie session; Charlie
+  signs msg3/msg5, Alice verifies msg4/msg5 and exchanges msg6/msg7 through
+  intro-key-encrypted out-of-session packets, marking Reachable on completion.
+  Loopback tests cover both flows including relayed I2NP data after introduction.
+- Remaining: UI-02..07 full-control/rich-presentation desktop slices (config
+  editor, service/destination actions, country GeoIP, logs UI), actual
+  systemd/KDE user-session installation, and public-network validation.

@@ -3566,3 +3566,175 @@ fn live_node_snapshot_reports_full_service_listener_details() {
     );
     node.shutdown();
 }
+
+fn live_ssu2_node(tmp: &Fixture, name: &str, public_last: u8) -> LiveNode {
+    let config = RouterConfig {
+        network_id: 2,
+        ..RouterConfig::default()
+    };
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), name).unwrap(),
+        &config,
+        SystemClock::default().wall().unwrap(),
+    )
+    .unwrap();
+    LiveNode::new(
+        router,
+        &config,
+        LiveSettings {
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+            ssu2_listen: Some(SocketAddr::from(([127, 0, 0, 1], 0))),
+            ssu2_advertised: Some(SocketAddr::new(
+                IpAddr::V4(Ipv4Addr::new(8, 8, 4, public_last)),
+                0,
+            )),
+            ..LiveSettings::default()
+        },
+        None,
+    )
+    .unwrap()
+}
+
+fn connect_pair_ssu2(
+    a: &mut LiveNode,
+    b: &mut LiveNode,
+    b_id: ghosts_core::wire::RouterHash,
+    a_id: ghosts_core::wire::RouterHash,
+) {
+    let b_addr = b.ssu2_listener_addr().unwrap();
+    a.connect_ssu2(b.descriptor().to_vec(), b_addr).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if a.established_peers().contains(&b_id) && b.established_peers().contains(&a_id) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "SSU2 pair handshake timed out");
+    }
+}
+
+#[test]
+fn live_ssu2_peer_test_relays_through_bob_and_reaches_alice() {
+    use ghosts_transport::ssu2::reachability::ReachStatus;
+    let tmp = Fixture::new();
+    let mut a = live_ssu2_node(&tmp, "pt-a", 11);
+    let mut b = live_ssu2_node(&tmp, "pt-b", 12);
+    let mut c = live_ssu2_node(&tmp, "pt-c", 13);
+    let a_id = a.identity();
+    let b_id = b.identity();
+    let c_id = c.identity();
+    let a_desc = a.descriptor().to_vec();
+    let b_desc = b.descriptor().to_vec();
+    let c_desc = c.descriptor().to_vec();
+    a.import_router_info(&b_desc).unwrap();
+    a.import_router_info(&c_desc).unwrap();
+    b.import_router_info(&a_desc).unwrap();
+    b.import_router_info(&c_desc).unwrap();
+    c.import_router_info(&a_desc).unwrap();
+    c.import_router_info(&b_desc).unwrap();
+    connect_pair_ssu2(&mut a, &mut b, b_id, a_id);
+    connect_pair_ssu2(&mut b, &mut c, c_id, b_id);
+    assert!(!a.established_peers().contains(&c_id));
+
+    let nonce = a.start_ssu2_peer_test(&b_id).unwrap();
+    assert_ne!(nonce, 0);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        c.poll_once(Duration::from_millis(2)).unwrap();
+        if a.ssu2_reachability(false) == Some(ReachStatus::Reachable) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "SSU2 PeerTest timed out");
+    }
+    assert_eq!(a.ssu2_reachability(false), Some(ReachStatus::Reachable));
+    assert!(b.ssu2_hole_punch_count() == 0);
+    a.shutdown();
+    b.shutdown();
+    c.shutdown();
+}
+
+#[test]
+fn live_ssu2_relay_intro_hole_punch_and_post_intro_connect() {
+    let tmp = Fixture::new();
+    let mut a = live_ssu2_node(&tmp, "relay-a", 21);
+    let mut b = live_ssu2_node(&tmp, "relay-b", 22);
+    let mut c = live_ssu2_node(&tmp, "relay-c", 23);
+    let a_id = a.identity();
+    let b_id = b.identity();
+    let c_id = c.identity();
+    let a_desc = a.descriptor().to_vec();
+    let b_desc = b.descriptor().to_vec();
+    let c_desc = c.descriptor().to_vec();
+    a.import_router_info(&b_desc).unwrap();
+    a.import_router_info(&c_desc).unwrap();
+    b.import_router_info(&a_desc).unwrap();
+    b.import_router_info(&c_desc).unwrap();
+    c.import_router_info(&a_desc).unwrap();
+    c.import_router_info(&b_desc).unwrap();
+    connect_pair_ssu2(&mut a, &mut b, b_id, a_id);
+    connect_pair_ssu2(&mut b, &mut c, c_id, b_id);
+    assert!(!a.established_peers().contains(&c_id));
+
+    c.request_ssu2_relay_tag(&b_id).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let tag = loop {
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        c.poll_once(Duration::from_millis(2)).unwrap();
+        if let Some(tag) = c.ssu2_relay_tag(&b_id) {
+            break tag;
+        }
+        assert!(Instant::now() < deadline, "SSU2 relay tag timed out");
+    };
+    assert_ne!(tag, 0);
+    assert_eq!(b.ssu2_relay_reservations(), 1);
+
+    let nonce = a.start_ssu2_relay(&b_id, &c_id, tag).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        c.poll_once(Duration::from_millis(2)).unwrap();
+        let response = a.ssu2_last_relay_response();
+        if response.is_some_and(|(value, code, endpoint)| {
+            value == nonce && code == 0 && endpoint.is_some()
+        }) && a.established_peers().contains(&c_id)
+            && c.established_peers().contains(&a_id)
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "SSU2 relay handshake timed out");
+    }
+    assert_eq!(
+        a.ssu2_last_relay_response().map(|(_, code, _)| code),
+        Some(0)
+    );
+    assert!(a.ssu2_hole_punch_count() >= 1);
+    assert!(a.ssu2_relay_hole_punch_seen(nonce));
+
+    // The introduced A-C session carries ordinary I2NP data after the relay.
+    a.send_data(c_id, MessageId::new(901), b"relayed data")
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut got = Vec::new();
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        c.poll_once(Duration::from_millis(2)).unwrap();
+        got.extend(c.take_received());
+        if got.iter().any(|message| message.kind == Kind::Data) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "relayed data timed out");
+    }
+    let message = got.into_iter().find(|m| m.kind == Kind::Data).unwrap();
+    assert_eq!(message.peer, a_id);
+    assert_eq!(message.id, MessageId::new(901));
+    assert_eq!(&message.payload[4..], b"relayed data");
+    a.shutdown();
+    b.shutdown();
+    c.shutdown();
+}

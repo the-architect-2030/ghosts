@@ -2,6 +2,7 @@
 pub mod blocks;
 pub mod fragments;
 pub mod handshake;
+pub mod out_of_session;
 pub mod packet;
 pub mod reachability;
 pub mod recovery;

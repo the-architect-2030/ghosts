@@ -28,9 +28,10 @@
   M53 (UPnP/NAT-PMP done; mesh/interface selection out of scope). All active
   modern logic is implemented, including live SNTP, SAM datagram/raw,
   config-driven forwarders, expanded I2PControl, the first UI-01 revisioned
-  snapshot/log/peer/service control core, and the Slint service/control
-  dashboard;
-  public-network interop and deployment validation remain external gates.
+  snapshot/log/peer/service control core, live SSU2 Relay/PeerTest NAT flows,
+  and the Slint service/control dashboard;
+  public-network interop and actual systemd/KDE installation remain external
+  gates.
 - **Review policy:** test-based acceptance per user decision (2026-12-16);
   independent specialist review is not required. Evidence is recorded in module
   docs and tests; Linux is the only target.
@@ -71,7 +72,7 @@
   destinations, ratchet delivery, streaming and local client listeners are
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop when explicitly enabled.
-- **Tests:** **550 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **553 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -79,14 +80,11 @@
   offline identity operations, a snapshot projection, client-service flags,
   tunnel/hosts config, and UDP forwarders for the Slint viewer.
 - **Not implemented:** public-network interoperability and Java I2P comparison,
-  full SSU2 third-party peer-test/relay live forwarding, UI-02..07 desktop
-  slices, actual systemd/KDE user-session installation, and public-network
-  validation,
-  TLS 1.2, automatic peer-derived time (`nettime.frompeers`), legacy I2P
-  cryptography beyond restored subsets, actual systemd/KDE user-session
-  installation, and public-network validation,
-  non-Linux-x86_64 filesystem backends, actual power-loss testing, legacy
-  identity offline signing, or anonymity protection.
+  UI-02..07 desktop slices, actual systemd/KDE user-session installation, TLS
+  1.2, automatic peer-derived time (`nettime.frompeers`), legacy I2P
+  cryptography beyond restored subsets, non-Linux-x86_64 filesystem backends,
+  actual power-loss testing, legacy identity offline signing, or anonymity
+  protection.
 - **Dependencies:** external crates adopted for M07/M09/M10 (OS selector `mio`,
   RustCrypto, dalek and `getrandom`) and the M25 pure-Rust TLS chain (`rustls`,
   `rustls-webpki`, `rustls-pki-types`, `untrusted`, `webpki-roots`), reviewed in
@@ -127,11 +125,9 @@ cached Slint polling; remaining UI-01 actions/deltas and UI-02..07 stay active.
 
 ## Next two-module batch
 
-Next bounded slices: (1) live SSU2 Relay/PeerTest session handling and relay
-data forwarding using the M28/M30 block codecs; (2) installer/deployment
-validation, followed by the UI-01–UI-07 full-control Slint workstream.
-Public-network interop and Java I2P comparison remain external gates pending
-explicit network authorization.
+Next bounded slices: (1) actual systemd/KDE user-session installation checks;
+(2) the UI-01–UI-07 full-control Slint workstream. Public-network interop and
+Java I2P comparison remain external gates pending explicit network authorization.
 
 ## Open decisions and blockers
 
@@ -2024,6 +2020,26 @@ explicit network authorization.
 - Workspace tests now **550 passed, 3 ignored, 0 failed**; strict Clippy and fmt
   pass. Actual installation into a live systemd/KDE user session and public
   network validation remain external environment gates.
+
+## 2026-12-17 — live SSU2 Relay/PeerTest NAT forwarding
+
+- Added `ssu2::out_of_session`: intro-key-authenticated PeerTest (type 7) and
+  HolePunch (type 11) packet encode/decode with header masking, AEAD, DateTime/
+  Address/PeerTest/RelayResponse block parsing and tamper/wrong-key rejection.
+- Live SSU2 runtime now forwards RelayRequest -> RelayIntro (+ Alice RouterInfo)
+  -> RelayResponse (+ HolePunch), verifies Alice/Charlie signatures/tokens,
+  supports `start_ssu2_relay`, forwards responses to Alice, and completes a
+  post-introduction SSU2 connection carrying I2NP data.
+- Live SSU2 runtime now runs PeerTest msg1-4 over sessions and msg5-7 out of
+  session: Bob selects Charlie, Charlie verifies Alice's signature and signs
+  msg3/msg5, Alice verifies Charlie's msg4/msg5 and exchanges msg6/msg7,
+  recording Reachable on success. Pending relay/peer-test state is bounded and
+  expired.
+- Added RouterEngine/Router signing accessors and `request_ssu2_relay_tag`.
+- Tests: out_of_session round trip/tamper/rejection; live three-node PeerTest
+  reaching Reachable; live three-node Relay/Intro/HolePunch/post-intro data;
+  workspace **553 passed, 3 ignored, 0 failed**; strict Clippy, fmt and release
+  build pass.
 
 ## Future session template
 
