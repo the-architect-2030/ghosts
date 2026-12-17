@@ -342,6 +342,8 @@ pub struct ConfigProposal {
     pub persist_netdb_interval_seconds: u32,
     pub trust_enabled: bool,
     pub trust_routers: Vec<String>,
+    pub notransit: bool,
+    pub max_transit_tunnels: u32,
     pub port: u16,
     pub ipv4: bool,
     pub ipv6: bool,
@@ -397,6 +399,8 @@ pub struct ConfigView {
     pub persist_netdb_interval_seconds: u32,
     pub trust_enabled: bool,
     pub trust_routers: Vec<String>,
+    pub notransit: bool,
+    pub max_transit_tunnels: u32,
     pub config_path_configured: bool,
     pub port: u16,
     pub ipv4: bool,
@@ -863,6 +867,16 @@ impl Control {
         if trust_enabled && trust_routers.is_empty() {
             return Err("Trust requires at least one trusted router".to_owned());
         }
+        let notransit = match params.get("Notransit") {
+            None | Some(Value::Null) => self.config_snapshot.notransit,
+            Some(Value::Bool(value)) => *value,
+            _ => return Err("Invalid notransit flag".to_owned()),
+        };
+        let max_transit_tunnels = match params.get("MaxTransitTunnels") {
+            None | Some(Value::Null) => self.config_snapshot.max_transit_tunnels,
+            Some(Value::Number(value)) if (2..=25_000).contains(value) => *value as u32,
+            _ => return Err("Invalid transit tunnel limit".to_owned()),
+        };
         let port = match params.get("Port") {
             None | Some(Value::Null) => self.config_snapshot.port,
             Some(Value::Number(value)) if (0..=65535).contains(value) => *value as u16,
@@ -893,6 +907,8 @@ impl Control {
             persist_netdb_interval_seconds,
             trust_enabled,
             trust_routers,
+            notransit,
+            max_transit_tunnels,
             port,
             ipv4,
             ipv6,
@@ -931,6 +947,12 @@ impl Control {
         }
         if self.config_snapshot.trust_routers != proposal.trust_routers {
             changed.push("trust_routers");
+        }
+        if self.config_snapshot.notransit != proposal.notransit {
+            changed.push("notransit");
+        }
+        if self.config_snapshot.max_transit_tunnels != proposal.max_transit_tunnels {
+            changed.push("limits_transittunnels");
         }
         if self.config_snapshot.port != proposal.port {
             changed.push("port");
@@ -1000,7 +1022,7 @@ impl Control {
             None => ("null".to_owned(), "\"\"".to_owned()),
         };
         format!(
-            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"PersistProfiles\":{},\"PersistAddressbook\":{},\"PersistNetdbIntervalSeconds\":{},\"TrustEnabled\":{},\"TrustRouters\":[{trust_routers}],\"ConfigPathConfigured\":{},\"Port\":{},\"Ipv4\":{},\"Ipv6\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
+            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"PersistProfiles\":{},\"PersistAddressbook\":{},\"PersistNetdbIntervalSeconds\":{},\"TrustEnabled\":{},\"TrustRouters\":[{trust_routers}],\"Notransit\":{},\"MaxTransitTunnels\":{},\"ConfigPathConfigured\":{},\"Port\":{},\"Ipv4\":{},\"Ipv6\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
             self.config_snapshot.bandwidth_kbps,
             string_json(&self.config_snapshot.log_level),
             self.config_snapshot.share,
@@ -1010,6 +1032,8 @@ impl Control {
             self.config_snapshot.persist_addressbook,
             self.config_snapshot.persist_netdb_interval_seconds,
             self.config_snapshot.trust_enabled,
+            self.config_snapshot.notransit,
+            self.config_snapshot.max_transit_tunnels,
             self.config_snapshot.config_path_configured,
             self.config_snapshot.port,
             self.config_snapshot.ipv4,

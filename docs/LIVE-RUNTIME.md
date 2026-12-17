@@ -132,8 +132,11 @@ and serves bounded Unix control requests inside the poll loop.
 - `LiveSettings.auto_dial` enables bounded periodic `connect_known_peers`
   attempts from the validated RouterInfo cache.
 - RouterConfig bandwidth is applied to RouterEngine transport policy
-  (global/peer/burst rates); share=0 disables transit acceptance even when
-  requested. Listen/network/config parsing flow through the live CLI.
+  (global/peer/burst rates); share=0 or `notransit=true` disables transit
+  acceptance even when requested. `limits.transittunnels` (2..=25000, default
+  25000) sizes the live transit registry and splits its 1,048,576 replay-cell
+  budget across the tunnel cap; both settings hot-apply/drain on config reload.
+  Listen/network/config parsing flow through the live CLI.
 - NAT-PMP runtime: `UdpNatPmpTransport` (port 5351), `enable_nat_pmp`/
   `enable_nat_pmp_udp` discover the gateway, map the live listener TCP port,
   renew on the poll loop and delete the mapping on shutdown; CLI accepts

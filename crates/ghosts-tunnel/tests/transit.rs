@@ -65,6 +65,42 @@ fn disabled_counts_conflicts_and_drain() {
     assert_eq!(r.expire(t(599)), Ok(0));
     assert_eq!(r.expire(t(600)), Ok(2));
     assert_eq!(r.expire(t(599)), Err(Error::Time));
+    let policy = Policy {
+        enabled: true,
+        tunnels: 25_000,
+        per_peer: 8,
+        bytes_per_second: 1028,
+        peer_bytes_per_second: 1028,
+        burst: 1028,
+        cells_per_tunnel: 41,
+    };
+    assert!(Registry::new(p(1), policy, t(0)).is_ok());
+    let too_many_cells = Policy {
+        enabled: true,
+        tunnels: 25_000,
+        per_peer: 8,
+        bytes_per_second: 1028,
+        peer_bytes_per_second: 1028,
+        burst: 1028,
+        cells_per_tunnel: 42,
+    };
+    assert_eq!(
+        Registry::new(p(1), too_many_cells, t(0)).err(),
+        Some(Error::Capacity)
+    );
+    let too_many_tunnels = Policy {
+        enabled: true,
+        tunnels: 25_001,
+        per_peer: 8,
+        bytes_per_second: 1028,
+        peer_bytes_per_second: 1028,
+        burst: 1028,
+        cells_per_tunnel: 1,
+    };
+    assert_eq!(
+        Registry::new(p(1), too_many_tunnels, t(0)).err(),
+        Some(Error::Capacity)
+    );
 }
 #[test]
 fn binding_credits_replay_and_expiry() {

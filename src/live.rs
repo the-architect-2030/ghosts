@@ -394,6 +394,8 @@ fn config_view(config: &RouterConfig, path_configured: bool) -> Result<ConfigVie
         persist_netdb_interval_seconds: config.persist_netdb_interval_seconds,
         trust_enabled: config.trust_enabled,
         trust_routers,
+        notransit: config.notransit,
+        max_transit_tunnels: config.max_transit_tunnels,
         config_path_configured: path_configured,
         port: config.port,
         ipv4: config.ipv4,
@@ -413,19 +415,25 @@ fn build_transit(
     config: &RouterConfig,
     now: Monotonic,
 ) -> Result<Registry, LiveError> {
-    if config.share == 0 {
+    if config.share == 0 || config.notransit {
         return Err(LiveError::Config);
     }
+    let tunnels = usize::try_from(config.max_transit_tunnels).map_err(|_| LiveError::Config)?;
+    if !(2..=25_000).contains(&tunnels) {
+        return Err(LiveError::Config);
+    }
+    let per_peer = (tunnels / 8).clamp(1, 8);
+    let cells_per_tunnel = (1_048_576 / tunnels).clamp(1, 1024);
     Ok(Registry::new(
         local,
         TransitPolicy {
             enabled: true,
-            tunnels: 64,
-            per_peer: 8,
+            tunnels,
+            per_peer,
             bytes_per_second: 1024 * 1024,
             peer_bytes_per_second: 64 * 1024,
             burst: 64 * 1024,
-            cells_per_tunnel: 1024,
+            cells_per_tunnel,
         },
         now,
     )?)
@@ -503,6 +511,11 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     ));
     out.push_str(&format!("bandwidth={}\n", bandwidth_kbps(config)));
     out.push_str(&format!("share={}\n", config.share));
+    out.push_str(&format!("notransit={}\n", config.notransit));
+    out.push_str(&format!(
+        "limits.transittunnels={}\n",
+        config.max_transit_tunnels
+    ));
     out.push_str(&format!(
         "exploratory.outbound.length={}\n",
         config.outbound_length
@@ -560,6 +573,8 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.log_level == config.log_level
                 && parsed.bandwidth == config.bandwidth
                 && parsed.share == config.share
+                && parsed.notransit == config.notransit
+                && parsed.max_transit_tunnels == config.max_transit_tunnels
                 && parsed.ntp_enabled == config.ntp_enabled
                 && parsed.ntp_from_peers == config.ntp_from_peers
                 && parsed.persist_profiles == config.persist_profiles
@@ -1258,11 +1273,12 @@ impl LiveNode {
         } else {
             None
         };
-        let transit = if settings.accept_transit && config.share > 0 {
-            Some(build_transit(local_id, &config_state, mono)?)
-        } else {
-            None
-        };
+        let transit =
+            if settings.accept_transit && !config_state.notransit && config_state.share > 0 {
+                Some(build_transit(local_id, &config_state, mono)?)
+            } else {
+                None
+            };
         let endpoint_reassembly = Endpoint::new(64, 256 * 1024)?;
         let publication = Publication::new(local_id, Duration::from_secs(10))?;
         let (geoip, geoip_view) = match settings.geoip_dir.as_deref() {
@@ -4792,8 +4808,12 @@ impl LiveNode {
         }
         let mut next_ntp =
             build_ntp_runtime(&next).map_err(|_| "NTP configuration failed".to_owned())?;
+        let transit_active = self.settings.accept_transit && !next.notransit && next.share > 0;
+        let rebuild_transit = transit_active
+            && (self.transit.is_none()
+                || next.max_transit_tunnels != self.config.max_transit_tunnels);
         let mut new_transit = None;
-        if self.settings.accept_transit && next.share > 0 && self.transit.is_none() {
+        if rebuild_transit {
             let mono = self.mono().map_err(|_| "clock unavailable".to_owned())?;
             new_transit = Some(
                 build_transit(self.identity(), &next, mono)
@@ -4828,11 +4848,14 @@ impl LiveNode {
         if self.ntp.is_none() {
             self.ntp_offset_ms = 0;
         }
-        if !self.settings.accept_transit || next.share == 0 {
+        if !transit_active {
             if let Some(mut old) = self.transit.take() {
                 old.drain();
             }
-        } else if self.transit.is_none() {
+        } else if rebuild_transit {
+            if let Some(mut old) = self.transit.take() {
+                old.drain();
+            }
             self.transit = new_transit;
         }
         self.settings.cache_save_interval =
@@ -4888,6 +4911,8 @@ impl LiveNode {
         next.persist_addressbook = proposal.persist_addressbook;
         next.persist_netdb_interval_seconds = proposal.persist_netdb_interval_seconds;
         next.trust_enabled = proposal.trust_enabled;
+        next.notransit = proposal.notransit;
+        next.max_transit_tunnels = proposal.max_transit_tunnels;
         next.trust_routers.clear();
         for text in &proposal.trust_routers {
             let mut bytes = [0u8; 32];

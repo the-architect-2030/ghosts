@@ -17,6 +17,8 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert_eq!(defaults.persist_netdb_interval_seconds, 60);
     assert!(!defaults.trust_enabled);
     assert!(defaults.trust_routers.is_empty());
+    assert!(!defaults.notransit);
+    assert_eq!(defaults.max_transit_tunnels, 25_000);
     assert_eq!(
         (
             defaults.outbound_length,
@@ -96,6 +98,10 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "trust.enabled=true\ntrust.routers=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=,AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
         "trust.enabled=true\ntrust.routers=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=,AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
         "trust.routers=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=,",
+        "limits.transittunnels=0",
+        "limits.transittunnels=1",
+        "limits.transittunnels=25001",
+        "notransit=yes",
     ] {
         assert_eq!(load(text, &[]).unwrap_err(), ConfigError::InvalidValue);
     }
@@ -143,6 +149,16 @@ fn bandwidth_values_and_reload_classification_are_typed() {
     )
     .unwrap();
     assert!(!old.reload_requires_restart(&reload));
+    let transit = load("notransit=true\nlimits.transittunnels=2", &[]).unwrap();
+    assert!(transit.notransit);
+    assert_eq!(transit.max_transit_tunnels, 2);
+    assert!(!old.reload_requires_restart(&transit));
+    assert_eq!(
+        load("limits.transittunnels=25000", &[])
+            .unwrap()
+            .max_transit_tunnels,
+        25_000
+    );
     assert!(!reload.persist_profiles);
     assert!(!reload.persist_addressbook);
     assert_eq!(reload.persist_netdb_interval_seconds, 15);

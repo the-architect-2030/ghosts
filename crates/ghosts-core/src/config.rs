@@ -208,6 +208,8 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "persist.netdbinterval"
             | "trust.enabled"
             | "trust.routers"
+            | "notransit"
+            | "limits.transittunnels"
             | "exploratory.inbound.length"
             | "exploratory.outbound.length"
             | "exploratory.inbound.quantity"
@@ -276,6 +278,8 @@ pub struct RouterConfig {
     pub persist_netdb_interval_seconds: u32,
     pub trust_enabled: bool,
     pub trust_routers: Vec<RouterHash>,
+    pub notransit: bool,
+    pub max_transit_tunnels: u32,
     pub outbound_length: u8,
     pub outbound_quantity: u8,
     pub inbound_length: u8,
@@ -306,6 +310,8 @@ impl Default for RouterConfig {
             persist_netdb_interval_seconds: 60,
             trust_enabled: false,
             trust_routers: Vec::new(),
+            notransit: false,
+            max_transit_tunnels: 25_000,
             outbound_length: 2,
             outbound_quantity: 3,
             inbound_length: 2,
@@ -461,6 +467,8 @@ impl RouterConfig {
                 "persist.addressbook" => config.persist_addressbook = boolean(value)?,
                 "persist.netdbinterval" => config.persist_netdb_interval_seconds = number(value)?,
                 "trust.enabled" => config.trust_enabled = boolean(value)?,
+                "notransit" => config.notransit = boolean(value)?,
+                "limits.transittunnels" => config.max_transit_tunnels = number(value)?,
                 "trust.routers" => {
                     config.trust_routers.clear();
                     if !value.is_empty() {
@@ -521,6 +529,7 @@ impl RouterConfig {
             || (config.ntp_enabled && config.ntp_servers.len() < 3)
             || !(15..=1800).contains(&config.persist_netdb_interval_seconds)
             || (config.trust_enabled && config.trust_routers.is_empty())
+            || !(2..=25_000).contains(&config.max_transit_tunnels)
             || !(1..=8).contains(&config.outbound_length)
             || !(1..=8).contains(&config.inbound_length)
             || config.outbound_quantity > 16

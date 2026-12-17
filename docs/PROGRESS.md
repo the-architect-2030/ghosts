@@ -2576,6 +2576,22 @@ Java I2P comparison remain external gates pending explicit network authorization
 - Verified workspace **598 passed, 3 ignored, 0 failed**; 6 doctests; strict
   Clippy, fmt and release build pass (packages not rebuilt).
 
+## 2026-12-17 — live transit participation and tunnel limit config
+
+- Added RouterConfig `notransit` (default false) and `max_transit_tunnels`
+  (default 25000, bounds 2..=25000) parsed from `notransit` and
+  `limits.transittunnels`; option status now 24 supported / 152 deferred.
+  Both are live-reloadable, serialized in config files and exposed in
+  ConfigView/ConfigProposal/ConfigGet/ConfigValidate/ConfigApply.
+- `build_transit` now sizes the transit Registry from config and splits its
+  1,048,576 replay-cell budget across the tunnel limit (up to 1024 cells per
+  tunnel; Registry bound raised to 25,000 tunnels). Config reload drains on
+  share=0/notransit=true and rebuilds on limit changes; startup honors both.
+- Extended config/control/transit/live reload tests for bounds, validation,
+  hot-apply drain/rebuild and saved config round-trip.
+- Verified workspace **598 passed, 3 ignored, 0 failed**; 6 doctests; strict
+  Clippy, fmt and release build pass (packages not rebuilt).
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

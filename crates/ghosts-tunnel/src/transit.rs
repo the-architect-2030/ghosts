@@ -56,7 +56,7 @@ pub struct Registry {
 impl Registry {
     pub fn new(local: RouterHash, policy: Policy, now: Monotonic) -> Result<Self, Error> {
         if local.as_bytes() == &[0; 32]
-            || !(1..=5000).contains(&policy.tunnels)
+            || !(2..=25_000).contains(&policy.tunnels)
             || !(1..=policy.tunnels).contains(&policy.per_peer)
             || policy.burst < 1028
             || policy.peer_bytes_per_second == 0

@@ -3491,11 +3491,11 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     let config_path = tmp.path().join("reload.conf");
     std::fs::write(
         &config_path,
-        "bandwidth=64\nloglevel=info\npersist.profiles=true\npersist.addressbook=true\npersist.netdbinterval=60\n",
+        "bandwidth=64\nloglevel=info\npersist.profiles=true\npersist.addressbook=true\npersist.netdbinterval=60\nlimits.transittunnels=64\nnotransit=false\n",
     )
     .unwrap();
     let config = RouterConfig::load(
-        "bandwidth=64\nloglevel=info\npersist.profiles=true\npersist.addressbook=true\npersist.netdbinterval=60\n",
+        "bandwidth=64\nloglevel=info\npersist.profiles=true\npersist.addressbook=true\npersist.netdbinterval=60\nlimits.transittunnels=64\nnotransit=false\n",
         &[],
         ParseLimits::default(),
     )
@@ -3544,11 +3544,13 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     );
     assert!(config.contains(r#""TrustEnabled":false"#), "{config}");
     assert!(config.contains(r#""TrustRouters":[]"#), "{config}");
+    assert!(config.contains(r#""Notransit":false"#), "{config}");
+    assert!(config.contains(r#""MaxTransitTunnels":64"#), "{config}");
 
     assert!(node.transit_enabled());
     std::fs::write(
         &config_path,
-        "bandwidth=192\nloglevel=debug\nshare=0\npersist.profiles=false\npersist.addressbook=false\npersist.netdbinterval=30\nnettime.enabled=true\nnettime.ntpservers=127.0.0.2:123,127.0.0.3:123,127.0.0.4:123\nnettime.ntpsyncinterval=1\n",
+        "bandwidth=192\nloglevel=debug\nshare=0\npersist.profiles=false\npersist.addressbook=false\npersist.netdbinterval=30\nlimits.transittunnels=32\nnotransit=false\nnettime.enabled=true\nnettime.ntpservers=127.0.0.2:123,127.0.0.3:123,127.0.0.4:123\nnettime.ntpsyncinterval=1\n",
     )
     .unwrap();
     let reload = call(
@@ -3578,12 +3580,17 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
         config.contains(r#""PersistNetdbIntervalSeconds":30"#),
         "{config}"
     );
+    assert!(config.contains(r#""MaxTransitTunnels":32"#), "{config}");
     assert!(config.contains(r#""LastReload":{"ok":true"#), "{config}");
     assert!(!node.transit_enabled());
     assert!(node.ntp_active());
 
     // Re-enabling transit share hot-applies without a restart.
-    std::fs::write(&config_path, "bandwidth=192\nloglevel=debug\nshare=50\n").unwrap();
+    std::fs::write(
+        &config_path,
+        "bandwidth=192\nloglevel=debug\nshare=50\nlimits.transittunnels=32\nnotransit=false\n",
+    )
+    .unwrap();
     let reload = call(
         &mut node,
         &socket,
@@ -3598,8 +3605,51 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     );
     assert!(config.contains(r#""Share":50"#), "{config}");
     assert!(config.contains(r#""NtpEnabled":false"#), "{config}");
+    assert!(config.contains(r#""Notransit":false"#), "{config}");
+    assert!(config.contains(r#""MaxTransitTunnels":32"#), "{config}");
     assert!(node.transit_enabled());
     assert!(!node.ntp_active());
+
+    // notransit disables transit even with a nonzero share and re-enables live.
+    std::fs::write(
+        &config_path,
+        "bandwidth=192\nloglevel=debug\nshare=50\nlimits.transittunnels=32\nnotransit=true\n",
+    )
+    .unwrap();
+    let reload = call(
+        &mut node,
+        &socket,
+        r#"{"id":17,"method":"RouterManager","params":{"Reload":null}}"#,
+    );
+    assert!(reload.contains(r#""ReloadRequested":true"#), "{reload}");
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    let config = call(
+        &mut node,
+        &socket,
+        r#"{"id":18,"method":"ConfigGet","params":{}}"#,
+    );
+    assert!(config.contains(r#""Notransit":true"#), "{config}");
+    assert!(config.contains(r#""Share":50"#), "{config}");
+    assert!(!node.transit_enabled());
+    std::fs::write(
+        &config_path,
+        "bandwidth=192\nloglevel=debug\nshare=50\nlimits.transittunnels=32\nnotransit=false\n",
+    )
+    .unwrap();
+    let reload = call(
+        &mut node,
+        &socket,
+        r#"{"id":19,"method":"RouterManager","params":{"Reload":null}}"#,
+    );
+    assert!(reload.contains(r#""ReloadRequested":true"#), "{reload}");
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    let config = call(
+        &mut node,
+        &socket,
+        r#"{"id":20,"method":"ConfigGet","params":{}}"#,
+    );
+    assert!(config.contains(r#""Notransit":false"#), "{config}");
+    assert!(node.transit_enabled());
     let snapshot = call(
         &mut node,
         &socket,
@@ -3726,6 +3776,8 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     let saved = std::fs::read_to_string(&config_path).unwrap();
     assert!(saved.contains("port=7654"), "{saved}");
     assert!(saved.contains("ipv6=true"), "{saved}");
+    assert!(saved.contains("limits.transittunnels=32"), "{saved}");
+    assert!(saved.contains("notransit=false"), "{saved}");
     assert!(saved.contains("trust.enabled=true"), "{saved}");
     assert!(
         saved.contains("trust.routers=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="),

@@ -281,6 +281,8 @@ fn control_config_snapshot_and_reload_request_are_bounded() {
         persist_netdb_interval_seconds: 60,
         trust_enabled: false,
         trust_routers: vec![],
+        notransit: false,
+        max_transit_tunnels: 25000,
     });
     let out =
         String::from_utf8(control.handle(br#"{"id":1,"method":"ConfigGet","params":{}}"#, 10))
@@ -392,6 +394,8 @@ fn control_state_snapshot_revision_sections_and_bounds() {
         persist_netdb_interval_seconds: 60,
         trust_enabled: false,
         trust_routers: vec![],
+        notransit: false,
+        max_transit_tunnels: 25000,
     });
     control.set_local_destinations(vec![LocalDestinationStatus {
         address: "site.i2p".into(),
@@ -614,6 +618,8 @@ fn control_config_validate_and_apply_queue() {
         persist_netdb_interval_seconds: 60,
         trust_enabled: false,
         trust_routers: vec![],
+        notransit: false,
+        max_transit_tunnels: 25000,
     });
     let valid = String::from_utf8(control.handle(
         br#"{"id":1,"method":"ConfigValidate","params":{"BandwidthKbps":128,"LogLevel":"debug","Share":50,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[]}}"#,
@@ -655,6 +661,8 @@ fn control_config_validate_and_apply_queue() {
             persist_netdb_interval_seconds: 60,
             trust_enabled: false,
             trust_routers: vec![],
+            notransit: false,
+            max_transit_tunnels: 25000,
             port: 4567,
             ipv4: true,
             ipv6: false,
@@ -687,6 +695,8 @@ fn control_config_validate_and_apply_queue() {
     assert!(out.contains(r#""PersistProfiles":true"#), "{out}");
     assert!(out.contains(r#""PersistAddressbook":true"#), "{out}");
     assert!(out.contains(r#""PersistNetdbIntervalSeconds":60"#), "{out}");
+    assert!(out.contains(r#""Notransit":false"#), "{out}");
+    assert!(out.contains(r#""MaxTransitTunnels":25000"#), "{out}");
     let persist = String::from_utf8(control.handle(
         br#"{"id":7,"method":"ConfigValidate","params":{"BandwidthKbps":128,"LogLevel":"debug","Share":50,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[],"PersistProfiles":false,"PersistAddressbook":false,"PersistNetdbIntervalSeconds":30}}"#,
         13,
@@ -704,6 +714,25 @@ fn control_config_validate_and_apply_queue() {
     .unwrap();
     assert!(bad.contains(r#""Valid":false"#), "{bad}");
     assert!(bad.contains("Invalid NetDb persist interval"), "{bad}");
+    let transit = String::from_utf8(control.handle(
+        br#"{"id":9,"method":"ConfigValidate","params":{"BandwidthKbps":128,"LogLevel":"debug","Share":50,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[],"Notransit":true,"MaxTransitTunnels":64}}"#,
+        13,
+    ))
+    .unwrap();
+    assert!(transit.contains(r#""Valid":true"#), "{transit}");
+    assert!(transit.contains(r#""RestartRequired":false"#), "{transit}");
+    assert!(transit.contains(r#""notransit""#), "{transit}");
+    assert!(transit.contains(r#""limits_transittunnels""#), "{transit}");
+    let transit_bad = String::from_utf8(control.handle(
+        br#"{"id":10,"method":"ConfigValidate","params":{"BandwidthKbps":128,"LogLevel":"debug","Share":50,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[],"MaxTransitTunnels":1}}"#,
+        13,
+    ))
+    .unwrap();
+    assert!(transit_bad.contains(r#""Valid":false"#), "{transit_bad}");
+    assert!(
+        transit_bad.contains("Invalid transit tunnel limit"),
+        "{transit_bad}"
+    );
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -727,6 +756,8 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
         persist_netdb_interval_seconds: 60,
         trust_enabled: false,
         trust_routers: vec![],
+        notransit: false,
+        max_transit_tunnels: 25000,
     });
     let validate = String::from_utf8(control.handle(
         br#"{"id":1,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Port":7654,"Ipv4":true,"Ipv6":true}}"#,
