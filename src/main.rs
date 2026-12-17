@@ -1122,6 +1122,9 @@ fn main() -> ExitCode {
                     accept_transit: true,
                     inbound_quantity: usize::from(config.inbound_quantity),
                     inbound_hops: usize::from(config.inbound_length),
+                    cache_save_interval: std::time::Duration::from_secs(u64::from(
+                        config.persist_netdb_interval_seconds,
+                    )),
                     config_path: live_config_path,
                     certs_dir: certs.clone(),
                     ..LiveSettings::default()

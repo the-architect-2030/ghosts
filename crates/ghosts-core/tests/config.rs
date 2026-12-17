@@ -13,6 +13,8 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     );
     assert!(defaults.ipv4 && !defaults.ipv6);
     assert!(defaults.ntp_servers.is_empty());
+    assert!(defaults.persist_profiles && defaults.persist_addressbook);
+    assert_eq!(defaults.persist_netdb_interval_seconds, 60);
     assert_eq!(
         (
             defaults.outbound_length,
@@ -80,6 +82,12 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "exploratory.outbound.length=9",
         "exploratory.inbound.length=0",
         "exploratory.inbound.quantity=17",
+        "persist.netdbinterval=0",
+        "persist.netdbinterval=14",
+        "persist.netdbinterval=1801",
+        "persist.netdbinterval=seconds",
+        "persist.profiles=yes",
+        "persist.addressbook=1",
     ] {
         assert_eq!(load(text, &[]).unwrap_err(), ConfigError::InvalidValue);
     }
@@ -118,8 +126,31 @@ fn bandwidth_values_and_reload_classification_are_typed() {
         );
     }
     let old = load("", &[]).unwrap();
-    let reload = load("loglevel=debug\nshare=50", &[]).unwrap();
+    let reload = load(
+        "loglevel=debug\nshare=50\npersist.profiles=false\npersist.addressbook=false\npersist.netdbinterval=15",
+        &[],
+    )
+    .unwrap();
     assert!(!old.reload_requires_restart(&reload));
+    assert!(!reload.persist_profiles);
+    assert!(!reload.persist_addressbook);
+    assert_eq!(reload.persist_netdb_interval_seconds, 15);
+    assert_eq!(
+        load("persist.netdbinterval=1800", &[])
+            .unwrap()
+            .persist_netdb_interval_seconds,
+        1800
+    );
+    assert!(
+        !load("persist.profiles=false", &[])
+            .unwrap()
+            .persist_profiles
+    );
+    assert!(
+        !load("persist.addressbook=false", &[])
+            .unwrap()
+            .persist_addressbook
+    );
     let ntp = load(
         "nettime.enabled=true\nnettime.ntpsyncinterval=1\nnettime.ntpservers=127.0.0.2:123,127.0.0.3:123,127.0.0.4:123",
         &[],

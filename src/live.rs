@@ -384,6 +384,9 @@ fn config_view(config: &RouterConfig, path_configured: bool) -> ConfigView {
         ntp_enabled: config.ntp_enabled,
         ntp_interval_hours: config.ntp_interval_hours,
         ntp_servers: config.ntp_servers.clone(),
+        persist_profiles: config.persist_profiles,
+        persist_addressbook: config.persist_addressbook,
+        persist_netdb_interval_seconds: config.persist_netdb_interval_seconds,
         config_path_configured: path_configured,
         port: config.port,
         ipv4: config.ipv4,
@@ -510,6 +513,15 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
         config.inbound_quantity
     ));
     out.push_str("reseed.verify=true\n");
+    out.push_str(&format!("persist.profiles={}\n", config.persist_profiles));
+    out.push_str(&format!(
+        "persist.addressbook={}\n",
+        config.persist_addressbook
+    ));
+    out.push_str(&format!(
+        "persist.netdbinterval={}\n",
+        config.persist_netdb_interval_seconds
+    ));
     out.push_str(&format!("nettime.enabled={}\n", config.ntp_enabled));
     out.push_str(&format!("nettime.frompeers={}\n", config.ntp_from_peers));
     if !config.ntp_servers.is_empty() {
@@ -535,6 +547,9 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.share == config.share
                 && parsed.ntp_enabled == config.ntp_enabled
                 && parsed.ntp_from_peers == config.ntp_from_peers
+                && parsed.persist_profiles == config.persist_profiles
+                && parsed.persist_addressbook == config.persist_addressbook
+                && parsed.persist_netdb_interval_seconds == config.persist_netdb_interval_seconds
                 && parsed.ntp_servers == config.ntp_servers
                 && parsed.ntp_interval_hours == config.ntp_interval_hours
                 && parsed.outbound_length == config.outbound_length
@@ -1199,6 +1214,20 @@ impl LiveNode {
         let local_record = router.descriptor()?.to_vec();
         let mut engine = RouterEngine::new(router, config, mono)?;
         let _ = engine.restore_cache(wall)?;
+        if config_state.persist_profiles {
+            engine.restore_profiles(mono)?;
+        }
+        let address_book = if config_state.persist_addressbook {
+            match AddressBook::restore(engine.data_dir()) {
+                Ok(book) => book,
+                Err(ghosts_client::address_book::Error::Storage(
+                    ghosts_core::storage::StorageError::Io(std::io::ErrorKind::NotFound),
+                )) => AddressBook::new(),
+                Err(_) => return Err(LiveError::Config),
+            }
+        } else {
+            AddressBook::new()
+        };
         let local_destinations = load_local_destinations(&engine)?;
         let local_id = engine.identity();
         let outbound_pool = if settings.tunnel_quantity > 0 {
@@ -1360,7 +1389,7 @@ impl LiveNode {
             started: Instant::now(),
             config: config_state,
             config_path,
-            address_book: AddressBook::new(),
+            address_book,
             socks_listener: None,
             http_listener: None,
             sam_listener: None,
@@ -2224,6 +2253,25 @@ impl LiveNode {
 
     pub fn address_book_mut(&mut self) -> &mut AddressBook {
         &mut self.address_book
+    }
+
+    /// Persist the bounded local/subscription address book record.
+    pub fn save_address_book(&mut self) -> Result<(), LiveError> {
+        self.address_book
+            .save(self.engine.data_dir_mut())
+            .map_err(|_| LiveError::Config)
+    }
+
+    /// Locally observed peer profile status from the bounded M24 history.
+    pub fn peer_profile_status(
+        &mut self,
+        peer: RouterHash,
+    ) -> Result<ghosts_netdb::profiles::Status, LiveError> {
+        let mono = self.mono()?;
+        self.engine
+            .profiles
+            .status(peer, mono)
+            .map_err(|_| LiveError::Config)
     }
 
     /// Build a standard LeaseSet2 body from the current established inbound
@@ -4194,6 +4242,12 @@ impl LiveNode {
                 let removed = self
                     .address_book
                     .remove_local_hash(&DestinationHash::from_bytes(*hash.as_bytes()));
+                if removed > 0
+                    && self.config.persist_addressbook
+                    && self.save_address_book().is_err()
+                {
+                    return Err("cannot save address book".to_owned());
+                }
                 Ok(format!(
                     "local destination {destination} removed ({removed} alias{})",
                     if removed == 1 { "" } else { "es" }
@@ -4747,6 +4801,8 @@ impl LiveNode {
         } else if self.transit.is_none() {
             self.transit = new_transit;
         }
+        self.settings.cache_save_interval =
+            Duration::from_secs(u64::from(next.persist_netdb_interval_seconds));
         self.config = next;
         Ok(())
     }
@@ -4794,6 +4850,9 @@ impl LiveNode {
             return Err("NTP requires at least three servers".to_owned());
         }
         next.ntp_servers = proposal.ntp_servers;
+        next.persist_profiles = proposal.persist_profiles;
+        next.persist_addressbook = proposal.persist_addressbook;
+        next.persist_netdb_interval_seconds = proposal.persist_netdb_interval_seconds;
         next.port = proposal.port;
         next.ipv4 = proposal.ipv4;
         next.ipv6 = proposal.ipv6;
@@ -5783,6 +5842,12 @@ impl LiveNode {
             && self.last_cache_save.elapsed() >= self.settings.cache_save_interval
         {
             let _ = self.save_cache();
+            if self.config.persist_profiles {
+                let _ = self.engine.save_profiles();
+            }
+            if self.config.persist_addressbook {
+                let _ = self.save_address_book();
+            }
             self.last_cache_save = Instant::now();
         }
         let bandwidth_update = self
@@ -6043,6 +6108,12 @@ impl LiveNode {
         let _ = self.save_local_destinations();
         if let Ok(wall) = self.wall() {
             let _ = self.engine.save_cache(wall);
+        }
+        if self.config.persist_profiles {
+            let _ = self.engine.save_profiles();
+        }
+        if self.config.persist_addressbook {
+            let _ = self.save_address_book();
         }
         let connections: Vec<Connection> = std::mem::take(&mut self.connections)
             .into_values()

@@ -201,6 +201,9 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "nettime.frompeers"
             | "nettime.ntpsyncinterval"
             | "nettime.ntpservers"
+            | "persist.profiles"
+            | "persist.addressbook"
+            | "persist.netdbinterval"
             | "exploratory.inbound.length"
             | "exploratory.outbound.length"
             | "exploratory.inbound.quantity"
@@ -264,6 +267,9 @@ pub struct RouterConfig {
     pub ntp_servers: Vec<String>,
     pub ntp_enabled: bool,
     pub ntp_from_peers: bool,
+    pub persist_profiles: bool,
+    pub persist_addressbook: bool,
+    pub persist_netdb_interval_seconds: u32,
     pub outbound_length: u8,
     pub outbound_quantity: u8,
     pub inbound_length: u8,
@@ -289,6 +295,9 @@ impl Default for RouterConfig {
             ntp_servers: Vec::new(),
             ntp_enabled: false,
             ntp_from_peers: true,
+            persist_profiles: true,
+            persist_addressbook: true,
+            persist_netdb_interval_seconds: 60,
             outbound_length: 2,
             outbound_quantity: 3,
             inbound_length: 2,
@@ -440,6 +449,9 @@ impl RouterConfig {
                 }
                 "nettime.enabled" => config.ntp_enabled = boolean(value)?,
                 "nettime.frompeers" => config.ntp_from_peers = boolean(value)?,
+                "persist.profiles" => config.persist_profiles = boolean(value)?,
+                "persist.addressbook" => config.persist_addressbook = boolean(value)?,
+                "persist.netdbinterval" => config.persist_netdb_interval_seconds = number(value)?,
                 "exploratory.outbound.length" => config.outbound_length = number(value)?,
                 "exploratory.inbound.length" => config.inbound_length = number(value)?,
                 "exploratory.outbound.quantity" => config.outbound_quantity = number(value)?,
@@ -469,6 +481,7 @@ impl RouterConfig {
             || config.ntp_interval_hours == 0
             || config.ntp_interval_hours > 8760
             || (config.ntp_enabled && config.ntp_servers.len() < 3)
+            || !(15..=1800).contains(&config.persist_netdb_interval_seconds)
             || !(1..=8).contains(&config.outbound_length)
             || !(1..=8).contains(&config.inbound_length)
             || config.outbound_quantity > 16

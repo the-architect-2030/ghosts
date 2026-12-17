@@ -290,9 +290,18 @@ and serves bounded Unix control requests inside the poll loop.
 
 ## Live runtime checkpoints and control uptime
 
-- `LiveSettings::cache_save_interval` (default 300 s, zero disables) checkpoints
+- `LiveSettings::cache_save_interval` (default 300 s, zero disables; the daemon
+  maps `persist.netdbinterval`, default 60 s and bounded 15..1800 s) checkpoints
   the validated NetDb RouterInfo cache through `engine.save_cache` during
-  `poll_once`, in addition to the existing graceful-shutdown save.
+  `poll_once`, in addition to the graceful-shutdown save.
+- With `persist.profiles` (default true) `LiveNode` restores the bounded M24
+  profile record on startup and saves it on each checkpoint and shutdown.
+- With `persist.addressbook` (default true) `LiveNode` restores the M41
+  address-book record on startup and saves after hosts-file loading, local
+  alias removal, checkpoints and shutdown. Disabled persistence neither restores
+  nor writes these records; corrupt existing records fail startup closed.
+- Config reload hot-applies `persist.profiles`, `persist.addressbook` and
+  `persist.netdbinterval`; `ConfigGet` reports all three values.
 - `LiveNode` now updates the Unix control `RouterInfo` response with live
   process uptime each poll while keeping the existing `live` status contract.
 

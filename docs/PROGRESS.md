@@ -73,7 +73,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **596 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **597 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -2534,6 +2534,27 @@ Java I2P comparison remain external gates pending explicit network authorization
   SSU2 handshakes record offsets >15s by distinct RouterHash and wall() applies
   fresh consensus when NTP offset is zero. Handshake >60s skew remains rejected.
 - Verified workspace **596 passed, 3 ignored, 0 failed**; 6 doctests; strict
+  Clippy, fmt and release build pass (packages not rebuilt).
+
+## 2026-12-17 — persistence configuration and live profile/address-book restore
+
+- Added RouterConfig `persist_profiles`/`persist_addressbook` booleans (default
+  true) and `persist_netdb_interval_seconds` (default 60, bounds 15..1800,
+  matching i2pd's effective NetDb persist interval clamp) parsed from
+  `persist.*`; option status now 20 supported / 156 deferred. Config
+  serialization, reload classification, ConfigView/ConfigProposal/ConfigGet
+  and ConfigValidate/ConfigApply expose and hot-apply all three.
+- RouterEngine adds bounded profile save/restore and crate data-dir access.
+  LiveNode now restores M24 profiles and M41 address book on startup when
+  enabled, fails closed on corrupt records, saves profiles/address book at
+  periodic checkpoints and graceful shutdown, saves after hosts-file load and
+  local alias removal, and updates the checkpoint timer on config reload.
+  Main daemon maps `persist.netdbinterval` to `cache_save_interval`.
+- Added `LiveNode::peer_profile_status`; live persistence test verifies
+  profile/address-book restore across restart and disabled-persistence behavior.
+  Extended config/control/reload tests for parse bounds, classification,
+  validation and saved config round-trip.
+- Verified workspace **597 passed, 3 ignored, 0 failed**; 6 doctests; strict
   Clippy, fmt and release build pass (packages not rebuilt).
 
 ## Future session template

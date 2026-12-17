@@ -398,6 +398,111 @@ fn live_router_cache_persists_across_restart() {
     reopened.shutdown();
 }
 
+#[test]
+fn live_persistence_options_restore_profiles_and_address_book() {
+    use ghosts_protocol::identity::{KeyRole, PrivateKeys};
+    use ghosts_protocol::router_info::{Options, build_unpublished};
+    let tmp = Fixture::new();
+    let config = RouterConfig {
+        network_id: 2,
+        ..RouterConfig::default()
+    };
+    let now = SystemClock::default().wall().unwrap();
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), "persistcfg").unwrap(),
+        &config,
+        now,
+    )
+    .unwrap();
+    let settings = LiveSettings {
+        listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+        advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+        ..LiveSettings::default()
+    };
+    let mut node = LiveNode::new(router, &config, settings.clone(), None).unwrap();
+    let destination = node.create_local_destination().unwrap();
+    let destination_text = sam_b64(node.local_destination_public(destination).unwrap());
+    let hosts_path = tmp.path().join("persist-hosts.txt");
+    std::fs::write(&hosts_path, format!("bob.i2p={destination_text}\n")).unwrap();
+    assert_eq!(node.load_hosts_file(&hosts_path).unwrap(), 1);
+    let peer_keys = PrivateKeys::generate(KeyRole::Router).unwrap();
+    let peer_id =
+        ghosts_core::wire::RouterHash::from_bytes(*peer_keys.identity().ident_hash().as_bytes());
+    let wall = SystemClock::default().wall().unwrap();
+    let record = build_unpublished(&peer_keys, wall, 2, &Options::new()).unwrap();
+    node.import_router_info(&record).unwrap();
+    assert_eq!(
+        node.peer_profile_status(peer_id).unwrap(),
+        ghosts_netdb::profiles::Status::Eligible
+    );
+    node.shutdown();
+    std::thread::sleep(Duration::from_millis(5));
+    let now = SystemClock::default().wall().unwrap();
+    let router = ghosts::router::Router::resume(
+        DataDir::open(&tmp.path().join("persistcfg")).unwrap(),
+        &config,
+        now,
+    )
+    .unwrap();
+    let mut reopened = LiveNode::new(router, &config, settings.clone(), None).unwrap();
+    assert_eq!(
+        reopened.address_book_mut().resolve("bob.i2p").unwrap(),
+        Some(ghosts_core::wire::DestinationHash::from_bytes(
+            *destination.as_bytes()
+        ))
+    );
+    assert_eq!(
+        reopened.peer_profile_status(peer_id).unwrap(),
+        ghosts_netdb::profiles::Status::Eligible
+    );
+    reopened.shutdown();
+
+    // Disabled persistence neither restores nor writes profile/address records.
+    let disabled = RouterConfig {
+        network_id: 2,
+        persist_profiles: false,
+        persist_addressbook: false,
+        ..RouterConfig::default()
+    };
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), "persistoff").unwrap(),
+        &disabled,
+        now,
+    )
+    .unwrap();
+    let mut off = LiveNode::new(router, &disabled, settings.clone(), None).unwrap();
+    let destination = off.create_local_destination().unwrap();
+    let destination_text = sam_b64(off.local_destination_public(destination).unwrap());
+    std::fs::write(&hosts_path, format!("bob.i2p={destination_text}\n")).unwrap();
+    assert_eq!(off.load_hosts_file(&hosts_path).unwrap(), 1);
+    let wall = SystemClock::default().wall().unwrap();
+    let record = build_unpublished(&peer_keys, wall, 2, &Options::new()).unwrap();
+    off.import_router_info(&record).unwrap();
+    assert_eq!(
+        off.peer_profile_status(peer_id).unwrap(),
+        ghosts_netdb::profiles::Status::Eligible
+    );
+    off.shutdown();
+    std::thread::sleep(Duration::from_millis(5));
+    let now = SystemClock::default().wall().unwrap();
+    let router = ghosts::router::Router::resume(
+        DataDir::open(&tmp.path().join("persistoff")).unwrap(),
+        &config,
+        now,
+    )
+    .unwrap();
+    let mut off_reopened = LiveNode::new(router, &config, settings, None).unwrap();
+    assert_eq!(
+        off_reopened.address_book_mut().resolve("bob.i2p").unwrap(),
+        None
+    );
+    assert_eq!(
+        off_reopened.peer_profile_status(peer_id).unwrap(),
+        ghosts_netdb::profiles::Status::Unknown
+    );
+    off_reopened.shutdown();
+}
+
 fn connect_pair(
     a: &mut LiveNode,
     b: &mut LiveNode,
@@ -3301,9 +3406,17 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     }
     let tmp = Fixture::new();
     let config_path = tmp.path().join("reload.conf");
-    std::fs::write(&config_path, "bandwidth=64\nloglevel=info\n").unwrap();
-    let config =
-        RouterConfig::load("bandwidth=64\nloglevel=info\n", &[], ParseLimits::default()).unwrap();
+    std::fs::write(
+        &config_path,
+        "bandwidth=64\nloglevel=info\npersist.profiles=true\npersist.addressbook=true\npersist.netdbinterval=60\n",
+    )
+    .unwrap();
+    let config = RouterConfig::load(
+        "bandwidth=64\nloglevel=info\npersist.profiles=true\npersist.addressbook=true\npersist.netdbinterval=60\n",
+        &[],
+        ParseLimits::default(),
+    )
+    .unwrap();
     let router = ghosts::router::Router::initialize(
         DataDir::create(tmp.path(), "reload").unwrap(),
         &config,
@@ -3340,11 +3453,17 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
         config.contains(r#""ConfigPathConfigured":true"#),
         "{config}"
     );
+    assert!(config.contains(r#""PersistProfiles":true"#), "{config}");
+    assert!(config.contains(r#""PersistAddressbook":true"#), "{config}");
+    assert!(
+        config.contains(r#""PersistNetdbIntervalSeconds":60"#),
+        "{config}"
+    );
 
     assert!(node.transit_enabled());
     std::fs::write(
         &config_path,
-        "bandwidth=192\nloglevel=debug\nshare=0\nnettime.enabled=true\nnettime.ntpservers=127.0.0.2:123,127.0.0.3:123,127.0.0.4:123\nnettime.ntpsyncinterval=1\n",
+        "bandwidth=192\nloglevel=debug\nshare=0\npersist.profiles=false\npersist.addressbook=false\npersist.netdbinterval=30\nnettime.enabled=true\nnettime.ntpservers=127.0.0.2:123,127.0.0.3:123,127.0.0.4:123\nnettime.ntpsyncinterval=1\n",
     )
     .unwrap();
     let reload = call(
@@ -3368,6 +3487,12 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
         "{config}"
     );
     assert!(config.contains(r#""NtpIntervalHours":1"#), "{config}");
+    assert!(config.contains(r#""PersistProfiles":false"#), "{config}");
+    assert!(config.contains(r#""PersistAddressbook":false"#), "{config}");
+    assert!(
+        config.contains(r#""PersistNetdbIntervalSeconds":30"#),
+        "{config}"
+    );
     assert!(config.contains(r#""LastReload":{"ok":true"#), "{config}");
     assert!(!node.transit_enabled());
     assert!(node.ntp_active());
@@ -3437,13 +3562,13 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     let validate = call(
         &mut node,
         &socket,
-        r#"{"id":10,"method":"ConfigValidate","params":{"BandwidthKbps":256,"LogLevel":"warn","Share":25,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[]}}"#,
+        r#"{"id":10,"method":"ConfigValidate","params":{"BandwidthKbps":256,"LogLevel":"warn","Share":25,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[],"PersistProfiles":false,"PersistAddressbook":true,"PersistNetdbIntervalSeconds":30}}"#,
     );
     assert!(validate.contains(r#""Valid":true"#), "{validate}");
     let apply = call(
         &mut node,
         &socket,
-        r#"{"id":11,"method":"ConfigApply","params":{"BandwidthKbps":256,"LogLevel":"warn","Share":25,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[]}}"#,
+        r#"{"id":11,"method":"ConfigApply","params":{"BandwidthKbps":256,"LogLevel":"warn","Share":25,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[],"PersistProfiles":false,"PersistAddressbook":true,"PersistNetdbIntervalSeconds":30}}"#,
     );
     assert!(apply.contains(r#""Accepted":true"#), "{apply}");
     node.poll_once(Duration::from_millis(5)).unwrap();
@@ -3455,6 +3580,12 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     assert!(config.contains(r#""BandwidthKbps":256"#), "{config}");
     assert!(config.contains(r#""LogLevel":"warn""#), "{config}");
     assert!(config.contains(r#""Share":25"#), "{config}");
+    assert!(config.contains(r#""PersistProfiles":false"#), "{config}");
+    assert!(config.contains(r#""PersistAddressbook":true"#), "{config}");
+    assert!(
+        config.contains(r#""PersistNetdbIntervalSeconds":30"#),
+        "{config}"
+    );
     assert!(config.contains(r#""LastApplyOk":true"#), "{config}");
     assert!(
         config.contains(r#""LastApplyMessage":"configuration applied and saved""#),
@@ -3464,6 +3595,9 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     assert!(saved.contains("bandwidth=256"), "{saved}");
     assert!(saved.contains("loglevel=warn"), "{saved}");
     assert!(saved.contains("share=25"), "{saved}");
+    assert!(saved.contains("persist.profiles=false"), "{saved}");
+    assert!(saved.contains("persist.addressbook=true"), "{saved}");
+    assert!(saved.contains("persist.netdbinterval=30"), "{saved}");
     assert!(saved.contains("reseed.verify=true"), "{saved}");
 
     let reload = call(

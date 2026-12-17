@@ -336,6 +336,9 @@ pub struct ConfigProposal {
     pub ntp_enabled: bool,
     pub ntp_interval_hours: u32,
     pub ntp_servers: Vec<String>,
+    pub persist_profiles: bool,
+    pub persist_addressbook: bool,
+    pub persist_netdb_interval_seconds: u32,
     pub port: u16,
     pub ipv4: bool,
     pub ipv6: bool,
@@ -386,6 +389,9 @@ pub struct ConfigView {
     pub ntp_enabled: bool,
     pub ntp_interval_hours: u32,
     pub ntp_servers: Vec<String>,
+    pub persist_profiles: bool,
+    pub persist_addressbook: bool,
+    pub persist_netdb_interval_seconds: u32,
     pub config_path_configured: bool,
     pub port: u16,
     pub ipv4: bool,
@@ -796,6 +802,21 @@ impl Control {
         if ntp_enabled && ntp_servers.len() < 3 {
             return Err("NTP requires at least three servers".to_owned());
         }
+        let persist_profiles = match params.get("PersistProfiles") {
+            None | Some(Value::Null) => self.config_snapshot.persist_profiles,
+            Some(Value::Bool(value)) => *value,
+            _ => return Err("Invalid persist profiles flag".to_owned()),
+        };
+        let persist_addressbook = match params.get("PersistAddressbook") {
+            None | Some(Value::Null) => self.config_snapshot.persist_addressbook,
+            Some(Value::Bool(value)) => *value,
+            _ => return Err("Invalid persist addressbook flag".to_owned()),
+        };
+        let persist_netdb_interval_seconds = match params.get("PersistNetdbIntervalSeconds") {
+            None | Some(Value::Null) => self.config_snapshot.persist_netdb_interval_seconds,
+            Some(Value::Number(value)) if (15..=1800).contains(value) => *value as u32,
+            _ => return Err("Invalid NetDb persist interval".to_owned()),
+        };
         let port = match params.get("Port") {
             None | Some(Value::Null) => self.config_snapshot.port,
             Some(Value::Number(value)) if (0..=65535).contains(value) => *value as u16,
@@ -821,6 +842,9 @@ impl Control {
             ntp_enabled,
             ntp_interval_hours,
             ntp_servers,
+            persist_profiles,
+            persist_addressbook,
+            persist_netdb_interval_seconds,
             port,
             ipv4,
             ipv6,
@@ -842,6 +866,17 @@ impl Control {
             || self.config_snapshot.ntp_servers != proposal.ntp_servers
         {
             changed.push("ntp");
+        }
+        if self.config_snapshot.persist_profiles != proposal.persist_profiles {
+            changed.push("persist_profiles");
+        }
+        if self.config_snapshot.persist_addressbook != proposal.persist_addressbook {
+            changed.push("persist_addressbook");
+        }
+        if self.config_snapshot.persist_netdb_interval_seconds
+            != proposal.persist_netdb_interval_seconds
+        {
+            changed.push("persist_netdb_interval");
         }
         if self.config_snapshot.port != proposal.port {
             changed.push("port");
@@ -904,12 +939,15 @@ impl Control {
             None => ("null".to_owned(), "\"\"".to_owned()),
         };
         format!(
-            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"ConfigPathConfigured\":{},\"Port\":{},\"Ipv4\":{},\"Ipv6\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
+            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"PersistProfiles\":{},\"PersistAddressbook\":{},\"PersistNetdbIntervalSeconds\":{},\"ConfigPathConfigured\":{},\"Port\":{},\"Ipv4\":{},\"Ipv6\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
             self.config_snapshot.bandwidth_kbps,
             string_json(&self.config_snapshot.log_level),
             self.config_snapshot.share,
             self.config_snapshot.ntp_enabled,
             self.config_snapshot.ntp_interval_hours,
+            self.config_snapshot.persist_profiles,
+            self.config_snapshot.persist_addressbook,
+            self.config_snapshot.persist_netdb_interval_seconds,
             self.config_snapshot.config_path_configured,
             self.config_snapshot.port,
             self.config_snapshot.ipv4,

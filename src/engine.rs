@@ -2,7 +2,7 @@
 //! DHT/profile indexes and transport supervisor in one owned object.
 //! Socket adapters compose around this engine; no implicit networking.
 use crate::router::{Error as RouterError, Router};
-use ghosts_core::storage::{RecordKey, StorageError};
+use ghosts_core::storage::{DataDir, RecordKey, StorageError};
 use ghosts_core::{
     config::RouterConfig,
     limits::{Budget, Quota},
@@ -189,6 +189,35 @@ impl RouterEngine {
     }
     pub fn router_count(&self) -> usize {
         self.store.resident()
+    }
+
+    pub(crate) fn data_dir(&self) -> &DataDir {
+        self.router.data_dir()
+    }
+
+    pub(crate) fn data_dir_mut(&mut self) -> &mut DataDir {
+        self.router.data_dir_mut()
+    }
+
+    /// Persist bounded local peer profiles as monotonic-relative ages.
+    pub fn save_profiles(&mut self) -> Result<(), Error> {
+        self.profiles
+            .save(self.router.data_dir_mut())
+            .map_err(Error::Profiles)
+    }
+
+    /// Restore revalidated peer profiles; a missing record keeps fresh state.
+    pub fn restore_profiles(&mut self, mono: Monotonic) -> Result<(), Error> {
+        match Profiles::restore(self.router.data_dir(), PROFILE_CAPACITY, mono) {
+            Ok(profiles) => {
+                self.profiles = profiles;
+                Ok(())
+            }
+            Err(ghosts_netdb::profiles::Error::Storage(StorageError::Io(
+                std::io::ErrorKind::NotFound,
+            ))) => Ok(()),
+            Err(error) => Err(Error::Profiles(error)),
+        }
     }
 
     /// Write a bounded private auxiliary record in the router's exclusive store.

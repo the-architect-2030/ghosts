@@ -256,9 +256,14 @@ impl LiveNode {
             return Err(LiveError::Oversized);
         }
         let text = std::fs::read_to_string(path).map_err(|_| LiveError::Config)?;
-        self.address_book
+        let added = self
+            .address_book
             .load_text(&text, true)
-            .map_err(|_| LiveError::Config)
+            .map_err(|_| LiveError::Config)?;
+        if self.config.persist_addressbook && self.save_address_book().is_err() {
+            return Err(LiveError::Config);
+        }
+        Ok(added)
     }
 
     /// Bind the SAM v3 UDP datagram forwarding socket. Sessions that specify
