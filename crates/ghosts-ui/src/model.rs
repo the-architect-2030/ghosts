@@ -527,10 +527,13 @@ impl DashboardModel {
         }
         let mut ranked: Vec<((String, String), u64)> = countries.into_iter().collect();
         ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        let max_count = ranked.first().map_or(1, |(_, count)| (*count).max(1));
         let mut lines = Vec::new();
         for ((iso, name), count) in ranked.iter().take(8) {
+            let filled = ((*count * 10).div_ceil(max_count) as usize).clamp(1, 10);
+            let bar = format!("{}{}", "█".repeat(filled), "░".repeat(10 - filled));
             lines.push(format!(
-                "{iso:<3}{name:<22}{count} peer{}",
+                "{iso:<3}{name:<22}{bar} {count} peer{}",
                 if *count == 1 { "" } else { "s" }
             ));
         }
@@ -1026,6 +1029,7 @@ mod tests {
         assert!(countries.contains("US"), "{countries}");
         assert!(countries.contains("United States"), "{countries}");
         assert!(countries.contains("2 peers"), "{countries}");
+        assert!(countries.contains("██████████"), "{countries}");
         assert!(countries.contains("Unknown"), "{countries}");
         assert!(countries.contains("no DNS"), "{countries}");
         model.apply_logs(vec![LogEntry {

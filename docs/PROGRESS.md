@@ -141,7 +141,8 @@ Peers disconnect/connect/reconnect actions are implemented too. Destructive UI
 actions now use a modal confirmation overlay; config snapshots/validation cover
 Port/IPv4/IPv6 with restart-required preview and live-apply rejection. A
 repeatable headless `ghosts-ui --benchmark` reports model/format/filter CPU and
-RSS metrics. Rust `xtask` packaging now builds validated reproducible Arch
+RSS metrics. Keyboard shortcuts (`Ctrl+1..7`, `Ctrl+R`, `Escape`) and country
+summary bars are implemented. Rust `xtask` packaging now builds validated reproducible Arch
 `.pkg.tar.zst`, Debian/Ubuntu `.deb`, Fedora/RHEL/openSUSE `.rpm` and generic
 Linux `.tar.gz` packages (`docs/PACKAGING.md`), including an idempotent
 packaged-unit `--prepare-live` pre-start and unpublished/local-UI daemon
@@ -2370,6 +2371,18 @@ Java I2P comparison remain external gates pending explicit network authorization
   timing still requires a real desktop session.
 - Verified workspace **588 passed, 3 ignored, 0 failed**; 6 doctests; strict
   Clippy, fmt, release build and headless benchmark invocation.
+
+## 2026-12-17 — keyboard shortcuts and country summary bars
+
+- Wrapped the Dashboard tree in a forwarding `FocusScope` with `KeyBinding`s:
+  `Ctrl+1..7` switch pages, `Ctrl+R` reloads config while live, and `Escape`
+  dismisses the confirmation overlay. Sidebar status text advertises page
+  shortcuts.
+- Added proportional text bars to country summary rows and asserted bar output
+  in the model test.
+- Verified workspace **588 passed, 3 ignored, 0 failed**; 6 doctests; strict
+  Clippy, fmt, release build and headless Slint screenshot. Packages were not
+  rebuilt.
 
 ## Future session template
 

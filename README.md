@@ -69,6 +69,8 @@ Privacy: GeoIP is local-only and operator-supplied; no DNS or HTTP lookups are
 made, and private/loopback/reserved destinations remain `Unknown`. A repeatable
 headless UI data-path benchmark is available with
 `ghosts-ui --benchmark [ITERATIONS]` (model/snapshot/filter timings and RSS).
+Keyboard shortcuts: `Ctrl+1`–`Ctrl+7` switch pages, `Ctrl+R` reloads config
+when live, and `Escape` closes confirmation dialogs.
 
 ## Build and test from source
 

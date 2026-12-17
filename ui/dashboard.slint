@@ -153,6 +153,7 @@ export component Dashboard inherits Window {
     preferred-width: 1080px; preferred-height: 760px;
     min-width: 820px; min-height: 660px;
     background: Theme.bg;
+    forward-focus: key-scope;
 
     // Offline snapshot projection compatibility (slint-viewer --load-data).
     in property <bool> loaded: false;
@@ -263,6 +264,18 @@ export component Dashboard inherits Window {
     private property <int> confirm-kind: 0;
     private property <string> page-title: root.page == 0 ? "Dashboard" : root.page == 1 ? "Network & peers" : root.page == 2 ? "Tunnels" : root.page == 3 ? "Destinations" : root.page == 4 ? "Client services" : root.page == 5 ? "Logs & diagnostics" : "Settings";
 
+    key-scope := FocusScope {
+        x: 0px; y: 0px; width: root.width; height: root.height;
+        KeyBinding { keys: @keys(Control + "1"); activated => { root.page = 0; } }
+        KeyBinding { keys: @keys(Control + "2"); activated => { root.page = 1; } }
+        KeyBinding { keys: @keys(Control + "3"); activated => { root.page = 2; } }
+        KeyBinding { keys: @keys(Control + "4"); activated => { root.page = 3; } }
+        KeyBinding { keys: @keys(Control + "5"); activated => { root.page = 4; } }
+        KeyBinding { keys: @keys(Control + "6"); activated => { root.page = 5; } }
+        KeyBinding { keys: @keys(Control + "7"); activated => { root.page = 6; } }
+        KeyBinding { keys: @keys(Control + R); enabled: root.live; activated => { root.reload-config(); } }
+        KeyBinding { keys: @keys(Escape); enabled: root.confirm-show; activated => { root.confirm-show = false; } }
+
     // Sidebar
     Rectangle {
         x: 0px; y: 0px; width: 208px; height: parent.height;
@@ -286,7 +299,7 @@ export component Dashboard inherits Window {
             background: #141a28; border-color: Theme.border; border-width: 1px; border-radius: 12px;
             Text { x: 12px; y: 10px; text: "LOCAL CONTROL"; color: Theme.dim; font-size: 10px; font-weight: 700; letter-spacing: 0.8px; }
             Text { x: 12px; y: 30px; width: 156px; text: root.socket-text; color: Theme.muted; font-size: 11px; overflow: elide; }
-            Text { x: 12px; y: 52px; width: 156px; text: root.live ? "Closing the window leaves the daemon running." : "Router state stays daemon-owned."; color: Theme.dim; font-size: 11px; wrap: word-wrap; }
+            Text { x: 12px; y: 52px; width: 156px; text: root.live ? "Closing hides to tray. Ctrl+1..7 switches pages." : "Router state stays daemon-owned."; color: Theme.dim; font-size: 11px; wrap: word-wrap; }
         }
     }
 
@@ -633,6 +646,7 @@ export component Dashboard inherits Window {
                 }
             }
         }
+    }
     }
 }
 
