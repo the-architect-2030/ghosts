@@ -73,7 +73,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **560 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **563 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -127,8 +127,10 @@ system, sidebar navigation, status strip, dashboard sparkline cards,
 services/logs/settings panels and worker-thread bandwidth/reload/restart/
 shutdown controls; a pure `model.rs` tests history/sparklines/formatting.
 Offline local-only GeoIP loading (`--geoip DIR`), `GeoIPStatus`, peer country
-snapshots and UI country badge/aggregate summary are now active too. Remaining
-UI-01 actions/deltas, UI-03 service/destination management, UI-04 config editor
+snapshots and UI country badge/aggregate summary are now active too. Dynamic
+client-service add/remove control and Slint Services-page form are implemented
+(UI-03 partial; edit/start/stop retention and destination management remain).
+Remaining UI-01 actions/deltas, UI-03 destination/edit work, UI-04 config editor
 and UI-05..07 polish stay active; packaging plan is in `docs/PACKAGING.md`.
 
 ## Next two-module batch
@@ -2122,6 +2124,22 @@ Java I2P comparison remain external gates pending explicit network authorization
 - Tests: install-user XDG/idempotent-store/unit/desktop/icon/geoip validation;
   CLI option parsing; workspace **560 passed, 3 ignored, 0 failed**; strict
   Clippy, fmt, doctests and release build pass.
+
+## 2026-12-17 — dynamic client-service control and UI service form
+
+- Added `Control::ServiceAction` and `ClientServices` JSON-RPC actions:
+  `list`, `add` (validated kind/listen/name/target/port) and `remove`, with a
+  bounded action queue drained by `LiveNode::poll_once`.
+- Live runtime now dynamically adds/removes SOCKS, HTTP, SAM, I2CP, SAM-UDP,
+  TCP client/server and UDP services, cleanly deregistering listeners/sockets,
+  polling bind failures into log warnings and updating service snapshots.
+- Added `DaemonClient::add_service`/`remove_service` with JSON escaping and
+  request tests; Slint Services page now has kind/name/listen/target/port fields
+  plus Add/Remove actions and status note.
+- Tests: control action validation/queueing, live add/remove SOCKS and TCP
+  server services through the control socket, client service action requests;
+  workspace **563 passed, 3 ignored, 0 failed**; strict Clippy, fmt, doctests
+  and release build pass.
 
 ## Future session template
 

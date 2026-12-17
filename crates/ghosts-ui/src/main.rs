@@ -359,6 +359,94 @@ fn main() {
         });
     });
 
+    let add_service_weak = dashboard.as_weak();
+    let add_service_socket = socket.clone();
+    dashboard.on_add_service(move || {
+        let Some(dashboard) = add_service_weak.upgrade() else {
+            return;
+        };
+        let kind = dashboard.get_service_kind_input().to_string();
+        let name = dashboard.get_service_name_input().to_string();
+        let listen = dashboard.get_service_listen_input().to_string();
+        let target = dashboard.get_service_target_input().to_string();
+        let port_text = dashboard.get_service_port_input().to_string();
+        let port = if port_text.trim().is_empty() {
+            0
+        } else {
+            match port_text.trim().parse::<u16>() {
+                Ok(port) => port,
+                Err(_) => {
+                    dashboard.set_service_note("Invalid port number".into());
+                    return;
+                }
+            }
+        };
+        let weak = add_service_weak.clone();
+        let path = add_service_socket.clone();
+        thread::spawn(move || {
+            let (note, footer) = match path {
+                Some(path) => match DaemonClient::new(path)
+                    .add_service(&kind, &name, &listen, &target, port)
+                {
+                    Ok(()) => (
+                        format!("Add requested: {} on {}", kind, listen),
+                        format!("Service add requested: {kind}"),
+                    ),
+                    Err(error) => (
+                        format!("Add failed: {error}"),
+                        format!("Service add failed: {error}"),
+                    ),
+                },
+                None => (
+                    "No runtime socket".to_owned(),
+                    "No runtime socket".to_owned(),
+                ),
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(dashboard) = weak.upgrade() {
+                    dashboard.set_service_note(note.into());
+                    dashboard.set_control_note(footer.into());
+                }
+            });
+        });
+    });
+
+    let remove_service_weak = dashboard.as_weak();
+    let remove_service_socket = socket.clone();
+    dashboard.on_remove_service(move || {
+        let Some(dashboard) = remove_service_weak.upgrade() else {
+            return;
+        };
+        let kind = dashboard.get_service_kind_input().to_string();
+        let name = dashboard.get_service_name_input().to_string();
+        let weak = remove_service_weak.clone();
+        let path = remove_service_socket.clone();
+        thread::spawn(move || {
+            let (note, footer) = match path {
+                Some(path) => match DaemonClient::new(path).remove_service(&kind, &name) {
+                    Ok(()) => (
+                        format!("Remove requested: {} {}", kind, name),
+                        format!("Service remove requested: {kind} {name}"),
+                    ),
+                    Err(error) => (
+                        format!("Remove failed: {error}"),
+                        format!("Service remove failed: {error}"),
+                    ),
+                },
+                None => (
+                    "No runtime socket".to_owned(),
+                    "No runtime socket".to_owned(),
+                ),
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(dashboard) = weak.upgrade() {
+                    dashboard.set_service_note(note.into());
+                    dashboard.set_control_note(footer.into());
+                }
+            });
+        });
+    });
+
     let weak = dashboard.as_weak();
     let stop_worker = stop.clone();
     let client = socket.map(DaemonClient::new);

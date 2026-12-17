@@ -97,7 +97,16 @@ until their full UI-03/05 slices; Client services and Logs render snapshot
 service details and bounded log lines; Settings exposes config snapshot,
 reload, bandwidth apply, restart and shutdown actions. A pure `model.rs` holds
 history/formatting with unit tests; Slint compile and headless screenshot
-rendering pass. **UI-05 progress (2026-12-17):** added pure-Rust offline GeoLite2 Country CSV
+rendering pass. **UI-03 progress (2026-12-17):** added `ClientServices` control actions
+(`list`/`add`/`remove`) with validation and a bounded daemon action queue;
+`LiveNode` adds/removes SOCKS, HTTP, SAM, I2CP, SAM-UDP, TCP client/server and
+UDP listeners dynamically in the poll loop, updating snapshots and logs.
+`DaemonClient::add_service`/`remove_service` and a Slint Services-page form
+(kind/name/listen/target/port with Add/Remove) are wired. Full edit/start/stop
+state retention, destination create/import/publish management and richer
+service option editing remain UI-03 work.
+
+**UI-05 progress (2026-12-17):** added pure-Rust offline GeoLite2 Country CSV
 loading (`src/geoip.rs`) with bounded file/line/prefix limits, longest-prefix
 IPv4/IPv6 lookup, public-address-only filtering (private/loopback/reserved stay
 `Unknown`), CLI `--geoip DIR`, `GeoIPStatus` control method, and peer snapshot

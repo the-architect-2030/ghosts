@@ -199,6 +199,41 @@ impl DaemonClient {
         }
         parse_config_snapshot(&response)
     }
+    pub fn add_service(
+        &self,
+        kind: &str,
+        name: &str,
+        listen: &str,
+        target: &str,
+        target_port: u16,
+    ) -> Result<(), Error> {
+        let request = format!(
+            "{{\"id\":11,\"method\":\"ClientServices\",\"params\":{{\"Action\":\"add\",\"Kind\":{},\"Name\":{},\"Listen\":{},\"Target\":{},\"TargetPort\":{target_port}}}}}",
+            json_string(kind)?,
+            json_string(name)?,
+            json_string(listen)?,
+            json_string(target)?,
+        );
+        let response = self.call(&request)?;
+        if response.contains("\"error\":null") && response.contains("\"Accepted\":true") {
+            Ok(())
+        } else {
+            Err(Error::Malformed)
+        }
+    }
+    pub fn remove_service(&self, kind: &str, name: &str) -> Result<(), Error> {
+        let request = format!(
+            "{{\"id\":12,\"method\":\"ClientServices\",\"params\":{{\"Action\":\"remove\",\"Kind\":{},\"Name\":{}}}}}",
+            json_string(kind)?,
+            json_string(name)?,
+        );
+        let response = self.call(&request)?;
+        if response.contains("\"error\":null") && response.contains("\"Accepted\":true") {
+            Ok(())
+        } else {
+            Err(Error::Malformed)
+        }
+    }
     pub fn logs_tail(&self, limit: u64, level: Option<&str>) -> Result<Vec<LogEntry>, Error> {
         if !(1..=256).contains(&limit) {
             return Err(Error::Malformed);
@@ -261,6 +296,22 @@ impl DaemonClient {
             Err(Error::Malformed)
         }
     }
+}
+
+fn json_string(text: &str) -> Result<String, Error> {
+    if text.len() > 1024 || text.bytes().any(|byte| byte.is_ascii_control()) {
+        return Err(Error::Malformed);
+    }
+    let mut out = String::from("\"");
+    for character in text.chars() {
+        match character {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    Ok(out)
 }
 
 fn parse_peers(response: &str) -> Result<Vec<PeerSnapshot>, Error> {

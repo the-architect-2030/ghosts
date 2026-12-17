@@ -421,6 +421,12 @@ and serves bounded Unix control requests inside the poll loop.
   selection checks the remote SSU2 testing capability. The opt-in local i2pd
   loopback reference test additionally validates PeerTest msg1/msg4 NoCharlie
   and RelayRequest/RelayResponse code 5 against `/usr/bin/i2pd`.
+- Dynamic client-service control: `ClientServices` add/remove actions are
+  queued through `Control` and applied in the live poll loop. Fixed proxies
+  (SOCKS/HTTP/SAM/I2CP/SAM-UDP) and TCP client/server or UDP forwarders can be
+  added with validated listen/target parameters or removed (deregistering their
+  listener/socket cleanly); live StateSnapshot service entries and log events
+  update automatically.
 - Offline GeoIP country attribution: `--geoip DIR` loads an operator-supplied
   MaxMind GeoLite2 Country CSV directory locally (locations + IPv4/IPv6 blocks)
   with bounded parsing and longest-prefix lookup. Private/loopback/reserved

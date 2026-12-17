@@ -253,6 +253,21 @@ pub struct PeerStatus {
     pub country_name: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ServiceAction {
+    Add {
+        kind: String,
+        name: String,
+        listen: String,
+        target: String,
+        target_port: u16,
+    },
+    Remove {
+        kind: String,
+        name: String,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct GeoIpView {
     pub configured: bool,
@@ -320,6 +335,7 @@ pub struct Control {
     services: Vec<ServiceStatus>,
     tunnels: TunnelStatus,
     geoip: GeoIpView,
+    service_actions: VecDeque<ServiceAction>,
     logs: VecDeque<LogEntry>,
     logs_dropped: u64,
     config_snapshot: ConfigView,
@@ -347,6 +363,7 @@ impl Control {
             services: Vec::new(),
             tunnels: TunnelStatus::default(),
             geoip: GeoIpView::default(),
+            service_actions: VecDeque::new(),
             logs: VecDeque::new(),
             logs_dropped: 0,
             config_snapshot: ConfigView::default(),
@@ -437,6 +454,9 @@ impl Control {
             self.tunnels = tunnels;
             self.touch();
         }
+    }
+    pub fn take_service_actions(&mut self) -> Vec<ServiceAction> {
+        self.service_actions.drain(..).collect()
     }
     pub fn set_geoip_status(&mut self, geoip: GeoIpView) {
         if self.geoip != geoip {
@@ -960,6 +980,159 @@ impl Control {
                 }
                 body.push_str("]}");
                 result_response(id, &body)
+            }
+            "ClientServices" => {
+                let action = match params.get("Action") {
+                    None | Some(Value::Null) => "list",
+                    Some(Value::String(action)) => action.as_str(),
+                    _ => return error_response(id, -32602, "Invalid service action"),
+                };
+                match action {
+                    "list" => result_response(
+                        id,
+                        &format!(
+                            "{{\"Services\":{},\"Revision\":{}}}",
+                            self.services_json(),
+                            self.revision
+                        ),
+                    ),
+                    "add" => {
+                        let kind = match params.get("Kind") {
+                            Some(Value::String(value)) => value.to_ascii_lowercase(),
+                            _ => return error_response(id, -32602, "Kind is required"),
+                        };
+                        if !matches!(
+                            kind.as_str(),
+                            "socks"
+                                | "http"
+                                | "sam"
+                                | "i2cp"
+                                | "sam-udp"
+                                | "tcp-client"
+                                | "tcp-server"
+                                | "udp"
+                        ) {
+                            return error_response(id, -32602, "Unsupported service kind");
+                        }
+                        if kind == "sam-udp" {
+                            return error_response(
+                                id,
+                                -32602,
+                                "Use the daemon --sam-udp option for SAM UDP",
+                            );
+                        }
+                        let listen = match params.get("Listen") {
+                            Some(Value::String(value))
+                                if !value.is_empty()
+                                    && value.len() <= 64
+                                    && value.parse::<std::net::SocketAddr>().is_ok() =>
+                            {
+                                value.clone()
+                            }
+                            _ => return error_response(id, -32602, "Invalid Listen address"),
+                        };
+                        let name = match params.get("Name") {
+                            None | Some(Value::Null) => String::new(),
+                            Some(Value::String(value))
+                                if value.len() <= 64
+                                    && value.is_ascii()
+                                    && !value.bytes().any(|byte| byte.is_ascii_control()) =>
+                            {
+                                value.clone()
+                            }
+                            _ => return error_response(id, -32602, "Invalid Name"),
+                        };
+                        let target = match params.get("Target") {
+                            None | Some(Value::Null) => String::new(),
+                            Some(Value::String(value))
+                                if value.len() <= 1024
+                                    && !value.is_empty()
+                                    && !value.bytes().any(|byte| byte.is_ascii_control()) =>
+                            {
+                                value.clone()
+                            }
+                            _ => return error_response(id, -32602, "Invalid Target"),
+                        };
+                        let target_port = match params.get("TargetPort") {
+                            None | Some(Value::Null) => 0,
+                            Some(Value::Number(value)) if (0..=65535).contains(value) => {
+                                *value as u16
+                            }
+                            _ => return error_response(id, -32602, "Invalid TargetPort"),
+                        };
+                        match kind.as_str() {
+                            "tcp-client" | "udp" | "tcp-server" if target.is_empty() => {
+                                return error_response(id, -32602, "Target is required");
+                            }
+                            "tcp-client" | "udp" | "tcp-server" if target_port == 0 => {
+                                return error_response(id, -32602, "TargetPort is required");
+                            }
+                            _ => {}
+                        }
+                        if self.service_actions.len() >= 16 {
+                            return error_response(id, -32000, "Service action queue is full");
+                        }
+                        self.service_actions.push_back(ServiceAction::Add {
+                            kind: kind.clone(),
+                            name,
+                            listen,
+                            target,
+                            target_port,
+                        });
+                        result_response(
+                            id,
+                            &format!(
+                                "{{\"Accepted\":true,\"Action\":\"add\",\"Kind\":{}}}",
+                                string_json(&kind)
+                            ),
+                        )
+                    }
+                    "remove" => {
+                        let kind = match params.get("Kind") {
+                            Some(Value::String(value)) => value.to_ascii_lowercase(),
+                            _ => return error_response(id, -32602, "Kind is required"),
+                        };
+                        if !matches!(
+                            kind.as_str(),
+                            "socks"
+                                | "http"
+                                | "sam"
+                                | "i2cp"
+                                | "sam-udp"
+                                | "tcp-client"
+                                | "tcp-server"
+                                | "udp"
+                        ) {
+                            return error_response(id, -32602, "Unsupported service kind");
+                        }
+                        let name = match params.get("Name") {
+                            None | Some(Value::Null) => String::new(),
+                            Some(Value::String(value))
+                                if value.len() <= 64
+                                    && value.is_ascii()
+                                    && !value.bytes().any(|byte| byte.is_ascii_control()) =>
+                            {
+                                value.clone()
+                            }
+                            _ => return error_response(id, -32602, "Invalid Name"),
+                        };
+                        if self.service_actions.len() >= 16 {
+                            return error_response(id, -32000, "Service action queue is full");
+                        }
+                        self.service_actions.push_back(ServiceAction::Remove {
+                            kind: kind.clone(),
+                            name,
+                        });
+                        result_response(
+                            id,
+                            &format!(
+                                "{{\"Accepted\":true,\"Action\":\"remove\",\"Kind\":{}}}",
+                                string_json(&kind)
+                            ),
+                        )
+                    }
+                    _ => error_response(id, -32601, "Unsupported service action"),
+                }
             }
             "ConfigGet" => result_response(id, &self.config_json()),
             "GeoIPStatus" => result_response(id, &self.geoip_json()),

@@ -266,3 +266,45 @@ fn daemon_client_parses_services_and_logs_tail() {
     server.join().unwrap();
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn daemon_client_sends_service_add_and_remove_actions() {
+    let dir = std::env::temp_dir();
+    let path = dir.join(format!("ghosts-ui-svc-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).unwrap();
+    let server = std::thread::spawn(move || {
+        let mut requests = Vec::new();
+        for _ in 0..2 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut input = String::new();
+            stream.read_to_string(&mut input).unwrap();
+            requests.push(input);
+            stream
+                .write_all(br#"{"id":11,"result":{"Accepted":true},"error":null}"#)
+                .unwrap();
+        }
+        requests
+    });
+    let client = DaemonClient::new(&path);
+    client
+        .add_service("udp", "dns", "127.0.0.1:5353", "abcdef.b32.i2p", 53)
+        .unwrap();
+    client.remove_service("udp", "UDP forward 1").unwrap();
+    let requests = server.join().unwrap();
+    assert!(requests[0].contains(r#""Action":"add""#), "{}", requests[0]);
+    assert!(requests[0].contains(r#""Kind":"udp""#), "{}", requests[0]);
+    assert!(
+        requests[0].contains(r#""TargetPort":53"#),
+        "{}",
+        requests[0]
+    );
+    assert!(
+        requests[1].contains(r#""Action":"remove""#),
+        "{}",
+        requests[1]
+    );
+    assert!(requests[1].contains("UDP forward 1"), "{}", requests[1]);
+    assert!(client.add_service("udp", "", "bad\n", "", 0).is_err());
+    let _ = std::fs::remove_file(&path);
+}

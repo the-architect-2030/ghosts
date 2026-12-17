@@ -497,3 +497,76 @@ fn control_state_snapshot_revision_sections_and_bounds() {
     .unwrap();
     assert!(bad_level.contains("Invalid log level"), "{bad_level}");
 }
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn control_client_services_actions_validate_and_queue() {
+    use ghosts::control::{Control, ServiceAction};
+    let mut control = Control::local();
+    let list =
+        String::from_utf8(control.handle(br#"{"id":1,"method":"ClientServices","params":{}}"#, 10))
+            .unwrap();
+    assert!(list.contains(r#""Services":[]"#), "{list}");
+    let bad_kind = String::from_utf8(control.handle(
+        br#"{"id":2,"method":"ClientServices","params":{"Action":"add","Kind":"telnet","Listen":"127.0.0.1:1"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(bad_kind.contains("Unsupported service kind"), "{bad_kind}");
+    let bad_listen = String::from_utf8(control.handle(
+        br#"{"id":3,"method":"ClientServices","params":{"Action":"add","Kind":"socks","Listen":"bad"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        bad_listen.contains("Invalid Listen address"),
+        "{bad_listen}"
+    );
+    let add = String::from_utf8(control.handle(
+        br#"{"id":4,"method":"ClientServices","params":{"Action":"add","Kind":"SOCKS","Listen":"127.0.0.1:0"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(add.contains(r#""Accepted":true"#), "{add}");
+    assert_eq!(
+        control.take_service_actions(),
+        vec![ServiceAction::Add {
+            kind: "socks".into(),
+            name: String::new(),
+            listen: "127.0.0.1:0".into(),
+            target: String::new(),
+            target_port: 0,
+        }]
+    );
+    let missing_target = String::from_utf8(control.handle(
+        br#"{"id":5,"method":"ClientServices","params":{"Action":"add","Kind":"udp","Listen":"127.0.0.1:5353","TargetPort":53}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        missing_target.contains("Target is required"),
+        "{missing_target}"
+    );
+    let remove = String::from_utf8(control.handle(
+        br#"{"id":6,"method":"ClientServices","params":{"Action":"remove","Kind":"tcp-server","Name":"web"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(remove.contains(r#""Accepted":true"#), "{remove}");
+    assert_eq!(
+        control.take_service_actions(),
+        vec![ServiceAction::Remove {
+            kind: "tcp-server".into(),
+            name: "web".into(),
+        }]
+    );
+    let bad_action = String::from_utf8(control.handle(
+        br#"{"id":7,"method":"ClientServices","params":{"Action":"restart","Kind":"socks"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        bad_action.contains("Unsupported service action"),
+        "{bad_action}"
+    );
+}

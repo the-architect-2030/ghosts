@@ -380,7 +380,7 @@ impl LiveNode {
         Ok(())
     }
 
-    fn resolve_endpoint_destination(&self, endpoint: &str) -> Option<Hash32> {
+    pub(super) fn resolve_endpoint_destination(&self, endpoint: &str) -> Option<Hash32> {
         if endpoint.contains(".i2p") {
             return self
                 .address_book
