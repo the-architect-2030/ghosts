@@ -131,3 +131,71 @@ fn cli_live_daemon_restart_and_stop_lifecycle_round_trips() {
     assert!(status.success());
     assert!(!socket.exists());
 }
+
+#[test]
+fn install_user_writes_xdg_assets_and_initializes_store_idempotently() {
+    use ghosts::install::{Error, InstallOptions, install_user};
+    let tmp = support::Fixture::new();
+    let config_home = tmp.path().join("config");
+    let data_home = tmp.path().join("data");
+    std::fs::create_dir_all(&config_home).unwrap();
+    std::fs::create_dir_all(&data_home).unwrap();
+    let geoip = tmp.path().join("geoip");
+    std::fs::create_dir_all(&geoip).unwrap();
+    let options = InstallOptions {
+        daemon_binary: std::path::PathBuf::from("/opt/ghosts/bin/ghosts"),
+        ui_binary: std::path::PathBuf::from("/opt/ghosts/bin/ghosts-ui"),
+        config_home: config_home.clone(),
+        data_home: data_home.clone(),
+        listen: "127.0.0.1:14567".parse().unwrap(),
+        advertise: Some("8.8.8.8:14567".parse().unwrap()),
+        geoip: Some(geoip.clone()),
+        enable: false,
+    };
+    let report = install_user(&options).unwrap();
+    assert!(report.initialized);
+    assert!(!report.enabled);
+    assert!(report.warnings.is_empty());
+    assert_eq!(report.config_path, config_home.join("ghosts/ghosts.conf"));
+    assert_eq!(report.store_path, data_home.join("ghosts/router"));
+    assert!(report.store_path.join("router-state").is_file());
+    let unit = std::fs::read_to_string(&report.unit_path).unwrap();
+    assert!(unit.contains("ExecStart=/opt/ghosts/bin/ghosts --daemon-live"));
+    assert!(unit.contains("--listen 127.0.0.1:14567"));
+    assert!(unit.contains("--advertise 8.8.8.8:14567"));
+    assert!(unit.contains(&format!("--geoip {}", geoip.display())));
+    assert!(unit.contains("ExecStop=/opt/ghosts/bin/ghosts --stop"));
+    assert!(unit.contains("Restart=on-failure"));
+    let desktop = std::fs::read_to_string(&report.autostart_path).unwrap();
+    assert!(desktop.contains("Exec=/opt/ghosts/bin/ghosts-ui --minimized"));
+    assert_eq!(
+        desktop,
+        std::fs::read_to_string(&report.desktop_path).unwrap()
+    );
+    assert!(report.icon_path.is_file());
+    assert!(std::fs::metadata(&report.icon_path).unwrap().len() > 100);
+
+    // A second install keeps the existing config and identity store.
+    let marker = "loglevel=warn\nbandwidth=128\nshare=50\n";
+    std::fs::write(&report.config_path, marker).unwrap();
+    let second = install_user(&options).unwrap();
+    assert!(!second.initialized);
+    assert_eq!(
+        std::fs::read_to_string(&second.config_path).unwrap(),
+        marker
+    );
+
+    let mut missing_advertise = options.clone();
+    missing_advertise.advertise = None;
+    missing_advertise.enable = false;
+    let warning = install_user(&missing_advertise).unwrap();
+    assert!(
+        warning
+            .warnings
+            .iter()
+            .any(|line| line.contains("--advertise"))
+    );
+    let mut bad_geoip = options.clone();
+    bad_geoip.geoip = Some(tmp.path().join("missing"));
+    assert!(matches!(install_user(&bad_geoip), Err(Error::InvalidPath)));
+}

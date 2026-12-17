@@ -73,7 +73,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **559 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **560 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -2107,6 +2107,21 @@ Java I2P comparison remain external gates pending explicit network authorization
   status/peer fields, client peer parsing, UI model country summary. Workspace
   **559 passed, 3 ignored, 0 failed**; strict Clippy, fmt, doctests and release
   build pass.
+
+## 2026-12-17 — user-level installer for CachyOS/Arch desktop setup
+
+- Added `src/install.rs` and `ghosts --install-user [--listen ADDR]
+  [--advertise ADDR] [--geoip DIR] [--no-enable]`: writes XDG config template
+  (kept if existing), initializes the locked router store once, installs the
+  user systemd unit with absolute binary/store/config paths and
+  `Restart=on-failure`, desktop and autostart `.desktop` entries, and embedded
+  hicolor icon; optionally runs `systemctl --user daemon-reload` and
+  `enable --now ghosts.service`.
+- Updated `docs/PACKAGING.md` with implemented install path and remaining
+  Arch/CachyOS package work.
+- Tests: install-user XDG/idempotent-store/unit/desktop/icon/geoip validation;
+  CLI option parsing; workspace **560 passed, 3 ignored, 0 failed**; strict
+  Clippy, fmt, doctests and release build pass.
 
 ## Future session template
 

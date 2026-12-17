@@ -1,0 +1,248 @@
+//! User-level CachyOS/Linux installer: writes XDG config, initializes the
+//! locked router store if needed, installs a user systemd unit, desktop entry,
+//! autostart entry and icon, then optionally enables the user service.
+use crate::router::Router;
+use ghosts_core::{
+    config::{ParseLimits, RouterConfig},
+    storage::DataDir,
+    time::{Clock, SystemClock},
+};
+use std::{
+    fs, io,
+    net::SocketAddr,
+    os::unix::fs::{DirBuilderExt, PermissionsExt},
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+const CONFIG_TEMPLATE: &str = "# Ghosts main configuration\n# Supported options only; see docs/M04.md.\nloglevel=info\nbandwidth=64\nshare=100\n";
+const ICON: &[u8] = include_bytes!("../ui/tray-icon.png");
+const ICON_SIZE: &str = "128x128";
+
+#[derive(Debug, Clone)]
+pub struct InstallOptions {
+    pub daemon_binary: PathBuf,
+    pub ui_binary: PathBuf,
+    pub config_home: PathBuf,
+    pub data_home: PathBuf,
+    pub listen: SocketAddr,
+    pub advertise: Option<SocketAddr>,
+    pub geoip: Option<PathBuf>,
+    pub enable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstallReport {
+    pub config_path: PathBuf,
+    pub store_path: PathBuf,
+    pub unit_path: PathBuf,
+    pub desktop_path: PathBuf,
+    pub autostart_path: PathBuf,
+    pub icon_path: PathBuf,
+    pub initialized: bool,
+    pub enabled: bool,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug)]
+pub enum Error {
+    Io(io::ErrorKind),
+    Config,
+    Storage(String),
+    InvalidPath,
+}
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "install: {self:?}")
+    }
+}
+impl std::error::Error for Error {}
+
+fn ensure_private_dir(path: &Path) -> Result<(), Error> {
+    if !path.exists() {
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(path)
+            .map_err(|error| Error::Io(error.kind()))?;
+    }
+    let metadata = fs::symlink_metadata(path).map_err(|error| Error::Io(error.kind()))?;
+    if !metadata.is_dir() {
+        return Err(Error::InvalidPath);
+    }
+    Ok(())
+}
+
+fn ensure_dir(path: &Path) -> Result<(), Error> {
+    if !path.exists() {
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o755)
+            .create(path)
+            .map_err(|error| Error::Io(error.kind()))?;
+    }
+    Ok(())
+}
+
+fn quote_exec(path: &Path) -> Result<String, Error> {
+    let text = path.to_str().ok_or(Error::InvalidPath)?;
+    if text.contains(['\n', '\r', '\0']) || text.is_empty() {
+        return Err(Error::InvalidPath);
+    }
+    if text
+        .bytes()
+        .any(|byte| byte == b' ' || byte == b'\t' || byte == b'"')
+    {
+        Ok(format!(
+            "\"{}\"",
+            text.replace('\\', "\\\\").replace('"', "\\\"")
+        ))
+    } else {
+        Ok(text.to_owned())
+    }
+}
+
+fn absolute(path: &Path) -> Result<PathBuf, Error> {
+    if path.is_absolute() {
+        Ok(path.to_owned())
+    } else {
+        std::env::current_dir()
+            .map(|cwd| cwd.join(path))
+            .map_err(|error| Error::Io(error.kind()))
+    }
+}
+
+pub fn install_user(options: &InstallOptions) -> Result<InstallReport, Error> {
+    let daemon = absolute(&options.daemon_binary)?;
+    let ui = absolute(&options.ui_binary)?;
+    for path in [&daemon, &ui] {
+        let Some(text) = path.to_str() else {
+            return Err(Error::InvalidPath);
+        };
+        if text.is_empty() || text.contains(['\n', '\r', '\0']) {
+            return Err(Error::InvalidPath);
+        }
+    }
+    let config_dir = options.config_home.join("ghosts");
+    let data_dir = options.data_home.join("ghosts");
+    ensure_private_dir(&config_dir)?;
+    ensure_private_dir(&data_dir)?;
+    let config_path = config_dir.join("ghosts.conf");
+    let store_path = data_dir.join("router");
+    if !config_path.exists() {
+        fs::write(&config_path, CONFIG_TEMPLATE).map_err(|error| Error::Io(error.kind()))?;
+        let _ = fs::set_permissions(&config_path, fs::Permissions::from_mode(0o600));
+    }
+    let text = fs::read_to_string(&config_path).map_err(|error| Error::Io(error.kind()))?;
+    let config =
+        RouterConfig::load(&text, &[], ParseLimits::default()).map_err(|_| Error::Config)?;
+    let mut initialized = false;
+    if !store_path.exists() {
+        let parent = store_path.parent().ok_or(Error::InvalidPath)?;
+        let name = store_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or(Error::InvalidPath)?;
+        let dir =
+            DataDir::create(parent, name).map_err(|error| Error::Storage(format!("{error:?}")))?;
+        let now = SystemClock::default().wall().map_err(|_| Error::Config)?;
+        let router = Router::initialize(dir, &config, now)
+            .map_err(|error| Error::Storage(format!("{error}")))?;
+        drop(router);
+        initialized = true;
+    }
+    let geoip = match &options.geoip {
+        Some(path) => {
+            let path = absolute(path)?;
+            if !path.is_dir() {
+                return Err(Error::InvalidPath);
+            }
+            Some(path)
+        }
+        None => None,
+    };
+
+    let export_dir = options.config_home.join("systemd/user");
+    let autostart_dir = options.config_home.join("autostart");
+    let applications_dir = options.data_home.join("applications");
+    let icon_path = options
+        .data_home
+        .join("icons/hicolor")
+        .join(ICON_SIZE)
+        .join("apps/ghosts.png");
+    for dir in [&export_dir, &autostart_dir, &applications_dir] {
+        ensure_dir(dir)?;
+    }
+    if let Some(parent) = icon_path.parent() {
+        ensure_dir(parent)?;
+    }
+    fs::write(&icon_path, ICON).map_err(|error| Error::Io(error.kind()))?;
+
+    let mut exec = format!(
+        "{} --daemon-live {} --listen {} --config {}",
+        quote_exec(&daemon)?,
+        quote_exec(&store_path)?,
+        options.listen,
+        quote_exec(&config_path)?
+    );
+    if let Some(advertise) = options.advertise {
+        exec.push_str(&format!(" --advertise {advertise}"));
+    }
+    if let Some(geoip) = &geoip {
+        exec.push_str(&format!(" --geoip {}", quote_exec(geoip)?));
+    }
+    let unit_path = export_dir.join("ghosts.service");
+    let unit = format!(
+        "[Unit]\nDescription=Ghosts I2P router daemon\nAfter=network.target\n\n[Service]\nType=simple\nExecStart={exec}\nExecStop={} --stop\nRestart=on-failure\nRestartSec=2\n\n[Install]\nWantedBy=default.target\n",
+        quote_exec(&daemon)?
+    );
+    fs::write(&unit_path, unit).map_err(|error| Error::Io(error.kind()))?;
+
+    let desktop = format!(
+        "[Desktop Entry]\nType=Application\nName=Ghosts UI\nComment=Slint desktop client for the Ghosts daemon\nExec={} --minimized\nIcon=ghosts\nTerminal=false\nCategories=Network;\nStartupNotify=true\nX-GNOME-Autostart-enabled=true\n",
+        quote_exec(&ui)?
+    );
+    let desktop_path = applications_dir.join("ghosts-ui.desktop");
+    let autostart_path = autostart_dir.join("ghosts-ui.desktop");
+    fs::write(&desktop_path, &desktop).map_err(|error| Error::Io(error.kind()))?;
+    fs::write(&autostart_path, &desktop).map_err(|error| Error::Io(error.kind()))?;
+
+    let mut warnings = Vec::new();
+    if options.advertise.is_none() {
+        warnings.push(
+            "No --advertise address given: the router starts unpublished (local/UI only)."
+                .to_owned(),
+        );
+    }
+    let mut enabled = false;
+    if options.enable {
+        let reload = Command::new("systemctl")
+            .args(["--user", "daemon-reload"])
+            .status()
+            .is_ok_and(|status| status.success());
+        let started = reload
+            && Command::new("systemctl")
+                .args(["--user", "enable", "--now", "ghosts.service"])
+                .status()
+                .is_ok_and(|status| status.success());
+        if started {
+            enabled = true;
+        } else {
+            warnings.push(
+                "Could not enable ghosts.service automatically; run: systemctl --user daemon-reload && systemctl --user enable --now ghosts.service"
+                    .to_owned(),
+            );
+        }
+    }
+    Ok(InstallReport {
+        config_path,
+        store_path,
+        unit_path,
+        desktop_path,
+        autostart_path,
+        icon_path,
+        initialized,
+        enabled,
+        warnings,
+    })
+}

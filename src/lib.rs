@@ -7,6 +7,8 @@ pub mod daemon;
 pub mod engine;
 pub mod geoip;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub mod install;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub mod live;
 pub mod nat;
 pub mod reseed_tls;

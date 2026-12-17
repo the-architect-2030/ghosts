@@ -20,20 +20,30 @@ socket.
   operator-supplied MaxMind GeoLite2 Country CSV directory. No GeoIP database
   is bundled or downloaded by Ghosts (license/privacy/offline rules).
 
-## Planned install path for users
+## Install path for users
 
-1. `pacman -S ghosts` (or the CachyOS/AUR package once published) installs the
-   binaries, user unit and desktop entries.
-2. A Rust `ghosts install-user` helper (planned; replaces manual steps) will:
-   - create `~/.config/ghosts/ghosts.conf` from a documented minimal template,
-   - copy/enable the user unit (`systemctl --user daemon-reload`,
-     `enable --now ghosts.service`),
-   - install/enable the UI autostart entry,
-   - print the one-time `ghosts --daemon-init-live` / config instructions.
+1. **Package install (target):** `pacman -S ghosts` (CachyOS/AUR once published)
+   installs the binaries, user unit and desktop entries.
+2. **Current user-level installer:** `ghosts --install-user` (implemented)
+   writes all per-user XDG files from the running binary:
+   - `~/.config/ghosts/ghosts.conf` (kept if already present),
+   - `~/.local/share/ghosts/router` locked identity store (initialized once),
+   - `~/.config/systemd/user/ghosts.service` with absolute ExecStart/ExecStop
+     paths and Restart=on-failure,
+   - `~/.local/share/applications/ghosts-ui.desktop` and
+     `~/.config/autostart/ghosts-ui.desktop`,
+   - `~/.local/share/icons/hicolor/128x128/apps/ghosts.png` embedded from the UI
+     icon,
+   - optionally runs `systemctl --user daemon-reload` and
+     `enable --now ghosts.service` (use `--no-enable` to skip).
+   Options: `--listen ADDR`, `--advertise ADDR`, `--geoip DIR`, `--no-enable`.
+   Without `--advertise` the installed router starts unpublished (UI/local use).
+   Re-running keeps the existing config and identity store.
 3. `ghosts-ui` starts from the application menu, tray, or KDE Autostart and
    reconnects automatically; closing it leaves the daemon running.
 4. Optional: place GeoLite2 Country CSV files in `~/.local/share/ghosts/geoip`
-   and start/reload the daemon with `--geoip` pointing at that directory.
+   and run `ghosts --install-user --geoip ~/.local/share/ghosts/geoip ...` (or
+   add `--geoip` to the unit) so the daemon loads them.
 
 ## Current state
 
@@ -43,7 +53,10 @@ socket.
 - Lifecycle validation: local test runs init-live -> `--restart` exit 75 ->
   resume -> `--stop` exit 0 with socket cleanup; unit/desktop field contract is
   tested in `tests/deployment.rs`.
-- Remaining packaging work: user config/data path standardization and
-  `ghosts install-user`, Arch `PKGBUILD` (or generated packaging manifest),
-  icon install path, package build in a clean Arch/CachyOS container, then
-  document `pacman` install and update/uninstall flows.
+- Implemented: `ghosts --install-user` writes XDG config/store/unit/launcher/
+  autostart/icon, initializes the router store idempotently, and can enable
+  systemd --user; tested in `tests/deployment.rs`.
+- Remaining packaging work: Arch `PKGBUILD`/package manifest, package build in
+  a clean Arch/CachyOS container, uninstaller flow, and documenting pacman
+  install/update. The installed unit still needs a one-time `--advertise`
+  address decision; package post-install guidance should explain this.

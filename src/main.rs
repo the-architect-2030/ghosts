@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 const STATUS: &str = "ghosts is not yet a working I2P router.\nLive NTCP2 TCP handshake and verified peer message exchange are available with --daemon-live,\nalong with SSU2, NetDb, tunnel pools, destinations, streaming and local client listeners.\nNo anonymity protection is active. Use --help for commands.\n";
 const RESTART_EXIT_CODE: u8 = 75;
-const HELP: &str = "ghosts — pure-Rust I2P router rewrite\n\nUsage: ghosts [--help | --version | --status | --stop | --restart]\n       ghosts --check-config < FILE (validate main INI on stdin)\n       ghosts --init-offline DIR\n       ghosts --snapshot-offline DIR (redacted viewer JSON)\n       ghosts --check-offline DIR\n       ghosts --refresh-offline DIR\n       ghosts --daemon-offline DIR\n       ghosts --daemon-init-offline DIR\n       ghosts --daemon-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] --certs DIR [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n       ghosts --daemon-init-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] --certs DIR [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n\nWith no arguments, show status. Offline commands require Linux x86_64,\nan absolute path and the default network (2). Live commands run the mio router\nloop with a Unix control socket and nonblocking NTCP2 TCP / optional SSU2 UDP\nlisteners; --listen defaults to 0.0.0.0:4567 (or config port), and --advertise\nis required on first init to publish a public NTCP2 address. Local signed SU3\nreseed files or HTTPS URLs are verified with trusted SU3 signer certs (--certs);\nHTTPS chains use pure-Rust rustls with webpki roots. Stored peers are dialed\n(up to --dial-peers). No anonymity protection is active.\n";
+const HELP: &str = "ghosts — pure-Rust I2P router rewrite\n\nUsage: ghosts [--help | --version | --status | --stop | --restart]\n       ghosts --install-user [--listen ADDR] [--advertise ADDR] [--geoip DIR] [--no-enable]\n       ghosts --check-config < FILE (validate main INI on stdin)\n       ghosts --init-offline DIR\n       ghosts --snapshot-offline DIR (redacted viewer JSON)\n       ghosts --check-offline DIR\n       ghosts --refresh-offline DIR\n       ghosts --daemon-offline DIR\n       ghosts --daemon-init-offline DIR\n       ghosts --daemon-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] --certs DIR [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n       ghosts --daemon-init-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] --certs DIR [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n\nWith no arguments, show status. Offline commands require Linux x86_64,\nan absolute path and the default network (2). Live commands run the mio router\nloop with a Unix control socket and nonblocking NTCP2 TCP / optional SSU2 UDP\nlisteners; --listen defaults to 0.0.0.0:4567 (or config port), and --advertise\nis required on first init to publish a public NTCP2 address. Local signed SU3\nreseed files or HTTPS URLs are verified with trusted SU3 signer certs (--certs);\nHTTPS chains use pure-Rust rustls with webpki roots. Stored peers are dialed\n(up to --dial-peers). No anonymity protection is active.\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Action {
@@ -50,6 +50,12 @@ enum Command {
     Status,
     Stop,
     Restart,
+    InstallUser {
+        listen: std::net::SocketAddr,
+        advertise: Option<std::net::SocketAddr>,
+        geoip: Option<std::path::PathBuf>,
+        enable: bool,
+    },
     CheckConfig,
     Offline(Action, std::path::PathBuf),
     Live {
@@ -74,6 +80,61 @@ fn parse_command(mut args: impl Iterator<Item = OsString>) -> Result<Command, &'
         Some(arg) if arg == "--status" => Command::Status,
         Some(arg) if arg == "--stop" => Command::Stop,
         Some(arg) if arg == "--restart" => Command::Restart,
+        Some(arg) if arg == "--install-user" => {
+            let mut listen = std::net::SocketAddr::from(([0, 0, 0, 0], 4567));
+            let mut advertise = None;
+            let mut geoip = None;
+            let mut enable = true;
+            let mut listen_set = false;
+            while let Some(option) = args.next() {
+                match option.to_str() {
+                    Some("--listen") => {
+                        if listen_set {
+                            return Err("duplicate --listen");
+                        }
+                        listen_set = true;
+                        let value = args.next().ok_or("expected an option value")?;
+                        listen = value
+                            .to_str()
+                            .ok_or("invalid --listen address")?
+                            .parse()
+                            .map_err(|_| "invalid --listen address")?;
+                    }
+                    Some("--advertise") => {
+                        if advertise.is_some() {
+                            return Err("duplicate --advertise");
+                        }
+                        let value = args.next().ok_or("expected an option value")?;
+                        advertise = Some(
+                            value
+                                .to_str()
+                                .ok_or("invalid --advertise address")?
+                                .parse()
+                                .map_err(|_| "invalid --advertise address")?,
+                        );
+                    }
+                    Some("--geoip") => {
+                        if geoip.is_some() {
+                            return Err("duplicate --geoip");
+                        }
+                        let value = args.next().ok_or("expected an option value")?;
+                        let path = std::path::PathBuf::from(value);
+                        if path.file_name().is_none() {
+                            return Err("--geoip must be a directory path");
+                        }
+                        geoip = Some(path);
+                    }
+                    Some("--no-enable") => enable = false,
+                    _ => return Err("unknown install-user option; use --help"),
+                }
+            }
+            Command::InstallUser {
+                listen,
+                advertise,
+                geoip,
+                enable,
+            }
+        }
         Some(arg) if arg == "--check-config" => Command::CheckConfig,
         Some(flag) if flag == "--daemon-live" || flag == "--daemon-init-live" => {
             let init = flag == "--daemon-init-live";
@@ -594,6 +655,110 @@ fn main() -> ExitCode {
             #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
             {
                 let _ = writeln!(io::stderr().lock(), "ghosts: unsupported platform");
+                return ExitCode::FAILURE;
+            }
+        }
+        Command::InstallUser {
+            listen,
+            advertise,
+            geoip,
+            enable,
+        } => {
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            {
+                let config_home = std::env::var_os("XDG_CONFIG_HOME")
+                    .map(std::path::PathBuf::from)
+                    .or_else(|| {
+                        std::env::var_os("HOME")
+                            .map(|home| std::path::PathBuf::from(home).join(".config"))
+                    })
+                    .unwrap_or_default();
+                let data_home = std::env::var_os("XDG_DATA_HOME")
+                    .map(std::path::PathBuf::from)
+                    .or_else(|| {
+                        std::env::var_os("HOME")
+                            .map(|home| std::path::PathBuf::from(home).join(".local/share"))
+                    })
+                    .unwrap_or_default();
+                if config_home.as_os_str().is_empty() || data_home.as_os_str().is_empty() {
+                    let _ = writeln!(
+                        io::stderr().lock(),
+                        "ghosts: HOME or XDG_CONFIG_HOME/XDG_DATA_HOME required"
+                    );
+                    return ExitCode::FAILURE;
+                }
+                let daemon_binary = match std::env::current_exe() {
+                    Ok(path) => path,
+                    Err(_) => {
+                        let _ = writeln!(io::stderr().lock(), "ghosts: cannot locate binary");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let ui_binary = daemon_binary
+                    .parent()
+                    .unwrap_or_else(|| std::path::Path::new("."))
+                    .join("ghosts-ui");
+                if !ui_binary.is_file() {
+                    let _ = writeln!(
+                        io::stderr().lock(),
+                        "ghosts: ghosts-ui binary not found next to ghosts (build workspace first)"
+                    );
+                    return ExitCode::FAILURE;
+                }
+                match ghosts::install::install_user(&ghosts::install::InstallOptions {
+                    daemon_binary,
+                    ui_binary,
+                    config_home,
+                    data_home,
+                    listen,
+                    advertise,
+                    geoip,
+                    enable,
+                }) {
+                    Ok(report) => {
+                        let mut out = String::new();
+                        out.push_str("Ghosts installed for current user.\n");
+                        out.push_str(&format!("  config:    {}\n", report.config_path.display()));
+                        out.push_str(&format!("  data:      {}\n", report.store_path.display()));
+                        out.push_str(&format!("  service:   {}\n", report.unit_path.display()));
+                        out.push_str(&format!("  launcher:  {}\n", report.desktop_path.display()));
+                        out.push_str(&format!(
+                            "  autostart: {}\n",
+                            report.autostart_path.display()
+                        ));
+                        out.push_str(&format!(
+                            "  identity:  {}\n",
+                            if report.initialized {
+                                "initialized"
+                            } else {
+                                "existing store kept"
+                            }
+                        ));
+                        out.push_str(&format!(
+                            "  service active: {}\n",
+                            if report.enabled { "yes" } else { "no" }
+                        ));
+                        for warning in &report.warnings {
+                            out.push_str(&format!("  note: {warning}\n"));
+                        }
+                        out.push_str(
+                            "Open Ghosts UI from your application menu or autostart entry.\n",
+                        );
+                        out
+                    }
+                    Err(error) => {
+                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                }
+            }
+            #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+            {
+                let _ = (listen, advertise, geoip, enable);
+                let _ = writeln!(
+                    io::stderr().lock(),
+                    "ghosts: install-user requires Linux x86_64"
+                );
                 return ExitCode::FAILURE;
             }
         }
@@ -1151,6 +1316,36 @@ mod tests {
         assert_eq!(parse(&["--status"]), Ok(Command::Status));
         assert_eq!(parse(&["--stop"]), Ok(Command::Stop));
         assert_eq!(parse(&["--restart"]), Ok(Command::Restart));
+        let install = parse(&[
+            "--install-user",
+            "--listen",
+            "127.0.0.1:14567",
+            "--advertise",
+            "8.8.8.8:14567",
+            "--geoip",
+            "/tmp/geo",
+            "--no-enable",
+        ])
+        .unwrap();
+        assert_eq!(
+            install,
+            Command::InstallUser {
+                listen: "127.0.0.1:14567".parse().unwrap(),
+                advertise: Some("8.8.8.8:14567".parse().unwrap()),
+                geoip: Some(std::path::PathBuf::from("/tmp/geo")),
+                enable: false,
+            }
+        );
+        assert_eq!(
+            parse(&["--install-user"]).unwrap(),
+            Command::InstallUser {
+                listen: "0.0.0.0:4567".parse().unwrap(),
+                advertise: None,
+                geoip: None,
+                enable: true,
+            }
+        );
+        assert!(parse(&["--install-user", "--nope"]).is_err());
     }
 
     #[test]
