@@ -100,6 +100,23 @@ or its internal modules. **Desktop architecture decision:** Linux daemon
 JSON-RPC control API; see [UI-ARCHITECTURE](UI-ARCHITECTURE.md). An embedding API is Rust-only (M42/M50), not a C ABI.
 Root daemon code composes crates; low-level crates must never depend on it.
 
+### Desktop full-control workstream (UI-01–UI-07)
+
+The Slint UI is planned to become the complete, fast, presentation-grade
+operator surface for the daemon, not just a status monitor. The full slice
+definitions, acceptance criteria, control API additions (revisioned snapshots/
+deltas, config/service/destination/peer/tunnel/log/action methods) and
+performance budgets are maintained in
+[UI-ARCHITECTURE.md](UI-ARCHITECTURE.md#full-control-desktop-product-workstream-user-decision-2026-12-17).
+It covers full daemon/router control, schema-driven config editing, client
+service and destination management, peer/tunnel/log views, optional local-only
+offline country flags/map for public peer endpoints (never destination
+geolocation or clearnet lookups), a cohesive dark-first visual system, and
+fast bounded updates (thin UI thread, coalesced revisions, lazy lists, no work
+when minimized). UI slices are tracked separately from the 49 protocol/module
+counts; their evidence and status are recorded in `PROGRESS.md` and
+`UI-ARCHITECTURE.md`.
+
 ### Dependency direction and ownership
 
 ```text
@@ -347,8 +364,12 @@ weaken authentication, padding, peer diversity, or replay protection for speed.
 
 ## 10. Next batch
 
-See [PROGRESS.md](PROGRESS.md) for the current remaining work and acceptance
-evidence. Remaining active slices are live
-SSU2 relay/PeerTest forwarding, I2PControl TLS, live config reload/UI editing,
-and deployment validation. Do not relabel incomplete work as complete to meet a
-batch size.
+See [PROGRESS.md](PROGRESS.md) for current remaining work and acceptance
+evidence. Protocol slices remaining are live SSU2 relay/PeerTest forwarding,
+config-file live reload/service-listener detail, and deployment/public-network
+validation. The Slint full-control product workstream (UI-01–UI-07: full daemon
+control, rich polished presentation, optional local-only country flags/map, and
+fast bounded updates) is planned in
+[UI-ARCHITECTURE.md](UI-ARCHITECTURE.md#full-control-desktop-product-workstream-user-decision-2026-12-17)
+and tracked in `PROGRESS.md`. Do not relabel incomplete work as complete to meet
+a batch size.

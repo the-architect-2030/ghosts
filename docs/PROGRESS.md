@@ -98,7 +98,7 @@
 - **Planning scope:** 49 modules / workspace crates / 3,220–5,940 base hours;
   4,347–8,910 hours with integration/rework reserve.
 
-## Desktop / daemon-UI architecture (user decision, 2026-12-16)
+## Desktop / daemon-UI architecture (user decision, 2026-12-16; expanded 2026-12-17)
 
 Documented in `docs/UI-ARCHITECTURE.md`: implement a headless `ghosts daemon`
 managed by `systemd --user` plus a separate `ghosts ui` Slint client started
@@ -108,13 +108,24 @@ router; the daemon owns identity/runtime/NetDb/transports. Slint/tray/D-Bus
 crates require dependency review; implementation order starts with Linux daemon
 lifecycle + Unix control server, then client + Slint UI, then tray/autostart.
 
+**Expanded desktop product plan (2026-12-17 user request):** the Slint UI is
+planned to control the daemon/router fully (lifecycle, config validate/apply/
+reload, client services/forwarders, destinations, peers, tunnels, logs and
+diagnostics), with a polished dark-first presentation, optional local-only
+offline country flags/map for public peer endpoints, and fast bounded updates
+(revisioned snapshot/delta stream, thin UI thread, lazy lists, no polling when
+minimized). The concrete UI-01–UI-07 slices, control API additions, privacy
+rules for country data and measurable performance/UX acceptance criteria are in
+`docs/UI-ARCHITECTURE.md`; these are tracked separately from the 49 module
+ledger and remain active planned work.
+
 ## Next two-module batch
 
 Next bounded slices: (1) live SSU2 Relay/PeerTest session handling and relay
-data forwarding using the M28/M30 block codecs; (2) I2PControl TLS listener,
-live config reload, UI config editing and installer/deployment validation.
-Public-network interop and Java I2P comparison remain external gates pending
-explicit network authorization.
+data forwarding using the M28/M30 block codecs; (2) full config-file reload and
+service-listener detail matrix, followed by the UI-01–UI-07 full-control Slint
+workstream and installer/deployment validation. Public-network interop and Java
+I2P comparison remain external gates pending explicit network authorization.
 
 ## Open decisions and blockers
 

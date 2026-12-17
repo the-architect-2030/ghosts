@@ -69,9 +69,144 @@ libraries; low-level crates must not depend on Slint or the root daemon.
    install/enable steps and tests for connect/retry/disconnect/teardown.
 
 Implemented: Overview dashboard, Commands tab with live daemon controls
-(service/forwarder/SSU2/address-book status and explicit shutdown request),
-tray/menu and `--minimized`; the daemon remains the sole owner of router state.
-Config editing/reload controls and installer validation remain future work.
+(service/forwarder/SSU2/address-book status, bandwidth edit and explicit
+shutdown request), tray/menu and `--minimized`; the daemon remains the sole owner
+of router state. The full-control/rich-presentation roadmap below is the
+authoritative plan for the remaining Slint desktop work.
+
+## Full-control desktop product workstream (user decision, 2026-12-17)
+
+**Goal:** make the separate Slint UI the complete, fast, attractive operator
+surface for the headless router while keeping the daemon authoritative and
+UI-independent. Every router action available through the local daemon API must
+be exposed or deliberately documented; closing/crashing the UI never stops the
+router, and the UI never owns private keys, sockets, tunnels or timers.
+
+### Functional scope
+
+- **Dashboard:** identity/version/status, uptime, network, descriptor size,
+  reachability, transport mix, peer counts, tunnel pools/success rates/queues,
+  NetDb router/LeaseSet counts, bandwidth limits and live sparklines, client
+  service/stream/listener totals, resource counters and alerts.
+- **Full daemon control:** explicit graceful shutdown, request restart through
+  the managed systemd/D-Bus or daemon control path, reseed with operator
+  confirmation, config validation/apply/reload, bandwidth/NTP/share settings,
+  and clear success/error feedback for every action. Destructive actions require
+  confirmation and show exactly what will change.
+- **Network and peers:** transport sessions and endpoints, RouterInfo details,
+  capabilities/addresses, reachability, profile/selection signals, per-peer
+  country/flag/unknown attribution, filters/sorting, and safe actions such as
+  disconnect/redial where the daemon API supports them.
+- **Tunnels:** inbound/outbound pools, hop/length, build status, age/expiry,
+  success rate, queue/backlog, participating/transit totals, and rebuild/rotate
+  actions with bounded feedback.
+- **Destinations and streams:** create/import-by-daemon-path, publish/withdraw
+  LeaseSets, lease/tunnel details, destination b32/address copying, stream list
+  and byte counters, and explicit warnings for transient identities. Private key
+  material is never sent to or displayed by the UI; identity import is a
+  daemon-side bounded operation on an explicit local path or secure prompt.
+- **Client services:** list, add, edit, start/stop, remove and validate SOCKS,
+  HTTP, SAM, I2CP, TCP client/server forwarders and UDP forwarders, including
+  listen address, destination binding/target and safe permission/ACL summary.
+- **Configuration:** schema-driven editor backed by daemon validation for the
+  supported config surface (main settings, tunnels/clients, NTP, GeoIP, control
+  listener); preview/apply with diff, redacted secrets, restart-required badges
+  and rollback on validation failure. Config files stay daemon-owned.
+- **Logs and diagnostics:** bounded redacted log ring buffer with level/source
+  filters, pause/autoscroll, copy/export-safe diagnostics, and error toasts.
+- **Tray and lifecycle:** open/hide/quit, minimize to tray, background daemon
+  reconnect with bounded backoff, explicit disconnected/loading/partial states,
+  KDE autostart and systemd --user lifecycle validation.
+
+### Country display and privacy
+
+- Country attribution is an **optional local-only network visualization** for
+  public router/peer endpoints observed by the daemon, shown as ISO country
+  codes/flags and aggregate per-country totals (plus an optional vector world
+  map/heat list). Unknown, private, loopback, reserved and unmapped addresses
+  display as `Unknown`.
+- No per-peer OS DNS, HTTP geolocation, clearnet lookup or external service is
+  performed. The daemon loads an operator-supplied offline pure-Rust GeoIP data
+  file (or uses a bundled attributable dataset only if a reviewed pure-Rust
+  source is added under `PURE_RUST.md`). Dataset path/refresh status and
+  enable/disable are explicit settings; missing data never blocks routing.
+- Country data is **never** inserted into RouterInfo, LeaseSets, I2P wire
+  messages, logs or remote I2PControl responses. It is sent only to the
+  same-user local UI over the bounded Unix socket. The UI shows a short privacy
+  note explaining that country attribution is approximate and optional; hidden
+  or minimized UI avoids collecting/publishing it further.
+- Destinations/users are never geolocated; only transport/router endpoints that
+  are already public in NetDb/transport state are eligible.
+
+### Presentation and UX standard
+
+- Coherent design system: spacing/type/color tokens, reusable Slint components,
+  dark theme first with accessible contrast, clear hierarchy, soft depth, crisp
+  icons and consistent status colors; no HTML/JavaScript or foreign UI toolkit.
+- Sidebar navigation: Dashboard, Network/Peers, Tunnels, Destinations, Client
+  Services, Logs, Settings; top connection/health strip with version/uptime,
+  country summary badge and command feedback/toasts.
+- Rich but responsive layouts: cards, tables with sort/filter, bandwidth and
+  tunnel sparklines, country bars/map, status pills, empty/loading/error states,
+  keyboard shortcuts, focus/accessibility labels, confirmation dialogs,
+  tooltips and copy-to-clipboard for public addresses/diagnostics.
+- Responsive desktop sizing from compact 750px width through wide monitors;
+  smooth transitions; no flicker or layout jumps during updates; DPI-aware.
+
+### Fast and bounded performance requirements
+
+- UI remains a thin client: worker threads perform IPC/parse work; the Slint
+  event-loop thread performs only model updates and drawing.
+- Daemon exposes a revisioned bounded state snapshot plus coalesced deltas/event
+  stream (or bounded long-poll) so updates need not re-fetch/parse the whole
+  model every tick. Target: first window paint <500 ms after process start,
+  status freshness <250 ms when visible, immediate (<100 ms) local command
+  feedback, and no full-list rebuild for small deltas.
+- When hidden/minimized, polling stops or backs off to a low-rate health check;
+  reconnect uses bounded exponential backoff; stale/disconnected state is
+  explicit.
+- Bounded queues/response sizes/table rows/log ring; virtualized/lazy tables and
+  charts; sequence-numbered responses prevent stale writes; no busy loops,
+  unbounded allocations or blocking I/O on the UI thread. Measure CPU/memory,
+  interaction latency and frame responsiveness in a repeatable UI benchmark.
+
+### Control API additions (M52 + daemon facade)
+
+Build these behind the bounded local Unix socket/JSON-RPC engine (same-user
+`0700/0600`, optional password/token, request/connection limits, redacted
+errors):
+
+1. `StateSnapshot` with monotonic `Revision` and typed router/peer/tunnel/
+   destination/service/metrics/log-tail sections; `StateDelta`/bounded event
+   subscription for visible UI updates.
+2. `ConfigGet`, `ConfigValidate`, `ConfigApply` with diff/redacted view,
+   restart-required classification and atomic rollback on failed validation.
+3. `ClientServices` list/add/update/start/stop/remove for local services and
+   forwarders, returning validation errors and current listener endpoints.
+4. `Destinations` list/create/publish/withdraw/remove/import-daemon-path with
+   no private-key export.
+5. `PeerList`/`PeerDetail`, `TunnelList`/`TunnelAction`, bounded `Lookup`/
+   `Reseed`/`ReconnectPeer` actions with idempotency/result IDs.
+6. `LogsTail`/`LogQuery` over a bounded redacted in-memory ring.
+7. `GeoIPStatus`/local dataset config and local-only country summary; never part
+   of wire or remote control responses.
+
+### Phased UI slices (tracking IDs; separate from the 49 module ledger)
+
+| Slice | Deliverable | Acceptance |
+| --- | --- | --- |
+| **UI-01** | Control API core: revisioned snapshot/delta, config/service/destination/peer/tunnel/log/action methods, auth/limits | Unit tests for schemas, redaction, auth, limits, stale revisions, reconnect and compatibility; daemon-backed integration tests |
+| **UI-02** | Slint shell, design system, navigation, status strip, responsive layout, dashboard with live metrics/sparklines, reconnect/loading/error states | Widget/component compile tests, state-driven model tests, interaction latency target, no blocking UI thread |
+| **UI-03** | Client services, forwarders and destinations full management; confirmations and validation feedback | End-to-end local tests add/edit/start/stop/remove services and destinations through daemon |
+| **UI-04** | Schema-driven config editor, diff/preview/apply, restart-required and rollback; settings pages incl. NTP/control/GeoIP | Validation/apply/rollback daemon tests + UI callback/model tests |
+| **UI-05** | Network/peers/tunnels tables and detail views; country summary, flags, optional vector map and offline GeoIP loader | Local fixture/IP country tests, unknown/private handling, privacy/no-lookup tests, large-list filtering performance |
+| **UI-06** | Logs ring/filter/search/diagnostics, toasts/confirmations, keyboard/accessibility, tray/autostart polish | Accessibility/focus checks, log bound/filter tests, tray/reconnect lifecycle tests |
+| **UI-07** | Performance/packaging/deployment: event coalescing, delta updates, virtualization, benchmarks, systemd/KDE install validation, docs | Recorded startup/freshness/frame/CPU/memory budgets on loopback; clean install/stop/reconnect validation |
+
+**Tracking:** these slices are the product workstream; implement and record
+status here and in `PROGRESS.md` while M50/M52 remain the nearest module owners.
+Do not count UI slices as closed modules; update their acceptance evidence
+explicitly.
 
 ## Constraints
 
