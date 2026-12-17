@@ -3432,6 +3432,52 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     assert!(config.contains(r#""BandwidthKbps":192"#), "{config}");
     assert!(config.contains(r#""Share":50"#), "{config}");
     assert!(node.transit_enabled());
+
+    // ConfigApply validates, writes the daemon-owned config file and applies live.
+    let validate = call(
+        &mut node,
+        &socket,
+        r#"{"id":10,"method":"ConfigValidate","params":{"BandwidthKbps":256,"LogLevel":"warn","Share":25,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[]}}"#,
+    );
+    assert!(validate.contains(r#""Valid":true"#), "{validate}");
+    let apply = call(
+        &mut node,
+        &socket,
+        r#"{"id":11,"method":"ConfigApply","params":{"BandwidthKbps":256,"LogLevel":"warn","Share":25,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[]}}"#,
+    );
+    assert!(apply.contains(r#""Accepted":true"#), "{apply}");
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    let config = call(
+        &mut node,
+        &socket,
+        r#"{"id":12,"method":"ConfigGet","params":{}}"#,
+    );
+    assert!(config.contains(r#""BandwidthKbps":256"#), "{config}");
+    assert!(config.contains(r#""LogLevel":"warn""#), "{config}");
+    assert!(config.contains(r#""Share":25"#), "{config}");
+    assert!(config.contains(r#""LastApplyOk":true"#), "{config}");
+    assert!(
+        config.contains(r#""LastApplyMessage":"configuration applied and saved""#),
+        "{config}"
+    );
+    let saved = std::fs::read_to_string(&config_path).unwrap();
+    assert!(saved.contains("bandwidth=256"), "{saved}");
+    assert!(saved.contains("loglevel=warn"), "{saved}");
+    assert!(saved.contains("share=25"), "{saved}");
+    assert!(saved.contains("reseed.verify=true"), "{saved}");
+    let reload = call(
+        &mut node,
+        &socket,
+        r#"{"id":13,"method":"RouterManager","params":{"Reload":null}}"#,
+    );
+    assert!(reload.contains(r#""ReloadRequested":true"#), "{reload}");
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    let config = call(
+        &mut node,
+        &socket,
+        r#"{"id":14,"method":"ConfigGet","params":{}}"#,
+    );
+    assert!(config.contains(r#""LastReload":{"ok":true"#), "{config}");
     node.shutdown();
 }
 

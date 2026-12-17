@@ -55,6 +55,13 @@ struct ViewData {
     config_ntp: String,
     config_path: String,
     config_note: String,
+    config_apply_note: String,
+    editor_log_level: String,
+    editor_bandwidth: String,
+    editor_share: String,
+    editor_ntp_enabled: String,
+    editor_ntp_interval: String,
+    editor_ntp_servers: String,
 }
 
 impl ViewData {
@@ -97,6 +104,13 @@ impl ViewData {
             config_ntp: "—".into(),
             config_path: "—".into(),
             config_note: String::new(),
+            config_apply_note: String::new(),
+            editor_log_level: "info".into(),
+            editor_bandwidth: "32".into(),
+            editor_share: "100".into(),
+            editor_ntp_enabled: "false".into(),
+            editor_ntp_interval: "72".into(),
+            editor_ntp_servers: String::new(),
         }
     }
 
@@ -164,11 +178,18 @@ impl ViewData {
                 "Not configured".into()
             },
             config_note: model.config_reload_note(),
+            config_apply_note: model.config_apply_note(),
+            editor_log_level: config.log_level.clone(),
+            editor_bandwidth: config.bandwidth_kbps.to_string(),
+            editor_share: config.share.to_string(),
+            editor_ntp_enabled: if config.ntp_enabled { "true" } else { "false" }.into(),
+            editor_ntp_interval: config.ntp_interval_hours.to_string(),
+            editor_ntp_servers: config.ntp_servers.join(", "),
         })
     }
 }
 
-fn publish(dashboard: &Dashboard, view: ViewData) {
+fn publish(dashboard: &Dashboard, view: ViewData, init_editor: bool) {
     dashboard.set_live(view.live);
     dashboard.set_loaded(view.loaded);
     dashboard.set_network(view.network);
@@ -206,6 +227,67 @@ fn publish(dashboard: &Dashboard, view: ViewData) {
     dashboard.set_config_ntp(view.config_ntp.into());
     dashboard.set_config_path(view.config_path.into());
     dashboard.set_config_note(view.config_note.into());
+    dashboard.set_config_apply_note(view.config_apply_note.into());
+    if init_editor {
+        dashboard.set_cfg_log_level_input(view.editor_log_level.into());
+        dashboard.set_cfg_bandwidth_input(view.editor_bandwidth.into());
+        dashboard.set_cfg_share_input(view.editor_share.into());
+        dashboard.set_cfg_ntp_enabled_input(view.editor_ntp_enabled.into());
+        dashboard.set_cfg_ntp_interval_input(view.editor_ntp_interval.into());
+        dashboard.set_cfg_ntp_servers_input(view.editor_ntp_servers.into());
+    }
+}
+
+type ConfigEditorValues = (String, u64, u64, bool, u64, Vec<String>);
+
+fn read_config_editor(dashboard: &Dashboard) -> Result<ConfigEditorValues, String> {
+    let log_level = dashboard.get_cfg_log_level_input().trim().to_owned();
+    if !matches!(
+        log_level.as_str(),
+        "debug" | "info" | "warn" | "error" | "critical" | "none"
+    ) {
+        return Err("Log level must be debug/info/warn/error/critical/none".to_owned());
+    }
+    let bandwidth = dashboard
+        .get_cfg_bandwidth_input()
+        .trim()
+        .parse::<u64>()
+        .map_err(|_| "Bandwidth must be a number".to_owned())?;
+    let share = dashboard
+        .get_cfg_share_input()
+        .trim()
+        .parse::<u64>()
+        .map_err(|_| "Share must be a number".to_owned())?;
+    let ntp_enabled = match dashboard
+        .get_cfg_ntp_enabled_input()
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "true" => true,
+        "false" => false,
+        _ => return Err("NTP enabled must be true or false".to_owned()),
+    };
+    let ntp_interval = dashboard
+        .get_cfg_ntp_interval_input()
+        .trim()
+        .parse::<u64>()
+        .map_err(|_| "NTP interval must be a number".to_owned())?;
+    let servers = dashboard
+        .get_cfg_ntp_servers_input()
+        .split(',')
+        .map(str::trim)
+        .filter(|server| !server.is_empty())
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    Ok((
+        log_level,
+        bandwidth,
+        share,
+        ntp_enabled,
+        ntp_interval,
+        servers,
+    ))
 }
 
 fn main() {
@@ -359,6 +441,119 @@ fn main() {
         });
     });
 
+    let validate_weak = dashboard.as_weak();
+    let validate_socket = socket.clone();
+    dashboard.on_validate_config(move || {
+        let Some(dashboard) = validate_weak.upgrade() else {
+            return;
+        };
+        let (log_level, bandwidth, share, ntp_enabled, ntp_interval, servers) =
+            match read_config_editor(&dashboard) {
+                Ok(values) => values,
+                Err(note) => {
+                    dashboard.set_config_editor_note(note.into());
+                    return;
+                }
+            };
+        let weak = validate_weak.clone();
+        let path = validate_socket.clone();
+        thread::spawn(move || {
+            let (note, footer) = match path {
+                Some(path) => {
+                    let server_refs: Vec<&str> = servers.iter().map(String::as_str).collect();
+                    match DaemonClient::new(path).config_validate(
+                        bandwidth,
+                        &log_level,
+                        share,
+                        ntp_enabled,
+                        ntp_interval,
+                        &server_refs,
+                    ) {
+                        Ok(result) => (
+                            format!(
+                                "{}: {}{}",
+                                if result.valid { "Valid" } else { "Invalid" },
+                                result.message,
+                                if result.changed.is_empty() {
+                                    String::new()
+                                } else {
+                                    format!(" · changed: {}", result.changed.join(", "))
+                                }
+                            ),
+                            "Configuration validation completed.".to_owned(),
+                        ),
+                        Err(error) => (
+                            format!("Validation failed: {error}"),
+                            format!("Configuration validation failed: {error}"),
+                        ),
+                    }
+                }
+                None => (
+                    "No runtime socket".to_owned(),
+                    "No runtime socket".to_owned(),
+                ),
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(dashboard) = weak.upgrade() {
+                    dashboard.set_config_editor_note(note.into());
+                    dashboard.set_control_note(footer.into());
+                }
+            });
+        });
+    });
+
+    let apply_weak = dashboard.as_weak();
+    let apply_socket = socket.clone();
+    dashboard.on_apply_config(move || {
+        let Some(dashboard) = apply_weak.upgrade() else {
+            return;
+        };
+        let (log_level, bandwidth, share, ntp_enabled, ntp_interval, servers) =
+            match read_config_editor(&dashboard) {
+                Ok(values) => values,
+                Err(note) => {
+                    dashboard.set_config_editor_note(note.into());
+                    return;
+                }
+            };
+        let weak = apply_weak.clone();
+        let path = apply_socket.clone();
+        thread::spawn(move || {
+            let (note, footer) = match path {
+                Some(path) => {
+                    let server_refs: Vec<&str> = servers.iter().map(String::as_str).collect();
+                    match DaemonClient::new(path).config_apply(
+                        bandwidth,
+                        &log_level,
+                        share,
+                        ntp_enabled,
+                        ntp_interval,
+                        &server_refs,
+                    ) {
+                        Ok(()) => (
+                            "Apply requested; daemon is validating and applying.".to_owned(),
+                            "Configuration apply requested.".to_owned(),
+                        ),
+                        Err(error) => (
+                            format!("Apply failed: {error}"),
+                            format!("Configuration apply failed: {error}"),
+                        ),
+                    }
+                }
+                None => (
+                    "No runtime socket".to_owned(),
+                    "No runtime socket".to_owned(),
+                ),
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(dashboard) = weak.upgrade() {
+                    dashboard.set_config_editor_note(note.into());
+                    dashboard.set_control_note(footer.into());
+                }
+            });
+        });
+    });
+
     let add_service_weak = dashboard.as_weak();
     let add_service_socket = socket.clone();
     dashboard.on_add_service(move || {
@@ -497,14 +692,15 @@ fn main() {
                         None => "No runtime socket".to_owned(),
                     }
                 };
+                let init_editor = was_live != Some(true);
                 was_live = Some(is_live);
                 let weak = weak.clone();
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(dashboard) = weak.upgrade() {
                         if let Some(view) = view {
-                            publish(&dashboard, view);
+                            publish(&dashboard, view, init_editor);
                         } else {
-                            publish(&dashboard, ViewData::offline(published));
+                            publish(&dashboard, ViewData::offline(published), false);
                         }
                     }
                 });

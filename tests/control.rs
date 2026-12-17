@@ -570,3 +570,80 @@ fn control_client_services_actions_validate_and_queue() {
         "{bad_action}"
     );
 }
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn control_config_validate_and_apply_queue() {
+    use ghosts::control::{ConfigProposal, ConfigView, Control};
+    let mut control = Control::local();
+    control.set_config_snapshot(ConfigView {
+        bandwidth_kbps: 64,
+        log_level: "warn".into(),
+        share: 100,
+        ntp_enabled: false,
+        ntp_interval_hours: 72,
+        ntp_servers: vec![],
+        config_path_configured: true,
+    });
+    let valid = String::from_utf8(control.handle(
+        br#"{"id":1,"method":"ConfigValidate","params":{"BandwidthKbps":128,"LogLevel":"debug","Share":50,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[]}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(valid.contains(r#""Valid":true"#), "{valid}");
+    assert!(valid.contains(r#""RestartRequired":false"#), "{valid}");
+    assert!(valid.contains(r#""bandwidth""#), "{valid}");
+    assert!(valid.contains(r#""log_level""#), "{valid}");
+    assert!(valid.contains(r#""share""#), "{valid}");
+    let invalid = String::from_utf8(control.handle(
+        br#"{"id":2,"method":"ConfigValidate","params":{"BandwidthKbps":128,"LogLevel":"debug","Share":50,"NtpEnabled":true,"NtpIntervalHours":24,"NtpServers":["127.0.0.2:123"]}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(invalid.contains(r#""Valid":false"#), "{invalid}");
+    assert!(
+        invalid.contains("NTP requires at least three servers"),
+        "{invalid}"
+    );
+    let apply = String::from_utf8(control.handle(
+        br#"{"id":3,"method":"ConfigApply","params":{"BandwidthKbps":128,"LogLevel":"debug","Share":50,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[]}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(apply.contains(r#""Accepted":true"#), "{apply}");
+    assert_eq!(
+        control.take_config_proposal(),
+        Some(ConfigProposal {
+            bandwidth_kbps: 128,
+            log_level: "debug".into(),
+            share: 50,
+            ntp_enabled: false,
+            ntp_interval_hours: 24,
+            ntp_servers: vec![],
+        })
+    );
+    let _ = String::from_utf8(control.handle(
+        br#"{"id":4,"method":"ConfigApply","params":{"BandwidthKbps":256,"LogLevel":"info","Share":25,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[]}}"#,
+        10,
+    ))
+    .unwrap();
+    let pending = String::from_utf8(control.handle(
+        br#"{"id":5,"method":"ConfigApply","params":{"BandwidthKbps":256,"LogLevel":"info","Share":25,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[]}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        pending.contains("Another config apply is pending"),
+        "{pending}"
+    );
+    assert!(control.take_config_proposal().is_some());
+    control.set_apply_result_at(Ok("configuration applied and saved".into()), 11);
+    let out =
+        String::from_utf8(control.handle(br#"{"id":6,"method":"ConfigGet","params":{}}"#, 12))
+            .unwrap();
+    assert!(out.contains(r#""LastApplyOk":true"#), "{out}");
+    assert!(
+        out.contains(r#""LastApplyMessage":"configuration applied and saved""#),
+        "{out}"
+    );
+}

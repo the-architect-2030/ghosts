@@ -73,7 +73,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **563 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **565 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -130,8 +130,10 @@ Offline local-only GeoIP loading (`--geoip DIR`), `GeoIPStatus`, peer country
 snapshots and UI country badge/aggregate summary are now active too. Dynamic
 client-service add/remove control and Slint Services-page form are implemented
 (UI-03 partial; edit/start/stop retention and destination management remain).
-Remaining UI-01 actions/deltas, UI-03 destination/edit work, UI-04 config editor
-and UI-05..07 polish stay active; packaging plan is in `docs/PACKAGING.md`.
+UI-04 config validate/apply with daemon-owned file write/rollback and the Slint
+Settings editor are implemented; remaining UI-01 actions/deltas, UI-03
+destination/service edit-stop retention, remaining config/tunnel schemas and
+UI-05..07 polish stay active; packaging plan is in `docs/PACKAGING.md`.
 
 ## Next two-module batch
 
@@ -2140,6 +2142,23 @@ Java I2P comparison remain external gates pending explicit network authorization
   server services through the control socket, client service action requests;
   workspace **563 passed, 3 ignored, 0 failed**; strict Clippy, fmt, doctests
   and release build pass.
+
+## 2026-12-17 — config validate/apply API and Slint settings editor
+
+- Added control `ConfigValidate` (valid/changed/restart preview for log level,
+  bandwidth, share, NTP enabled/interval/servers) and `ConfigApply` with a
+  single bounded pending proposal and `LastApplyOk`/`LastApplyMessage` status.
+- Refactored live config application into `apply_next_config`; proposals write
+  the daemon-owned config file atomically (0600 temp + rename), serialize all
+  supported main fields with round-trip validation, roll back the previous file
+  if live apply fails, and apply in-memory if no config path is configured.
+- `DaemonClient` adds `config_validate`/`config_apply`, parses NTP server list
+  and LastApply fields; Slint Settings page has a full editor form with
+  Validate/Apply/Reload buttons and separate editor/reload/apply feedback.
+- Tests: control validate/apply queue/validation, live file-backed ConfigApply
+  plus subsequent Reload success, client validate/apply request/response, UI
+  model apply-note formatting. Workspace **565 passed, 3 ignored, 0 failed**;
+  strict Clippy, fmt, doctests and release build pass.
 
 ## Future session template
 

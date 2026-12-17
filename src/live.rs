@@ -7,8 +7,9 @@ mod control_tls;
 mod ssu2;
 use crate::{
     control::{
-        ConfigView, Control, GeoIpView, LeaseSetStatus, LocalDestinationStatus, MAX_REQUEST,
-        PeerStatus, RuntimeStats, ServiceAction, ServiceStatus, StreamStatus, TunnelStatus,
+        ConfigProposal, ConfigView, Control, GeoIpView, LeaseSetStatus, LocalDestinationStatus,
+        MAX_REQUEST, PeerStatus, RuntimeStats, ServiceAction, ServiceStatus, StreamStatus,
+        TunnelStatus,
     },
     engine::{Error as EngineError, RouterEngine},
     nat::{
@@ -448,6 +449,80 @@ fn build_ntp_runtime(config: &RouterConfig) -> Result<Option<NtpRuntime>, LiveEr
         socket,
         last_tick: Instant::now(),
     }))
+}
+
+fn format_config_file(config: &RouterConfig) -> Option<String> {
+    let mut out = String::new();
+    out.push_str("# Ghosts main configuration (managed by daemon ConfigApply)\n");
+    out.push_str(&format!("datadir={}\n", config.data_dir.to_str()?));
+    out.push_str(&format!("netid={}\n", config.network_id));
+    out.push_str(&format!("ipv4={}\n", config.ipv4));
+    out.push_str(&format!("ipv6={}\n", config.ipv6));
+    out.push_str(&format!("port={}\n", config.port));
+    out.push_str(&format!(
+        "loglevel={}\n",
+        match config.log_level {
+            ghosts_core::config::LogLevel::Debug => "debug",
+            ghosts_core::config::LogLevel::Info => "info",
+            ghosts_core::config::LogLevel::Warn => "warn",
+            ghosts_core::config::LogLevel::Error => "error",
+            ghosts_core::config::LogLevel::Critical => "critical",
+            ghosts_core::config::LogLevel::None => "none",
+        }
+    ));
+    out.push_str(&format!("bandwidth={}\n", bandwidth_kbps(config)));
+    out.push_str(&format!("share={}\n", config.share));
+    out.push_str("reseed.verify=true\n");
+    out.push_str(&format!("nettime.enabled={}\n", config.ntp_enabled));
+    if !config.ntp_servers.is_empty() {
+        out.push_str(&format!(
+            "nettime.ntpservers={}\n",
+            config.ntp_servers.join(",")
+        ));
+    }
+    out.push_str(&format!(
+        "nettime.ntpsyncinterval={}\n",
+        config.ntp_interval_hours
+    ));
+    RouterConfig::load(&out, &[], ghosts_core::config::ParseLimits::default())
+        .ok()
+        .filter(|parsed| {
+            !parsed.reload_requires_restart(config)
+                && parsed.network_id == config.network_id
+                && parsed.bandwidth == config.bandwidth
+                && parsed.share == config.share
+                && parsed.ntp_enabled == config.ntp_enabled
+                && parsed.ntp_servers == config.ntp_servers
+                && parsed.ntp_interval_hours == config.ntp_interval_hours
+        })
+        .map(|_| out)
+}
+
+fn write_config_file(path: &std::path::Path, text: &str) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let parent = path
+        .parent()
+        .ok_or_else(|| "cannot write config file".to_owned())?;
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| "cannot write config file".to_owned())?;
+    let tmp = parent.join(format!(".{name}.tmp.{}", std::process::id()));
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&tmp)
+        .map_err(|_| "cannot write config file".to_owned())?;
+    std::io::Write::write_all(&mut file, text.as_bytes())
+        .map_err(|_| "cannot write config file".to_owned())?;
+    let _ = file.sync_all();
+    drop(file);
+    let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    std::fs::rename(&tmp, path).map_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+        "cannot replace config file".to_owned()
+    })
 }
 
 fn router_has_valid_ntcp2_address(
@@ -3735,6 +3810,10 @@ impl LiveNode {
             std::fs::read_to_string(&path).map_err(|_| "cannot read config file".to_owned())?;
         let next = RouterConfig::load(&text, &[], ghosts_core::config::ParseLimits::default())
             .map_err(|_| "invalid configuration".to_owned())?;
+        self.apply_next_config(next)
+    }
+
+    fn apply_next_config(&mut self, next: RouterConfig) -> Result<(), String> {
         if next.reload_requires_restart(&self.config) {
             return Err("configuration change requires restart".to_owned());
         }
@@ -3785,6 +3864,88 @@ impl LiveNode {
         }
         self.config = next;
         Ok(())
+    }
+
+    fn config_proposal_to_config(&self, proposal: ConfigProposal) -> Result<RouterConfig, String> {
+        let mut next = self.config.clone();
+        next.log_level = match proposal.log_level.as_str() {
+            "debug" => ghosts_core::config::LogLevel::Debug,
+            "info" => ghosts_core::config::LogLevel::Info,
+            "warn" => ghosts_core::config::LogLevel::Warn,
+            "error" => ghosts_core::config::LogLevel::Error,
+            "critical" => ghosts_core::config::LogLevel::Critical,
+            "none" => ghosts_core::config::LogLevel::None,
+            _ => return Err("invalid log level".to_owned()),
+        };
+        if !(1..=1_000_000).contains(&proposal.bandwidth_kbps) {
+            return Err("invalid bandwidth limit".to_owned());
+        }
+        next.bandwidth = ghosts_core::config::Bandwidth::Limited(
+            proposal.bandwidth_kbps.min(u64::from(u32::MAX)) as u32,
+        );
+        if proposal.share > 100 {
+            return Err("invalid transit share".to_owned());
+        }
+        next.share = proposal.share;
+        if !(1..=8760).contains(&proposal.ntp_interval_hours) {
+            return Err("invalid NTP interval".to_owned());
+        }
+        next.ntp_enabled = proposal.ntp_enabled;
+        next.ntp_interval_hours = proposal.ntp_interval_hours;
+        if proposal.ntp_servers.len() > 16 {
+            return Err("too many NTP servers".to_owned());
+        }
+        for server in &proposal.ntp_servers {
+            if server.is_empty()
+                || server.len() > 253
+                || !server
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b".:-[]".contains(&byte))
+            {
+                return Err("invalid NTP server".to_owned());
+            }
+        }
+        if next.ntp_enabled && proposal.ntp_servers.len() < 3 {
+            return Err("NTP requires at least three servers".to_owned());
+        }
+        next.ntp_servers = proposal.ntp_servers;
+        Ok(next)
+    }
+
+    fn apply_config_proposal(&mut self, proposal: ConfigProposal) -> Result<String, String> {
+        let next = self.config_proposal_to_config(proposal)?;
+        if next.reload_requires_restart(&self.config) {
+            return Err("configuration change requires restart".to_owned());
+        }
+        let saved = if let Some(path) = self.config_path.clone() {
+            let text = format_config_file(&next)
+                .ok_or_else(|| "configuration serialization failed".to_owned())?;
+            let old = std::fs::read_to_string(&path).ok();
+            write_config_file(&path, &text)?;
+            Some((path, old))
+        } else {
+            None
+        };
+        match self.apply_next_config(next) {
+            Ok(()) => Ok(if saved.is_some() {
+                "configuration applied and saved".to_owned()
+            } else {
+                "configuration applied in memory (no config path)".to_owned()
+            }),
+            Err(error) => {
+                if let Some((path, old)) = saved {
+                    match old {
+                        Some(old) => {
+                            let _ = write_config_file(&path, &old);
+                        }
+                        None => {
+                            let _ = std::fs::remove_file(path);
+                        }
+                    }
+                }
+                Err(error)
+            }
+        }
     }
 
     fn wall(&self) -> Result<Timestamp, LiveError> {
@@ -4715,6 +4876,17 @@ impl LiveNode {
             let result = self.reload_config_from_file();
             if let Some(control) = self.control.as_mut() {
                 control.set_reload_result_at(result, now);
+            }
+        }
+        let config_proposal = self
+            .control
+            .as_mut()
+            .and_then(|control| control.take_config_proposal());
+        if let Some(proposal) = config_proposal {
+            let result = self.apply_config_proposal(proposal);
+            let now = self.wall().map(|wall| wall.seconds()).unwrap_or(0);
+            if let Some(control) = self.control.as_mut() {
+                control.set_apply_result_at(result, now);
             }
         }
         let service_actions = self

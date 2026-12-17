@@ -97,7 +97,21 @@ until their full UI-03/05 slices; Client services and Logs render snapshot
 service details and bounded log lines; Settings exposes config snapshot,
 reload, bandwidth apply, restart and shutdown actions. A pure `model.rs` holds
 history/formatting with unit tests; Slint compile and headless screenshot
-rendering pass. **UI-03 progress (2026-12-17):** added `ClientServices` control actions
+rendering pass. **UI-04 progress (2026-12-17):** added `ConfigValidate`/`ConfigApply`
+control methods for the supported live-editable fields (log level, bandwidth,
+transit share, SNTP enabled/interval/servers), with typed validation, changed
+field preview, restart-required classification, a bounded pending-apply slot
+and `LastApplyOk`/`LastApplyMessage` status. `LiveNode` applies accepted
+proposals via the same atomic live-apply path as file reload, writes the
+daemon-owned config file atomically when configured, restores the old file if
+live apply fails, and applies in-memory when no config path is configured.
+The Slint Settings page now has an editor with Validate/Apply/Reload buttons
+and separate reload/apply/editor feedback. DaemonClient adds
+`config_validate`/`config_apply` and NTP-server snapshot parsing. Remaining
+UI-04 work: schema-driven editor for additional config/tunnel sections and
+diff preview UI polish.
+
+**UI-03 progress (2026-12-17):** added `ClientServices` control actions
 (`list`/`add`/`remove`) with validation and a bounded daemon action queue;
 `LiveNode` adds/removes SOCKS, HTTP, SAM, I2CP, SAM-UDP, TCP client/server and
 UDP listeners dynamically in the poll loop, updating snapshots and logs.

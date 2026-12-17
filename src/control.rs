@@ -268,6 +268,16 @@ pub enum ServiceAction {
     },
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigProposal {
+    pub bandwidth_kbps: u64,
+    pub log_level: String,
+    pub share: u8,
+    pub ntp_enabled: bool,
+    pub ntp_interval_hours: u32,
+    pub ntp_servers: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct GeoIpView {
     pub configured: bool,
@@ -341,6 +351,8 @@ pub struct Control {
     config_snapshot: ConfigView,
     reload_requested: bool,
     reload_result: Option<(bool, String)>,
+    config_proposal: Option<ConfigProposal>,
+    apply_result: Option<(bool, String)>,
 }
 impl Control {
     pub fn new(password: impl Into<String>) -> Self {
@@ -369,6 +381,8 @@ impl Control {
             config_snapshot: ConfigView::default(),
             reload_requested: false,
             reload_result: None,
+            config_proposal: None,
+            apply_result: None,
         }
     }
     /// Same-user local transport mode: the caller has already enforced
@@ -530,6 +544,108 @@ impl Control {
             self.touch();
         }
     }
+    pub fn take_config_proposal(&mut self) -> Option<ConfigProposal> {
+        self.config_proposal.take()
+    }
+    pub fn set_apply_result_at(&mut self, result: Result<String, String>, now: u64) {
+        let (ok, message) = match result {
+            Ok(message) => (true, message),
+            Err(message) => (false, message),
+        };
+        self.apply_result = Some((ok, message.clone()));
+        self.touch();
+        self.push_log(
+            now,
+            if ok { "info" } else { "warn" },
+            "config",
+            message.clone(),
+        );
+    }
+    fn validate_config_proposal(
+        &self,
+        params: &BTreeMap<String, Value>,
+    ) -> Result<ConfigProposal, String> {
+        let bandwidth_kbps = match params.get("BandwidthKbps") {
+            Some(Value::Number(value)) if (1..=1_000_000).contains(value) => *value as u64,
+            _ => return Err("Invalid bandwidth limit".to_owned()),
+        };
+        let log_level = match params.get("LogLevel") {
+            Some(Value::String(value))
+                if matches!(
+                    value.as_str(),
+                    "debug" | "info" | "warn" | "error" | "critical" | "none"
+                ) =>
+            {
+                value.clone()
+            }
+            _ => return Err("Invalid log level".to_owned()),
+        };
+        let share = match params.get("Share") {
+            Some(Value::Number(value)) if (0..=100).contains(value) => *value as u8,
+            _ => return Err("Invalid transit share".to_owned()),
+        };
+        let ntp_enabled = match params.get("NtpEnabled") {
+            Some(Value::Bool(value)) => *value,
+            _ => return Err("Invalid NTP enabled flag".to_owned()),
+        };
+        let ntp_interval_hours = match params.get("NtpIntervalHours") {
+            Some(Value::Number(value)) if (1..=8760).contains(value) => *value as u32,
+            _ => return Err("Invalid NTP interval".to_owned()),
+        };
+        let mut ntp_servers = Vec::new();
+        if let Some(Value::Array(values)) = params.get("NtpServers") {
+            if values.len() > 16 {
+                return Err("Too many NTP servers".to_owned());
+            }
+            for value in values {
+                let Value::String(server) = value else {
+                    return Err("Invalid NTP server".to_owned());
+                };
+                let server = server.trim();
+                if server.is_empty()
+                    || server.len() > 253
+                    || !server
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b".:-[]".contains(&byte))
+                {
+                    return Err("Invalid NTP server".to_owned());
+                }
+                ntp_servers.push(server.to_owned());
+            }
+        } else if !matches!(params.get("NtpServers"), None | Some(Value::Null)) {
+            return Err("Invalid NTP server list".to_owned());
+        }
+        if ntp_enabled && ntp_servers.len() < 3 {
+            return Err("NTP requires at least three servers".to_owned());
+        }
+        Ok(ConfigProposal {
+            bandwidth_kbps,
+            log_level,
+            share,
+            ntp_enabled,
+            ntp_interval_hours,
+            ntp_servers,
+        })
+    }
+    fn config_changes(&self, proposal: &ConfigProposal) -> Vec<&'static str> {
+        let mut changed = Vec::new();
+        if self.config_snapshot.bandwidth_kbps != proposal.bandwidth_kbps {
+            changed.push("bandwidth");
+        }
+        if self.config_snapshot.log_level != proposal.log_level {
+            changed.push("log_level");
+        }
+        if self.config_snapshot.share != proposal.share {
+            changed.push("share");
+        }
+        if self.config_snapshot.ntp_enabled != proposal.ntp_enabled
+            || self.config_snapshot.ntp_interval_hours != proposal.ntp_interval_hours
+            || self.config_snapshot.ntp_servers != proposal.ntp_servers
+        {
+            changed.push("ntp");
+        }
+        changed
+    }
     pub fn take_reload_request(&mut self) -> bool {
         let requested = std::mem::take(&mut self.reload_requested);
         if requested {
@@ -572,8 +688,15 @@ impl Control {
             }
             None => "null".to_owned(),
         };
+        let (apply_ok, apply_message) = match &self.apply_result {
+            Some((ok, message)) => (
+                if *ok { "true" } else { "false" }.to_owned(),
+                string_json(message),
+            ),
+            None => ("null".to_owned(), "\"\"".to_owned()),
+        };
         format!(
-            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"ConfigPathConfigured\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload}}}",
+            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"ConfigPathConfigured\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
             self.config_snapshot.bandwidth_kbps,
             string_json(&self.config_snapshot.log_level),
             self.config_snapshot.share,
@@ -1135,6 +1258,39 @@ impl Control {
                 }
             }
             "ConfigGet" => result_response(id, &self.config_json()),
+            "ConfigValidate" => match self.validate_config_proposal(params) {
+                Ok(proposal) => {
+                    let changed = self.config_changes(&proposal);
+                    let changed_json = changed
+                        .iter()
+                        .map(|name| string_json(name))
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    result_response(
+                        id,
+                        &format!(
+                            "{{\"Valid\":true,\"RestartRequired\":false,\"Changed\":[{changed_json}],\"Message\":\"valid configuration\"}}"
+                        ),
+                    )
+                }
+                Err(message) => result_response(
+                    id,
+                    &format!(
+                        "{{\"Valid\":false,\"RestartRequired\":false,\"Changed\":[],\"Message\":{}}}",
+                        string_json(&message)
+                    ),
+                ),
+            },
+            "ConfigApply" => match self.validate_config_proposal(params) {
+                Ok(proposal) => {
+                    if self.config_proposal.is_some() {
+                        return error_response(id, -32000, "Another config apply is pending");
+                    }
+                    self.config_proposal = Some(proposal);
+                    result_response(id, "{\"Accepted\":true}")
+                }
+                Err(message) => error_response(id, -32602, &message),
+            },
             "GeoIPStatus" => result_response(id, &self.geoip_json()),
             "StateSnapshot" => {
                 let since = match params.get("Since") {

@@ -421,6 +421,12 @@ and serves bounded Unix control requests inside the poll loop.
   selection checks the remote SSU2 testing capability. The opt-in local i2pd
   loopback reference test additionally validates PeerTest msg1/msg4 NoCharlie
   and RelayRequest/RelayResponse code 5 against `/usr/bin/i2pd`.
+- Config editor API: `ConfigValidate` previews valid/diff/restart status for
+  log level, bandwidth, transit share and SNTP fields; `ConfigApply` queues a
+  proposal applied in the poll loop through the atomic live-apply path, writes
+  the config file atomically when configured (rolling back the previous file on
+  failure) or applies in-memory otherwise. Slint Settings exposes Validate,
+  Apply and Reload with separate feedback lines.
 - Dynamic client-service control: `ClientServices` add/remove actions are
   queued through `Control` and applied in the live poll loop. Fixed proxies
   (SOCKS/HTTP/SAM/I2CP/SAM-UDP) and TCP client/server or UDP forwarders can be

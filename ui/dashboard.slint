@@ -181,7 +181,15 @@ export component Dashboard inherits Window {
     in property <string> config-ntp: "—";
     in property <string> config-path: "—";
     in property <string> config-note: "";
+    in property <string> config-apply-note: "";
+    in property <string> config-editor-note: "Edit supported live settings, then Validate or Apply.";
     in property <string> control-note: "";
+    in-out property <string> cfg-log-level-input: "info";
+    in-out property <string> cfg-bandwidth-input: "64";
+    in-out property <string> cfg-share-input: "100";
+    in-out property <string> cfg-ntp-enabled-input: "false";
+    in-out property <string> cfg-ntp-interval-input: "72";
+    in-out property <string> cfg-ntp-servers-input: "";
     in-out property <string> bandwidth-input: "32";
     in property <string> bandwidth-note: "Enter 1..1000000 KiB/s";
     in-out property <string> service-kind-input: "socks";
@@ -197,6 +205,8 @@ export component Dashboard inherits Window {
     callback reload-config();
     callback add-service();
     callback remove-service();
+    callback validate-config();
+    callback apply-config();
 
     private property <int> page: 0;
     private property <string> page-title: root.page == 0 ? "Dashboard" : root.page == 1 ? "Network & peers" : root.page == 2 ? "Tunnels" : root.page == 3 ? "Destinations" : root.page == 4 ? "Client services" : root.page == 5 ? "Logs & diagnostics" : "Settings";
@@ -409,39 +419,44 @@ export component Dashboard inherits Window {
 
     if root.page == 6: Rectangle {
         x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
-        HorizontalLayout {
-            width: 100%; height: parent.height; spacing: 12px;
-            Card {
-                heading: "Configuration";
-                hint: "Daemon-owned config snapshot (redacted)";
-                KeyValue { y: 64px; width: 100%; label: "Log level"; value: root.config-log-level; }
-                KeyValue { y: 100px; width: 100%; label: "Transit share"; value: root.config-share; }
-                KeyValue { y: 136px; width: 100%; label: "SNTP"; value: root.config-ntp; }
-                KeyValue { y: 172px; width: 100%; label: "Config file"; value: root.config-path; }
-                Text { x: 20px; y: 220px; width: parent.width - 40px; text: root.config-note; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
-                ActionButton { x: 20px; y: 274px; width: 170px; label: "Reload configuration"; secondary: true; activate => { root.reload-config(); } }
-                Text { x: 20px; y: 320px; width: parent.width - 40px; wrap: word-wrap; text: "Reload re-reads the daemon main config file. Bandwidth, log level, transit share and SNTP apply live; network, listen port and identity changes report restart-required."; color: Theme.dim; font-size: 12px; }
-            }
-            Card {
-                heading: "Controls";
-                hint: "Commands run in a worker thread; the UI never blocks";
-                Text { x: 20px; y: 66px; text: "Bandwidth limit (KiB/s)"; color: Theme.muted; font-size: 13px; }
-                Rectangle {
-                    x: 20px; y: 88px; width: 92px; height: 32px;
-                    background: #111622; border-color: Theme.border; border-width: 1px; border-radius: 8px;
-                    TextInput { x: 8px; y: 5px; width: 76px; height: 22px; text <=> root.bandwidth-input; color: Theme.text; font-size: 13px; horizontal-alignment: right; }
-                }
-                ActionButton { x: 122px; y: 87px; width: 74px; label: "Apply"; activate => { root.apply-bandwidth(); } }
-                Text { x: 20px; y: 128px; width: parent.width - 40px; text: "\{root.bandwidth-current} · \{root.bandwidth-note}"; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
-                Rectangle { x: 20px; y: 168px; width: parent.width - 40px; height: 1px; background: Theme.border; }
-                ActionButton { x: 20px; y: 188px; width: 160px; label: "Restart daemon"; secondary: true; activate => { root.restart-requested(); } }
-                ActionButton { x: 20px; y: 232px; width: 160px; label: "Shut down router"; danger: true; activate => { root.shutdown-requested(); } }
-                Text { x: 20px; y: 282px; width: parent.width - 40px; wrap: word-wrap; text: root.live ? "Restart requests a managed daemon relaunch (systemd Restart=on-failure). Shutdown stops the router explicitly." : "Start the daemon to use live controls."; color: Theme.dim; font-size: 12px; }
-            }
+        Card {
+            width: 100%; height: 320px; heading: "Configuration editor";
+            hint: "Daemon-owned config: validate values, then apply live with rollback on failure";
+            Text { x: 20px; y: 54px; text: "Log level"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+            FieldInput { x: 20px; y: 68px; width: 110px; text <=> root.cfg-log-level-input; }
+            Text { x: 140px; y: 54px; text: "Bandwidth KiB/s"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+            FieldInput { x: 140px; y: 68px; width: 96px; text <=> root.cfg-bandwidth-input; }
+            Text { x: 246px; y: 54px; text: "Share %"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+            FieldInput { x: 246px; y: 68px; width: 72px; text <=> root.cfg-share-input; }
+            Text { x: 328px; y: 54px; text: "NTP enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+            FieldInput { x: 328px; y: 68px; width: 84px; text <=> root.cfg-ntp-enabled-input; }
+            Text { x: 422px; y: 54px; text: "NTP hours"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+            FieldInput { x: 422px; y: 68px; width: 76px; text <=> root.cfg-ntp-interval-input; }
+            Text { x: 20px; y: 106px; text: "NTP servers (comma separated)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+            FieldInput { x: 20px; y: 120px; width: 478px; text <=> root.cfg-ntp-servers-input; }
+            Text { x: 20px; y: 162px; text: "Config file: \{root.config-path} · \{root.config-ntp}"; color: Theme.muted; font-size: 11px; }
+            ActionButton { x: 20px; y: 190px; width: 84px; label: "Validate"; secondary: true; activate => { root.validate-config(); } }
+            ActionButton { x: 112px; y: 190px; width: 82px; label: "Apply"; activate => { root.apply-config(); } }
+            ActionButton { x: 202px; y: 190px; width: 140px; label: "Reload config file"; secondary: true; activate => { root.reload-config(); } }
+            Text { x: 20px; y: 234px; width: parent.width - 40px; text: root.config-editor-note; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+            Text { x: 20px; y: 258px; width: parent.width - 40px; text: root.config-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+            Text { x: 20px; y: 282px; width: parent.width - 40px; text: root.config-apply-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
         }
-        if !root.live: Card {
-            y: 260px; width: 100%; height: 150px; heading: "Inspect a saved identity";
-            Text { x: 20px; y: 66px; text: "cargo run --offline -- --snapshot-offline DIR | slint-viewer -p ui --load-data - ui/dashboard.slint"; color: Theme.accent; font-size: 12px; font-family: "monospace"; }
+        Card {
+            y: 332px; width: 100%; height: parent.height - 332px; heading: "Daemon controls";
+            hint: "Commands run in a worker thread; the UI never blocks";
+            Text { x: 20px; y: 64px; text: "Quick bandwidth limit (KiB/s)"; color: Theme.muted; font-size: 12px; }
+            Rectangle {
+                x: 210px; y: 58px; width: 84px; height: 28px;
+                background: #111622; border-color: Theme.border; border-width: 1px; border-radius: 7px;
+                TextInput { x: 6px; y: 3px; width: 72px; height: 22px; text <=> root.bandwidth-input; color: Theme.text; font-size: 12px; horizontal-alignment: right; }
+            }
+            ActionButton { x: 302px; y: 58px; width: 64px; label: "Apply"; activate => { root.apply-bandwidth(); } }
+            Text { x: 374px; y: 62px; text: "\{root.bandwidth-current} · \{root.bandwidth-note}"; color: Theme.muted; font-size: 11px; }
+            Rectangle { x: 20px; y: 98px; width: parent.width - 40px; height: 1px; background: Theme.border; }
+            ActionButton { x: 20px; y: 112px; width: 150px; label: "Restart daemon"; secondary: true; activate => { root.restart-requested(); } }
+            ActionButton { x: 182px; y: 112px; width: 154px; label: "Shut down router"; danger: true; activate => { root.shutdown-requested(); } }
+            Text { x: 20px; y: 154px; width: parent.width - 40px; wrap: word-wrap; text: root.live ? "Restart requests a managed daemon relaunch (systemd Restart=on-failure). Shutdown stops the router explicitly." : "Start the daemon to use live controls."; color: Theme.dim; font-size: 11px; }
         }
     }
 }

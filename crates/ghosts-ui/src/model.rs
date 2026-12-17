@@ -296,6 +296,17 @@ impl DashboardModel {
             None => "No reload requested yet".to_owned(),
         }
     }
+
+    pub fn config_apply_note(&self) -> String {
+        let Some(config) = self.config() else {
+            return String::new();
+        };
+        match config.last_apply_ok {
+            Some(true) => format!("Apply OK · {}", config.last_apply_message),
+            Some(false) => format!("Apply rejected · {}", config.last_apply_message),
+            None => "No apply requested yet".to_owned(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -339,9 +350,12 @@ mod tests {
                 share: 50,
                 ntp_enabled: true,
                 ntp_interval_hours: 24,
+                ntp_servers: vec!["127.0.0.2:123".into()],
                 config_path_configured: true,
                 last_reload_ok: Some(true),
                 last_reload_message: "configuration applied".into(),
+                last_apply_ok: Some(true),
+                last_apply_message: "configuration applied and saved".into(),
             },
             services: vec![ServiceSnapshot {
                 name: "SOCKS".into(),
@@ -407,6 +421,10 @@ mod tests {
         assert_eq!(
             model.config_reload_note(),
             "Reload OK · configuration applied"
+        );
+        assert_eq!(
+            model.config_apply_note(),
+            "Apply OK · configuration applied and saved"
         );
         assert_eq!(model.country_badge_text(), "US");
         let countries = model.country_summary_text();

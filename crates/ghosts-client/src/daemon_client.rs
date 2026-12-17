@@ -108,9 +108,20 @@ pub struct ConfigSnapshot {
     pub share: u64,
     pub ntp_enabled: bool,
     pub ntp_interval_hours: u64,
+    pub ntp_servers: Vec<String>,
     pub config_path_configured: bool,
     pub last_reload_ok: Option<bool>,
     pub last_reload_message: String,
+    pub last_apply_ok: Option<bool>,
+    pub last_apply_message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigValidation {
+    pub valid: bool,
+    pub restart_required: bool,
+    pub changed: Vec<String>,
+    pub message: String,
 }
 pub struct DaemonClient {
     path: PathBuf,
@@ -254,6 +265,85 @@ impl DaemonClient {
         }
         parse_logs(&response)
     }
+    #[allow(clippy::too_many_arguments)]
+    fn config_request(
+        &self,
+        method: &str,
+        id: u64,
+        bandwidth_kbps: u64,
+        log_level: &str,
+        share: u64,
+        ntp_enabled: bool,
+        ntp_interval_hours: u64,
+        ntp_servers: &[&str],
+    ) -> Result<String, Error> {
+        let servers = ntp_servers
+            .iter()
+            .map(|server| json_string(server))
+            .collect::<Result<Vec<_>, _>>()?
+            .join(",");
+        let request = format!(
+            "{{\"id\":{id},\"method\":\"{method}\",\"params\":{{\"BandwidthKbps\":{bandwidth_kbps},\"LogLevel\":{},\"Share\":{share},\"NtpEnabled\":{ntp_enabled},\"NtpIntervalHours\":{ntp_interval_hours},\"NtpServers\":[{servers}]}}}}",
+            json_string(log_level)?,
+        );
+        self.call(&request)
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn config_validate(
+        &self,
+        bandwidth_kbps: u64,
+        log_level: &str,
+        share: u64,
+        ntp_enabled: bool,
+        ntp_interval_hours: u64,
+        ntp_servers: &[&str],
+    ) -> Result<ConfigValidation, Error> {
+        let response = self.config_request(
+            "ConfigValidate",
+            13,
+            bandwidth_kbps,
+            log_level,
+            share,
+            ntp_enabled,
+            ntp_interval_hours,
+            ntp_servers,
+        )?;
+        if !response.contains("\"error\":null") {
+            return Err(Error::Malformed);
+        }
+        Ok(ConfigValidation {
+            valid: extract_bool(&response, "\"Valid\":"),
+            restart_required: extract_bool(&response, "\"RestartRequired\":"),
+            changed: parse_string_array(&response, "\"Changed\":")?,
+            message: extract_string(&response, "\"Message\":").unwrap_or_default(),
+        })
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn config_apply(
+        &self,
+        bandwidth_kbps: u64,
+        log_level: &str,
+        share: u64,
+        ntp_enabled: bool,
+        ntp_interval_hours: u64,
+        ntp_servers: &[&str],
+    ) -> Result<(), Error> {
+        let response = self.config_request(
+            "ConfigApply",
+            14,
+            bandwidth_kbps,
+            log_level,
+            share,
+            ntp_enabled,
+            ntp_interval_hours,
+            ntp_servers,
+        )?;
+        if response.contains("\"error\":null") && response.contains("\"Accepted\":true") {
+            Ok(())
+        } else {
+            Err(Error::Malformed)
+        }
+    }
     pub fn reload_config(&self) -> Result<(), Error> {
         let response =
             self.call(r#"{"id":6,"method":"RouterManager","params":{"Reload":null}}"#)?;
@@ -312,6 +402,50 @@ fn json_string(text: &str) -> Result<String, Error> {
     }
     out.push('"');
     Ok(out)
+}
+
+fn parse_string_array(text: &str, key: &str) -> Result<Vec<String>, Error> {
+    let Some((_, rest)) = text.split_once(key) else {
+        return Ok(Vec::new());
+    };
+    let rest = rest.trim_start();
+    let Some(rest) = rest.strip_prefix('[') else {
+        return Err(Error::Malformed);
+    };
+    let Some(end) = rest.find(']') else {
+        return Err(Error::Malformed);
+    };
+    let mut values = Vec::new();
+    let mut chars = rest[..end].chars().peekable();
+    while let Some(character) = chars.next() {
+        if character != '"' {
+            continue;
+        }
+        let mut value = String::new();
+        let mut closed = false;
+        while let Some(next) = chars.next() {
+            match next {
+                '"' => {
+                    closed = true;
+                    break;
+                }
+                '\\' => match chars.next() {
+                    Some('"') => value.push('"'),
+                    Some('\\') => value.push('\\'),
+                    Some('n') => value.push('\n'),
+                    Some('r') => value.push('\r'),
+                    Some('t') => value.push('\t'),
+                    _ => return Err(Error::Malformed),
+                },
+                c => value.push(c),
+            }
+        }
+        if !closed {
+            return Err(Error::Malformed);
+        }
+        values.push(value);
+    }
+    Ok(values)
 }
 
 fn parse_peers(response: &str) -> Result<Vec<PeerSnapshot>, Error> {
@@ -454,6 +588,12 @@ fn parse_config_snapshot(response: &str) -> Result<ConfigSnapshot, Error> {
         } else {
             Some(extract_bool(response, "\"ok\":"))
         };
+    let last_apply_ok =
+        if !response.contains("\"LastApplyOk\"") || response.contains("\"LastApplyOk\":null") {
+            None
+        } else {
+            Some(extract_bool(response, "\"LastApplyOk\":"))
+        };
     Ok(ConfigSnapshot {
         bandwidth_kbps: extract_number(response, "\"BandwidthKbps\":").ok_or(Error::Malformed)?,
         log_level: extract_string(response, "\"LogLevel\":").ok_or(Error::Malformed)?,
@@ -461,9 +601,16 @@ fn parse_config_snapshot(response: &str) -> Result<ConfigSnapshot, Error> {
         ntp_enabled: extract_bool(response, "\"NtpEnabled\":"),
         ntp_interval_hours: extract_number(response, "\"NtpIntervalHours\":")
             .ok_or(Error::Malformed)?,
+        ntp_servers: if response.contains("\"NtpServers\"") {
+            parse_string_array(response, "\"NtpServers\":")?
+        } else {
+            Vec::new()
+        },
         config_path_configured: extract_bool(response, "\"ConfigPathConfigured\":"),
         last_reload_ok,
         last_reload_message: extract_string(response, "\"message\":").unwrap_or_default(),
+        last_apply_ok,
+        last_apply_message: extract_string(response, "\"LastApplyMessage\":").unwrap_or_default(),
     })
 }
 fn extract_string(text: &str, key: &str) -> Option<String> {

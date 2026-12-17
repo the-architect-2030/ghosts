@@ -308,3 +308,71 @@ fn daemon_client_sends_service_add_and_remove_actions() {
     assert!(client.add_service("udp", "", "bad\n", "", 0).is_err());
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn daemon_client_validates_and_applies_config_changes() {
+    let dir = std::env::temp_dir();
+    let path = dir.join(format!("ghosts-ui-cfg2-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).unwrap();
+    let server = std::thread::spawn(move || {
+        let mut requests = Vec::new();
+        for index in 0..2 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut input = String::new();
+            stream.read_to_string(&mut input).unwrap();
+            requests.push(input);
+            if index == 0 {
+                stream
+                    .write_all(
+                        br#"{"id":13,"result":{"Valid":true,"RestartRequired":false,"Changed":["bandwidth","log_level"],"Message":"valid configuration"},"error":null}"#,
+                    )
+                    .unwrap();
+            } else {
+                stream
+                    .write_all(br#"{"id":14,"result":{"Accepted":true},"error":null}"#)
+                    .unwrap();
+            }
+        }
+        requests
+    });
+    let client = DaemonClient::new(&path);
+    let validation = client
+        .config_validate(
+            256,
+            "debug",
+            50,
+            true,
+            24,
+            &["127.0.0.2:123", "127.0.0.3:123", "127.0.0.4:123"],
+        )
+        .unwrap();
+    assert!(validation.valid);
+    assert!(!validation.restart_required);
+    assert_eq!(validation.changed, vec!["bandwidth", "log_level"]);
+    assert_eq!(validation.message, "valid configuration");
+    client
+        .config_apply(
+            256,
+            "debug",
+            50,
+            true,
+            24,
+            &["127.0.0.2:123", "127.0.0.3:123", "127.0.0.4:123"],
+        )
+        .unwrap();
+    let requests = server.join().unwrap();
+    assert!(requests[0].contains("ConfigValidate"), "{}", requests[0]);
+    assert!(
+        requests[0].contains(r#""BandwidthKbps":256"#),
+        "{}",
+        requests[0]
+    );
+    assert!(
+        requests[0].contains(r#""NtpServers":["127.0.0.2:123","127.0.0.3:123","127.0.0.4:123"]"#),
+        "{}",
+        requests[0]
+    );
+    assert!(requests[1].contains("ConfigApply"), "{}", requests[1]);
+    let _ = std::fs::remove_file(&path);
+}
