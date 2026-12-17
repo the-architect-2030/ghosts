@@ -503,6 +503,89 @@ fn live_persistence_options_restore_profiles_and_address_book() {
     off_reopened.shutdown();
 }
 
+#[test]
+fn live_trust_routers_restricts_outbound_and_inbound_peers() {
+    let tmp = Fixture::new();
+    let mut trusted = live_node(&tmp, "trust-trusted", 2);
+    let mut untrusted = live_node(&tmp, "trust-untrusted", 2);
+    let trusted_id = trusted.identity();
+    let untrusted_id = untrusted.identity();
+    let trusted_record = trusted.descriptor().to_vec();
+    let untrusted_record = untrusted.descriptor().to_vec();
+    let trusted_addr = trusted.listener_addr();
+    let untrusted_addr = untrusted.listener_addr();
+    let config = RouterConfig {
+        network_id: 2,
+        trust_enabled: true,
+        trust_routers: vec![trusted_id],
+        ..RouterConfig::default()
+    };
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), "trust-restricted").unwrap(),
+        &config,
+        SystemClock::default().wall().unwrap(),
+    )
+    .unwrap();
+    let mut a = LiveNode::new(
+        router,
+        &config,
+        LiveSettings {
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+            ..LiveSettings::default()
+        },
+        None,
+    )
+    .unwrap();
+    assert!(a.trust_restricted());
+    assert_ne!(trusted_id, untrusted_id);
+    assert!(matches!(
+        a.connect(untrusted_record, untrusted_addr),
+        Err(ghosts::live::LiveError::Untrusted)
+    ));
+    let _ = a.connect(trusted_record, trusted_addr).unwrap();
+    let a_id = a.identity();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        trusted.poll_once(Duration::from_millis(2)).unwrap();
+        if a.established_peers().contains(&trusted_id)
+            && trusted.established_peers().contains(&a_id)
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "trusted NTCP2 handshake timed out"
+        );
+    }
+    let _ = untrusted
+        .connect(a.descriptor().to_vec(), a.listener_addr())
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        untrusted.poll_once(Duration::from_millis(2)).unwrap();
+        trusted.poll_once(Duration::from_millis(2)).unwrap();
+        let peers = a.established_peers();
+        if peers.len() == 1
+            && peers[0] == trusted_id
+            && a.connection_count() == 1
+            && untrusted.connection_count() == 0
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "untrusted inbound NTCP2 session was not rejected"
+        );
+    }
+    assert!(!untrusted.established_peers().contains(&a_id));
+    a.shutdown();
+    trusted.shutdown();
+    untrusted.shutdown();
+}
+
 fn connect_pair(
     a: &mut LiveNode,
     b: &mut LiveNode,
@@ -3459,6 +3542,8 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
         config.contains(r#""PersistNetdbIntervalSeconds":60"#),
         "{config}"
     );
+    assert!(config.contains(r#""TrustEnabled":false"#), "{config}");
+    assert!(config.contains(r#""TrustRouters":[]"#), "{config}");
 
     assert!(node.transit_enabled());
     std::fs::write(
@@ -3618,7 +3703,7 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     let restart_apply = call(
         &mut node,
         &socket,
-        r#"{"id":15,"method":"ConfigApply","params":{"BandwidthKbps":256,"LogLevel":"warn","Share":25,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[],"Port":7654,"Ipv4":true,"Ipv6":true}}"#,
+        r#"{"id":15,"method":"ConfigApply","params":{"BandwidthKbps":256,"LogLevel":"warn","Share":25,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[],"Port":7654,"Ipv4":true,"Ipv6":true,"TrustEnabled":true,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="]}}"#,
     );
     assert!(
         restart_apply.contains(r#""Accepted":true"#),
@@ -3631,6 +3716,8 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
         r#"{"id":16,"method":"ConfigGet","params":{}}"#,
     );
     assert!(config.contains(r#""Port":0"#), "{config}");
+    assert!(config.contains(r#""TrustEnabled":false"#), "{config}");
+    assert!(config.contains(r#""TrustRouters":[]"#), "{config}");
     assert!(config.contains(r#""LastApplyOk":true"#), "{config}");
     assert!(
         config.contains(r#""LastApplyMessage":"configuration saved; restart required""#),
@@ -3639,6 +3726,11 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     let saved = std::fs::read_to_string(&config_path).unwrap();
     assert!(saved.contains("port=7654"), "{saved}");
     assert!(saved.contains("ipv6=true"), "{saved}");
+    assert!(saved.contains("trust.enabled=true"), "{saved}");
+    assert!(
+        saved.contains("trust.routers=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="),
+        "{saved}"
+    );
     node.shutdown();
 }
 

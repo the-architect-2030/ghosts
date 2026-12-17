@@ -15,6 +15,8 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(defaults.ntp_servers.is_empty());
     assert!(defaults.persist_profiles && defaults.persist_addressbook);
     assert_eq!(defaults.persist_netdb_interval_seconds, 60);
+    assert!(!defaults.trust_enabled);
+    assert!(defaults.trust_routers.is_empty());
     assert_eq!(
         (
             defaults.outbound_length,
@@ -88,6 +90,12 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "persist.netdbinterval=seconds",
         "persist.profiles=yes",
         "persist.addressbook=1",
+        "trust.enabled=true",
+        "trust.enabled=true\ntrust.routers=not-base64",
+        "trust.routers=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "trust.enabled=true\ntrust.routers=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=,AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+        "trust.enabled=true\ntrust.routers=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=,AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+        "trust.routers=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=,",
     ] {
         assert_eq!(load(text, &[]).unwrap_err(), ConfigError::InvalidValue);
     }
@@ -95,6 +103,9 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         load("reseed.verify=false", &[]).unwrap_err(),
         ConfigError::UnsafeSetting
     );
+    for key in ["trust.family=example", "trust.hidden=true"] {
+        assert_eq!(load(key, &[]).unwrap_err(), ConfigError::UnsupportedOption);
+    }
     assert_eq!(
         load("nettime.enabled=true", &[]).unwrap_err(),
         ConfigError::InvalidValue
@@ -151,6 +162,24 @@ fn bandwidth_values_and_reload_classification_are_typed() {
             .unwrap()
             .persist_addressbook
     );
+    let trusted = load(
+        "trust.enabled=true\ntrust.routers=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+        &[],
+    )
+    .unwrap();
+    assert!(trusted.trust_enabled);
+    assert_eq!(
+        trusted.trust_routers,
+        vec![ghosts_core::wire::RouterHash::from_bytes([1; 32])]
+    );
+    assert!(old.reload_requires_restart(&trusted));
+    let dormant = load(
+        "trust.routers=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+        &[],
+    )
+    .unwrap();
+    assert!(!dormant.trust_enabled);
+    assert_eq!(dormant.trust_routers.len(), 1);
     let ntp = load(
         "nettime.enabled=true\nnettime.ntpsyncinterval=1\nnettime.ntpservers=127.0.0.2:123,127.0.0.3:123,127.0.0.4:123",
         &[],

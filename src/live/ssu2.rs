@@ -724,6 +724,9 @@ impl LiveNode {
             Duration::from_secs(120),
         )?;
         let remote_id = RouterHash::from_bytes(*info.identity().ident_hash().as_bytes());
+        if !self.is_trusted_router(&remote_id) {
+            return Err(LiveError::Untrusted);
+        }
         if self.ssu2_handle(&remote_id).is_some() {
             return Err(LiveError::Capacity);
         }
@@ -1066,6 +1069,9 @@ impl LiveNode {
                             let remote_id = established.remote_id();
                             let remote_datetime = established.remote_datetime;
                             let result = (|| -> Result<Ssu2PeerState, LiveError> {
+                                if !self.is_trusted_router(&remote_id) {
+                                    return Err(LiveError::Untrusted);
+                                }
                                 let handle =
                                     self.engine.reserve_session(remote_id, Mode::Ssu2, mono)?;
                                 self.engine.establish_session(handle, remote_id, mono)?;

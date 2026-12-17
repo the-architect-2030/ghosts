@@ -52,6 +52,17 @@ and serves bounded Unix control requests inside the poll loop.
 - `LiveNode::refresh_local_info` and a configurable periodic refresh timer
   re-sign the descriptor and publish DatabaseStore updates to connected peers.
 
+## Explicit trust restrictions
+
+- `trust.enabled=true` plus `trust.routers` (canonical Base64 RouterHashes)
+  activates `LiveNode` trusted-router routing: outbound NTCP2/SSU2 connections,
+  inbound NTCP2 handshakes after SessionConfirmed, inbound SSU2 handshakes after
+  SessionConfirmed, direct `send_i2np` targets, control peer-connect requests
+  and tunnel/endpoint candidate selection all reject or skip untrusted routers.
+  Existing NetDb records are retained; trust policy changes require restart.
+- `trust.family` and `trust.hidden` remain deferred fail-closed until family
+  certificate/ECDSA verification and hidden publication semantics are ported.
+
 ## Outbound tunnel build and data path
 
 - Added `ghosts-tunnel::build::relay_short_build`: decrypts the local

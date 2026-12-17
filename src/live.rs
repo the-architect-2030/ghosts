@@ -144,6 +144,7 @@ pub enum LiveError {
     Store,
     NoTunnel,
     NotConfigured,
+    Untrusted,
     Encrypted,
     Stream(StreamError),
     Datagram(ghosts_destination::datagram::Error),
@@ -365,8 +366,12 @@ fn parse_hex_router(text: &str) -> Option<RouterHash> {
     Some(RouterHash::from_bytes(bytes))
 }
 
-fn config_view(config: &RouterConfig, path_configured: bool) -> ConfigView {
-    ConfigView {
+fn config_view(config: &RouterConfig, path_configured: bool) -> Result<ConfigView, LiveError> {
+    let mut trust_routers = Vec::with_capacity(config.trust_routers.len());
+    for router in &config.trust_routers {
+        trust_routers.push(encode_b64(router.as_bytes())?);
+    }
+    Ok(ConfigView {
         bandwidth_kbps: match config.bandwidth {
             ghosts_core::config::Bandwidth::Limited(kbps) => u64::from(kbps),
             ghosts_core::config::Bandwidth::Unlimited => 8192,
@@ -387,11 +392,13 @@ fn config_view(config: &RouterConfig, path_configured: bool) -> ConfigView {
         persist_profiles: config.persist_profiles,
         persist_addressbook: config.persist_addressbook,
         persist_netdb_interval_seconds: config.persist_netdb_interval_seconds,
+        trust_enabled: config.trust_enabled,
+        trust_routers,
         config_path_configured: path_configured,
         port: config.port,
         ipv4: config.ipv4,
         ipv6: config.ipv6,
-    }
+    })
 }
 
 fn bandwidth_kbps(config: &RouterConfig) -> u64 {
@@ -522,6 +529,14 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
         "persist.netdbinterval={}\n",
         config.persist_netdb_interval_seconds
     ));
+    out.push_str(&format!("trust.enabled={}\n", config.trust_enabled));
+    if !config.trust_routers.is_empty() {
+        let mut list = Vec::with_capacity(config.trust_routers.len());
+        for hash in &config.trust_routers {
+            list.push(encode_b64(hash.as_bytes()).ok()?);
+        }
+        out.push_str(&format!("trust.routers={}\n", list.join(",")));
+    }
     out.push_str(&format!("nettime.enabled={}\n", config.ntp_enabled));
     out.push_str(&format!("nettime.frompeers={}\n", config.ntp_from_peers));
     if !config.ntp_servers.is_empty() {
@@ -550,6 +565,8 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.persist_profiles == config.persist_profiles
                 && parsed.persist_addressbook == config.persist_addressbook
                 && parsed.persist_netdb_interval_seconds == config.persist_netdb_interval_seconds
+                && parsed.trust_enabled == config.trust_enabled
+                && parsed.trust_routers == config.trust_routers
                 && parsed.ntp_servers == config.ntp_servers
                 && parsed.ntp_interval_hours == config.ntp_interval_hours
                 && parsed.outbound_length == config.outbound_length
@@ -1125,6 +1142,8 @@ impl LiveNode {
             || (settings.tunnel_quantity > 0 && !(1..=8).contains(&settings.tunnel_hops))
             || (settings.inbound_quantity > 0 && !(1..=8).contains(&inbound_hops))
             || (settings.ssu2_advertised.is_some() && settings.ssu2_listen.is_none())
+            || (config.trust_enabled && config.trust_routers.is_empty())
+            || config.trust_routers.len() > 64
         {
             return Err(LiveError::Config);
         }
@@ -1287,7 +1306,7 @@ impl LiveNode {
         let mut control = control;
         if let Some(control) = control.as_mut() {
             control.set_router_info(env!("CARGO_PKG_VERSION"), "live", 0);
-            control.set_config_snapshot(config_view(&config_state, config_path.is_some()));
+            control.set_config_snapshot(config_view(&config_state, config_path.is_some())?);
             control.set_geoip_status(geoip_view.clone());
             control.push_log(wall.seconds(), "info", "router", "live runtime started");
             if geoip_view.configured {
@@ -2260,6 +2279,15 @@ impl LiveNode {
         self.address_book
             .save(self.engine.data_dir_mut())
             .map_err(|_| LiveError::Config)
+    }
+
+    /// Whether explicit trusted-router routing restrictions are active.
+    pub fn trust_restricted(&self) -> bool {
+        self.config.trust_enabled && !self.config.trust_routers.is_empty()
+    }
+
+    fn is_trusted_router(&self, peer: &RouterHash) -> bool {
+        !self.trust_restricted() || self.config.trust_routers.contains(peer)
     }
 
     /// Locally observed peer profile status from the bounded M24 history.
@@ -3357,6 +3385,9 @@ impl LiveNode {
         }
         let mut peers = Vec::new();
         for (peer, observed) in established {
+            if !self.is_trusted_router(&peer) {
+                continue;
+            }
             let Some(raw) = self.engine.get_router(peer, wall)? else {
                 continue;
             };
@@ -3931,6 +3962,9 @@ impl LiveNode {
 
     fn connect_peer_by_hash(&mut self, peer: RouterHash) -> Result<String, String> {
         let short = hex_bytes(peer.as_bytes());
+        if !self.is_trusted_router(&peer) {
+            return Err("peer is not in trust.routers".to_owned());
+        }
         if self.by_peer.contains_key(&peer) || self.ssu2_handle(&peer).is_some() {
             return Err(format!("peer {} is already connected", &short[..12]));
         }
@@ -4853,6 +4887,31 @@ impl LiveNode {
         next.persist_profiles = proposal.persist_profiles;
         next.persist_addressbook = proposal.persist_addressbook;
         next.persist_netdb_interval_seconds = proposal.persist_netdb_interval_seconds;
+        next.trust_enabled = proposal.trust_enabled;
+        next.trust_routers.clear();
+        for text in &proposal.trust_routers {
+            let mut bytes = [0u8; 32];
+            let size = base64_decode(
+                text.as_bytes(),
+                &mut bytes,
+                Limits {
+                    input: 44,
+                    output: 32,
+                },
+            )
+            .map_err(|_| "invalid trusted router".to_owned())?;
+            if size != 32 || bytes.iter().all(|byte| *byte == 0) {
+                return Err("invalid trusted router".to_owned());
+            }
+            let hash = RouterHash::from_bytes(bytes);
+            if next.trust_routers.contains(&hash) {
+                return Err("duplicate trusted router".to_owned());
+            }
+            next.trust_routers.push(hash);
+        }
+        if next.trust_enabled && next.trust_routers.is_empty() {
+            return Err("trust requires at least one trusted router".to_owned());
+        }
         next.port = proposal.port;
         next.ipv4 = proposal.ipv4;
         next.ipv6 = proposal.ipv6;
@@ -5026,6 +5085,9 @@ impl LiveNode {
             Duration::from_secs(120),
         )?;
         let remote_id = RouterHash::from_bytes(*info.identity().ident_hash().as_bytes());
+        if !self.is_trusted_router(&remote_id) {
+            return Err(LiveError::Untrusted);
+        }
         if self.by_peer.contains_key(&remote_id) {
             return Err(LiveError::Capacity);
         }
@@ -5469,6 +5531,9 @@ impl LiveNode {
                     };
                     let session = responder.finish(&confirmation, time)?;
                     let peer = session.peer();
+                    if !self.is_trusted_router(&peer) {
+                        return Err(LiveError::Untrusted);
+                    }
                     let peer_record = session.peer_record().to_vec();
                     let handle = self.engine.reserve_session(peer, Mode::Ntcp2, time.mono)?;
                     self.engine.establish_session(handle, peer, time.mono)?;
@@ -5984,7 +6049,7 @@ impl LiveNode {
         }
         let network = self.network();
         let destinations = self.collect_local_destination_statuses();
-        let current_config = config_view(&self.config, self.config_path.is_some());
+        let current_config = config_view(&self.config, self.config_path.is_some())?;
         let peers = self.collect_peer_statuses();
         let services = self.collect_service_statuses();
         let tunnel_details = self.collect_tunnel_details();
@@ -6074,6 +6139,9 @@ impl LiveNode {
     }
 
     pub fn send_i2np(&mut self, peer: RouterHash, message: &Message<'_>) -> Result<(), LiveError> {
+        if !self.is_trusted_router(&peer) {
+            return Err(LiveError::Untrusted);
+        }
         let wall = self.wall()?;
         let handle = if let Some(conn_id) = self.by_peer.get(&peer).copied() {
             self.connections

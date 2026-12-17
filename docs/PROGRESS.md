@@ -73,7 +73,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **597 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **598 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -2555,6 +2555,25 @@ Java I2P comparison remain external gates pending explicit network authorization
   Extended config/control/reload tests for parse bounds, classification,
   validation and saved config round-trip.
 - Verified workspace **597 passed, 3 ignored, 0 failed**; 6 doctests; strict
+  Clippy, fmt and release build pass (packages not rebuilt).
+
+## 2026-12-17 — explicit trusted-router policy
+
+- Added RouterConfig `trust_enabled` (default false) and `trust_routers`
+  (bounded list of up to 64 nonzero canonical Base64 RouterHashes parsed from
+  `trust.routers`); enabling trust without routers fails validation, and
+  `trust.family`/`trust.hidden` remain deferred fail-closed. Option status is
+  now 22 supported / 154 deferred; trust changes require restart.
+- Config serialization, ConfigView/ConfigProposal/ConfigGet and
+  ConfigValidate/ConfigApply expose trust settings with restart classification.
+- `LiveNode` now restricts outbound NTCP2/SSU2 connections, inbound handshake
+  establishment, direct `send_i2np`, control peer-connect requests and
+  tunnel/endpoint candidate selection to trusted routers when active. Existing
+  connections cannot arise from untrusted peers because reload requires restart.
+- Added live trust test covering untrusted outbound rejection, trusted
+  handshake success and untrusted inbound rejection; extended config/control
+  and reload-serialization tests.
+- Verified workspace **598 passed, 3 ignored, 0 failed**; 6 doctests; strict
   Clippy, fmt and release build pass (packages not rebuilt).
 
 ## Future session template

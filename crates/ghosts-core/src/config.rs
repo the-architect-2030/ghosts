@@ -2,6 +2,8 @@
 //! Explicitly rejects unknown/deferred features; never echoes option values in
 //! diagnostics/Debug. Filesystem discovery and live reload belong to M05/M50.
 
+use crate::encoding::{Limits, base64_decode};
+use crate::wire::RouterHash;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
@@ -204,6 +206,8 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "persist.profiles"
             | "persist.addressbook"
             | "persist.netdbinterval"
+            | "trust.enabled"
+            | "trust.routers"
             | "exploratory.inbound.length"
             | "exploratory.outbound.length"
             | "exploratory.inbound.quantity"
@@ -270,6 +274,8 @@ pub struct RouterConfig {
     pub persist_profiles: bool,
     pub persist_addressbook: bool,
     pub persist_netdb_interval_seconds: u32,
+    pub trust_enabled: bool,
+    pub trust_routers: Vec<RouterHash>,
     pub outbound_length: u8,
     pub outbound_quantity: u8,
     pub inbound_length: u8,
@@ -298,6 +304,8 @@ impl Default for RouterConfig {
             persist_profiles: true,
             persist_addressbook: true,
             persist_netdb_interval_seconds: 60,
+            trust_enabled: false,
+            trust_routers: Vec::new(),
             outbound_length: 2,
             outbound_quantity: 3,
             inbound_length: 2,
@@ -452,6 +460,36 @@ impl RouterConfig {
                 "persist.profiles" => config.persist_profiles = boolean(value)?,
                 "persist.addressbook" => config.persist_addressbook = boolean(value)?,
                 "persist.netdbinterval" => config.persist_netdb_interval_seconds = number(value)?,
+                "trust.enabled" => config.trust_enabled = boolean(value)?,
+                "trust.routers" => {
+                    config.trust_routers.clear();
+                    if !value.is_empty() {
+                        for entry in value.split(',') {
+                            let entry = entry.trim();
+                            if entry.is_empty() || config.trust_routers.len() == 64 {
+                                return Err(ConfigError::InvalidValue);
+                            }
+                            let mut bytes = [0u8; 32];
+                            let size = base64_decode(
+                                entry.as_bytes(),
+                                &mut bytes,
+                                Limits {
+                                    input: 44,
+                                    output: 32,
+                                },
+                            )
+                            .map_err(|_| ConfigError::InvalidValue)?;
+                            if size != 32 || bytes.iter().all(|byte| *byte == 0) {
+                                return Err(ConfigError::InvalidValue);
+                            }
+                            let hash = RouterHash::from_bytes(bytes);
+                            if config.trust_routers.contains(&hash) {
+                                return Err(ConfigError::InvalidValue);
+                            }
+                            config.trust_routers.push(hash);
+                        }
+                    }
+                }
                 "exploratory.outbound.length" => config.outbound_length = number(value)?,
                 "exploratory.inbound.length" => config.inbound_length = number(value)?,
                 "exploratory.outbound.quantity" => config.outbound_quantity = number(value)?,
@@ -482,6 +520,7 @@ impl RouterConfig {
             || config.ntp_interval_hours > 8760
             || (config.ntp_enabled && config.ntp_servers.len() < 3)
             || !(15..=1800).contains(&config.persist_netdb_interval_seconds)
+            || (config.trust_enabled && config.trust_routers.is_empty())
             || !(1..=8).contains(&config.outbound_length)
             || !(1..=8).contains(&config.inbound_length)
             || config.outbound_quantity > 16
@@ -506,5 +545,7 @@ impl RouterConfig {
             || self.outbound_quantity != replacement.outbound_quantity
             || self.inbound_length != replacement.inbound_length
             || self.inbound_quantity != replacement.inbound_quantity
+            || self.trust_enabled != replacement.trust_enabled
+            || self.trust_routers != replacement.trust_routers
     }
 }

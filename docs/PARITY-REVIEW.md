@@ -4,6 +4,12 @@
 > (`Win32/`) and `Haiku/` platform units are out of scope; out-of-scope modules
 > and source references have been removed. Passing tests are the acceptance
 > bar; no specialist review gate.
+>
+> **Trust update 2026-12-17:** explicit `trust.enabled`/`trust.routers` now
+> restrict live outbound/inbound connections, direct I2NP sends and tunnel
+> candidates to the configured RouterHashes, with fail-closed validation.
+> `trust.family`/`trust.hidden` remain deferred until family certificate/ECDSA
+> verification and hidden publication semantics are implemented.
 
 
 Every active main C++ implementation unit has a planned owner. This is not

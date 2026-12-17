@@ -279,6 +279,8 @@ fn control_config_snapshot_and_reload_request_are_bounded() {
         persist_profiles: true,
         persist_addressbook: true,
         persist_netdb_interval_seconds: 60,
+        trust_enabled: false,
+        trust_routers: vec![],
     });
     let out =
         String::from_utf8(control.handle(br#"{"id":1,"method":"ConfigGet","params":{}}"#, 10))
@@ -388,6 +390,8 @@ fn control_state_snapshot_revision_sections_and_bounds() {
         persist_profiles: true,
         persist_addressbook: true,
         persist_netdb_interval_seconds: 60,
+        trust_enabled: false,
+        trust_routers: vec![],
     });
     control.set_local_destinations(vec![LocalDestinationStatus {
         address: "site.i2p".into(),
@@ -608,6 +612,8 @@ fn control_config_validate_and_apply_queue() {
         persist_profiles: true,
         persist_addressbook: true,
         persist_netdb_interval_seconds: 60,
+        trust_enabled: false,
+        trust_routers: vec![],
     });
     let valid = String::from_utf8(control.handle(
         br#"{"id":1,"method":"ConfigValidate","params":{"BandwidthKbps":128,"LogLevel":"debug","Share":50,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[]}}"#,
@@ -647,6 +653,8 @@ fn control_config_validate_and_apply_queue() {
             persist_profiles: true,
             persist_addressbook: true,
             persist_netdb_interval_seconds: 60,
+            trust_enabled: false,
+            trust_routers: vec![],
             port: 4567,
             ipv4: true,
             ipv6: false,
@@ -717,6 +725,8 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
         persist_profiles: true,
         persist_addressbook: true,
         persist_netdb_interval_seconds: 60,
+        trust_enabled: false,
+        trust_routers: vec![],
     });
     let validate = String::from_utf8(control.handle(
         br#"{"id":1,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Port":7654,"Ipv4":true,"Ipv6":true}}"#,
@@ -728,6 +738,31 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
     assert!(validate.contains(r#""port""#), "{validate}");
     assert!(validate.contains(r#""ipv6""#), "{validate}");
     assert!(validate.contains("restart required"), "{validate}");
+    let trust = String::from_utf8(control.handle(
+        br#"{"id":4,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"TrustEnabled":true,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"Port":4567,"Ipv4":true,"Ipv6":false}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(trust.contains(r#""Valid":true"#), "{trust}");
+    assert!(trust.contains(r#""RestartRequired":true"#), "{trust}");
+    assert!(trust.contains(r#""trust_enabled""#), "{trust}");
+    assert!(trust.contains(r#""trust_routers""#), "{trust}");
+    let trust_bad = String::from_utf8(control.handle(
+        br#"{"id":5,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"TrustEnabled":true,"TrustRouters":[]}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(trust_bad.contains(r#""Valid":false"#), "{trust_bad}");
+    assert!(
+        trust_bad.contains("Trust requires at least one trusted router"),
+        "{trust_bad}"
+    );
+    let trust_zero = String::from_utf8(control.handle(
+        br#"{"id":6,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"TrustEnabled":false,"TrustRouters":["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="]}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(trust_zero.contains(r#""Valid":false"#), "{trust_zero}");
     let invalid = String::from_utf8(control.handle(
         br#"{"id":2,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Ipv4":false,"Ipv6":false}}"#,
         10,

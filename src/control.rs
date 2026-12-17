@@ -1,6 +1,7 @@
 //! Bounded I2PControl JSON-RPC offline engine (Linux HTTP loopback scope).
 //! Supports Authenticate, Echo, RouterInfo, I2PControl password change and
 //! RouterManager Shutdown with OS-random expiring tokens; unknown methods fail.
+use ghosts_core::encoding::{Limits, base64_decode};
 use ghosts_crypto::modern::rng::random_array;
 use std::collections::{BTreeMap, VecDeque};
 
@@ -339,6 +340,8 @@ pub struct ConfigProposal {
     pub persist_profiles: bool,
     pub persist_addressbook: bool,
     pub persist_netdb_interval_seconds: u32,
+    pub trust_enabled: bool,
+    pub trust_routers: Vec<String>,
     pub port: u16,
     pub ipv4: bool,
     pub ipv6: bool,
@@ -392,6 +395,8 @@ pub struct ConfigView {
     pub persist_profiles: bool,
     pub persist_addressbook: bool,
     pub persist_netdb_interval_seconds: u32,
+    pub trust_enabled: bool,
+    pub trust_routers: Vec<String>,
     pub config_path_configured: bool,
     pub port: u16,
     pub ipv4: bool,
@@ -817,6 +822,47 @@ impl Control {
             Some(Value::Number(value)) if (15..=1800).contains(value) => *value as u32,
             _ => return Err("Invalid NetDb persist interval".to_owned()),
         };
+        let trust_enabled = match params.get("TrustEnabled") {
+            None | Some(Value::Null) => self.config_snapshot.trust_enabled,
+            Some(Value::Bool(value)) => *value,
+            _ => return Err("Invalid trust enabled flag".to_owned()),
+        };
+        let trust_routers = match params.get("TrustRouters") {
+            None | Some(Value::Null) => self.config_snapshot.trust_routers.clone(),
+            Some(Value::Array(values)) => {
+                if values.len() > 64 {
+                    return Err("Too many trusted routers".to_owned());
+                }
+                let mut routers = Vec::with_capacity(values.len());
+                for value in values {
+                    let Value::String(router) = value else {
+                        return Err("Invalid trusted router".to_owned());
+                    };
+                    if router.len() != 44 || routers.contains(router) {
+                        return Err("Invalid trusted router".to_owned());
+                    }
+                    let mut bytes = [0u8; 32];
+                    let size = base64_decode(
+                        router.as_bytes(),
+                        &mut bytes,
+                        Limits {
+                            input: 44,
+                            output: 32,
+                        },
+                    )
+                    .map_err(|_| "Invalid trusted router".to_owned())?;
+                    if size != 32 || bytes.iter().all(|byte| *byte == 0) {
+                        return Err("Invalid trusted router".to_owned());
+                    }
+                    routers.push(router.clone());
+                }
+                routers
+            }
+            _ => return Err("Invalid trusted router list".to_owned()),
+        };
+        if trust_enabled && trust_routers.is_empty() {
+            return Err("Trust requires at least one trusted router".to_owned());
+        }
         let port = match params.get("Port") {
             None | Some(Value::Null) => self.config_snapshot.port,
             Some(Value::Number(value)) if (0..=65535).contains(value) => *value as u16,
@@ -845,6 +891,8 @@ impl Control {
             persist_profiles,
             persist_addressbook,
             persist_netdb_interval_seconds,
+            trust_enabled,
+            trust_routers,
             port,
             ipv4,
             ipv6,
@@ -877,6 +925,12 @@ impl Control {
             != proposal.persist_netdb_interval_seconds
         {
             changed.push("persist_netdb_interval");
+        }
+        if self.config_snapshot.trust_enabled != proposal.trust_enabled {
+            changed.push("trust_enabled");
+        }
+        if self.config_snapshot.trust_routers != proposal.trust_routers {
+            changed.push("trust_routers");
         }
         if self.config_snapshot.port != proposal.port {
             changed.push("port");
@@ -925,6 +979,13 @@ impl Control {
             .map(|server| string_json(server))
             .collect::<Vec<_>>()
             .join(",");
+        let trust_routers = self
+            .config_snapshot
+            .trust_routers
+            .iter()
+            .map(|router| string_json(router))
+            .collect::<Vec<_>>()
+            .join(",");
         let last_reload = match &self.reload_result {
             Some((ok, message)) => {
                 format!("{{\"ok\":{},\"message\":{}}}", ok, string_json(message))
@@ -939,7 +1000,7 @@ impl Control {
             None => ("null".to_owned(), "\"\"".to_owned()),
         };
         format!(
-            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"PersistProfiles\":{},\"PersistAddressbook\":{},\"PersistNetdbIntervalSeconds\":{},\"ConfigPathConfigured\":{},\"Port\":{},\"Ipv4\":{},\"Ipv6\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
+            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"PersistProfiles\":{},\"PersistAddressbook\":{},\"PersistNetdbIntervalSeconds\":{},\"TrustEnabled\":{},\"TrustRouters\":[{trust_routers}],\"ConfigPathConfigured\":{},\"Port\":{},\"Ipv4\":{},\"Ipv6\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
             self.config_snapshot.bandwidth_kbps,
             string_json(&self.config_snapshot.log_level),
             self.config_snapshot.share,
@@ -948,6 +1009,7 @@ impl Control {
             self.config_snapshot.persist_profiles,
             self.config_snapshot.persist_addressbook,
             self.config_snapshot.persist_netdb_interval_seconds,
+            self.config_snapshot.trust_enabled,
             self.config_snapshot.config_path_configured,
             self.config_snapshot.port,
             self.config_snapshot.ipv4,
@@ -1778,9 +1840,12 @@ impl Control {
             "ConfigValidate" => match self.validate_config_proposal(params) {
                 Ok(proposal) => {
                     let changed = self.config_changes(&proposal);
-                    let restart_required = changed
-                        .iter()
-                        .any(|name| matches!(*name, "port" | "ipv4" | "ipv6"));
+                    let restart_required = changed.iter().any(|name| {
+                        matches!(
+                            *name,
+                            "port" | "ipv4" | "ipv6" | "trust_enabled" | "trust_routers"
+                        )
+                    });
                     let changed_json = changed
                         .iter()
                         .map(|name| string_json(name))
