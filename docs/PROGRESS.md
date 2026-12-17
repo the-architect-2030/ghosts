@@ -143,8 +143,8 @@ Port/IPv4/IPv6 with restart-required preview and atomic save for the next
 restart. A
 repeatable headless `ghosts-ui --benchmark` reports model/format/filter CPU and
 RSS metrics. Keyboard shortcuts (`Ctrl+1..7`, `Ctrl+R`, `Escape`), country
-summary bars, explicit GeoIP dataset status, Logs pause/resume, and bounded
-Lookup actions are implemented. Rust `xtask` packaging now builds validated reproducible Arch
+summary bars, explicit GeoIP dataset status, Logs pause/resume, bounded Lookup
+actions, and scrollable list panes are implemented. Rust `xtask` packaging now builds validated reproducible Arch
 `.pkg.tar.zst`, Debian/Ubuntu `.deb`, Fedora/RHEL/openSUSE `.rpm` and generic
 Linux `.tar.gz` packages (`docs/PACKAGING.md`), including an idempotent
 packaged-unit `--prepare-live` pre-start and unpublished/local-UI daemon
@@ -2422,6 +2422,17 @@ Java I2P comparison remain external gates pending explicit network authorization
   local-identity lookup result plus warning/validation path. Workspace
   **591 passed, 3 ignored, 0 failed**; 6 doctests; strict Clippy, fmt, release
   build and headless Slint check pass. Packages were not rebuilt.
+
+## 2026-12-17 — scrollable UI list panes
+
+- Added reusable `ScrollText` Slint component (Flickable + single wrapped Text
+  with content-height from preferred text height) and applied it to peer,
+  country summary, tunnel, destination, service and log panes. Long bounded
+  lists now scroll via wheel/touchpad/drag rather than clipping, while keeping
+  UI widget count constant per list.
+- Verified workspace **591 passed, 3 ignored, 0 failed**; 6 doctests; strict
+  Clippy, fmt, release build and headless Slint screenshot. Packages were not
+  rebuilt.
 
 ## Future session template
 

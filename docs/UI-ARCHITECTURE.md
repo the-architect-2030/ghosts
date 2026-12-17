@@ -233,8 +233,12 @@ bounded queue) close NTCP2/SSU2 sessions or dial validated stored RouterInfo
 endpoints with logged outcomes; the UI adds matching action controls and
 client methods. Added bounded `Lookup` control actions (router/leaseset
 64-hex keys) with client methods and a Network-page Lookup button reusing the
-peer router hash field; lookup starts/outcomes are logged. Full flags/vector
-map and large-list virtualization remain UI-05 work.
+peer router hash field; lookup starts/outcomes are logged. **UI-05 scrolling progress (2026-12-17):** peer, country summary, tunnel,
+destination, service and log panes now use a reusable `Flickable` `ScrollText`
+component (single bound text element with content height from text layout) so
+long bounded lists scroll with mouse wheel, touchpad or drag instead of being
+clipped. Remaining UI-05: flags/vector map; true row-widget virtualization is
+unnecessary while each list renders as one bounded text element.
 Remaining UI slices: full service/destination actions (UI-03), schema config
 editor (UI-04), remaining peer/tunnel/GeoIP UI-05, logs
 filtering/accessibility polish (UI-06), and perf/packaging benchmarks (UI-07).
