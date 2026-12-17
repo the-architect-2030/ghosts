@@ -301,7 +301,9 @@ pub struct TunnelDetail {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DestinationAction {
     Create,
+    Import { path: String },
     Publish { destination: String },
+    Withdraw { destination: String },
     Remove { destination: String },
 }
 
@@ -1291,7 +1293,25 @@ impl Control {
                             .push_back(DestinationAction::Create);
                         result_response(id, "{\"Accepted\":true,\"Action\":\"create\"}")
                     }
-                    "publish" | "remove" => {
+                    "import" => {
+                        let path = match params.get("Path") {
+                            Some(Value::String(value))
+                                if !value.is_empty()
+                                    && value.len() <= 1024
+                                    && !value.bytes().any(|byte| byte.is_ascii_control()) =>
+                            {
+                                value.clone()
+                            }
+                            _ => return error_response(id, -32602, "Invalid Path"),
+                        };
+                        if self.destination_actions.len() >= 16 {
+                            return error_response(id, -32000, "Destination action queue is full");
+                        }
+                        self.destination_actions
+                            .push_back(DestinationAction::Import { path });
+                        result_response(id, "{\"Accepted\":true,\"Action\":\"import\"}")
+                    }
+                    "publish" | "withdraw" | "remove" => {
                         let destination = match params.get("Destination") {
                             Some(Value::String(value))
                                 if !value.is_empty()
@@ -1306,10 +1326,10 @@ impl Control {
                         if self.destination_actions.len() >= 16 {
                             return error_response(id, -32000, "Destination action queue is full");
                         }
-                        self.destination_actions.push_back(if action == "publish" {
-                            DestinationAction::Publish { destination }
-                        } else {
-                            DestinationAction::Remove { destination }
+                        self.destination_actions.push_back(match action {
+                            "publish" => DestinationAction::Publish { destination },
+                            "withdraw" => DestinationAction::Withdraw { destination },
+                            _ => DestinationAction::Remove { destination },
                         });
                         result_response(
                             id,

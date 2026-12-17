@@ -828,6 +828,84 @@ fn main() {
         });
     });
 
+    let withdraw_destination_weak = dashboard.as_weak();
+    let withdraw_destination_socket = socket.clone();
+    dashboard.on_withdraw_destination(move || {
+        let Some(dashboard) = withdraw_destination_weak.upgrade() else {
+            return;
+        };
+        let destination = dashboard.get_destination_input().to_string();
+        if destination.trim().is_empty() {
+            dashboard.set_destination_note("Enter a destination alias or b32 address".into());
+            return;
+        }
+        let weak = withdraw_destination_weak.clone();
+        let path = withdraw_destination_socket.clone();
+        thread::spawn(move || {
+            let (note, footer) = match path {
+                Some(path) => match DaemonClient::new(path).withdraw_destination(&destination) {
+                    Ok(()) => (
+                        format!("Withdraw requested: {destination}"),
+                        format!("LeaseSet withdraw requested: {destination}"),
+                    ),
+                    Err(error) => (
+                        format!("Withdraw failed: {error}"),
+                        format!("Destination withdraw failed: {error}"),
+                    ),
+                },
+                None => (
+                    "No runtime socket".to_owned(),
+                    "No runtime socket".to_owned(),
+                ),
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(dashboard) = weak.upgrade() {
+                    dashboard.set_destination_note(note.into());
+                    dashboard.set_control_note(footer.into());
+                }
+            });
+        });
+    });
+
+    let import_destination_weak = dashboard.as_weak();
+    let import_destination_socket = socket.clone();
+    dashboard.on_import_destination(move || {
+        let Some(dashboard) = import_destination_weak.upgrade() else {
+            return;
+        };
+        let path_text = dashboard.get_destination_import_path().to_string();
+        if path_text.trim().is_empty() {
+            dashboard.set_destination_note("Enter an explicit daemon-local key file path".into());
+            return;
+        }
+        let weak = import_destination_weak.clone();
+        let path = import_destination_socket.clone();
+        thread::spawn(move || {
+            let (note, footer) = match path {
+                Some(path) => match DaemonClient::new(path).import_destination(path_text.trim()) {
+                    Ok(()) => (
+                        "Import requested; daemon validates the key file.".to_owned(),
+                        "Destination import requested.".to_owned(),
+                    ),
+                    Err(error) => (
+                        format!("Import failed: {error}"),
+                        format!("Destination import failed: {error}"),
+                    ),
+                },
+                None => (
+                    "No runtime socket".to_owned(),
+                    "No runtime socket".to_owned(),
+                ),
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(dashboard) = weak.upgrade() {
+                    dashboard.set_destination_note(note.into());
+                    dashboard.set_control_note(footer.into());
+                }
+            });
+        });
+    });
+
     let remove_destination_weak = dashboard.as_weak();
     let remove_destination_socket = socket.clone();
     dashboard.on_remove_destination(move || {

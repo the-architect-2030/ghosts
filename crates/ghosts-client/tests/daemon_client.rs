@@ -505,3 +505,46 @@ fn daemon_client_sends_tunnel_rebuild_request() {
     server.join().unwrap();
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn daemon_client_sends_destination_withdraw_and_import_actions() {
+    let dir = std::env::temp_dir();
+    let path = dir.join(format!("ghosts-ui-dest2-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).unwrap();
+    let server = std::thread::spawn(move || {
+        let mut requests = Vec::new();
+        for _ in 0..2 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut input = String::new();
+            stream.read_to_string(&mut input).unwrap();
+            requests.push(input);
+            stream
+                .write_all(br#"{"id":22,"result":{"Accepted":true},"error":null}"#)
+                .unwrap();
+        }
+        requests
+    });
+    let client = DaemonClient::new(&path);
+    client.withdraw_destination("site.i2p").unwrap();
+    client
+        .import_destination("/tmp/explicit-destination-key.dat")
+        .unwrap();
+    let requests = server.join().unwrap();
+    assert!(
+        requests[0].contains(r#""Action":"withdraw""#),
+        "{}",
+        requests[0]
+    );
+    assert!(
+        requests[1].contains(r#""Action":"import""#),
+        "{}",
+        requests[1]
+    );
+    assert!(
+        requests[1].contains(r#""Path":"/tmp/explicit-destination-key.dat""#),
+        "{}",
+        requests[1]
+    );
+    let _ = std::fs::remove_file(&path);
+}

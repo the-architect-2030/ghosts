@@ -24,7 +24,7 @@ use ghosts_client::{
 };
 use ghosts_core::{
     config::RouterConfig,
-    encoding::{Limits, base64_encode, base64_encoded_len, format_destination},
+    encoding::{Limits, base64_decode, base64_encode, base64_encoded_len, format_destination},
     time::{
         AdjustmentPolicy, Clock, Monotonic, SystemClock, Timestamp,
         sync::{
@@ -2854,8 +2854,39 @@ impl LiveNode {
     ) -> Result<usize, LiveError> {
         let body = self.build_local_leaseset(destination)?;
         let wall = self.wall()?;
+        self.publish_leaseset_body(wall, &body, peers)
+    }
+
+    /// Publish an immediately-expiring zero-lease LeaseSet2 withdrawal.
+    pub fn withdraw_local_leaseset(
+        &mut self,
+        destination: Hash32,
+        peers: &[RouterHash],
+    ) -> Result<usize, LiveError> {
+        let wall = self.wall()?;
+        let local = self
+            .local_destinations
+            .get(&destination)
+            .ok_or(LiveError::NotConfigured)?;
+        let published = Timestamp::from_millis((wall.millis() / 1000) * 1000);
+        let body = build_standard(
+            &local.keys,
+            &local.encryption,
+            published,
+            LeasePublication::Public,
+            &[],
+        )?;
+        self.publish_leaseset_body(wall, &body, peers)
+    }
+
+    fn publish_leaseset_body(
+        &mut self,
+        wall: Timestamp,
+        body: &[u8],
+        peers: &[RouterHash],
+    ) -> Result<usize, LiveError> {
         let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
-        let payload = database_store(STANDARD, &body, None)?;
+        let payload = database_store(STANDARD, body, None)?;
         let message = Message::new(
             Kind::DatabaseStore,
             Self::random_message_id()?,
@@ -3803,6 +3834,59 @@ impl LiveNode {
                 let b32 =
                     b32_destination(hash).map_err(|_| "address encoding failed".to_owned())?;
                 Ok(format!("local destination created: {b32}"))
+            }
+            DestinationAction::Import { path } => {
+                let path = std::path::Path::new(&path);
+                let metadata = std::fs::symlink_metadata(path)
+                    .map_err(|_| "cannot read destination key file".to_owned())?;
+                if !metadata.file_type().is_file() || metadata.len() > 4096 {
+                    return Err("invalid destination key file".to_owned());
+                }
+                let raw = Zeroizing::new(
+                    std::fs::read(path)
+                        .map_err(|_| "cannot read destination key file".to_owned())?,
+                );
+                let mut decoded = Zeroizing::new([0u8; PrivateKeys::SERIALIZED_LEN]);
+                if raw.len() == PrivateKeys::SERIALIZED_LEN {
+                    decoded.copy_from_slice(&raw);
+                } else {
+                    let text = std::str::from_utf8(&raw)
+                        .map_err(|_| "invalid destination key file".to_owned())?
+                        .trim();
+                    let written = base64_decode(
+                        text.as_bytes(),
+                        &mut decoded[..],
+                        Limits {
+                            input: text.len(),
+                            output: PrivateKeys::SERIALIZED_LEN,
+                        },
+                    )
+                    .map_err(|_| "invalid destination key file".to_owned())?;
+                    if written != PrivateKeys::SERIALIZED_LEN {
+                        return Err("invalid destination key file".to_owned());
+                    }
+                }
+                let keys = PrivateKeys::from_bytes(KeyRole::Destination, &decoded[..])
+                    .map_err(|_| "unsupported or invalid destination private key".to_owned())?;
+                let hash = self
+                    .import_local_destination(keys)
+                    .map_err(|_| "destination already exists".to_owned())?;
+                let b32 =
+                    b32_destination(hash).map_err(|_| "address encoding failed".to_owned())?;
+                Ok(format!("imported destination {b32}"))
+            }
+            DestinationAction::Withdraw { destination } => {
+                let hash = self
+                    .resolve_local_destination(&destination)
+                    .ok_or_else(|| "destination not found".to_owned())?;
+                let peers = self.established_peers();
+                let sent = self
+                    .withdraw_local_leaseset(hash, &peers)
+                    .map_err(|_| "LeaseSet withdrawal failed".to_owned())?;
+                Ok(format!(
+                    "LeaseSet withdrawal for {destination} sent to {sent} peer{}",
+                    if sent == 1 { "" } else { "s" }
+                ))
             }
             DestinationAction::Publish { destination } => {
                 let hash = self

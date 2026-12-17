@@ -202,6 +202,7 @@ export component Dashboard inherits Window {
     in property <string> peers-list-text: "";
     in property <string> tunnels-list-text: "";
     in-out property <string> destination-input: "";
+    in-out property <string> destination-import-path: "";
     in-out property <string> log-level-input: "";
     in-out property <string> log-search-input: "";
     in property <string> destination-note: "Enter a destination alias/b32, or create a new one.";
@@ -222,7 +223,9 @@ export component Dashboard inherits Window {
     callback apply-config();
     callback create-destination();
     callback publish-destination();
+    callback withdraw-destination();
     callback remove-destination();
+    callback import-destination();
 
     private property <int> page: 0;
     private property <string> page-title: root.page == 0 ? "Dashboard" : root.page == 1 ? "Network & peers" : root.page == 2 ? "Tunnels" : root.page == 3 ? "Destinations" : root.page == 4 ? "Client services" : root.page == 5 ? "Logs & diagnostics" : "Settings";
@@ -400,17 +403,21 @@ export component Dashboard inherits Window {
     if root.page == 3: Rectangle {
         x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
         Card {
-            width: 100%; height: 158px; heading: "Manage local destinations";
-            hint: "Private keys never leave the daemon; destinations in use by streams/services cannot be removed";
-            Text { x: 20px; y: 56px; text: "Destination alias or b32"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 20px; y: 70px; width: 300px; text <=> root.destination-input; }
-            ActionButton { x: 20px; y: 110px; width: 140px; label: "Create destination"; secondary: true; activate => { root.create-destination(); } }
-            ActionButton { x: 170px; y: 110px; width: 88px; label: "Publish"; activate => { root.publish-destination(); } }
-            ActionButton { x: 268px; y: 110px; width: 96px; label: "Remove"; danger: true; activate => { root.remove-destination(); } }
-            Text { x: 376px; y: 110px; width: parent.width - 396px; text: root.destination-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+            width: 100%; height: 206px; heading: "Manage local destinations";
+            hint: "Private keys never leave the daemon; import reads an explicit daemon-local key file";
+            Text { x: 20px; y: 54px; text: "Destination alias or b32"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+            FieldInput { x: 20px; y: 68px; width: 300px; text <=> root.destination-input; }
+            ActionButton { x: 328px; y: 66px; width: 84px; label: "Publish"; activate => { root.publish-destination(); } }
+            ActionButton { x: 420px; y: 66px; width: 108px; label: "Withdraw"; secondary: true; activate => { root.withdraw-destination(); } }
+            ActionButton { x: 20px; y: 108px; width: 140px; label: "Create destination"; secondary: true; activate => { root.create-destination(); } }
+            ActionButton { x: 170px; y: 108px; width: 96px; label: "Remove"; danger: true; activate => { root.remove-destination(); } }
+            Text { x: 276px; y: 108px; width: parent.width - 296px; text: root.destination-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+            Text { x: 20px; y: 146px; text: "Import key file (daemon-local path, binary or base64 private keys)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+            FieldInput { x: 20px; y: 160px; width: 320px; text <=> root.destination-import-path; }
+            ActionButton { x: 348px; y: 158px; width: 92px; label: "Import"; secondary: true; activate => { root.import-destination(); } }
         }
         Card {
-            y: 170px; width: 100%; height: parent.height - 170px; heading: "Destinations, leases & streams";
+            y: 218px; width: 100%; height: parent.height - 218px; heading: "Destinations, leases & streams";
             hint: "Public addresses and counters from the daemon snapshot";
             Rectangle {
                 x: 20px; y: 64px; width: parent.width - 40px; height: parent.height - 84px; clip: true; background: transparent;

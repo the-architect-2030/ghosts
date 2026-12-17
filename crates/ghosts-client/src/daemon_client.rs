@@ -325,6 +325,30 @@ impl DaemonClient {
             Err(Error::Malformed)
         }
     }
+    pub fn withdraw_destination(&self, destination: &str) -> Result<(), Error> {
+        let request = format!(
+            "{{\"id\":22,\"method\":\"Destinations\",\"params\":{{\"Action\":\"withdraw\",\"Destination\":{}}}}}",
+            json_string(destination)?
+        );
+        let response = self.call(&request)?;
+        if response.contains("\"error\":null") && response.contains("\"Accepted\":true") {
+            Ok(())
+        } else {
+            Err(Error::Malformed)
+        }
+    }
+    pub fn import_destination(&self, path: &str) -> Result<(), Error> {
+        let request = format!(
+            "{{\"id\":23,\"method\":\"Destinations\",\"params\":{{\"Action\":\"import\",\"Path\":{}}}}}",
+            json_string(path)?
+        );
+        let response = self.call(&request)?;
+        if response.contains("\"error\":null") && response.contains("\"Accepted\":true") {
+            Ok(())
+        } else {
+            Err(Error::Malformed)
+        }
+    }
     pub fn remove_destination(&self, destination: &str) -> Result<(), Error> {
         let request = format!(
             "{{\"id\":17,\"method\":\"Destinations\",\"params\":{{\"Action\":\"remove\",\"Destination\":{}}}}}",

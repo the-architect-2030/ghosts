@@ -4162,5 +4162,62 @@ fn live_node_creates_publishes_and_removes_destinations_via_control() {
         r#"{"id":9,"method":"StateSnapshot","params":{}}"#,
     );
     assert!(snapshot.contains(r#""DestinationList":[]"#), "{snapshot}");
+
+    // Import an explicit daemon-local destination key file and withdraw its LeaseSet.
+    let keys = ghosts_protocol::identity::PrivateKeys::generate(
+        ghosts_protocol::identity::KeyRole::Destination,
+    )
+    .unwrap();
+    let mut secret =
+        zeroize::Zeroizing::new([0u8; ghosts_protocol::identity::PrivateKeys::SERIALIZED_LEN]);
+    keys.write_secret(&mut secret);
+    let key_path = tmp.path().join("imported-destination.dat");
+    std::fs::write(&key_path, &secret[..]).unwrap();
+    let import = call(
+        &mut node,
+        &socket,
+        &format!(
+            r#"{{"id":19,"method":"Destinations","params":{{"Action":"import","Path":"{}"}}}}"#,
+            key_path.display()
+        ),
+    );
+    assert!(import.contains(r#""Accepted":true"#), "{import}");
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    assert_eq!(node.local_destination_count(), 1);
+    let snapshot = call(
+        &mut node,
+        &socket,
+        r#"{"id":20,"method":"StateSnapshot","params":{}}"#,
+    );
+    let marker = r#""DestinationList":[{"address":""#;
+    let start = snapshot.find(marker).expect("imported destination") + marker.len();
+    let imported = snapshot[start..].split('"').next().unwrap().to_owned();
+    assert!(imported.ends_with(".b32.i2p"), "{imported}");
+    let withdraw = call(
+        &mut node,
+        &socket,
+        &format!(
+            r#"{{"id":21,"method":"Destinations","params":{{"Action":"withdraw","Destination":"{imported}"}}}}"#
+        ),
+    );
+    assert!(withdraw.contains(r#""Accepted":true"#), "{withdraw}");
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    let duplicate = call(
+        &mut node,
+        &socket,
+        &format!(
+            r#"{{"id":22,"method":"Destinations","params":{{"Action":"import","Path":"{}"}}}}"#,
+            key_path.display()
+        ),
+    );
+    assert!(duplicate.contains(r#""Accepted":true"#), "{duplicate}");
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    assert_eq!(node.local_destination_count(), 1);
+    let logs = call(
+        &mut node,
+        &socket,
+        r#"{"id":23,"method":"LogsTail","params":{"Limit":8,"Level":"warn"}}"#,
+    );
+    assert!(logs.contains("destination already exists"), "{logs}");
     node.shutdown();
 }

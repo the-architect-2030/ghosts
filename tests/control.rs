@@ -696,8 +696,37 @@ fn control_destination_actions_validate_and_queue() {
             }
         ]
     );
+    let withdraw = String::from_utf8(control.handle(
+        br#"{"id":6,"method":"Destinations","params":{"Action":"withdraw","Destination":"site.i2p"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(withdraw.contains(r#""Accepted":true"#), "{withdraw}");
+    let import = String::from_utf8(control.handle(
+        br#"{"id":7,"method":"Destinations","params":{"Action":"import","Path":"/tmp/site-key.dat"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(import.contains(r#""Accepted":true"#), "{import}");
+    assert_eq!(
+        control.take_destination_actions(),
+        vec![
+            DestinationAction::Withdraw {
+                destination: "site.i2p".into()
+            },
+            DestinationAction::Import {
+                path: "/tmp/site-key.dat".into()
+            }
+        ]
+    );
+    let bad_import = String::from_utf8(control.handle(
+        br#"{"id":8,"method":"Destinations","params":{"Action":"import","Path":""}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(bad_import.contains("Invalid Path"), "{bad_import}");
     let bad_action = String::from_utf8(control.handle(
-        br#"{"id":6,"method":"Destinations","params":{"Action":"export"}}"#,
+        br#"{"id":9,"method":"Destinations","params":{"Action":"export"}}"#,
         10,
     ))
     .unwrap();
