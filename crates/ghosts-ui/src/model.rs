@@ -1,0 +1,341 @@
+//! Pure UI state/history model for the Slint client. Kept independent from the
+//! Slint event loop so formatting and sparkline generation are unit-testable.
+use ghosts_client::daemon_client::{
+    ConfigSnapshot, LogEntry, RuntimeStatus, ServiceSnapshot, StateSnapshot,
+};
+use std::collections::VecDeque;
+
+pub const HISTORY_LEN: usize = 16;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Series {
+    Peers,
+    NetDb,
+    Tunnels,
+    Streams,
+}
+
+#[derive(Debug, Default)]
+pub struct DashboardModel {
+    pub snapshot: Option<StateSnapshot>,
+    pub logs: Vec<LogEntry>,
+    peers: VecDeque<u64>,
+    netdb: VecDeque<u64>,
+    tunnels: VecDeque<u64>,
+    streams: VecDeque<u64>,
+}
+
+fn push_history(history: &mut VecDeque<u64>, value: u64) {
+    if history.len() >= HISTORY_LEN {
+        history.pop_front();
+    }
+    history.push_back(value);
+}
+
+fn path_for(history: &VecDeque<u64>) -> String {
+    if history.is_empty() {
+        return "M 0 24 L 100 24".to_owned();
+    }
+    let max = history.iter().copied().max().unwrap_or(1).max(1) as f64;
+    let count = history.len();
+    let mut path = String::new();
+    for (index, value) in history.iter().enumerate() {
+        let x = if count <= 1 {
+            0.0
+        } else {
+            (index as f64) * 100.0 / ((count - 1) as f64)
+        };
+        let y = 26.0 - ((*value as f64) / max) * 22.0;
+        if index == 0 {
+            path.push_str(&format!("M {x:.1} {y:.1}"));
+        } else {
+            path.push_str(&format!(" L {x:.1} {y:.1}"));
+        }
+    }
+    path
+}
+
+fn format_utc(seconds: u64) -> String {
+    let day = seconds % 86_400;
+    format!("{:02}:{:02}:{:02}", day / 3600, (day % 3600) / 60, day % 60)
+}
+
+impl DashboardModel {
+    pub fn apply_snapshot(&mut self, snapshot: StateSnapshot) {
+        push_history(&mut self.peers, snapshot.runtime.peers);
+        push_history(&mut self.netdb, snapshot.runtime.netdb_routers);
+        push_history(
+            &mut self.tunnels,
+            snapshot.runtime.outbound_tunnels + snapshot.runtime.inbound_tunnels,
+        );
+        push_history(&mut self.streams, snapshot.runtime.streams);
+        self.snapshot = Some(snapshot);
+    }
+
+    pub fn sample(&mut self) {
+        let Some(snapshot) = &self.snapshot else {
+            return;
+        };
+        push_history(&mut self.peers, snapshot.runtime.peers);
+        push_history(&mut self.netdb, snapshot.runtime.netdb_routers);
+        push_history(
+            &mut self.tunnels,
+            snapshot.runtime.outbound_tunnels + snapshot.runtime.inbound_tunnels,
+        );
+        push_history(&mut self.streams, snapshot.runtime.streams);
+    }
+
+    pub fn set_offline(&mut self) {
+        self.snapshot = None;
+    }
+
+    pub fn runtime(&self) -> Option<&RuntimeStatus> {
+        self.snapshot.as_ref().map(|snapshot| &snapshot.runtime)
+    }
+
+    pub fn config(&self) -> Option<&ConfigSnapshot> {
+        self.snapshot.as_ref().map(|snapshot| &snapshot.config)
+    }
+
+    pub fn services(&self) -> &[ServiceSnapshot] {
+        self.snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.services.as_slice())
+            .unwrap_or(&[])
+    }
+
+    pub fn apply_logs(&mut self, logs: Vec<LogEntry>) {
+        self.logs = logs;
+        if self.logs.len() > 256 {
+            let keep = self.logs.len() - 256;
+            self.logs.drain(..keep);
+        }
+    }
+
+    pub fn sparkline(&self, series: Series) -> String {
+        path_for(match series {
+            Series::Peers => &self.peers,
+            Series::NetDb => &self.netdb,
+            Series::Tunnels => &self.tunnels,
+            Series::Streams => &self.streams,
+        })
+    }
+
+    pub fn uptime_text(&self) -> String {
+        let Some(runtime) = self.runtime() else {
+            return "—".to_owned();
+        };
+        let seconds = runtime.uptime_seconds;
+        if seconds >= 86_400 {
+            format!(
+                "{}d {}h {}m",
+                seconds / 86_400,
+                (seconds % 86_400) / 3600,
+                (seconds % 3600) / 60
+            )
+        } else if seconds >= 3600 {
+            format!("{}h {}m", seconds / 3600, (seconds % 3600) / 60)
+        } else if seconds >= 60 {
+            format!("{}m {}s", seconds / 60, seconds % 60)
+        } else {
+            format!("{seconds}s")
+        }
+    }
+
+    pub fn enabled_services_text(&self) -> String {
+        let Some(runtime) = self.runtime() else {
+            return "None".to_owned();
+        };
+        let mut enabled = Vec::new();
+        for (on, name) in [
+            (runtime.socks, "SOCKS"),
+            (runtime.http_proxy, "HTTP"),
+            (runtime.sam, "SAM"),
+            (runtime.i2cp, "I2CP"),
+        ] {
+            if on {
+                enabled.push(name);
+            }
+        }
+        if enabled.is_empty() {
+            "None".to_owned()
+        } else {
+            enabled.join(" · ")
+        }
+    }
+
+    pub fn forwarders_text(&self) -> String {
+        let Some(runtime) = self.runtime() else {
+            return "None".to_owned();
+        };
+        format!(
+            "TCP {} client / {} server · UDP {}",
+            runtime.tcp_client_forwards, runtime.tcp_server_forwards, runtime.udp_forwarders
+        )
+    }
+
+    pub fn services_list_text(&self) -> String {
+        let services = self.services();
+        if services.is_empty() {
+            return "No client services or forwarders are configured.\n\nAdd SOCKS, HTTP, SAM, I2CP, TCP or UDP services in the daemon configuration; listener details will appear here once active.".to_owned();
+        }
+        let mut lines = Vec::new();
+        for service in services {
+            let state = if service.enabled { "●" } else { "○" };
+            let mut line = format!(
+                "{state} {:<18} {:<10} listen {}",
+                service.name,
+                service.kind,
+                if service.listen.is_empty() {
+                    "—"
+                } else {
+                    service.listen.as_str()
+                }
+            );
+            if !service.target.is_empty() {
+                line.push_str(&format!(" → {}", service.target));
+            }
+            line.push_str(&format!("  [{}", service.acl));
+            if service.max_connections > 0 {
+                line.push_str(&format!(" · max {}", service.max_connections));
+            }
+            line.push(']');
+            lines.push(line);
+        }
+        lines.join("\n")
+    }
+
+    pub fn logs_text(&self) -> String {
+        if self.logs.is_empty() {
+            return "No log entries yet.\n\nDaemon startup, reload, bandwidth and NTCP2 events appear here in a bounded redacted ring buffer.".to_owned();
+        }
+        let start = self.logs.len().saturating_sub(28);
+        self.logs[start..]
+            .iter()
+            .map(|entry| {
+                format!(
+                    "{} {:<5} {:<10} {}",
+                    format_utc(entry.time),
+                    entry.level.to_uppercase(),
+                    entry.source,
+                    entry.message
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    pub fn config_reload_note(&self) -> String {
+        let Some(config) = self.config() else {
+            return String::new();
+        };
+        match config.last_reload_ok {
+            Some(true) => format!("Reload OK · {}", config.last_reload_message),
+            Some(false) => format!("Reload rejected · {}", config.last_reload_message),
+            None => "No reload requested yet".to_owned(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ghosts_client::daemon_client::ServiceSnapshot;
+
+    fn snapshot(peers: u64, netdb: u64, outbound: u64, inbound: u64) -> StateSnapshot {
+        StateSnapshot {
+            revision: 1,
+            runtime: RuntimeStatus {
+                version: "0.1.0-dev".into(),
+                status: "live".into(),
+                uptime_seconds: 3_661,
+                network: 2,
+                descriptor_bytes: 900,
+                peers,
+                ntcp_connections: 1,
+                outbound_tunnels: outbound,
+                outbound_tunnel_pending: 0,
+                inbound_tunnels: inbound,
+                inbound_tunnel_pending: 0,
+                netdb_routers: netdb,
+                streams: 2,
+                client_connections: 1,
+                client_listeners: 2,
+                socks: true,
+                http_proxy: false,
+                sam: true,
+                i2cp: false,
+                tcp_client_forwards: 1,
+                tcp_server_forwards: 0,
+                udp_forwarders: 1,
+                address_book_entries: 2,
+                ssu2_enabled: true,
+                bandwidth_kbps: 64,
+            },
+            config: ConfigSnapshot {
+                bandwidth_kbps: 64,
+                log_level: "info".into(),
+                share: 50,
+                ntp_enabled: true,
+                ntp_interval_hours: 24,
+                config_path_configured: true,
+                last_reload_ok: Some(true),
+                last_reload_message: "configuration applied".into(),
+            },
+            services: vec![ServiceSnapshot {
+                name: "SOCKS".into(),
+                kind: "socks".into(),
+                enabled: true,
+                listen: "127.0.0.1:4447".into(),
+                local_destination: "site.i2p".into(),
+                target: String::new(),
+                acl: "local service".into(),
+                max_connections: 0,
+            }],
+        }
+    }
+
+    #[test]
+    fn history_is_bounded_and_sparkline_scales() {
+        let mut model = DashboardModel::default();
+        for value in 1..=(HISTORY_LEN as u64 + 5) {
+            model.apply_snapshot(snapshot(value, value, 1, 1));
+        }
+        let path = model.sparkline(Series::Peers);
+        assert!(path.starts_with("M "), "{path}");
+        assert!(path.contains(" L "), "{path}");
+        assert!(path.matches(" L ").count() + 1 == HISTORY_LEN, "{path}");
+        assert!(path.ends_with(" 4.0"), "{path}");
+        let tunnels = model.sparkline(Series::Tunnels);
+        assert!(tunnels.starts_with("M 0.0 4.0"), "{tunnels}");
+        assert_eq!(tunnels.matches(" 4.0").count(), HISTORY_LEN, "{tunnels}");
+    }
+
+    #[test]
+    fn uptime_services_logs_and_config_notes_format() {
+        let mut model = DashboardModel::default();
+        model.apply_snapshot(snapshot(3, 9, 2, 1));
+        assert_eq!(model.uptime_text(), "1h 1m");
+        assert_eq!(model.enabled_services_text(), "SOCKS · SAM");
+        assert!(model.services_list_text().contains("SOCKS"));
+        assert!(model.services_list_text().contains("127.0.0.1:4447"));
+        assert!(model.services_list_text().contains("local service"));
+        assert_eq!(
+            model.config_reload_note(),
+            "Reload OK · configuration applied"
+        );
+        model.apply_logs(vec![LogEntry {
+            time: 3_661,
+            level: "warn".into(),
+            source: "config".into(),
+            message: "restart required".into(),
+        }]);
+        let text = model.logs_text();
+        assert!(text.contains("01:01:01"), "{text}");
+        assert!(text.contains("WARN"), "{text}");
+        assert!(text.contains("restart required"), "{text}");
+        model.set_offline();
+        assert!(model.runtime().is_none());
+        assert_eq!(model.uptime_text(), "—");
+    }
+}

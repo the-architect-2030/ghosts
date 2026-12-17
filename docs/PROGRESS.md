@@ -73,7 +73,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **553 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **556 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -119,10 +119,14 @@ offline country flags/map for public peer endpoints, and fast bounded updates
 minimized). The concrete UI-01–UI-07 slices, control API additions, privacy
 rules for country data and measurable performance/UX acceptance criteria are in
 `docs/UI-ARCHITECTURE.md`; these are tracked separately from the 49 module
-ledger and remain active planned work. **Implemented UI-01 core (2026-12-17):**
+ledger and remain active planned work. **Implemented UI-01 core and UI-02 shell (2026-12-17):**
 revisioned bounded `StateSnapshot` + `Since` unchanged replies, `LogsTail` ring,
-live peer/service status lists, `DaemonClient::state_snapshot` and ~200 ms
-cached Slint polling; remaining UI-01 actions/deltas and UI-02..07 stay active.
+live peer/service status lists, service/log snapshot parsing in `DaemonClient`,
+and ~200 ms cached Slint polling. `ui/dashboard.slint` now has a Theme design
+system, sidebar navigation, status strip, dashboard sparkline cards,
+services/logs/settings panels and worker-thread bandwidth/reload/restart/
+shutdown controls; a pure `model.rs` tests history/sparklines/formatting.
+Remaining UI-01 actions/deltas and UI-03..07 stay active.
 
 ## Next two-module batch
 
@@ -2059,6 +2063,27 @@ Java I2P comparison remain external gates pending explicit network authorization
   (BobRelayTagNotFound). Reference test passed; local OpenSSL TLS 1.3 reference
   tests passed (RSA/Ed25519/ECDSA P-256/P-384/P-521).
 - Workspace **553 passed, 3 ignored, 0 failed**; strict Clippy, fmt, doctests and
+  release build pass.
+
+## 2026-12-17 — UI-02 Slint shell, design system and dashboard
+
+- Extended `DaemonClient` with bounded service-list parsing from `StateSnapshot`
+  and `LogsTail` parsing with optional level filter; tests cover both.
+- Rebuilt `ui/dashboard.slint` around a shared `Theme` token global and reusable
+  components (navigation, stat cards with Path sparklines, cards, key/value rows,
+  pills, action buttons, status pills). Added sidebar navigation across
+  Dashboard / Network & peers / Tunnels / Destinations / Client services / Logs
+  / Settings, top health/status strip, footer feedback and responsive layouts.
+- Dashboard shows live peer, NetDb, tunnel and stream cards with sparklines plus
+  identity/service summaries; services and logs pages render daemon snapshot
+  data; settings shows config snapshot and reload/restart/shutdown/bandwidth
+  actions. Worker thread handles IPC/formatting; UI thread only updates Slint
+  properties; logs poll at 1 s and snapshots use revisioned 200 ms polling.
+- Added pure `crates/ghosts-ui/src/model.rs` with bounded history/sparkline path
+  generation, uptime/service/log/config formatting and two unit tests. Verified
+  Slint compilation and headless screenshot rendering at 1080x760 request
+  (820x660 minimum layout) with sample state.
+- Workspace **556 passed, 3 ignored, 0 failed**; strict Clippy, fmt, doctests and
   release build pass.
 
 ## Future session template

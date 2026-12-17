@@ -1,9 +1,12 @@
-//! Linux Slint client for the Ghosts daemon. Runs as a separate process and
-//! reconnects to the local Unix control socket; closing the UI never stops the
-//! daemon.
+//! Linux Slint client for the Ghosts daemon. Runs as a separate process, keeps
+//! IPC/formatting on a worker thread, and reconnects to the local Unix control
+//! socket; closing the UI never stops the daemon.
 slint::include_modules!();
 
+mod model;
+
 use ghosts_client::daemon_client::DaemonClient;
+use model::{DashboardModel, Series};
 use std::{
     path::PathBuf,
     sync::{
@@ -11,14 +14,201 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
+
+struct ViewData {
+    live: bool,
+    loaded: bool,
+    network: i32,
+    bytes: i32,
+    published: String,
+    state_kind: i32,
+    state_label: String,
+    state_detail: String,
+    version: String,
+    uptime: String,
+    network_text: String,
+    descriptor_text: String,
+    peers: String,
+    ntcp: String,
+    netdb: String,
+    tunnel: String,
+    tunnel_pending: String,
+    streams: String,
+    client: String,
+    services: String,
+    forwarders: String,
+    ssu2: String,
+    hosts: String,
+    bandwidth: String,
+    country: String,
+    peers_spark: String,
+    netdb_spark: String,
+    tunnels_spark: String,
+    streams_spark: String,
+    services_list: String,
+    logs: String,
+    config_log_level: String,
+    config_share: String,
+    config_ntp: String,
+    config_path: String,
+    config_note: String,
+}
+
+impl ViewData {
+    fn offline(published: String) -> Self {
+        Self {
+            live: false,
+            loaded: false,
+            network: 0,
+            bytes: 0,
+            published,
+            state_kind: 0,
+            state_label: "Offline".into(),
+            state_detail: "Daemon unavailable; waiting for the local control socket.".into(),
+            version: "—".into(),
+            uptime: "—".into(),
+            network_text: "—".into(),
+            descriptor_text: "—".into(),
+            peers: "0".into(),
+            ntcp: "0".into(),
+            netdb: "0".into(),
+            tunnel: "0 / 0".into(),
+            tunnel_pending: "0 / 0".into(),
+            streams: "0".into(),
+            client: "0 / 0".into(),
+            services: "None".into(),
+            forwarders: "None".into(),
+            ssu2: "Disabled".into(),
+            hosts: "0".into(),
+            bandwidth: "—".into(),
+            country: "Unknown".into(),
+            peers_spark: "M 0 24 L 100 24".into(),
+            netdb_spark: "M 0 24 L 100 24".into(),
+            tunnels_spark: "M 0 24 L 100 24".into(),
+            streams_spark: "M 0 24 L 100 24".into(),
+            services_list: "No daemon snapshot loaded.".into(),
+            logs: "No log entries yet.".into(),
+            config_log_level: "—".into(),
+            config_share: "—".into(),
+            config_ntp: "—".into(),
+            config_path: "—".into(),
+            config_note: String::new(),
+        }
+    }
+
+    fn from_model(model: &DashboardModel) -> Option<Self> {
+        let snapshot = model.snapshot.as_ref()?;
+        let runtime = &snapshot.runtime;
+        let config = &snapshot.config;
+        Some(Self {
+            live: true,
+            loaded: true,
+            network: i32::from(u8::try_from(runtime.network).unwrap_or(2)),
+            bytes: i32::try_from(runtime.descriptor_bytes).unwrap_or(i32::MAX),
+            published: format!("{} · {}", runtime.status, runtime.version),
+            state_kind: 2,
+            state_label: "Live".into(),
+            state_detail: format!(
+                "Connected to the local Ghosts daemon · revision {}",
+                snapshot.revision
+            ),
+            version: runtime.version.clone(),
+            uptime: model.uptime_text(),
+            network_text: format!("Network {}", runtime.network),
+            descriptor_text: format!("{} bytes", runtime.descriptor_bytes),
+            peers: runtime.peers.to_string(),
+            ntcp: runtime.ntcp_connections.to_string(),
+            netdb: runtime.netdb_routers.to_string(),
+            tunnel: format!("{} / {}", runtime.outbound_tunnels, runtime.inbound_tunnels),
+            tunnel_pending: format!(
+                "{} / {}",
+                runtime.outbound_tunnel_pending, runtime.inbound_tunnel_pending
+            ),
+            streams: runtime.streams.to_string(),
+            client: format!(
+                "{} / {}",
+                runtime.client_connections, runtime.client_listeners
+            ),
+            services: model.enabled_services_text(),
+            forwarders: model.forwarders_text(),
+            ssu2: if runtime.ssu2_enabled {
+                "Enabled"
+            } else {
+                "Disabled"
+            }
+            .into(),
+            hosts: runtime.address_book_entries.to_string(),
+            bandwidth: format!("{} KiB/s", runtime.bandwidth_kbps),
+            country: "Unknown".into(),
+            peers_spark: model.sparkline(Series::Peers),
+            netdb_spark: model.sparkline(Series::NetDb),
+            tunnels_spark: model.sparkline(Series::Tunnels),
+            streams_spark: model.sparkline(Series::Streams),
+            services_list: model.services_list_text(),
+            logs: model.logs_text(),
+            config_log_level: config.log_level.clone(),
+            config_share: format!("{}%", config.share),
+            config_ntp: if config.ntp_enabled {
+                format!("Enabled · every {}h", config.ntp_interval_hours)
+            } else {
+                "Disabled".into()
+            },
+            config_path: if config.config_path_configured {
+                "Configured".into()
+            } else {
+                "Not configured".into()
+            },
+            config_note: model.config_reload_note(),
+        })
+    }
+}
+
+fn publish(dashboard: &Dashboard, view: ViewData) {
+    dashboard.set_live(view.live);
+    dashboard.set_loaded(view.loaded);
+    dashboard.set_network(view.network);
+    dashboard.set_bytes(view.bytes);
+    dashboard.set_published(view.published.into());
+    dashboard.set_state_kind(view.state_kind);
+    dashboard.set_state_label(view.state_label.into());
+    dashboard.set_state_detail(view.state_detail.into());
+    dashboard.set_version_text(view.version.into());
+    dashboard.set_uptime_text(view.uptime.into());
+    dashboard.set_network_text(view.network_text.into());
+    dashboard.set_descriptor_text(view.descriptor_text.into());
+    dashboard.set_peers_text(view.peers.into());
+    dashboard.set_ntcp_text(view.ntcp.into());
+    dashboard.set_netdb_text(view.netdb.into());
+    dashboard.set_tunnel_text(view.tunnel.into());
+    dashboard.set_tunnel_pending_text(view.tunnel_pending.into());
+    dashboard.set_streams_text(view.streams.into());
+    dashboard.set_client_text(view.client.into());
+    dashboard.set_services_text(view.services.into());
+    dashboard.set_forwarders_text(view.forwarders.into());
+    dashboard.set_ssu2_text(view.ssu2.into());
+    dashboard.set_hosts_text(view.hosts.into());
+    dashboard.set_bandwidth_current(view.bandwidth.into());
+    dashboard.set_country_text(view.country.into());
+    dashboard.set_peers_spark(view.peers_spark.into());
+    dashboard.set_netdb_spark(view.netdb_spark.into());
+    dashboard.set_tunnels_spark(view.tunnels_spark.into());
+    dashboard.set_streams_spark(view.streams_spark.into());
+    dashboard.set_services_list_text(view.services_list.into());
+    dashboard.set_logs_text(view.logs.into());
+    dashboard.set_config_log_level(view.config_log_level.into());
+    dashboard.set_config_share(view.config_share.into());
+    dashboard.set_config_ntp(view.config_ntp.into());
+    dashboard.set_config_path(view.config_path.into());
+    dashboard.set_config_note(view.config_note.into());
+}
 
 fn main() {
     let mut minimized = false;
     let mut socket = DaemonClient::default_socket()
         .ok()
-        .map(|c| c.path().to_owned());
+        .map(|client| client.path().to_owned());
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -61,31 +251,53 @@ fn main() {
         .map(|path| path.display().to_string())
         .unwrap_or_else(|| "No runtime socket".to_owned());
     dashboard.set_socket_text(socket_text.into());
-    let shutdown_socket = socket.clone();
-    let shutdown_weak = dashboard.as_weak();
-    dashboard.on_shutdown_requested(move || {
-        let weak = shutdown_weak.clone();
-        let path = shutdown_socket.clone();
-        thread::spawn(move || {
-            let note = match path {
-                Some(path) => match DaemonClient::new(path).shutdown() {
-                    Ok(()) => "Shutdown requested; daemon is closing.".to_owned(),
-                    Err(error) => format!("Shutdown failed: {error}"),
-                },
-                None => "No runtime socket".to_owned(),
-            };
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(dashboard) = weak.upgrade() {
-                    dashboard.set_control_note(note.into());
-                }
+    dashboard.set_control_note("Ready. Commands run in a background thread.".into());
+
+    let spawn_action =
+        |socket: Option<PathBuf>,
+         weak: slint::Weak<Dashboard>,
+         action: fn(&DaemonClient) -> Result<String, String>| {
+            thread::spawn(move || {
+                let note = match socket {
+                    Some(path) => match action(&DaemonClient::new(path)) {
+                        Ok(note) => note,
+                        Err(error) => format!("Command failed: {error}"),
+                    },
+                    None => "No runtime socket".to_owned(),
+                };
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(dashboard) = weak.upgrade() {
+                        dashboard.set_control_note(note.into());
+                    }
+                });
             });
+        };
+
+    let shutdown_weak = dashboard.as_weak();
+    let shutdown_socket = socket.clone();
+    dashboard.on_shutdown_requested(move || {
+        spawn_action(shutdown_socket.clone(), shutdown_weak.clone(), |client| {
+            client
+                .shutdown()
+                .map(|()| "Shutdown requested; daemon is closing.".to_owned())
+                .map_err(|error| error.to_string())
         });
     });
+    let restart_weak = dashboard.as_weak();
+    let restart_socket = socket.clone();
+    dashboard.on_restart_requested(move || {
+        spawn_action(restart_socket.clone(), restart_weak.clone(), |client| {
+            client
+                .restart()
+                .map(|()| "Restart requested; systemd will relaunch the daemon.".to_owned())
+                .map_err(|error| error.to_string())
+        });
+    });
+
     let bandwidth_socket = socket.clone();
     let bandwidth_weak = dashboard.as_weak();
     dashboard.on_apply_bandwidth(move || {
-        let weak_for_value = bandwidth_weak.clone();
-        let value = weak_for_value
+        let value = bandwidth_weak
             .upgrade()
             .map(|dashboard| dashboard.get_bandwidth_input().to_string())
             .unwrap_or_default();
@@ -101,19 +313,29 @@ fn main() {
         let weak = bandwidth_weak.clone();
         let path = bandwidth_socket.clone();
         thread::spawn(move || {
-            let (note, current) = match path {
+            let (note, current, control_note) = match path {
                 Some(path) => match DaemonClient::new(path).network_setting(kbps) {
                     Ok(setting) => (
                         "Applied".to_owned(),
                         format!("{} KiB/s", setting.inbound_kbps),
+                        format!("Bandwidth limit set to {} KiB/s.", setting.inbound_kbps),
                     ),
-                    Err(error) => (format!("Failed: {error}"), String::new()),
+                    Err(error) => (
+                        format!("Failed: {error}"),
+                        String::new(),
+                        format!("Bandwidth update failed: {error}"),
+                    ),
                 },
-                None => ("No runtime socket".to_owned(), String::new()),
+                None => (
+                    "No runtime socket".to_owned(),
+                    String::new(),
+                    "No runtime socket".to_owned(),
+                ),
             };
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(dashboard) = weak.upgrade() {
                     dashboard.set_bandwidth_note(note.into());
+                    dashboard.set_control_note(control_note.into());
                     if !current.is_empty() {
                         dashboard.set_bandwidth_current(current.into());
                     }
@@ -121,136 +343,94 @@ fn main() {
             });
         });
     });
+
+    let reload_weak = dashboard.as_weak();
+    let reload_socket = socket.clone();
+    dashboard.on_reload_config(move || {
+        spawn_action(reload_socket.clone(), reload_weak.clone(), |client| {
+            client
+                .reload_config()
+                .map(|()| "Configuration reload requested.".to_owned())
+                .map_err(|error| error.to_string())
+        });
+    });
+
     let weak = dashboard.as_weak();
     let stop_worker = stop.clone();
     let client = socket.map(DaemonClient::new);
     thread::spawn(move || {
         let mut revision = None;
+        let mut model = DashboardModel::default();
+        let mut was_live = None;
+        let mut last_log_poll = Instant::now() - Duration::from_secs(5);
         while !stop_worker.load(Ordering::Relaxed) {
-            let update = match &client {
+            let snapshot = match &client {
                 Some(client) => match client.state_snapshot(revision) {
                     Ok(Some(snapshot)) => {
                         revision = Some(snapshot.revision);
-                        Some(Some(snapshot.runtime))
+                        model.apply_snapshot(snapshot);
+                        Some(true)
                     }
-                    Ok(None) => None,
+                    Ok(None) => {
+                        model.sample();
+                        None
+                    }
                     Err(_) => {
                         revision = None;
-                        Some(None)
+                        model.set_offline();
+                        Some(false)
                     }
                 },
-                None => Some(None),
-            };
-            let Some(status) = update else {
-                for _ in 0..4 {
-                    if stop_worker.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    thread::sleep(Duration::from_millis(50));
+                None => {
+                    model.set_offline();
+                    Some(false)
                 }
-                continue;
             };
-            let weak = weak.clone();
-            if let Some(status) = status {
-                let published = format!("{} · {}", status.status, status.version);
-                let router_state = format!(
-                    "live · {} NetDb · {} streams",
-                    status.netdb_routers, status.streams
-                );
-                let peers = format!("{} ({} NTCP2)", status.peers, status.ntcp_connections);
-                let tunnels = format!(
-                    "{} / {} (+{} / +{})",
-                    status.outbound_tunnels,
-                    status.inbound_tunnels,
-                    status.outbound_tunnel_pending,
-                    status.inbound_tunnel_pending
-                );
-                let netdb = status.netdb_routers.to_string();
-                let uptime = format!("{}s", status.uptime_seconds);
-                let bytes = i32::try_from(status.descriptor_bytes).unwrap_or(i32::MAX);
-                let network = i32::from(u8::try_from(status.network).unwrap_or(2));
-                let service = |enabled: bool, name: &str| {
-                    if enabled {
-                        name.to_owned()
-                    } else {
-                        String::new()
+            if let Some(is_live) = snapshot
+                && (was_live != Some(is_live) || is_live)
+            {
+                let view = if is_live {
+                    ViewData::from_model(&model)
+                } else {
+                    None
+                };
+                let published = if is_live {
+                    String::new()
+                } else {
+                    match &client {
+                        Some(client) => match client.router_info() {
+                            Ok(info) => format!("{} · {}", info.status, info.version),
+                            Err(_) => "Daemon unavailable".to_owned(),
+                        },
+                        None => "No runtime socket".to_owned(),
                     }
                 };
-                let mut enabled = Vec::new();
-                for (on, name) in [
-                    (status.socks, "SOCKS"),
-                    (status.http_proxy, "HTTP"),
-                    (status.sam, "SAM"),
-                    (status.i2cp, "I2CP"),
-                ] {
-                    let value = service(on, name);
-                    if !value.is_empty() {
-                        enabled.push(value);
-                    }
-                }
-                let services = if enabled.is_empty() {
-                    "None".to_owned()
-                } else {
-                    enabled.join(" · ")
-                };
-                let forwarders = format!(
-                    "TCP {} client / {} server · UDP {}",
-                    status.tcp_client_forwards, status.tcp_server_forwards, status.udp_forwarders
-                );
-                let ssu2 = if status.ssu2_enabled {
-                    "Enabled"
-                } else {
-                    "Disabled"
-                }
-                .to_owned();
-                let hosts = status.address_book_entries.to_string();
-                let bandwidth = format!("{} KiB/s", status.bandwidth_kbps);
+                was_live = Some(is_live);
+                let weak = weak.clone();
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(dashboard) = weak.upgrade() {
-                        dashboard.set_loaded(true);
-                        dashboard.set_live(true);
-                        dashboard.set_network(network);
-                        dashboard.set_bytes(bytes);
-                        dashboard.set_published(published.into());
-                        dashboard.set_router_state(router_state.into());
-                        dashboard.set_peer_text(peers.into());
-                        dashboard.set_tunnel_text(tunnels.into());
-                        dashboard.set_netdb_text(netdb.into());
-                        dashboard.set_uptime_text(uptime.into());
-                        dashboard.set_services_text(services.into());
-                        dashboard.set_forwarders_text(forwarders.into());
-                        dashboard.set_ssu2_text(ssu2.into());
-                        dashboard.set_hosts_text(hosts.into());
-                        dashboard.set_bandwidth_current(bandwidth.into());
+                        if let Some(view) = view {
+                            publish(&dashboard, view);
+                        } else {
+                            publish(&dashboard, ViewData::offline(published));
+                        }
                     }
                 });
-            } else {
-                let published = match &client {
-                    Some(client) => match client.router_info() {
-                        Ok(info) => format!("{} · {}", info.status, info.version),
-                        Err(_) => "Daemon unavailable".to_owned(),
-                    },
-                    None => "No runtime socket".to_owned(),
-                };
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(dashboard) = weak.upgrade() {
-                        dashboard.set_loaded(false);
-                        dashboard.set_live(false);
-                        dashboard.set_network(2);
-                        dashboard.set_bytes(0);
-                        dashboard.set_published(published.into());
-                        dashboard.set_router_state("Offline".into());
-                        dashboard.set_peer_text("None".into());
-                        dashboard.set_tunnel_text("None".into());
-                        dashboard.set_netdb_text("0".into());
-                        dashboard.set_uptime_text("—".into());
-                        dashboard.set_services_text("None".into());
-                        dashboard.set_forwarders_text("None".into());
-                        dashboard.set_ssu2_text("Disabled".into());
-                        dashboard.set_hosts_text("0".into());
-                        dashboard.set_bandwidth_current("—".into());
-                    }
-                });
+            }
+            if was_live == Some(true) && last_log_poll.elapsed() >= Duration::from_secs(1) {
+                last_log_poll = Instant::now();
+                if let Some(client) = &client
+                    && let Ok(logs) = client.logs_tail(32, None)
+                {
+                    model.apply_logs(logs);
+                    let text = model.logs_text();
+                    let weak = weak.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(dashboard) = weak.upgrade() {
+                            dashboard.set_logs_text(text.into());
+                        }
+                    });
+                }
             }
             for _ in 0..4 {
                 if stop_worker.load(Ordering::Relaxed) {
@@ -260,6 +440,7 @@ fn main() {
             }
         }
     });
+
     let _ = slint::run_event_loop();
     stop.store(true, Ordering::Relaxed);
 }

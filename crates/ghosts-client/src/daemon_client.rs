@@ -64,10 +64,31 @@ pub struct NetworkSetting {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceSnapshot {
+    pub name: String,
+    pub kind: String,
+    pub enabled: bool,
+    pub listen: String,
+    pub local_destination: String,
+    pub target: String,
+    pub acl: String,
+    pub max_connections: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogEntry {
+    pub time: u64,
+    pub level: String,
+    pub source: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StateSnapshot {
     pub revision: u64,
     pub runtime: RuntimeStatus,
     pub config: ConfigSnapshot,
+    pub services: Vec<ServiceSnapshot>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -157,6 +178,7 @@ impl DaemonClient {
             revision: extract_number(&response, "\"Revision\":").ok_or(Error::Malformed)?,
             runtime: parse_runtime_status(&response)?,
             config: parse_config_snapshot(&response)?,
+            services: parse_services(&response)?,
         }))
     }
     pub fn config_get(&self) -> Result<ConfigSnapshot, Error> {
@@ -165,6 +187,26 @@ impl DaemonClient {
             return Err(Error::Malformed);
         }
         parse_config_snapshot(&response)
+    }
+    pub fn logs_tail(&self, limit: u64, level: Option<&str>) -> Result<Vec<LogEntry>, Error> {
+        if !(1..=256).contains(&limit) {
+            return Err(Error::Malformed);
+        }
+        let level = match level {
+            None => String::new(),
+            Some(level) if matches!(level, "debug" | "info" | "warn" | "error") => {
+                format!(",\"Level\":\"{level}\"")
+            }
+            Some(_) => return Err(Error::Malformed),
+        };
+        let request = format!(
+            "{{\"id\":10,\"method\":\"LogsTail\",\"params\":{{\"Limit\":{limit}{level}}}}}"
+        );
+        let response = self.call(&request)?;
+        if !response.contains("\"error\":null") {
+            return Err(Error::Malformed);
+        }
+        parse_logs(&response)
     }
     pub fn reload_config(&self) -> Result<(), Error> {
         let response =
@@ -208,6 +250,89 @@ impl DaemonClient {
             Err(Error::Malformed)
         }
     }
+}
+
+fn parse_services(response: &str) -> Result<Vec<ServiceSnapshot>, Error> {
+    let mut services = Vec::new();
+    for object in array_objects(response, "\"ServiceList\":") {
+        services.push(ServiceSnapshot {
+            name: extract_string(&object, "\"name\":").ok_or(Error::Malformed)?,
+            kind: extract_string(&object, "\"kind\":").ok_or(Error::Malformed)?,
+            enabled: extract_bool(&object, "\"enabled\":"),
+            listen: extract_string(&object, "\"listen\":").unwrap_or_default(),
+            local_destination: extract_string(&object, "\"localDestination\":").unwrap_or_default(),
+            target: extract_string(&object, "\"target\":").unwrap_or_default(),
+            acl: extract_string(&object, "\"acl\":").unwrap_or_default(),
+            max_connections: extract_number(&object, "\"maxConnections\":").unwrap_or(0),
+        });
+    }
+    Ok(services)
+}
+fn parse_logs(response: &str) -> Result<Vec<LogEntry>, Error> {
+    let mut logs = Vec::new();
+    for object in array_objects(response, "\"Logs\":") {
+        logs.push(LogEntry {
+            time: extract_number(&object, "\"time\":").ok_or(Error::Malformed)?,
+            level: extract_string(&object, "\"level\":").ok_or(Error::Malformed)?,
+            source: extract_string(&object, "\"source\":").ok_or(Error::Malformed)?,
+            message: extract_string(&object, "\"message\":").ok_or(Error::Malformed)?,
+        });
+    }
+    Ok(logs)
+}
+fn array_objects(text: &str, key: &str) -> Vec<String> {
+    let Some((_, rest)) = text.split_once(key) else {
+        return Vec::new();
+    };
+    let rest = rest.trim_start();
+    let Some(rest) = rest.strip_prefix('[') else {
+        return Vec::new();
+    };
+    let bytes = rest.as_bytes();
+    let mut objects = Vec::new();
+    let mut index = 0usize;
+    while index < bytes.len() && objects.len() < 256 {
+        while index < bytes.len() && (bytes[index].is_ascii_whitespace() || bytes[index] == b',') {
+            index += 1;
+        }
+        if index >= bytes.len() || bytes[index] != b'{' {
+            break;
+        }
+        let start = index;
+        let mut depth = 0usize;
+        let mut in_string = false;
+        let mut escaped = false;
+        while index < bytes.len() {
+            let byte = bytes[index];
+            if in_string {
+                if escaped {
+                    escaped = false;
+                } else if byte == b'\\' {
+                    escaped = true;
+                } else if byte == b'"' {
+                    in_string = false;
+                }
+            } else if byte == b'"' {
+                in_string = true;
+            } else if byte == b'{' {
+                depth += 1;
+            } else if byte == b'}' {
+                depth -= 1;
+                if depth == 0 {
+                    index += 1;
+                    if let Ok(value) = std::str::from_utf8(&bytes[start..index]) {
+                        objects.push(value.to_owned());
+                    }
+                    break;
+                }
+            }
+            index += 1;
+        }
+        if depth != 0 {
+            break;
+        }
+    }
+    objects
 }
 
 fn parse_runtime_status(response: &str) -> Result<RuntimeStatus, Error> {

@@ -80,8 +80,27 @@ services, tunnels, logs), `Since` unchanged replies for cheap polling, and a
 bounded redacted `LogsTail` ring. The Slint worker polls `StateSnapshot` every
 ~200 ms using `Since` and avoids full parsing/UI updates when unchanged; a small
 live peer/service status collector feeds the daemon snapshot (country remains
-`Unknown` until the offline GeoIP slice). Remaining UI-01 work: richer
-method/action matrix and delta/event stream, then UI-02..UI-07.
+`Unknown` until the offline GeoIP slice). `DaemonClient` now parses service
+entries and bounded log tails alongside the revisioned runtime/config view.
+Remaining UI-01 work: richer method/action matrix and delta/event stream, then
+UI-02..UI-07.
+
+**UI-02 progress (2026-12-17):** `ui/dashboard.slint` now has a shared
+`Theme` design-token global, reusable navigation/stat/card/pill/button
+components, sidebar navigation (Dashboard, Network & peers, Tunnels,
+Destinations, Client services, Logs, Settings), a top connection/health strip
+with live state pill, version, uptime and country placeholder, footer command
+feedback, and responsive card/sparkline layouts from compact 820 px width.
+Dashboard shows live peer/NetDb/tunnel/stream stat cards with sparklines,
+identity/service summaries; Network/Tunnels/Destinations show live summaries
+until their full UI-03/05 slices; Client services and Logs render snapshot
+service details and bounded log lines; Settings exposes config snapshot,
+reload, bandwidth apply, restart and shutdown actions. A pure `model.rs` holds
+history/formatting with unit tests; Slint compile and headless screenshot
+rendering pass. Remaining UI slices: full service/destination actions (UI-03),
+schema config editor (UI-04), peer/tunnel tables and offline GeoIP/country
+map (UI-05), logs filtering/accessibility polish (UI-06), and perf/packaging
+benchmarks (UI-07).
 
 ## Full-control desktop product workstream (user decision, 2026-12-17)
 

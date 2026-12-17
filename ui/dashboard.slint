@@ -1,145 +1,412 @@
-// Declarative, read-only Slint viewer. All snapshot properties default to absent.
+// Ghosts Slint desktop client shell. The daemon owns all router state; this
+// client renders revisioned snapshots, logs and commands from the local socket.
+export global Theme {
+    out property <color> bg: #0d1017;
+    out property <color> sidebar: #11151f;
+    out property <color> surface: #161b27;
+    out property <color> surface-hi: #1d2333;
+    out property <color> border: #2a3144;
+    out property <color> text: #f3f1fb;
+    out property <color> muted: #9ea6bb;
+    out property <color> dim: #70788d;
+    out property <color> accent: #b7a4ff;
+    out property <color> accent-soft: #6d5bd0;
+    out property <color> good: #62d7a3;
+    out property <color> warn: #f1c46b;
+    out property <color> danger: #ff8fa3;
+    out property <length> radius: 14px;
+}
+
 component Spirit inherits Rectangle {
     Path {
         viewbox-width: 64; viewbox-height: 64;
-        fill: #c6b8ff;
+        fill: Theme.accent;
         commands: "M 7 31 C 7 -3 57 -3 57 31 L 57 55 Q 57 61 52 58 L 45 53 Q 43 51 41 53 L 34 59 Q 32 61 30 59 L 23 53 Q 21 51 19 53 L 12 58 Q 7 61 7 55 Z";
     }
     for xpos in [0.34, 0.61]: Rectangle {
         x: parent.width * xpos; y: parent.height * 0.4;
         width: parent.width * 0.085; height: parent.height * 0.15;
-        border-radius: self.width / 2; background: #241f37;
+        border-radius: self.width / 2; background: #171226;
     }
 }
-component Tab inherits Rectangle {
+
+component NavItem inherits Rectangle {
     in property <string> label;
-    in property <bool> selected;
+    in property <string> glyph;
+    in property <bool> active;
     callback activate();
     accessible-role: button;
     accessible-label: label;
     accessible-action-default => { root.activate(); }
-    background: selected ? #363343 : area.has-hover ? #292831 : transparent;
-    border-radius: 8px;
-    Text { text: root.label; color: root.selected ? #f8f6ff : #b1adbf; font-size: 14px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+    background: root.active ? Theme.surface-hi : area.has-hover ? #182030 : transparent;
+    border-radius: 10px;
+    if root.active: Rectangle {
+        x: 0px; y: 11px; width: 3px; height: 20px;
+        background: Theme.accent; border-radius: 2px;
+    }
+    Text {
+        x: 16px; width: 24px; height: 100%; text: root.glyph;
+        color: root.active ? Theme.accent : Theme.dim; font-size: 15px;
+        vertical-alignment: center; horizontal-alignment: center;
+    }
+    Text {
+        x: 48px; y: 0px; height: 100%; text: root.label;
+        color: root.active ? Theme.text : Theme.muted;
+        font-size: 14px; font-weight: root.active ? 700 : 500;
+        vertical-alignment: center;
+    }
     area := TouchArea { mouse-cursor: pointer; clicked => { root.activate(); } }
 }
-component Item inherits Rectangle {
+
+component KeyValue inherits Rectangle {
     in property <string> label;
     in property <string> value;
-    height: 46px;
-    Text { x: 20px; text: root.label; color: #aaa9ba; font-size: 14px; vertical-alignment: center; height: 100%; }
-    Text { x: 0px; width: parent.width - 20px; text: root.value; color: #f1eff8; font-size: 14px; font-weight: 600; horizontal-alignment: right; vertical-alignment: center; height: 100%; }
+    height: 36px;
+    Text { x: 0px; width: parent.width * 0.44; text: root.label; color: Theme.muted; font-size: 13px; vertical-alignment: center; height: 100%; }
+    Text { x: parent.width * 0.44; width: parent.width * 0.56; text: root.value; color: Theme.text; font-size: 13px; font-weight: 600; horizontal-alignment: right; vertical-alignment: center; height: 100%; overflow: elide; }
 }
-component Box inherits Rectangle {
+
+component Card inherits Rectangle {
     in property <string> heading;
-    background: #1b1b24; border-color: #30303a; border-width: 1px; border-radius: 16px;
-    Text { x: 20px; y: 20px; text: root.heading; color: #e9e8f2; font-size: 17px; font-weight: 700; }
-    Rectangle { x: 20px; y: 56px; width: parent.width - 40px; height: 1px; background: #30303a; }
+    in property <string> hint;
+    background: Theme.surface;
+    border-color: Theme.border; border-width: 1px; border-radius: Theme.radius;
+    Text { x: 20px; y: 18px; text: root.heading; color: Theme.text; font-size: 16px; font-weight: 700; }
+    Text { x: 20px; y: 40px; width: parent.width - 40px; text: root.hint; color: Theme.dim; font-size: 12px; overflow: elide; }
 }
+
+component StatCard inherits Rectangle {
+    in property <string> title;
+    in property <string> value;
+    in property <string> subtitle;
+    in property <string> spark;
+    in property <color> stroke: Theme.accent;
+    background: Theme.surface;
+    border-color: Theme.border; border-width: 1px; border-radius: Theme.radius;
+    Text { x: 16px; y: 14px; text: root.title; color: Theme.muted; font-size: 12px; font-weight: 700; letter-spacing: 0.6px; }
+    Text { x: 16px; y: 34px; text: root.value; color: Theme.text; font-size: 26px; font-weight: 800; }
+    Text { x: 16px; y: 68px; width: parent.width - 32px; text: root.subtitle; color: Theme.dim; font-size: 11px; overflow: elide; }
+    Path {
+        x: 16px; y: parent.height - 44px; width: parent.width - 32px; height: 32px;
+        viewbox-width: 100; viewbox-height: 28;
+        commands: root.spark;
+        stroke: root.stroke; stroke-width: 2px; fill: transparent; clip: true;
+    }
+}
+
+component ActionButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> danger: false;
+    in property <bool> secondary: false;
+    callback activate();
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.activate(); }
+    height: 34px;
+    background: root.danger ? #3a1d29 : root.secondary ? Theme.surface-hi : #2c2450;
+    border-color: root.danger ? #74364d : root.secondary ? Theme.border : #5645a0;
+    border-width: 1px; border-radius: 9px;
+    Text {
+        text: root.label;
+        color: root.danger ? #ffd4dd : root.secondary ? Theme.text : #f4efff;
+        font-size: 13px; font-weight: 700;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    area := TouchArea { mouse-cursor: pointer; clicked => { root.activate(); } }
+}
+
+component Pill inherits Rectangle {
+    in property <string> label;
+    in property <color> tint: Theme.accent;
+    height: 26px; border-radius: 13px;
+    background: #1c2232; border-color: Theme.border; border-width: 1px;
+    Rectangle { x: 10px; y: 9px; width: 8px; height: 8px; border-radius: 4px; background: root.tint; }
+    Text { x: 24px; y: 0px; height: 100%; text: root.label; color: Theme.text; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+}
+
 export component Dashboard inherits Window {
     title: "Ghosts";
-    preferred-width: 880px; preferred-height: 684px;
-    min-width: 750px; min-height: 664px;
-    background: #121219;
+    preferred-width: 1080px; preferred-height: 760px;
+    min-width: 820px; min-height: 660px;
+    background: Theme.bg;
+
+    // Offline snapshot projection compatibility (slint-viewer --load-data).
     in property <bool> loaded: false;
     in property <int> network: 0;
     in property <int> bytes: 0;
     in property <string> published: "";
     in property <bool> live: false;
-    in property <string> router-state: "Offline";
-    in property <string> peer-text: "None";
-    in property <string> tunnel-text: "None";
-    in property <string> netdb-text: "0";
-    in property <string> uptime-text: "—";
+
     in property <string> socket-text: "No runtime socket";
+    in property <int> state-kind: 0; // 0=offline, 1=connecting, 2=live
+    in property <string> state-label: "Offline";
+    in property <string> state-detail: "Waiting for a local daemon.";
+    in property <string> version-text: "—";
+    in property <string> uptime-text: "—";
+    in property <string> network-text: "—";
+    in property <string> descriptor-text: "—";
+    in property <string> peers-text: "0";
+    in property <string> ntcp-text: "0";
+    in property <string> netdb-text: "0";
+    in property <string> tunnel-text: "0 / 0";
+    in property <string> tunnel-pending-text: "0 / 0";
+    in property <string> streams-text: "0";
+    in property <string> client-text: "0 / 0";
     in property <string> services-text: "None";
     in property <string> forwarders-text: "None";
     in property <string> ssu2-text: "Disabled";
     in property <string> hosts-text: "0";
+    in property <string> bandwidth-current: "—";
+    in property <string> country-text: "Unknown";
+    in property <string> peers-spark: "M 0 26 L 100 26";
+    in property <string> netdb-spark: "M 0 26 L 100 26";
+    in property <string> tunnels-spark: "M 0 26 L 100 26";
+    in property <string> streams-spark: "M 0 26 L 100 26";
+    in property <string> services-list-text: "";
+    in property <string> logs-text: "";
+    in property <string> config-log-level: "—";
+    in property <string> config-share: "—";
+    in property <string> config-ntp: "—";
+    in property <string> config-path: "—";
+    in property <string> config-note: "";
     in property <string> control-note: "";
     in-out property <string> bandwidth-input: "32";
-    in property <string> bandwidth-current: "32 KiB/s";
-    in property <string> bandwidth-note: "";
+    in property <string> bandwidth-note: "Enter 1..1000000 KiB/s";
+
     callback shutdown-requested();
+    callback restart-requested();
     callback apply-bandwidth();
-    private property <bool> commands: false;
-    Spirit { x: 32px; y: 26px; width: 32px; height: 32px; }
-    Text { x: 72px; y: 28px; text: "Ghosts"; color: #faf8ff; font-size: 22px; font-weight: 800; }
+    callback reload-config();
+
+    private property <int> page: 0;
+    private property <string> page-title: root.page == 0 ? "Dashboard" : root.page == 1 ? "Network & peers" : root.page == 2 ? "Tunnels" : root.page == 3 ? "Destinations" : root.page == 4 ? "Client services" : root.page == 5 ? "Logs & diagnostics" : "Settings";
+
+    // Sidebar
     Rectangle {
-        x: parent.width - 266px; y: 21px; width: 234px; height: 42px; background: #1e1e27; border-radius: 11px;
-        Tab { x: 4px; y: 4px; width: 111px; height: 34px; label: "Overview"; selected: !root.commands; activate => { root.commands = false; } }
-        Tab { x: 119px; y: 4px; width: 111px; height: 34px; label: "Commands"; selected: root.commands; activate => { root.commands = true; } }
-    }
-    Rectangle {
-        x: 32px; y: 86px; width: parent.width - 64px; height: 184px;
-        background: @linear-gradient(105deg, #252239, #302848 70%, #39305a);
-        border-radius: 18px; border-width: 1px; border-color: #494061; clip: true;
-        Text { x: 28px; y: 26px; text: root.live ? "LIVE DAEMON" : "LOCAL SNAPSHOT"; color: #b9a7fd; font-size: 12px; font-weight: 700; letter-spacing: 1.2px; }
-        Text { x: 26px; y: 54px; text: root.live ? "Router connected" : (root.loaded ? "Identity verified" : "No snapshot loaded"); color: #faf8ff; font-size: 32px; font-weight: 700; }
-        Text { x: 28px; y: 107px; width: parent.width - 250px; wrap: word-wrap; text: root.live ? "Connected to the local Ghosts daemon.\nClosing this window keeps the router running." : (root.loaded ? "The saved keys match the signed router descriptor.\nThis snapshot is read-only." : "Open Commands to inspect a local identity.\nThe router stays offline."); color: #d1ccdf; font-size: 15px; }
-        for r in [69, 96, 124]: Rectangle {
-            x: parent.width - 132px - r * 1px; y: 92px - r * 1px;
-            width: r * 2px; height: self.width; border-radius: self.width / 2;
-            border-width: 1px; border-color: #60547e;
+        x: 0px; y: 0px; width: 208px; height: parent.height;
+        background: Theme.sidebar;
+        Rectangle { x: 207px; y: 0px; width: 1px; height: parent.height; background: Theme.border; }
+        Spirit { x: 22px; y: 22px; width: 32px; height: 32px; }
+        Text { x: 62px; y: 21px; text: "Ghosts"; color: Theme.text; font-size: 21px; font-weight: 800; }
+        Text { x: 63px; y: 45px; text: "I2P router"; color: Theme.dim; font-size: 10px; letter-spacing: 0.8px; }
+        VerticalLayout {
+            x: 12px; y: 86px; width: 184px; spacing: 5px;
+            NavItem { height: 42px; glyph: "◉"; label: "Dashboard"; active: root.page == 0; activate => { root.page = 0; } }
+            NavItem { height: 42px; glyph: "◎"; label: "Network & peers"; active: root.page == 1; activate => { root.page = 1; } }
+            NavItem { height: 42px; glyph: "⇄"; label: "Tunnels"; active: root.page == 2; activate => { root.page = 2; } }
+            NavItem { height: 42px; glyph: "◇"; label: "Destinations"; active: root.page == 3; activate => { root.page = 3; } }
+            NavItem { height: 42px; glyph: "▣"; label: "Client services"; active: root.page == 4; activate => { root.page = 4; } }
+            NavItem { height: 42px; glyph: "≡"; label: "Logs"; active: root.page == 5; activate => { root.page = 5; } }
+            NavItem { height: 42px; glyph: "⚙"; label: "Settings"; active: root.page == 6; activate => { root.page = 6; } }
         }
-        Spirit { x: parent.width - 173px; y: 51px; width: 82px; height: 82px; }
-        for xy in [{x: 211,y: 38},{x: 74,y: 129},{x: 161,y: 154}]: Rectangle {
-            x: parent.width - xy.x * 1px; y: xy.y * 1px; width: 7px; height: 7px; border-radius: 4px; background: #d0baff;
-        }
-    }
-    if !root.commands: HorizontalLayout {
-        x: 32px; y: 290px; width: parent.width - 64px; height: 219px; spacing: 18px;
-        Box { heading: "Router identity";
-            Item { y: 66px; width: 100%; label: "Network ID"; value: root.loaded ? "\{root.network}" : "—"; }
-            Item { y: 112px; width: 100%; label: "Descriptor size"; value: root.loaded && root.bytes > 0 ? "\{root.bytes} bytes" : "—"; }
-            Item { y: 158px; width: 100%; label: root.live ? "Daemon" : "Signed on (UTC)"; value: root.loaded ? root.published : "—"; }
-        }
-        Box { heading: "Network activity";
-            Item { y: 66px; width: 100%; label: "Router"; value: root.live ? root.router-state : "Offline"; }
-            Item { y: 112px; width: 100%; label: "Peer connections"; value: root.live ? root.peer-text : "None"; }
-            Item { y: 158px; width: 100%; label: "Tunnels (out / in)"; value: root.live ? root.tunnel-text : "None"; }
-        }
-    }
-    if root.commands && root.live: Box {
-        x: 32px; y: 290px; width: parent.width - 64px; height: 318px; heading: "Daemon controls";
-        Item { y: 64px; width: 100%; label: "Control socket"; value: root.socket-text; }
-        Item { y: 100px; width: 100%; label: "Client services"; value: root.services-text; }
-        Item { y: 136px; width: 100%; label: "Forwarders"; value: root.forwarders-text; }
-        Item { y: 172px; width: 100%; label: "SSU2 / address book"; value: "\{root.ssu2-text} · \{root.hosts-text} hosts"; }
-        Text { x: 20px; y: 216px; text: "Bandwidth limit (KiB/s)"; color: #aaa9ba; font-size: 13px; vertical-alignment: center; }
         Rectangle {
-            x: 190px; y: 211px; width: 70px; height: 28px;
-            background: #262633; border-radius: 6px; border-width: 1px; border-color: #444455;
-            TextInput {
-                x: 4px; y: 3px; width: 62px; height: 22px;
-                text <=> root.bandwidth-input;
-                color: #f1eff8; font-size: 13px; horizontal-alignment: right;
+            x: 14px; y: parent.height - 118px; width: 180px; height: 100px;
+            background: #141a28; border-color: Theme.border; border-width: 1px; border-radius: 12px;
+            Text { x: 12px; y: 10px; text: "LOCAL CONTROL"; color: Theme.dim; font-size: 10px; font-weight: 700; letter-spacing: 0.8px; }
+            Text { x: 12px; y: 30px; width: 156px; text: root.socket-text; color: Theme.muted; font-size: 11px; overflow: elide; }
+            Text { x: 12px; y: 52px; width: 156px; text: root.live ? "Closing the window leaves the daemon running." : "Router state stays daemon-owned."; color: Theme.dim; font-size: 11px; wrap: word-wrap; }
+        }
+    }
+
+    // Top strip
+    Rectangle {
+        x: 208px; y: 0px; width: parent.width - 208px; height: 66px;
+        background: Theme.bg;
+        Rectangle { x: 0px; y: 65px; width: parent.width; height: 1px; background: Theme.border; }
+        Text { x: 24px; y: 15px; text: root.page-title; color: Theme.text; font-size: 22px; font-weight: 800; }
+        Text { x: 24px; y: 42px; text: root.live ? "Local daemon connected · revisioned state" : "Offline snapshot viewer"; color: Theme.dim; font-size: 11px; }
+        Pill {
+            x: parent.width - 444px; y: 20px; width: 118px;
+            label: root.state-label;
+            tint: root.state-kind == 2 ? Theme.good : root.state-kind == 1 ? Theme.warn : Theme.dim;
+        }
+        Text { x: parent.width - 316px; y: 24px; width: 104px; text: root.version-text; color: Theme.muted; font-size: 12px; horizontal-alignment: right; overflow: elide; }
+        Text { x: parent.width - 200px; y: 24px; width: 86px; text: root.uptime-text; color: Theme.muted; font-size: 12px; horizontal-alignment: right; }
+        Rectangle {
+            x: parent.width - 104px; y: 18px; width: 86px; height: 30px;
+            background: Theme.surface; border-color: Theme.border; border-width: 1px; border-radius: 9px;
+            Text { text: "◍ \{root.country-text}"; color: Theme.muted; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+        }
+    }
+
+    // Footer status bar
+    Rectangle {
+        x: 208px; y: parent.height - 30px; width: parent.width - 208px; height: 30px;
+        background: #10141e;
+        Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Theme.border; }
+        Text { x: 20px; y: 0px; height: 100%; text: root.control-note == "" ? root.state-detail : root.control-note; color: root.control-note == "" ? Theme.dim : Theme.accent; font-size: 11px; vertical-alignment: center; width: parent.width - 340px; overflow: elide; }
+        Text { x: parent.width - 304px; y: 0px; height: 100%; width: 284px; text: root.live ? "NetDb \{root.netdb-text} · \{root.peers-text} peers · \{root.bandwidth-current}" : "Offline / read-only snapshot"; color: Theme.dim; font-size: 11px; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
+    }
+
+    // Content area
+    if root.page == 0: Rectangle {
+        x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
+
+        // Hero banner
+        Rectangle {
+            x: 0px; y: 0px; width: parent.width; height: 126px;
+            background: @linear-gradient(105deg, #24203c, #30274c 62%, #3b2d61);
+            border-color: #52447d; border-width: 1px; border-radius: 18px; clip: true;
+            Text { x: 24px; y: 18px; text: root.live ? "LIVE ROUTER" : (root.loaded ? "VERIFIED OFFLINE IDENTITY" : "NO IDENTITY LOADED"); color: Theme.accent; font-size: 11px; font-weight: 700; letter-spacing: 1.3px; }
+            Text { x: 24px; y: 40px; text: root.live ? "Ghosts is routing locally" : (root.loaded ? "Snapshot verified" : "Router offline"); color: Theme.text; font-size: 27px; font-weight: 800; }
+            Text { x: 24px; y: 80px; width: parent.width - 210px; text: root.live ? "Thin desktop client connected over the same-user Unix socket. All networking, keys and timers stay inside the daemon." : (root.loaded ? "The saved keys match the signed router descriptor. This view is read-only." : "Start the daemon or load a saved identity snapshot to inspect router state."); color: #d8d2ee; font-size: 13px; wrap: word-wrap; }
+            for r in [58, 78, 98]: Rectangle {
+                x: parent.width - 108px - r * 1px; y: 64px - r * 1px;
+                width: r * 2px; height: self.width; border-radius: self.width / 2;
+                border-width: 1px; border-color: #63568f;
+            }
+            Spirit { x: parent.width - 134px; y: 30px; width: 62px; height: 62px; }
+        }
+
+        HorizontalLayout {
+            y: 140px; width: 100%; height: 124px; spacing: 12px;
+            StatCard { title: "PEERS"; value: root.live ? root.peers-text : "—"; subtitle: "NTCP2 \{root.ntcp-text} · SSU2 \{root.ssu2-text}"; spark: root.peers-spark; stroke: Theme.accent; }
+            StatCard { title: "NETDB ROUTERS"; value: root.live ? root.netdb-text : "—"; subtitle: "\{root.hosts-text} address-book entries"; spark: root.netdb-spark; stroke: #70b7ff; }
+            StatCard { title: "TUNNELS OUT / IN"; value: root.live ? root.tunnel-text : "—"; subtitle: "pending \{root.tunnel-pending-text}"; spark: root.tunnels-spark; stroke: Theme.good; }
+            StatCard { title: "STREAMS"; value: root.live ? root.streams-text : "—"; subtitle: "client conns/listeners \{root.client-text}"; spark: root.streams-spark; stroke: #ffb86b; }
+        }
+
+        HorizontalLayout {
+            y: 278px; width: 100%; height: parent.height - 282px; spacing: 12px;
+            Card {
+                heading: "Router identity";
+                hint: root.live ? "Daemon-managed identity and descriptor" : "Offline signed snapshot";
+                KeyValue { y: 62px; width: 100%; label: "Network ID"; value: root.loaded ? "\{root.network}" : "—"; }
+                KeyValue { y: 98px; width: 100%; label: "Descriptor"; value: root.loaded && root.bytes > 0 ? "\{root.bytes} bytes" : "—"; }
+                KeyValue { y: 134px; width: 100%; label: root.live ? "Daemon version" : "Signed on"; value: root.live ? root.version-text : (root.loaded ? root.published : "—"); }
+                KeyValue { y: 170px; width: 100%; label: "Bandwidth limit"; value: root.bandwidth-current; }
+                KeyValue { y: 206px; width: 100%; label: "Country attribution"; value: root.country-text; }
+            }
+            Card {
+                heading: "Daemon services";
+                hint: "Client listeners and forwarders reported by the daemon";
+                KeyValue { y: 62px; width: 100%; label: "Enabled services"; value: root.services-text; }
+                KeyValue { y: 98px; width: 100%; label: "Forwarders"; value: root.forwarders-text; }
+                KeyValue { y: 134px; width: 100%; label: "SSU2 / hosts"; value: "\{root.ssu2-text} · \{root.hosts-text} hosts"; }
+                KeyValue { y: 170px; width: 100%; label: "Log level"; value: root.config-log-level; }
+                KeyValue { y: 206px; width: 100%; label: "Transit share"; value: root.config-share; }
             }
         }
-        Text { x: 272px; y: 216px; text: root.bandwidth-current; color: #d5c7ff; font-size: 13px; vertical-alignment: center; }
-        Rectangle {
-            x: 390px; y: 212px; width: 68px; height: 26px; background: #2b3448; border-radius: 7px;
-            border-width: 1px; border-color: #465575;
-            Text { text: "Apply"; color: #d9e7ff; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
-            area := TouchArea { mouse-cursor: pointer; clicked => { root.apply-bandwidth(); } }
-        }
-        Text { x: 472px; y: 216px; text: root.bandwidth-note; color: #d5c7ff; font-size: 13px; vertical-alignment: center; }
-        Rectangle {
-            x: 20px; y: 274px; width: 150px; height: 28px; background: #3b2340; border-radius: 8px;
-            border-width: 1px; border-color: #653b6d;
-            Text { text: "Shut down router"; color: #ffd9e2; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
-            area2 := TouchArea { mouse-cursor: pointer; clicked => { root.shutdown-requested(); } }
-        }
-        Text { x: 190px; y: 278px; text: root.control-note; color: #d5c7ff; font-size: 13px; vertical-alignment: center; }
     }
-    if root.commands && !root.live: Box {
-        x: 32px; y: 290px; width: parent.width - 64px; height: 219px; heading: "Inspect a saved identity";
-        Text { x: 20px; y: 76px; text: "From ghosts/, replace DIR with the absolute path to your existing private store."; color: #bbb8cc; font-size: 14px; }
-        Text { x: 20px; y: 113px; text: "cargo run --offline -- --snapshot-offline DIR |"; color: #d5c7ff; font-size: 15px; font-family: "monospace"; }
-        Text { x: 20px; y: 138px; text: "  slint-viewer -p ui --load-data - ui/dashboard.slint"; color: #d5c7ff; font-size: 15px; font-family: "monospace"; }
-        Text { x: 20px; y: 180px; text: "Run the command again to load a fresh snapshot."; color: #bbb8cc; font-size: 14px; }
+
+    if root.page == 1: Rectangle {
+        x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
+        HorizontalLayout {
+            width: 100%; height: 140px; spacing: 12px;
+            StatCard { title: "ACTIVE PEERS"; value: root.live ? root.peers-text : "—"; subtitle: "NTCP2 \{root.ntcp-text} · SSU2 \{root.ssu2-text}"; spark: root.peers-spark; }
+            StatCard { title: "NETDB"; value: root.live ? root.netdb-text : "—"; subtitle: "validated RouterInfos"; spark: root.netdb-spark; stroke: #70b7ff; }
+            StatCard { title: "ADDRESS BOOK"; value: root.live ? root.hosts-text : "—"; subtitle: "local hosts entries"; spark: root.tunnels-spark; stroke: Theme.good; }
+        }
+        Card {
+            y: 154px; width: 100%; height: parent.height - 158px; heading: "Peer and transport overview";
+            hint: "RouterInfo detail, per-peer actions and country mapping arrive with the UI-05 network slice";
+            KeyValue { y: 70px; width: 100%; label: "NTCP2 connections"; value: root.ntcp-text; }
+            KeyValue { y: 108px; width: 100%; label: "SSU2 listener"; value: root.ssu2-text; }
+            KeyValue { y: 146px; width: 100%; label: "Known routers"; value: root.netdb-text; }
+            KeyValue { y: 184px; width: 100%; label: "Country attribution"; value: root.country-text; }
+            Text { x: 20px; y: 240px; width: parent.width - 40px; wrap: word-wrap; text: "Privacy: country attribution is optional and local-only. Ghosts does not perform per-peer DNS or external geolocation lookups; public peer endpoints without an offline dataset display as Unknown."; color: Theme.dim; font-size: 12px; }
+        }
     }
-    Text { x: 34px; y: 636px; text: root.live ? "Live router   /   NetDb \{root.netdb-text} routers   /   Uptime \{root.uptime-text}" : "Offline inspector   /   No live routing"; color: #a09db2; font-size: 13px; }
+
+    if root.page == 2: Rectangle {
+        x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
+        HorizontalLayout {
+            width: 100%; height: 140px; spacing: 12px;
+            StatCard { title: "TUNNELS OUT / IN"; value: root.live ? root.tunnel-text : "—"; subtitle: "active established tunnels"; spark: root.tunnels-spark; stroke: Theme.good; }
+            StatCard { title: "PENDING"; value: root.live ? root.tunnel-pending-text : "—"; subtitle: "builds in progress"; spark: root.tunnels-spark; stroke: Theme.warn; }
+            StatCard { title: "STREAMS"; value: root.live ? root.streams-text : "—"; subtitle: "active destination streams"; spark: root.streams-spark; stroke: #ffb86b; }
+        }
+        Card {
+            y: 154px; width: 100%; height: parent.height - 158px; heading: "Tunnel pools";
+            hint: "Detailed hop/length/expiry views and rebuild actions arrive with the UI-05 tunnel slice";
+            KeyValue { y: 70px; width: 100%; label: "Outbound active"; value: root.tunnel-text; }
+            KeyValue { y: 108px; width: 100%; label: "Pending builds (out / in)"; value: root.tunnel-pending-text; }
+            KeyValue { y: 146px; width: 100%; label: "Client connections"; value: root.client-text; }
+            if root.live: Path { x: 20px; y: 210px; width: parent.width - 40px; height: 88px; viewbox-width: 100; viewbox-height: 28; commands: root.tunnels-spark; stroke: Theme.good; stroke-width: 2px; fill: transparent; }
+        }
+    }
+
+    if root.page == 3: Rectangle {
+        x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
+        Card {
+            width: 100%; height: parent.height; heading: "Destinations & streaming";
+            hint: "Destination management, LeaseSet publication and key-free import arrive with the UI-03 destination slice";
+            KeyValue { y: 70px; width: 100%; label: "Active streams"; value: root.live ? root.streams-text : "—"; }
+            KeyValue { y: 108px; width: 100%; label: "Client connections / listeners"; value: root.client-text; }
+            KeyValue { y: 146px; width: 100%; label: "Enabled client services"; value: root.services-text; }
+            Text { x: 20px; y: 206px; width: parent.width - 40px; wrap: word-wrap; text: "Destination identities and private keys never leave the daemon. The UI shows only public addresses, active leases and stream counters; transient identities are clearly marked."; color: Theme.dim; font-size: 12px; }
+        }
+    }
+
+    if root.page == 4: Rectangle {
+        x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
+        Card {
+            width: 100%; height: parent.height; heading: "Client services & forwarders";
+            hint: "Live listener addresses, bound destinations, targets and ACL summaries from the daemon snapshot";
+            Rectangle {
+                x: 20px; y: 66px; width: parent.width - 40px; height: parent.height - 86px; clip: true; background: transparent;
+                Text {
+                    width: 100%; height: 100%;
+                    text: root.services-list-text; color: Theme.text; font-size: 12px; font-family: "monospace";
+                    wrap: word-wrap; vertical-alignment: top;
+                }
+            }
+        }
+    }
+
+    if root.page == 5: Rectangle {
+        x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
+        Card {
+            width: 100%; height: parent.height; heading: "Logs & diagnostics";
+            hint: "Bounded redacted in-memory ring; newest entries at the bottom";
+            Rectangle {
+                x: 20px; y: 64px; width: parent.width - 40px; height: parent.height - 84px; clip: true; background: transparent;
+                Text {
+                    width: 100%; height: 100%;
+                    text: root.logs-text; color: Theme.text; font-size: 11px; font-family: "monospace";
+                    wrap: word-wrap; vertical-alignment: top;
+                }
+            }
+        }
+    }
+
+    if root.page == 6: Rectangle {
+        x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
+        HorizontalLayout {
+            width: 100%; height: parent.height; spacing: 12px;
+            Card {
+                heading: "Configuration";
+                hint: "Daemon-owned config snapshot (redacted)";
+                KeyValue { y: 64px; width: 100%; label: "Log level"; value: root.config-log-level; }
+                KeyValue { y: 100px; width: 100%; label: "Transit share"; value: root.config-share; }
+                KeyValue { y: 136px; width: 100%; label: "SNTP"; value: root.config-ntp; }
+                KeyValue { y: 172px; width: 100%; label: "Config file"; value: root.config-path; }
+                Text { x: 20px; y: 220px; width: parent.width - 40px; text: root.config-note; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+                ActionButton { x: 20px; y: 274px; width: 170px; label: "Reload configuration"; secondary: true; activate => { root.reload-config(); } }
+                Text { x: 20px; y: 320px; width: parent.width - 40px; wrap: word-wrap; text: "Reload re-reads the daemon main config file. Bandwidth, log level, transit share and SNTP apply live; network, listen port and identity changes report restart-required."; color: Theme.dim; font-size: 12px; }
+            }
+            Card {
+                heading: "Controls";
+                hint: "Commands run in a worker thread; the UI never blocks";
+                Text { x: 20px; y: 66px; text: "Bandwidth limit (KiB/s)"; color: Theme.muted; font-size: 13px; }
+                Rectangle {
+                    x: 20px; y: 88px; width: 92px; height: 32px;
+                    background: #111622; border-color: Theme.border; border-width: 1px; border-radius: 8px;
+                    TextInput { x: 8px; y: 5px; width: 76px; height: 22px; text <=> root.bandwidth-input; color: Theme.text; font-size: 13px; horizontal-alignment: right; }
+                }
+                ActionButton { x: 122px; y: 87px; width: 74px; label: "Apply"; activate => { root.apply-bandwidth(); } }
+                Text { x: 20px; y: 128px; width: parent.width - 40px; text: "\{root.bandwidth-current} · \{root.bandwidth-note}"; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+                Rectangle { x: 20px; y: 168px; width: parent.width - 40px; height: 1px; background: Theme.border; }
+                ActionButton { x: 20px; y: 188px; width: 160px; label: "Restart daemon"; secondary: true; activate => { root.restart-requested(); } }
+                ActionButton { x: 20px; y: 232px; width: 160px; label: "Shut down router"; danger: true; activate => { root.shutdown-requested(); } }
+                Text { x: 20px; y: 282px; width: parent.width - 40px; wrap: word-wrap; text: root.live ? "Restart requests a managed daemon relaunch (systemd Restart=on-failure). Shutdown stops the router explicitly." : "Start the daemon to use live controls."; color: Theme.dim; font-size: 12px; }
+            }
+        }
+        if !root.live: Card {
+            y: 260px; width: 100%; height: 150px; heading: "Inspect a saved identity";
+            Text { x: 20px; y: 66px; text: "cargo run --offline -- --snapshot-offline DIR | slint-viewer -p ui --load-data - ui/dashboard.slint"; color: Theme.accent; font-size: 12px; font-family: "monospace"; }
+        }
+    }
 }
 
 export component Tray inherits SystemTrayIcon {

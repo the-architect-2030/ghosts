@@ -217,3 +217,49 @@ fn daemon_client_sends_restart_request() {
     server.join().unwrap();
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn daemon_client_parses_services_and_logs_tail() {
+    let dir = std::env::temp_dir();
+    let path = dir.join(format!("ghosts-ui-logs-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).unwrap();
+    let server = std::thread::spawn(move || {
+        for _ in 0..2 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut input = String::new();
+            stream.read_to_string(&mut input).unwrap();
+            if input.contains("LogsTail") {
+                assert!(input.contains("\"Limit\":10"));
+                assert!(input.contains("\"Level\":\"warn\""));
+                stream
+                    .write_all(
+                        br#"{"id":10,"result":{"Logs":[{"time":55,"level":"warn","source":"config","message":"reloaded \"ok\""},{"time":56,"level":"info","source":"router","message":"started"}],"Dropped":2,"Revision":4},"error":null}"#,
+                    )
+                    .unwrap();
+            } else {
+                assert!(input.contains("StateSnapshot"));
+                stream
+                    .write_all(
+                        br#"{"id":8,"result":{"Revision":4,"Router":{"Version":"1.0","Status":"live","Uptime":5,"Network":2,"DescriptorBytes":512},"Stats":{"Peers":1,"NtcpConnections":1,"OutboundTunnels":0,"InboundTunnels":0,"NetDbRouters":2,"Streams":0,"ClientConnections":0,"ClientListeners":1,"Socks":true,"HttpProxy":false,"Sam":false,"I2cp":false,"TcpClientForwards":0,"TcpServerForwards":0,"UdpForwarders":0,"AddressBookEntries":0,"Ssu2":true,"BandwidthKbps":64},"Config":{"BandwidthKbps":64,"LogLevel":"info","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"ConfigPathConfigured":false,"ReloadRequested":false,"LastReload":null},"DestinationList":[],"PeerList":[],"ServiceList":[{"name":"SOCKS","kind":"socks","enabled":true,"listen":"127.0.0.1:4447","localDestination":"site.i2p","target":"","acl":"local service","maxConnections":0}],"TunnelList":{"Outbound":0,"OutboundPending":0,"Inbound":0,"InboundPending":0},"Logs":[],"LogsDropped":0},"error":null}"#,
+                    )
+                    .unwrap();
+            }
+        }
+    });
+    let client = DaemonClient::new(&path);
+    let snapshot = client.state_snapshot(None).unwrap().unwrap();
+    assert_eq!(snapshot.services.len(), 1);
+    assert_eq!(snapshot.services[0].name, "SOCKS");
+    assert_eq!(snapshot.services[0].listen, "127.0.0.1:4447");
+    assert_eq!(snapshot.services[0].acl, "local service");
+    let logs = client.logs_tail(10, Some("warn")).unwrap();
+    assert_eq!(logs.len(), 2);
+    assert_eq!(logs[0].time, 55);
+    assert_eq!(logs[0].message, "reloaded \"ok\"");
+    assert_eq!(logs[1].source, "router");
+    assert!(client.logs_tail(0, None).is_err());
+    assert!(client.logs_tail(1, Some("trace")).is_err());
+    server.join().unwrap();
+    let _ = std::fs::remove_file(&path);
+}
