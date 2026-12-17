@@ -9,7 +9,7 @@ use crate::{
     control::{
         ConfigProposal, ConfigView, Control, DestinationAction, GeoIpView, LeaseSetStatus,
         LocalDestinationStatus, MAX_REQUEST, PeerStatus, RuntimeStats, ServiceAction,
-        ServiceStatus, StreamStatus, TunnelStatus,
+        ServiceStatus, StreamStatus, TunnelAction, TunnelDetail, TunnelStatus,
     },
     engine::{Error as EngineError, RouterEngine},
     nat::{
@@ -3647,6 +3647,88 @@ impl LiveNode {
             self.ntp_offset_ms = adjusted.millis().saturating_sub(wall.millis()) as i64;
         }
     }
+    fn collect_tunnel_details(&self) -> Vec<TunnelDetail> {
+        let Ok(now) = self.mono() else {
+            return Vec::new();
+        };
+        let mut entries = Vec::new();
+        if let Some(pool) = &self.outbound_pool {
+            for info in pool.active_statuses(now) {
+                entries.push(TunnelDetail {
+                    direction: "outbound".to_owned(),
+                    state: "active".to_owned(),
+                    first_hop: hex_bytes(info.first.as_bytes()),
+                    hops: info.hops as u32,
+                    age_seconds: info.age_micros / 1_000_000,
+                    tunnel_id: 0,
+                });
+            }
+            for info in pool.pending_statuses(now) {
+                entries.push(TunnelDetail {
+                    direction: "outbound".to_owned(),
+                    state: "building".to_owned(),
+                    first_hop: hex_bytes(info.first.as_bytes()),
+                    hops: info.hops as u32,
+                    age_seconds: info.age_micros / 1_000_000,
+                    tunnel_id: 0,
+                });
+            }
+        }
+        for (id, tunnel) in &self.inbound_ready {
+            let gateway = tunnel.gateway();
+            entries.push(TunnelDetail {
+                direction: "inbound".to_owned(),
+                state: "active".to_owned(),
+                first_hop: hex_bytes(gateway.router.as_bytes()),
+                hops: tunnel.hops() as u32,
+                age_seconds: now.micros().saturating_sub(tunnel.started().micros()) / 1_000_000,
+                tunnel_id: id.value(),
+            });
+        }
+        for pending in self.inbound_pending.values() {
+            let gateway = pending.gateway();
+            entries.push(TunnelDetail {
+                direction: "inbound".to_owned(),
+                state: "building".to_owned(),
+                first_hop: hex_bytes(gateway.router.as_bytes()),
+                hops: pending.hops() as u32,
+                age_seconds: now.micros().saturating_sub(pending.started().micros()) / 1_000_000,
+                tunnel_id: gateway.tunnel.value(),
+            });
+        }
+        entries.sort_by(|a, b| {
+            (&a.direction, &a.state, &a.first_hop, a.tunnel_id).cmp(&(
+                &b.direction,
+                &b.state,
+                &b.first_hop,
+                b.tunnel_id,
+            ))
+        });
+        entries
+    }
+
+    fn apply_tunnel_action(&mut self, action: TunnelAction) -> Result<String, String> {
+        match action {
+            TunnelAction::Rebuild => {
+                let quantity = self.settings.tunnel_quantity;
+                let hops = self.settings.tunnel_hops;
+                if let Some(mut old) = self.outbound_pool.take() {
+                    old.shutdown();
+                }
+                if quantity > 0 {
+                    self.outbound_pool = Some(
+                        Pool::new(self.identity(), quantity, hops)
+                            .map_err(|_| "cannot rebuild outbound pool".to_owned())?,
+                    );
+                }
+                self.inbound_ready.clear();
+                self.inbound_pending.clear();
+                self.inbound_next_attempt = Instant::now();
+                Ok("tunnel pools rebuilt".to_owned())
+            }
+        }
+    }
+
     fn resolve_local_destination(&self, requested: &str) -> Option<Hash32> {
         for hash in self.local_destinations.keys() {
             if b32_destination(*hash).ok().as_deref() == Some(requested) {
@@ -5363,11 +5445,27 @@ impl LiveNode {
                 }
             }
         }
+        let tunnel_actions = self
+            .control
+            .as_mut()
+            .map(|control| control.take_tunnel_actions())
+            .unwrap_or_default();
+        for action in tunnel_actions {
+            let result = self.apply_tunnel_action(action);
+            let now = self.wall().map(|wall| wall.seconds()).unwrap_or(0);
+            if let Some(control) = self.control.as_mut() {
+                match result {
+                    Ok(message) => control.push_log(now, "info", "tunnels", message),
+                    Err(message) => control.push_log(now, "warn", "tunnels", message),
+                }
+            }
+        }
         let network = self.network();
         let destinations = self.collect_local_destination_statuses();
         let current_config = config_view(&self.config, self.config_path.is_some());
         let peers = self.collect_peer_statuses();
         let services = self.collect_service_statuses();
+        let tunnel_details = self.collect_tunnel_details();
         let tunnels = TunnelStatus {
             outbound: self.outbound_pool.as_ref().map_or(0, |pool| pool.active()),
             outbound_pending: self.tunnel_pending(),
@@ -5378,6 +5476,7 @@ impl LiveNode {
             control.set_local_destinations(destinations);
             control.set_peer_statuses(peers);
             control.set_service_statuses(services);
+            control.set_tunnel_details(tunnel_details);
             control.set_tunnel_status(tunnels);
             control.set_config_snapshot(current_config);
             let tcp_client_forwards = self

@@ -241,7 +241,7 @@ fn daemon_client_parses_services_and_logs_tail() {
                 assert!(input.contains("StateSnapshot"));
                 stream
                     .write_all(
-                        br#"{"id":8,"result":{"Revision":4,"Router":{"Version":"1.0","Status":"live","Uptime":5,"Network":2,"DescriptorBytes":512},"Stats":{"Peers":1,"NtcpConnections":1,"OutboundTunnels":0,"InboundTunnels":0,"NetDbRouters":2,"Streams":0,"ClientConnections":0,"ClientListeners":1,"Socks":true,"HttpProxy":false,"Sam":false,"I2cp":false,"TcpClientForwards":0,"TcpServerForwards":0,"UdpForwarders":0,"AddressBookEntries":0,"Ssu2":true,"BandwidthKbps":64},"Config":{"BandwidthKbps":64,"LogLevel":"info","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"ConfigPathConfigured":false,"ReloadRequested":false,"LastReload":null},"DestinationList":[{"address":"site.i2p","aliases":["site.i2p","abc.b32.i2p"],"leasesets":[{"address":"abc.b32.i2p","type":3,"encType":4}],"streams":[{"id":7,"destination":"remote.b32.i2p","sent":10,"received":20}]}],"PeerList":[{"router":"aa","transport":"ssu2","endpoint":"8.8.8.8:4567","country":"US","countryName":"United States"}],"ServiceList":[{"name":"SOCKS","kind":"socks","enabled":true,"listen":"127.0.0.1:4447","localDestination":"site.i2p","target":"","acl":"local service","maxConnections":0}],"TunnelList":{"Outbound":0,"OutboundPending":0,"Inbound":0,"InboundPending":0},"Logs":[],"LogsDropped":0},"error":null}"#,
+                        br#"{"id":8,"result":{"Revision":4,"Router":{"Version":"1.0","Status":"live","Uptime":5,"Network":2,"DescriptorBytes":512},"Stats":{"Peers":1,"NtcpConnections":1,"OutboundTunnels":0,"InboundTunnels":0,"NetDbRouters":2,"Streams":0,"ClientConnections":0,"ClientListeners":1,"Socks":true,"HttpProxy":false,"Sam":false,"I2cp":false,"TcpClientForwards":0,"TcpServerForwards":0,"UdpForwarders":0,"AddressBookEntries":0,"Ssu2":true,"BandwidthKbps":64},"Config":{"BandwidthKbps":64,"LogLevel":"info","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"ConfigPathConfigured":false,"ReloadRequested":false,"LastReload":null},"DestinationList":[{"address":"site.i2p","aliases":["site.i2p","abc.b32.i2p"],"leasesets":[{"address":"abc.b32.i2p","type":3,"encType":4}],"streams":[{"id":7,"destination":"remote.b32.i2p","sent":10,"received":20}]}],"TunnelEntries":[{"direction":"outbound","state":"active","firstHop":"aabb","hops":2,"ageSeconds":12,"tunnelId":0}],"PeerList":[{"router":"aa","transport":"ssu2","endpoint":"8.8.8.8:4567","country":"US","countryName":"United States"}],"ServiceList":[{"name":"SOCKS","kind":"socks","enabled":true,"listen":"127.0.0.1:4447","localDestination":"site.i2p","target":"","acl":"local service","maxConnections":0}],"TunnelList":{"Outbound":0,"OutboundPending":0,"Inbound":0,"InboundPending":0},"Logs":[],"LogsDropped":0},"error":null}"#,
                     )
                     .unwrap();
             }
@@ -260,6 +260,9 @@ fn daemon_client_parses_services_and_logs_tail() {
     );
     assert_eq!(snapshot.destinations[0].leasesets[0].store_type, 3);
     assert_eq!(snapshot.destinations[0].streams[0].sent, 10);
+    assert_eq!(snapshot.tunnels.len(), 1);
+    assert_eq!(snapshot.tunnels[0].direction, "outbound");
+    assert_eq!(snapshot.tunnels[0].hops, 2);
     assert_eq!(snapshot.services.len(), 1);
     assert_eq!(snapshot.services[0].name, "SOCKS");
     assert_eq!(snapshot.services[0].listen, "127.0.0.1:4447");
@@ -478,5 +481,27 @@ fn daemon_client_sends_service_lifecycle_actions() {
         "{}",
         requests[2]
     );
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn daemon_client_sends_tunnel_rebuild_request() {
+    let dir = std::env::temp_dir();
+    let path = dir.join(format!("ghosts-ui-tun-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut input = String::new();
+        stream.read_to_string(&mut input).unwrap();
+        assert!(input.contains(r#""method":"Tunnels""#), "{input}");
+        assert!(input.contains(r#""Action":"rebuild""#), "{input}");
+        stream
+            .write_all(br#"{"id":21,"result":{"Accepted":true},"error":null}"#)
+            .unwrap();
+    });
+    let client = DaemonClient::new(&path);
+    client.rebuild_tunnels().unwrap();
+    server.join().unwrap();
     let _ = std::fs::remove_file(&path);
 }

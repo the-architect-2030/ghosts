@@ -200,6 +200,7 @@ export component Dashboard inherits Window {
     in property <string> service-note: "Kind: socks/http/sam/i2cp/tcp-client/tcp-server/udp";
     in property <string> destinations-list-text: "";
     in property <string> peers-list-text: "";
+    in property <string> tunnels-list-text: "";
     in-out property <string> destination-input: "";
     in property <string> destination-note: "Enter a destination alias/b32, or create a new one.";
 
@@ -212,6 +213,7 @@ export component Dashboard inherits Window {
     callback stop-service();
     callback start-service();
     callback update-service();
+    callback rebuild-tunnels();
     callback validate-config();
     callback apply-config();
     callback create-destination();
@@ -370,11 +372,24 @@ export component Dashboard inherits Window {
         }
         Card {
             y: 154px; width: 100%; height: parent.height - 158px; heading: "Tunnel pools";
-            hint: "Detailed hop/length/expiry views and rebuild actions arrive with the UI-05 tunnel slice";
-            KeyValue { y: 70px; width: 100%; label: "Outbound active"; value: root.tunnel-text; }
-            KeyValue { y: 108px; width: 100%; label: "Pending builds (out / in)"; value: root.tunnel-pending-text; }
-            KeyValue { y: 146px; width: 100%; label: "Client connections"; value: root.client-text; }
-            if root.live: Path { x: 20px; y: 210px; width: parent.width - 40px; height: 88px; viewbox-width: 100; viewbox-height: 28; commands: root.tunnels-spark; stroke: Theme.good; stroke-width: 2px; fill: transparent; }
+            hint: "Outbound/inbound entries with first hop, hop count and age";
+            ActionButton { x: parent.width - 166px; y: 12px; width: 146px; label: "Rebuild pools"; secondary: true; activate => { root.rebuild-tunnels(); } }
+            Rectangle {
+                x: 20px; y: 64px; width: parent.width * 0.42; height: parent.height - 84px; clip: true; background: transparent;
+                KeyValue { y: 0px; width: 100%; label: "Outbound active"; value: root.tunnel-text; }
+                KeyValue { y: 38px; width: 100%; label: "Pending (out / in)"; value: root.tunnel-pending-text; }
+                KeyValue { y: 76px; width: 100%; label: "Client connections"; value: root.client-text; }
+                if root.live: Path { y: 132px; width: 100%; height: 76px; viewbox-width: 100; viewbox-height: 28; commands: root.tunnels-spark; stroke: Theme.good; stroke-width: 2px; fill: transparent; }
+            }
+            Rectangle { x: parent.width * 0.42 + 10px; y: 64px; width: 1px; height: parent.height - 84px; background: Theme.border; }
+            Rectangle {
+                x: parent.width * 0.42 + 22px; y: 64px; width: parent.width * 0.58 - 42px; height: parent.height - 84px; clip: true; background: transparent;
+                Text {
+                    width: 100%; height: 100%;
+                    text: root.tunnels-list-text; color: Theme.text; font-size: 11px; font-family: "monospace";
+                    wrap: word-wrap; vertical-alignment: top;
+                }
+            }
         }
     }
 

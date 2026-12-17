@@ -145,8 +145,12 @@ IPv4/IPv6 lookup, public-address-only filtering (private/loopback/reserved stay
 `country`/`countryName`. The UI parses `PeerList` and shows a local-only country
 badge plus aggregate country summary on the Network page, and the Network page
 now lists connected peers with transport, endpoint, router prefix and local
-country attribution beside country totals. Full peer detail actions, flags/
-vector map and large-list virtualization remain UI-05 work.
+country attribution beside country totals. Tunnel pool detail is now exposed:
+StateSnapshot `TunnelEntries` lists outbound active/building and inbound
+ready/building tunnels (direction, state, first hop, hops, age, ID), the Tunnels
+page shows the list plus Rebuild pools action via `Tunnels rebuild`. Full peer
+detail actions, flags/vector map and large-list virtualization remain UI-05
+work.
 Remaining UI slices: full service/destination actions (UI-03), schema config
 editor (UI-04), remaining peer/tunnel/GeoIP UI-05, logs
 filtering/accessibility polish (UI-06), and perf/packaging benchmarks (UI-07).

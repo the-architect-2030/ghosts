@@ -73,7 +73,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **570 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **572 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -134,9 +134,10 @@ UI-04 config validate/apply with daemon-owned file write/rollback and the Slint
 Settings editor are implemented; UI-03 destination list/create/publish/remove
 and the Slint Destinations page are implemented. Service stop/start/update lifecycle retention is also implemented (dormant
 services appear disabled and can be restarted; updates roll back on failure).
-Remaining UI-01 actions/deltas, UI-03 destination import/withdraw, remaining
-config/tunnel schemas and UI-05..07 polish stay active; packaging plan is in
-`docs/PACKAGING.md`.
+Tunnel details and rebuild action are exposed in the Snapshot/API/UI Tunnels
+page. Remaining UI-01 actions/deltas, UI-03 destination import/withdraw,
+remaining config schemas, logs/accessibility polish and UI-07 packaging are
+active; packaging plan is in `docs/PACKAGING.md`.
 
 ## Next two-module batch
 
@@ -2204,6 +2205,21 @@ Java I2P comparison remain external gates pending explicit network authorization
   country summary; updated the UI model test.
 - Workspace **570 passed, 3 ignored, 0 failed**; strict Clippy, fmt, doctests
   and release build pass.
+
+## 2026-12-17 — tunnel detail entries and rebuild action with Slint tunnel page
+
+- Extended ghosts-tunnel build/pool APIs with tunnel first-hop, hop count,
+  start-time and active/pending status getters; `LiveNode` collects outbound
+  active/building and inbound ready/building `TunnelDetail` entries into
+  `StateSnapshot.TunnelEntries`.
+- Added `Tunnels` control `list`/`rebuild` actions (bounded queue): rebuild
+  drains/recreates the outbound pool and clears inbound pools, logging outcome.
+- `DaemonClient` parses tunnel entries and adds `rebuild_tunnels`; UI model
+  formats a tunnel table; Slint Tunnels page shows direction/state/first-hop/
+  hops/age/ID and has a Rebuild pools button.
+- Tests: control Tunnels list/rebuild/snapshot entries, client tunnel parsing
+  and rebuild request, UI model tunnel formatting. Workspace **572 passed,
+  3 ignored, 0 failed**; strict Clippy, fmt, doctests and release build pass.
 
 ## Future session template
 

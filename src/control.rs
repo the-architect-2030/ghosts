@@ -284,6 +284,21 @@ pub enum ServiceAction {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TunnelAction {
+    Rebuild,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TunnelDetail {
+    pub direction: String,
+    pub state: String,
+    pub first_hop: String,
+    pub hops: u32,
+    pub age_seconds: u64,
+    pub tunnel_id: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DestinationAction {
     Create,
     Publish { destination: String },
@@ -369,6 +384,8 @@ pub struct Control {
     geoip: GeoIpView,
     service_actions: VecDeque<ServiceAction>,
     destination_actions: VecDeque<DestinationAction>,
+    tunnel_details: Vec<TunnelDetail>,
+    tunnel_actions: VecDeque<TunnelAction>,
     logs: VecDeque<LogEntry>,
     logs_dropped: u64,
     config_snapshot: ConfigView,
@@ -400,6 +417,8 @@ impl Control {
             geoip: GeoIpView::default(),
             service_actions: VecDeque::new(),
             destination_actions: VecDeque::new(),
+            tunnel_details: Vec::new(),
+            tunnel_actions: VecDeque::new(),
             logs: VecDeque::new(),
             logs_dropped: 0,
             config_snapshot: ConfigView::default(),
@@ -498,6 +517,37 @@ impl Control {
     }
     pub fn take_destination_actions(&mut self) -> Vec<DestinationAction> {
         self.destination_actions.drain(..).collect()
+    }
+    pub fn take_tunnel_actions(&mut self) -> Vec<TunnelAction> {
+        self.tunnel_actions.drain(..).collect()
+    }
+    pub fn set_tunnel_details(&mut self, mut details: Vec<TunnelDetail>) {
+        if details.len() > 64 {
+            details.truncate(64);
+        }
+        if self.tunnel_details != details {
+            self.tunnel_details = details;
+            self.touch();
+        }
+    }
+    fn tunnels_json(&self) -> String {
+        let mut out = String::from("[");
+        for (index, tunnel) in self.tunnel_details.iter().enumerate() {
+            if index > 0 {
+                out.push(',');
+            }
+            out.push_str(&format!(
+                "{{\"direction\":{},\"state\":{},\"firstHop\":{},\"hops\":{},\"ageSeconds\":{},\"tunnelId\":{}}}",
+                string_json(&tunnel.direction),
+                string_json(&tunnel.state),
+                string_json(&tunnel.first_hop),
+                tunnel.hops,
+                tunnel.age_seconds,
+                tunnel.tunnel_id
+            ));
+        }
+        out.push(']');
+        out
     }
     pub fn set_geoip_status(&mut self, geoip: GeoIpView) {
         if self.geoip != geoip {
@@ -905,7 +955,7 @@ impl Control {
     }
     fn snapshot_json(&self) -> String {
         format!(
-            "{{\"Revision\":{},\"Router\":{{\"Version\":{},\"Status\":{},\"Uptime\":{},\"Network\":{},\"DescriptorBytes\":{}}},\"Stats\":{{\"Peers\":{},\"NtcpConnections\":{},\"OutboundTunnels\":{},\"OutboundTunnelPending\":{},\"InboundTunnels\":{},\"InboundTunnelPending\":{},\"NetDbRouters\":{},\"Streams\":{},\"ClientConnections\":{},\"ClientListeners\":{},\"Socks\":{},\"HttpProxy\":{},\"Sam\":{},\"I2cp\":{},\"TcpClientForwards\":{},\"TcpServerForwards\":{},\"UdpForwarders\":{},\"AddressBookEntries\":{},\"Ssu2\":{},\"BandwidthKbps\":{}}},\"Config\":{},\"DestinationList\":{},\"PeerList\":{},\"ServiceList\":{},\"TunnelList\":{{\"Outbound\":{},\"OutboundPending\":{},\"Inbound\":{},\"InboundPending\":{}}},\"GeoIP\":{},\"Logs\":{},\"LogsDropped\":{}}}",
+            "{{\"Revision\":{},\"Router\":{{\"Version\":{},\"Status\":{},\"Uptime\":{},\"Network\":{},\"DescriptorBytes\":{}}},\"Stats\":{{\"Peers\":{},\"NtcpConnections\":{},\"OutboundTunnels\":{},\"OutboundTunnelPending\":{},\"InboundTunnels\":{},\"InboundTunnelPending\":{},\"NetDbRouters\":{},\"Streams\":{},\"ClientConnections\":{},\"ClientListeners\":{},\"Socks\":{},\"HttpProxy\":{},\"Sam\":{},\"I2cp\":{},\"TcpClientForwards\":{},\"TcpServerForwards\":{},\"UdpForwarders\":{},\"AddressBookEntries\":{},\"Ssu2\":{},\"BandwidthKbps\":{}}},\"Config\":{},\"DestinationList\":{},\"PeerList\":{},\"ServiceList\":{},\"TunnelList\":{{\"Outbound\":{},\"OutboundPending\":{},\"Inbound\":{},\"InboundPending\":{}}},\"TunnelEntries\":{},\"GeoIP\":{},\"Logs\":{},\"LogsDropped\":{}}}",
             self.revision,
             string_json(&self.version),
             string_json(&self.status),
@@ -940,6 +990,7 @@ impl Control {
             self.tunnels.outbound_pending,
             self.tunnels.inbound,
             self.tunnels.inbound_pending,
+            self.tunnels_json(),
             self.geoip_json(),
             self.logs_json(MAX_LOG_ENTRIES.min(32), None),
             self.logs_dropped
@@ -1187,6 +1238,35 @@ impl Control {
                 }
                 body.push_str("]}");
                 result_response(id, &body)
+            }
+            "Tunnels" => {
+                let action = match params.get("Action") {
+                    None | Some(Value::Null) => "list",
+                    Some(Value::String(action)) => action.as_str(),
+                    _ => return error_response(id, -32602, "Invalid tunnel action"),
+                };
+                match action {
+                    "list" => result_response(
+                        id,
+                        &format!(
+                            "{{\"Tunnels\":{},\"Outbound\":{},\"OutboundPending\":{},\"Inbound\":{},\"InboundPending\":{},\"Revision\":{}}}",
+                            self.tunnels_json(),
+                            self.tunnels.outbound,
+                            self.tunnels.outbound_pending,
+                            self.tunnels.inbound,
+                            self.tunnels.inbound_pending,
+                            self.revision
+                        ),
+                    ),
+                    "rebuild" => {
+                        if self.tunnel_actions.len() >= 4 {
+                            return error_response(id, -32000, "Tunnel action queue is full");
+                        }
+                        self.tunnel_actions.push_back(TunnelAction::Rebuild);
+                        result_response(id, "{\"Accepted\":true,\"Action\":\"rebuild\"}")
+                    }
+                    _ => error_response(id, -32601, "Unsupported tunnel action"),
+                }
             }
             "Destinations" => {
                 let action = match params.get("Action") {

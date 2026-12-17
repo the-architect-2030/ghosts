@@ -760,3 +760,50 @@ fn control_client_services_lifecycle_actions_validate_and_queue() {
         ]
     );
 }
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn control_tunnel_entries_and_rebuild_action() {
+    use ghosts::control::{Control, TunnelAction, TunnelDetail, TunnelStatus};
+    let mut control = Control::local();
+    control.set_tunnel_status(TunnelStatus {
+        outbound: 1,
+        outbound_pending: 1,
+        inbound: 2,
+        inbound_pending: 0,
+    });
+    control.set_tunnel_details(vec![TunnelDetail {
+        direction: "outbound".into(),
+        state: "active".into(),
+        first_hop: "aabb".into(),
+        hops: 2,
+        age_seconds: 4,
+        tunnel_id: 0,
+    }]);
+    let list = String::from_utf8(control.handle(br#"{"id":1,"method":"Tunnels","params":{}}"#, 10))
+        .unwrap();
+    assert!(
+        list.contains(r#""Tunnels":[{"direction":"outbound","state":"active","firstHop":"aabb","hops":2,"ageSeconds":4,"tunnelId":0}]"#),
+        "{list}"
+    );
+    let rebuild = String::from_utf8(control.handle(
+        br#"{"id":2,"method":"Tunnels","params":{"Action":"rebuild"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(rebuild.contains(r#""Accepted":true"#), "{rebuild}");
+    assert_eq!(control.take_tunnel_actions(), vec![TunnelAction::Rebuild]);
+    let bad = String::from_utf8(control.handle(
+        br#"{"id":3,"method":"Tunnels","params":{"Action":"rotate"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(bad.contains("Unsupported tunnel action"), "{bad}");
+    let snapshot =
+        String::from_utf8(control.handle(br#"{"id":4,"method":"StateSnapshot","params":{}}"#, 10))
+            .unwrap();
+    assert!(
+        snapshot.contains(r#""TunnelEntries":[{"direction":"outbound""#),
+        "{snapshot}"
+    );
+}

@@ -96,6 +96,29 @@ pub struct Established {
     first: Target,
     started: Monotonic,
 }
+
+impl Pending {
+    pub fn first(&self) -> Target {
+        self.first
+    }
+    pub fn hops(&self) -> usize {
+        self.states.len()
+    }
+    pub fn started(&self) -> Monotonic {
+        self.started
+    }
+}
+impl Established {
+    pub fn first(&self) -> Target {
+        self.first
+    }
+    pub fn hops(&self) -> usize {
+        self.layers.len()
+    }
+    pub fn started(&self) -> Monotonic {
+        self.started
+    }
+}
 impl Outbound {
     pub fn request(
         self,
@@ -357,6 +380,12 @@ impl InboundPending {
     pub fn gateway(&self) -> Target {
         self.gateway
     }
+    pub fn hops(&self) -> usize {
+        self.states.len()
+    }
+    pub fn started(&self) -> Monotonic {
+        self.started
+    }
     pub fn endpoint(&self) -> Target {
         self.local
     }
@@ -417,6 +446,12 @@ impl InboundPending {
 }
 
 impl InboundEstablished {
+    pub fn hops(&self) -> usize {
+        self.layers.len()
+    }
+    pub fn started(&self) -> Monotonic {
+        self.started
+    }
     /// Inbound tunnels are rebuilt after their 600 s validity window.
     pub fn expired(&self, now: Monotonic) -> bool {
         now < self.started || now.micros().saturating_sub(self.started.micros()) >= 600_000_000

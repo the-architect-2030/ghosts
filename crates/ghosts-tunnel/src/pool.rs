@@ -38,6 +38,12 @@ struct Live {
     started: Monotonic,
     path: Established,
 }
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TunnelInfo {
+    pub first: RouterHash,
+    pub hops: usize,
+    pub age_micros: u64,
+}
 pub struct Pool {
     local: RouterHash,
     quantity: usize,
@@ -78,6 +84,28 @@ impl Pool {
     }
     pub fn active(&self) -> usize {
         self.live.len()
+    }
+    pub fn active_statuses(&self, now: Monotonic) -> Vec<TunnelInfo> {
+        self.live
+            .iter()
+            .map(|live| TunnelInfo {
+                first: live.path.first().router,
+                hops: live.path.hops(),
+                age_micros: now.micros().saturating_sub(live.path.started().micros()),
+            })
+            .collect()
+    }
+    pub fn pending_statuses(&self, now: Monotonic) -> Vec<TunnelInfo> {
+        self.waiting
+            .iter()
+            .map(|waiting| TunnelInfo {
+                first: waiting.build.first().router,
+                hops: waiting.build.hops(),
+                age_micros: now
+                    .micros()
+                    .saturating_sub(waiting.build.started().micros()),
+            })
+            .collect()
     }
     pub fn advance(&mut self, now: Monotonic) -> Result<(), Error> {
         if now < self.clock {

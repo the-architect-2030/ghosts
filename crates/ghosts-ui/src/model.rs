@@ -293,6 +293,36 @@ impl DashboardModel {
         }
     }
 
+    pub fn tunnels_list_text(&self) -> String {
+        let Some(snapshot) = &self.snapshot else {
+            return "No daemon snapshot loaded.".to_owned();
+        };
+        if snapshot.tunnels.is_empty() {
+            return "No tunnel entries.\n\nActive, building and inbound tunnel pool entries appear here with direction, first hop, hop count and age.".to_owned();
+        }
+        let mut lines = vec![format!(
+            "{:<8} {:<8} {:<14} {:<4} {:>6}  {}",
+            "DIR", "STATE", "FIRST HOP", "HOPS", "AGE", "ID"
+        )];
+        for tunnel in &snapshot.tunnels {
+            let first: String = tunnel.first_hop.chars().take(12).collect();
+            lines.push(format!(
+                "{:<8} {:<8} {:<14} {:<4} {:>5}s  {}",
+                tunnel.direction.to_uppercase(),
+                tunnel.state,
+                first,
+                tunnel.hops,
+                tunnel.age_seconds,
+                if tunnel.tunnel_id == 0 {
+                    "—".to_owned()
+                } else {
+                    tunnel.tunnel_id.to_string()
+                }
+            ));
+        }
+        lines.join("\n")
+    }
+
     pub fn peers_list_text(&self) -> String {
         let Some(snapshot) = &self.snapshot else {
             return "No daemon snapshot loaded.".to_owned();
@@ -451,6 +481,14 @@ mod tests {
                 acl: "local service".into(),
                 max_connections: 0,
             }],
+            tunnels: vec![ghosts_client::daemon_client::TunnelSnapshot {
+                direction: "outbound".into(),
+                state: "active".into(),
+                first_hop: "deadbeef".into(),
+                hops: 2,
+                age_seconds: 30,
+                tunnel_id: 0,
+            }],
             destinations: vec![ghosts_client::daemon_client::DestinationSnapshot {
                 address: "site.i2p".into(),
                 aliases: vec!["site.i2p".into(), "abcdef.b32.i2p".into()],
@@ -534,6 +572,11 @@ mod tests {
             "Apply OK · configuration applied and saved"
         );
         assert_eq!(model.country_badge_text(), "US");
+        let tunnels = model.tunnels_list_text();
+        assert!(tunnels.contains("OUTBOUND"), "{tunnels}");
+        assert!(tunnels.contains("active"), "{tunnels}");
+        assert!(tunnels.contains("deadbeef"), "{tunnels}");
+        assert!(tunnels.contains("30s"), "{tunnels}");
         let peers = model.peers_list_text();
         assert!(peers.contains("SSU2"), "{peers}");
         assert!(peers.contains("8.8.8.8:4567"), "{peers}");

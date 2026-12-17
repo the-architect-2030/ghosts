@@ -421,6 +421,11 @@ and serves bounded Unix control requests inside the poll loop.
   selection checks the remote SSU2 testing capability. The opt-in local i2pd
   loopback reference test additionally validates PeerTest msg1/msg4 NoCharlie
   and RelayRequest/RelayResponse code 5 against `/usr/bin/i2pd`.
+- Tunnel detail/actions: snapshot `TunnelEntries` exposes outbound active/
+  building and inbound ready/building entries (direction, state, first-hop hash,
+  hops, age, tunnel ID); `Tunnels rebuild` drains/recreates the outbound pool
+  and clears inbound pools, with outcomes logged. Slint Tunnels page shows the
+  list and a Rebuild pools action.
 - Service lifecycle: ClientServices stop/start/update actions keep stopped
   service specs (SOCKS/HTTP/SAM/I2CP/SAM-UDP/TCP/UDP) visible in snapshots as
   disabled, restart them on start, and update active/dormant services by

@@ -87,6 +87,16 @@ pub struct DestinationSnapshot {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TunnelSnapshot {
+    pub direction: String,
+    pub state: String,
+    pub first_hop: String,
+    pub hops: u64,
+    pub age_seconds: u64,
+    pub tunnel_id: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeerSnapshot {
     pub router: String,
     pub transport: String,
@@ -123,6 +133,7 @@ pub struct StateSnapshot {
     pub services: Vec<ServiceSnapshot>,
     pub peers: Vec<PeerSnapshot>,
     pub destinations: Vec<DestinationSnapshot>,
+    pub tunnels: Vec<TunnelSnapshot>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -226,6 +237,7 @@ impl DaemonClient {
             services: parse_services(&response)?,
             peers: parse_peers(&response)?,
             destinations: parse_destinations(&response)?,
+            tunnels: parse_tunnels(&response)?,
         }))
     }
     pub fn config_get(&self) -> Result<ConfigSnapshot, Error> {
@@ -277,6 +289,15 @@ impl DaemonClient {
             json_string(target)?,
         );
         let response = self.call(&request)?;
+        if response.contains("\"error\":null") && response.contains("\"Accepted\":true") {
+            Ok(())
+        } else {
+            Err(Error::Malformed)
+        }
+    }
+    pub fn rebuild_tunnels(&self) -> Result<(), Error> {
+        let response =
+            self.call(r#"{"id":21,"method":"Tunnels","params":{"Action":"rebuild"}}"#)?;
         if response.contains("\"error\":null") && response.contains("\"Accepted\":true") {
             Ok(())
         } else {
@@ -552,6 +573,21 @@ fn parse_string_array(text: &str, key: &str) -> Result<Vec<String>, Error> {
         values.push(value);
     }
     Ok(values)
+}
+
+fn parse_tunnels(response: &str) -> Result<Vec<TunnelSnapshot>, Error> {
+    let mut tunnels = Vec::new();
+    for object in array_objects(response, "\"TunnelEntries\":") {
+        tunnels.push(TunnelSnapshot {
+            direction: extract_string(&object, "\"direction\":").ok_or(Error::Malformed)?,
+            state: extract_string(&object, "\"state\":").ok_or(Error::Malformed)?,
+            first_hop: extract_string(&object, "\"firstHop\":").ok_or(Error::Malformed)?,
+            hops: extract_number(&object, "\"hops\":").ok_or(Error::Malformed)?,
+            age_seconds: extract_number(&object, "\"ageSeconds\":").ok_or(Error::Malformed)?,
+            tunnel_id: extract_number(&object, "\"tunnelId\":").ok_or(Error::Malformed)?,
+        });
+    }
+    Ok(tunnels)
 }
 
 fn parse_destinations(response: &str) -> Result<Vec<DestinationSnapshot>, Error> {

@@ -51,6 +51,7 @@ struct ViewData {
     services_list: String,
     destinations_list: String,
     peers_list: String,
+    tunnels_list: String,
     logs: String,
     config_log_level: String,
     config_share: String,
@@ -102,6 +103,7 @@ impl ViewData {
             services_list: "No daemon snapshot loaded.".into(),
             destinations_list: "No daemon snapshot loaded.".into(),
             peers_list: "No daemon snapshot loaded.".into(),
+            tunnels_list: "No daemon snapshot loaded.".into(),
             logs: "No log entries yet.".into(),
             config_log_level: "—".into(),
             config_share: "—".into(),
@@ -170,6 +172,7 @@ impl ViewData {
             services_list: model.services_list_text(),
             destinations_list: model.destinations_list_text(),
             peers_list: model.peers_list_text(),
+            tunnels_list: model.tunnels_list_text(),
             logs: model.logs_text(),
             config_log_level: config.log_level.clone(),
             config_share: format!("{}%", config.share),
@@ -229,6 +232,7 @@ fn publish(dashboard: &Dashboard, view: ViewData, init_editor: bool) {
     dashboard.set_services_list_text(view.services_list.into());
     dashboard.set_destinations_list_text(view.destinations_list.into());
     dashboard.set_peers_list_text(view.peers_list.into());
+    dashboard.set_tunnels_list_text(view.tunnels_list.into());
     dashboard.set_logs_text(view.logs.into());
     dashboard.set_config_log_level(view.config_log_level.into());
     dashboard.set_config_share(view.config_share.into());
@@ -557,6 +561,27 @@ fn main() {
                 if let Some(dashboard) = weak.upgrade() {
                     dashboard.set_config_editor_note(note.into());
                     dashboard.set_control_note(footer.into());
+                }
+            });
+        });
+    });
+
+    let rebuild_tunnels_weak = dashboard.as_weak();
+    let rebuild_tunnels_socket = socket.clone();
+    dashboard.on_rebuild_tunnels(move || {
+        let weak = rebuild_tunnels_weak.clone();
+        let path = rebuild_tunnels_socket.clone();
+        thread::spawn(move || {
+            let note = match path {
+                Some(path) => match DaemonClient::new(path).rebuild_tunnels() {
+                    Ok(()) => "Tunnel pool rebuild requested.".to_owned(),
+                    Err(error) => format!("Tunnel rebuild failed: {error}"),
+                },
+                None => "No runtime socket".to_owned(),
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(dashboard) = weak.upgrade() {
+                    dashboard.set_control_note(note.into());
                 }
             });
         });
