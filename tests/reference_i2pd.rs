@@ -181,6 +181,43 @@ fn reference_i2pd_local_loopback_interop() {
         ssu2.established_peers().contains(&peer),
         "i2pd terminated SSU2 session"
     );
+
+    // PeerTest msg1 to i2pd Bob with no Charlie available must return msg4
+    // with the reference NoCharlieAvailable code (2).
+    let peer_test_nonce = ssu2.start_ssu2_peer_test(&peer).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let peer_test_code = loop {
+        ssu2.poll_once(Duration::from_millis(5)).unwrap();
+        if let Some((nonce, code)) = ssu2.ssu2_last_peer_test_result() {
+            assert_eq!(nonce, peer_test_nonce);
+            break code;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "i2pd PeerTest error response timed out"
+        );
+    };
+    assert_eq!(peer_test_code, 2);
+
+    // RelayRequest for an unknown relay tag must return RelayResponse code 5
+    // (BobRelayTagNotFound) from i2pd.
+    let relay_nonce = ssu2
+        .start_ssu2_relay(
+            &peer,
+            &ghosts_core::wire::RouterHash::from_bytes([9; 32]),
+            1,
+        )
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let relay_code = loop {
+        ssu2.poll_once(Duration::from_millis(5)).unwrap();
+        if let Some((nonce, code, _)) = ssu2.ssu2_last_relay_response() {
+            assert_eq!(nonce, relay_nonce);
+            break code;
+        }
+        assert!(Instant::now() < deadline, "i2pd RelayResponse timed out");
+    };
+    assert_eq!(relay_code, 5);
     ssu2.shutdown();
     let _ = std::fs::remove_dir_all(&tmp);
 }

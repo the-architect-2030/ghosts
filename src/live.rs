@@ -557,6 +557,7 @@ fn ensure_dual_addresses(
     ntcp_options.insert("s", &s_b64);
     ntcp_options.insert("v", "2");
     let mut ssu2_options: Options<'_> = Options::new();
+    ssu2_options.insert("caps", "BC");
     ssu2_options.insert("host", &ssu2_host_s);
     ssu2_options.insert("i", &ssu2_i);
     ssu2_options.insert("port", &ssu2_port_s);

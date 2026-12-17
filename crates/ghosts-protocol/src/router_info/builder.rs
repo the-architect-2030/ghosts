@@ -119,7 +119,11 @@ pub fn build_router_info(
     }
     out.push(0); // peers
     let network = network.to_string();
-    extend_mapping(&mut out, properties, &[("caps", "U"), ("netId", &network)])?;
+    // Match i2pd LocalRouterInfo: an addressless record is explicitly
+    // unreachable (`U`), while a record with validated transport addresses
+    // advertises reachability (`R`) instead of marking every address ignored.
+    let caps = if addresses.is_empty() { "U" } else { "R" };
+    extend_mapping(&mut out, properties, &[("caps", caps), ("netId", &network)])?;
     out.extend_from_slice(&keys.sign(&out));
     let parsed = super::RouterInfo::parse(&out).map_err(|_| BuildError::InvalidString)?;
     for address in parsed.addresses() {

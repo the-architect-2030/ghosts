@@ -188,6 +188,7 @@ fn ensure_ssu2(
     let host_text = host.to_string();
     let port_text = port.to_string();
     let mut opts: Options<'_> = Options::new();
+    opts.insert("caps", "BC");
     opts.insert("host", &host_text);
     opts.insert("i", &i);
     opts.insert("port", &port_text);
@@ -206,7 +207,9 @@ fn ensure_ssu2(
     } else {
         Timestamp::from_millis(published.millis().saturating_add(1))
     };
-    router.update(&[address], &Options::new(), timestamp)?;
+    let mut properties: Options<'_> = Options::new();
+    properties.insert("router.version", "0.9.71");
+    router.update(&[address], &properties, timestamp)?;
     Ok(router.descriptor()?.to_vec())
 }
 

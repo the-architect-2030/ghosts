@@ -71,7 +71,8 @@
   root `nat` UPnP/NAT-PMP. Live NTCP2/SSU2 transport, NetDb, tunnels,
   destinations, ratchet delivery, streaming and local client listeners are
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
-  checks NTCP2/SSU2 interop when explicitly enabled.
+  checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
+  tag-not-found rejection when explicitly enabled.
 - **Tests:** **553 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
@@ -2040,6 +2041,25 @@ Java I2P comparison remain external gates pending explicit network authorization
   reaching Reachable; live three-node Relay/Intro/HolePunch/post-intro data;
   workspace **553 passed, 3 ignored, 0 failed**; strict Clippy, fmt and release
   build pass.
+
+## 2026-12-17 — i2pd alignment audit for published RouterInfo and SSU2 NAT
+
+- Fixed published RouterInfo capabilities to match i2pd: addressless records
+  still use global `caps=U`, while records with validated addresses now use
+  `caps=R`; SSU2 addresses advertise `caps=BC` (peer-testing/introducer) and the
+  legacy Ssu2Node also publishes `router.version=0.9.71`.
+- Aligned live PeerTest/Relay behavior with i2pd: relay tag reservation requires
+  transit share > 0; Bob selects a Charlie whose stored RouterInfo has a
+  reachable peer-testing SSU2 address; Charlie verifies Alice's family/testing
+  capability; HolePunch embedded RelayResponse can complete Alice's introduced
+  connection even if the in-session response arrives later.
+- Extended opt-in local `tests/reference_i2pd.rs` (isolated loopback i2pd 3.0.0):
+  Ghosts PeerTest msg1 receives i2pd msg4 code 2 (NoCharlieAvailable), and
+  RelayRequest for unknown tag receives i2pd RelayResponse code 5
+  (BobRelayTagNotFound). Reference test passed; local OpenSSL TLS 1.3 reference
+  tests passed (RSA/Ed25519/ECDSA P-256/P-384/P-521).
+- Workspace **553 passed, 3 ignored, 0 failed**; strict Clippy, fmt, doctests and
+  release build pass.
 
 ## Future session template
 

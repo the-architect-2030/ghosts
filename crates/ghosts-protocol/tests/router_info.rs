@@ -207,6 +207,7 @@ fn signed_builder_serializes_addresses_and_rejects_invalid_entries() {
     let info = RouterInfo::parse(&record).unwrap();
     info.verify_envelope(2, now, Duration::ZERO, Duration::ZERO)
         .unwrap();
+    assert_eq!(info.capabilities(), Some("R"));
     assert_eq!(info.addresses().len(), 1);
     assert!(info.addresses()[0].check(now).is_ok());
     let mut bad = options.clone();

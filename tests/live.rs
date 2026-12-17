@@ -2453,12 +2453,19 @@ fn live_node_combined_ntcp2_ssu2_addresses_and_ssu2_session() {
     let now = SystemClock::default().wall().unwrap();
     for node in [&a, &b] {
         let info = RouterInfo::parse(node.descriptor()).unwrap();
+        assert_eq!(info.capabilities(), Some("R"));
+        assert_eq!(info.options().get("router.version"), Some(&"0.9.71"));
         let mut ntcp2 = false;
         let mut ssu2 = false;
         for address in info.addresses() {
             match address.transport {
                 Transport::Ntcp2 => ntcp2 = address.check(now).is_ok(),
-                Transport::Ssu2 => ssu2 = address.check(now).is_ok(),
+                Transport::Ssu2 => {
+                    assert_eq!(address.options.get("caps"), Some(&"BC"));
+                    let checked = address.check(now).unwrap();
+                    assert!(checked.caps.testing && checked.caps.introducer);
+                    ssu2 = true;
+                }
                 Transport::Unknown(_) => {}
             }
         }

@@ -415,6 +415,12 @@ and serves bounded Unix control requests inside the poll loop.
   signs msg3/msg5, Alice verifies msg4/msg5 and exchanges msg6/msg7 through
   intro-key-encrypted out-of-session packets, marking Reachable on completion.
   Loopback tests cover both flows including relayed I2NP data after introduction.
+  Published SSU2 addresses now advertise i2pd-compatible `caps=BC` (peer-testing
+  and introducer) and published RouterInfo entries carry global `caps=R` rather
+  than unreachable `U`; relay tag requests require transit share > 0 and Charlie
+  selection checks the remote SSU2 testing capability. The opt-in local i2pd
+  loopback reference test additionally validates PeerTest msg1/msg4 NoCharlie
+  and RelayRequest/RelayResponse code 5 against `/usr/bin/i2pd`.
 - Remaining: UI-02..07 full-control/rich-presentation desktop slices (config
   editor, service/destination actions, country GeoIP, logs UI), actual
   systemd/KDE user-session installation, and public-network validation.

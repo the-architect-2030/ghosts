@@ -155,6 +155,34 @@ fn router_intro_key(record: &[u8], wall: Timestamp) -> Option<[u8; 32]> {
     None
 }
 
+fn router_peer_test_supported(record: &[u8], wall: Timestamp, ipv6: Option<bool>) -> bool {
+    let Ok(info) = RouterInfo::parse(record) else {
+        return false;
+    };
+    for address in info.addresses() {
+        if address.transport != Transport::Ssu2 {
+            continue;
+        }
+        let Ok(checked) = address.check(wall) else {
+            continue;
+        };
+        if !checked.caps.testing {
+            continue;
+        }
+        if let Some(v6) = ipv6
+            && ((v6 && !checked.caps.ipv6) || (!v6 && !checked.caps.ipv4))
+        {
+            continue;
+        }
+        if let TransportKeys::Ssu2 { introducers, .. } = checked.keys
+            && (checked.endpoint.is_some() || !introducers.is_empty())
+        {
+            return true;
+        }
+    }
+    false
+}
+
 fn send_control_to(
     runtime: &mut Ssu2Runtime,
     peer: &RouterHash,
@@ -335,6 +363,7 @@ pub(super) struct Ssu2Runtime {
     charlie_peer_tests: BTreeMap<u32, CharliePeerTest>,
     pending_connects: Vec<(RouterHash, SocketAddr, [u8; 8])>,
     last_relay_response: Option<(u32, u8, Option<SocketAddr>)>,
+    last_peer_test_result: Option<(u32, u8)>,
     hole_punch_count: usize,
     max_datagram: usize,
 }
@@ -362,6 +391,7 @@ impl Ssu2Runtime {
             charlie_peer_tests: BTreeMap::new(),
             pending_connects: Vec::new(),
             last_relay_response: None,
+            last_peer_test_result: None,
             hole_punch_count: 0,
             max_datagram: SSU2_MAX_DATAGRAM,
         })
@@ -406,6 +436,10 @@ impl LiveNode {
         let mono = self.mono()?;
         let runtime = self.ssu2.as_mut().ok_or(LiveError::NotConfigured)?;
         send_control_to(runtime, peer, blocks::relay_tag_request(), mono)
+    }
+
+    pub fn ssu2_last_peer_test_result(&self) -> Option<(u32, u8)> {
+        self.ssu2.as_ref()?.last_peer_test_result
     }
 
     pub fn ssu2_relay_hole_punch_seen(&self, nonce: u32) -> bool {
@@ -781,6 +815,58 @@ impl LiveNode {
         result
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn queue_relay_connect(
+        &mut self,
+        runtime: &mut Ssu2Runtime,
+        nonce: u32,
+        code: u8,
+        timestamp: u32,
+        version: u8,
+        endpoint: Option<SocketAddr>,
+        signature: &[u8],
+        token: Option<[u8; 8]>,
+        wall: Timestamp,
+    ) -> bool {
+        let Some((bob, charlie)) = runtime
+            .relay_sessions
+            .get(&nonce)
+            .map(|session| (session.bob, session.charlie))
+        else {
+            return false;
+        };
+        runtime.last_relay_response = Some((nonce, code, endpoint));
+        if code != 0 {
+            runtime.relay_sessions.remove(&nonce);
+            return false;
+        }
+        let (Some(endpoint), Some(token)) = (endpoint, token) else {
+            return false;
+        };
+        if runtime
+            .pending_connects
+            .iter()
+            .any(|(peer, _, _)| *peer == charlie)
+        {
+            return false;
+        }
+        let data = relay_response_data(nonce, timestamp, version, Some(endpoint));
+        let mut message = b"RelayAgreementOK".to_vec();
+        message.extend_from_slice(bob.as_bytes());
+        message.extend_from_slice(&data);
+        let Ok(Some(record)) = self.engine.get_router(charlie, wall) else {
+            return false;
+        };
+        if !verify_router_signature(&record, &message, signature) {
+            return false;
+        }
+        if runtime.pending_connects.len() >= 16 {
+            return false;
+        }
+        runtime.pending_connects.push((charlie, endpoint, token));
+        true
+    }
+
     fn maybe_send_peer_test_6(&mut self, runtime: &mut Ssu2Runtime, nonce: u32, wall: Timestamp) {
         let Some(pending) = runtime.peer_test_pending.remove(&nonce) else {
             return;
@@ -825,10 +911,21 @@ impl LiveNode {
         match packet.kind {
             out_of_session::HOLE_PUNCH => {
                 runtime.hole_punch_count = runtime.hole_punch_count.saturating_add(1);
-                if let Some(response) = packet.relay_response
-                    && let Some(session) = runtime.relay_sessions.get_mut(&response.nonce)
-                {
-                    session.hole_punch = true;
+                if let Some(response) = packet.relay_response {
+                    if let Some(session) = runtime.relay_sessions.get_mut(&response.nonce) {
+                        session.hole_punch = true;
+                    }
+                    let _ = self.queue_relay_connect(
+                        runtime,
+                        response.nonce,
+                        response.code,
+                        response.timestamp,
+                        response.version,
+                        response.endpoint,
+                        &response.signature,
+                        response.token,
+                        wall,
+                    );
                 }
             }
             out_of_session::PEER_TEST => {
@@ -866,10 +963,12 @@ impl LiveNode {
                     7 => {
                         if let Some(pending) = runtime.peer_test_pending.remove(&nonce)
                             && pending.got5
-                        {
-                            let _ = runtime
+                            && runtime
                                 .reachability
-                                .record_test(source.is_ipv6(), true, mono);
+                                .record_test(source.is_ipv6(), true, mono)
+                                .is_ok()
+                        {
+                            runtime.last_peer_test_result = Some((nonce, 0));
                         }
                     }
                     _ => {}
@@ -995,7 +1094,9 @@ impl LiveNode {
                                     );
                                 }
                                 Block::RelayTagRequest => {
-                                    if let Ok(tag) = runtime.relays.reserve(peer, addr, mono) {
+                                    if self.config.share > 0
+                                        && let Ok(tag) = runtime.relays.reserve(peer, addr, mono)
+                                    {
                                         controller.push(blocks::relay_tag(tag));
                                     }
                                 }
@@ -1212,45 +1313,18 @@ impl LiveNode {
                                                 mono,
                                             );
                                         }
-                                    } else if let Some((bob, charlie)) = runtime
-                                        .relay_sessions
-                                        .get(&response.nonce)
-                                        .map(|session| (session.bob, session.charlie))
-                                    {
-                                        runtime.last_relay_response = Some((
+                                    } else {
+                                        let _ = self.queue_relay_connect(
+                                            runtime,
                                             response.nonce,
                                             response.code,
+                                            response.timestamp,
+                                            response.version,
                                             response.endpoint,
-                                        ));
-                                        if response.code == 0
-                                            && let (Some(endpoint), Some(token)) =
-                                                (response.endpoint, response.token)
-                                        {
-                                            let data = relay_response_data(
-                                                response.nonce,
-                                                response.timestamp,
-                                                response.version,
-                                                Some(endpoint),
-                                            );
-                                            let mut message = b"RelayAgreementOK".to_vec();
-                                            message.extend_from_slice(bob.as_bytes());
-                                            message.extend_from_slice(&data);
-                                            if let Ok(Some(record)) =
-                                                self.engine.get_router(charlie, wall)
-                                                && verify_router_signature(
-                                                    &record,
-                                                    &message,
-                                                    response.signature,
-                                                )
-                                                && runtime.pending_connects.len() < 16
-                                            {
-                                                runtime
-                                                    .pending_connects
-                                                    .push((charlie, endpoint, token));
-                                            }
-                                        } else if response.code != 0 {
-                                            runtime.relay_sessions.remove(&response.nonce);
-                                        }
+                                            response.signature,
+                                            response.token,
+                                            wall,
+                                        );
                                     }
                                 }
                                 Block::PeerTest(test) => {
@@ -1259,12 +1333,27 @@ impl LiveNode {
                                     match test.message {
                                         1 => {
                                             if let Some(nonce) = peer_test_nonce(test.signed_data) {
-                                                let charlie = runtime.by_peer.keys().copied().find(
-                                                    |peer_id| {
+                                                let candidates: Vec<RouterHash> = runtime
+                                                    .by_peer
+                                                    .keys()
+                                                    .copied()
+                                                    .filter(|peer_id| {
                                                         peer_id != &peer
                                                             && peer_id != &self.identity()
-                                                    },
-                                                );
+                                                    })
+                                                    .collect();
+                                                let mut charlie = None;
+                                                for candidate in candidates {
+                                                    if let Ok(Some(record)) =
+                                                        self.engine.get_router(candidate, wall)
+                                                        && router_peer_test_supported(
+                                                            &record, wall, None,
+                                                        )
+                                                    {
+                                                        charlie = Some(candidate);
+                                                        break;
+                                                    }
+                                                }
                                                 if let Some(charlie) = charlie {
                                                     if runtime.peer_test_relay.len()
                                                         < MAX_PEER_TEST_STATE
@@ -1353,6 +1442,16 @@ impl LiveNode {
                                                         })
                                                     {
                                                         code = 70;
+                                                    } else if !router_peer_test_supported(
+                                                        record,
+                                                        wall,
+                                                        Some(
+                                                            endpoint
+                                                                .expect("checked endpoint")
+                                                                .is_ipv6(),
+                                                        ),
+                                                    ) {
+                                                        code = 65;
                                                     } else if runtime.by_peer.contains_key(&alice) {
                                                         code = 68;
                                                     } else {
@@ -1462,6 +1561,13 @@ impl LiveNode {
                                             }
                                         }
                                         4 => {
+                                            if test.code != 0
+                                                && let Some(nonce) =
+                                                    peer_test_nonce(test.signed_data)
+                                            {
+                                                runtime.last_peer_test_result =
+                                                    Some((nonce, test.code));
+                                            }
                                             if let Some(nonce) = peer_test_nonce(test.signed_data)
                                                 && let Some(mut pending) =
                                                     runtime.peer_test_pending.remove(&nonce)
