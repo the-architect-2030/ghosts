@@ -73,7 +73,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **572 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **573 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -135,9 +135,10 @@ Settings editor are implemented; UI-03 destination list/create/publish/remove
 and the Slint Destinations page are implemented. Service stop/start/update lifecycle retention is also implemented (dormant
 services appear disabled and can be restarted; updates roll back on failure).
 Tunnel details and rebuild action are exposed in the Snapshot/API/UI Tunnels
-page. Remaining UI-01 actions/deltas, UI-03 destination import/withdraw,
-remaining config schemas, logs/accessibility polish and UI-07 packaging are
-active; packaging plan is in `docs/PACKAGING.md`.
+page; Logs filtering, destination import and LeaseSet withdrawal are also
+implemented. Remaining UI-01 actions/deltas, remaining config schemas,
+accessibility/tray polish and UI-07 packaging are active; packaging plan is in
+`docs/PACKAGING.md`.
 
 ## Next two-module batch
 
