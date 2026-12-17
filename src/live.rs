@@ -1,0 +1,4161 @@
+//! Linux live router runtime: mio event loop around RouterEngine, nonblocking
+//! NTCP2 TCP connections, Unix control socket and bounded handshake/data state.
+//! NTCP2 is the first live transport; NetDb/tunnel routing still sits above it.
+#![allow(clippy::too_many_arguments)]
+mod client;
+mod ssu2;
+use crate::{
+    control::{Control, MAX_REQUEST, RuntimeStats},
+    engine::{Error as EngineError, RouterEngine},
+    nat::{
+        NatError, PortProtocol,
+        natpmp::{NatPmpClient, NatPmpTransport, UdpNatPmpTransport},
+        upnp::{MappingSpec, UpnpManager, UpnpTransport},
+    },
+    router::{Error as RouterError, Router},
+};
+use ghosts_client::{
+    address_book::AddressBook, tcp_tunnel::TcpForwarder, udp_tunnel::UdpForwarder,
+};
+use ghosts_core::{
+    config::RouterConfig,
+    encoding::{Limits, base64_encode, base64_encoded_len},
+    time::{
+        AdjustmentPolicy, Clock, Monotonic, SystemClock, Timestamp,
+        sync::{
+            Datagram as NtpDatagram, Progress as NtpProgress, Server as NtpServer,
+            Supervisor as NtpSupervisor,
+        },
+    },
+    wire::{ByteCursor, Hash32, MessageId, RouterHash, TunnelId},
+};
+use ghosts_crypto::modern::x25519::{X25519Private, X25519Public};
+use ghosts_destination::{
+    garlic::{Clove, Delivery as GarlicDelivery},
+    ratchet::{
+        existing::handshake::{self, Initiation, Listener, Reply, Waiting},
+        existing::table::Table,
+    },
+    receipts::SessionId,
+    streaming::{
+        Connection as StreamConnection, Error as StreamError, FLAG_SYN,
+        MAX_PACKET_SIZE as STREAM_MAX_PACKET_SIZE, MTU as STREAM_MTU, Packet as StreamPacket,
+        State as StreamState,
+    },
+};
+use ghosts_netdb::{
+    publication::{Error as PublicationError, Publication},
+    requests::{Attempt, Step, Ticket},
+    reseed::{ReseedError, ReseedLimits, TrustStore, ingest_su3},
+    selection::{Candidate, select_path},
+    store::Key,
+};
+use ghosts_protocol::{
+    i2np::{
+        Error as I2npError, Format, Kind, LookupKind, Message, Payload, SearchReply, StoreRecord,
+        StoreReply, database_store, delivery_status, tunnel_gateway,
+    },
+    identity::{CryptoKeyType, KeyRole, PrivateKeys},
+    lease_set::{
+        Lease, LeaseSet, LeaseSetError, Publication as LeasePublication, STANDARD, build_standard,
+    },
+    router_info::{BuildAddress, Options, RouterInfo, RouterInfoError, Transport},
+};
+use ghosts_transport::{
+    manager::{Error as ManagerError, Handle, Mode},
+    ntcp2::{
+        Error as Ntcp2Error, Initiator, Received, ReplayCache, Responder, Session, Time,
+        responder_request_len,
+    },
+};
+use ghosts_tunnel::{
+    Error as TunnelError,
+    build::{InboundEstablished, InboundPending, RelayAction, relay_short_build},
+    config::{Hop, Inbound, Target},
+    data::{
+        Delivery,
+        endpoint::{Complete, Endpoint},
+        pack, unpack,
+    },
+    pool::{Peer as PoolPeer, Pool},
+    transit::{Forwarded, Policy as TransitPolicy, Registry},
+};
+use mio::{
+    Events, Interest, Poll, Token,
+    net::{TcpListener, TcpStream, UnixListener, UnixStream},
+};
+use std::{
+    collections::BTreeMap,
+    fmt,
+    io::{self, Read, Write},
+    net::{IpAddr, SocketAddr, ToSocketAddrs},
+    os::unix::net::UnixListener as StdUnixListener,
+    time::{Duration, Instant},
+};
+use zeroize::Zeroizing;
+
+const TOKEN_NTCP_LISTENER: Token = Token(1);
+const TOKEN_CONTROL_LISTENER: Token = Token(2);
+const TOKEN_SOCKS_LISTENER: Token = Token(3);
+const TOKEN_HTTP_LISTENER: Token = Token(4);
+const TOKEN_SAM_LISTENER: Token = Token(5);
+const TOKEN_I2CP_LISTENER: Token = Token(6);
+const TOKEN_SSU2_UDP: Token = Token(7);
+const TOKEN_NTP_UDP: Token = Token(8);
+const TOKEN_SAM_UDP: Token = Token(9);
+const TOKEN_NTCP_BASE: usize = 16;
+const TOKEN_FORWARD_BASE: usize = 300_000;
+const TOKEN_UDP_BASE: usize = 400_000;
+const TOKEN_CLIENT_BASE: usize = 500_000;
+const TOKEN_CONTROL_BASE: usize = 1_000_000;
+const MAX_HANDSHAKE: usize = 944;
+const MAX_PADDING: usize = MAX_HANDSHAKE - 64;
+const MAX_READ_BUFFER: usize = 128 * 1024;
+const MAX_WRITE_BUFFER: usize = 512 * 1024;
+const MAX_CONTROL_CONNECTIONS: usize = 16;
+const DESTINATIONS_RECORD: &str = "destinations";
+const DESTINATIONS_KIND: u16 = 0x2002;
+const MAX_DESTINATIONS: usize = 64;
+const DESTINATION_ENTRY_LEN: usize = PrivateKeys::SERIALIZED_LEN + 32;
+const DESTINATIONS_MAX_LEN: usize = 2 + MAX_DESTINATIONS * DESTINATION_ENTRY_LEN;
+
+#[derive(Debug)]
+pub enum LiveError {
+    Io(io::ErrorKind),
+    Engine(EngineError),
+    Router(RouterError),
+    Manager(ManagerError),
+    Ntcp2(Ntcp2Error),
+    Protocol(I2npError),
+    RouterInfo(RouterInfoError),
+    Reseed(ReseedError),
+    Tunnel(TunnelError),
+    LeaseSet(LeaseSetError),
+    Publication(PublicationError),
+    Nat(NatError),
+    Store,
+    NoTunnel,
+    NotConfigured,
+    Encrypted,
+    Stream(StreamError),
+    Datagram(ghosts_destination::datagram::Error),
+    I2cp(ghosts_client::i2cp::Error),
+    Ssu2(ghosts_transport::ssu2::packet::Error),
+    Entropy,
+    Config,
+    Address,
+    MissingAddress,
+    Capacity,
+    NotConnected,
+    Oversized,
+    Shutdown,
+}
+impl fmt::Display for LiveError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "live router: {self:?}")
+    }
+}
+impl std::error::Error for LiveError {}
+impl From<io::Error> for LiveError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error.kind())
+    }
+}
+impl From<EngineError> for LiveError {
+    fn from(error: EngineError) -> Self {
+        Self::Engine(error)
+    }
+}
+impl From<RouterError> for LiveError {
+    fn from(error: RouterError) -> Self {
+        Self::Router(error)
+    }
+}
+impl From<ManagerError> for LiveError {
+    fn from(error: ManagerError) -> Self {
+        Self::Manager(error)
+    }
+}
+impl From<Ntcp2Error> for LiveError {
+    fn from(error: Ntcp2Error) -> Self {
+        Self::Ntcp2(error)
+    }
+}
+impl From<I2npError> for LiveError {
+    fn from(error: I2npError) -> Self {
+        Self::Protocol(error)
+    }
+}
+impl From<NatError> for LiveError {
+    fn from(error: NatError) -> Self {
+        Self::Nat(error)
+    }
+}
+impl From<PublicationError> for LiveError {
+    fn from(error: PublicationError) -> Self {
+        Self::Publication(error)
+    }
+}
+impl From<ghosts_transport::ssu2::packet::Error> for LiveError {
+    fn from(error: ghosts_transport::ssu2::packet::Error) -> Self {
+        Self::Ssu2(error)
+    }
+}
+impl From<ghosts_client::i2cp::Error> for LiveError {
+    fn from(error: ghosts_client::i2cp::Error) -> Self {
+        Self::I2cp(error)
+    }
+}
+impl From<ghosts_destination::datagram::Error> for LiveError {
+    fn from(error: ghosts_destination::datagram::Error) -> Self {
+        Self::Datagram(error)
+    }
+}
+impl From<StreamError> for LiveError {
+    fn from(error: StreamError) -> Self {
+        Self::Stream(error)
+    }
+}
+impl From<LeaseSetError> for LiveError {
+    fn from(error: LeaseSetError) -> Self {
+        Self::LeaseSet(error)
+    }
+}
+impl From<TunnelError> for LiveError {
+    fn from(error: TunnelError) -> Self {
+        Self::Tunnel(error)
+    }
+}
+impl From<ReseedError> for LiveError {
+    fn from(error: ReseedError) -> Self {
+        Self::Reseed(error)
+    }
+}
+impl From<RouterInfoError> for LiveError {
+    fn from(error: RouterInfoError) -> Self {
+        Self::RouterInfo(error)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct LiveSettings {
+    pub listen: SocketAddr,
+    /// Public NTCP2 address to publish in RouterInfo; port 0 uses bound port.
+    pub advertised: Option<SocketAddr>,
+    /// Optional SSU2 UDP listener address; None disables SSU2.
+    pub ssu2_listen: Option<SocketAddr>,
+    /// Public SSU2 address to publish in RouterInfo; port 0 uses bound port.
+    pub ssu2_advertised: Option<SocketAddr>,
+    pub padding: usize,
+    pub max_connections: usize,
+    pub handshake_timeout: Duration,
+    pub idle_timeout: Duration,
+    /// Periodic RouterInfo refresh interval; zero disables the timer.
+    pub refresh_interval: Duration,
+    /// Periodic NetDb cache checkpoint interval; zero disables the timer.
+    pub cache_save_interval: Duration,
+    /// Outbound tunnel pool quantity; zero disables tunnel construction.
+    pub tunnel_quantity: usize,
+    /// Outbound tunnel hop count when tunnel_quantity is nonzero.
+    pub tunnel_hops: usize,
+    /// Accept inbound transit/endpoint tunnel builds and TunnelData.
+    pub accept_transit: bool,
+    /// Number of local inbound tunnels to build; zero disables inbound pools.
+    pub inbound_quantity: usize,
+    /// Opportunistically dial up to this many stored peers; zero disables.
+    pub auto_dial: usize,
+}
+impl Default for LiveSettings {
+    fn default() -> Self {
+        Self {
+            listen: SocketAddr::from(([127, 0, 0, 1], 4567)),
+            advertised: None,
+            ssu2_listen: None,
+            ssu2_advertised: None,
+            padding: 0,
+            max_connections: 64,
+            handshake_timeout: Duration::from_secs(10),
+            idle_timeout: Duration::from_secs(600),
+            refresh_interval: Duration::from_secs(600),
+            cache_save_interval: Duration::from_secs(300),
+            tunnel_quantity: 0,
+            tunnel_hops: 0,
+            accept_transit: false,
+            inbound_quantity: 0,
+            auto_dial: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReceivedMessage {
+    pub peer: RouterHash,
+    pub kind: Kind,
+    pub id: MessageId,
+    pub expires: Timestamp,
+    pub payload: Vec<u8>,
+}
+
+fn encode_b64(bytes: &[u8]) -> Result<String, LiveError> {
+    let capacity = base64_encoded_len(bytes.len()).map_err(|_| LiveError::Address)?;
+    let mut out = vec![0u8; capacity];
+    let written = base64_encode(
+        bytes,
+        &mut out,
+        Limits {
+            input: bytes.len(),
+            output: capacity,
+        },
+    )
+    .map_err(|_| LiveError::Address)?;
+    String::from_utf8(out[..written].to_vec()).map_err(|_| LiveError::Address)
+}
+
+fn router_has_valid_ntcp2_address(
+    descriptor: &[u8],
+    static_key: [u8; 32],
+    now: Timestamp,
+) -> Result<bool, LiveError> {
+    let info = RouterInfo::parse(descriptor)?;
+    let expected = encode_b64(&static_key)?;
+    for address in info.addresses() {
+        if address.transport != ghosts_protocol::router_info::Transport::Ntcp2 {
+            continue;
+        }
+        if address.options.get("s").copied() != Some(expected.as_str()) {
+            continue;
+        }
+        if !address.options.contains_key("i") {
+            continue;
+        }
+        if address.check(now).is_ok() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn existing_live_address(
+    info: &RouterInfo<'_>,
+    ssu2: bool,
+    static_b64: &str,
+    now: Timestamp,
+) -> Option<(String, String, String)> {
+    info.addresses().iter().find_map(|address| {
+        let matches_transport = if ssu2 {
+            address.transport == Transport::Ssu2
+        } else {
+            address.transport == Transport::Ntcp2
+        };
+        if !matches_transport
+            || address.options.get("s").copied() != Some(static_b64)
+            || address.check(now).is_err()
+        {
+            return None;
+        }
+        Some((
+            (*address.options.get("host")?).to_owned(),
+            (*address.options.get("port")?).to_owned(),
+            (*address.options.get("i")?).to_owned(),
+        ))
+    })
+}
+
+fn ensure_dual_addresses(
+    router: &mut Router,
+    ntcp_host: IpAddr,
+    ntcp_port: u16,
+    ssu2_host: IpAddr,
+    ssu2_port: u16,
+    now: Timestamp,
+) -> Result<Vec<u8>, LiveError> {
+    if ntcp_port == 0 || ssu2_port == 0 {
+        return Err(LiveError::Address);
+    }
+    let descriptor = router.descriptor()?.to_vec();
+    let info = RouterInfo::parse(&descriptor)?;
+    let static_key = *router.encryption_key().public_key().as_bytes();
+    let s_b64 = encode_b64(&static_key)?;
+    let ntcp_host_s = ntcp_host.to_string();
+    let ntcp_port_s = ntcp_port.to_string();
+    let ssu2_host_s = ssu2_host.to_string();
+    let ssu2_port_s = ssu2_port.to_string();
+    let find_key = |ssu2: bool, host: &str, port: &str| -> Option<String> {
+        info.addresses().iter().find_map(|address| {
+            let matches_transport = if ssu2 {
+                address.transport == Transport::Ssu2
+            } else {
+                address.transport == Transport::Ntcp2
+            };
+            if !matches_transport
+                || address.options.get("host").copied() != Some(host)
+                || address.options.get("port").copied() != Some(port)
+                || address.options.get("s").copied() != Some(s_b64.as_str())
+                || address.check(now).is_err()
+            {
+                return None;
+            }
+            address.options.get("i").map(|value| (*value).to_owned())
+        })
+    };
+    let ntcp_i = match find_key(false, &ntcp_host_s, &ntcp_port_s) {
+        Some(key) => key,
+        None => {
+            let iv: [u8; 16] =
+                ghosts_crypto::modern::rng::random_array().map_err(|_| LiveError::Address)?;
+            encode_b64(&iv)?
+        }
+    };
+    let ssu2_i = match find_key(true, &ssu2_host_s, &ssu2_port_s) {
+        Some(key) => key,
+        None => {
+            let intro: [u8; 32] =
+                ghosts_crypto::modern::rng::random_array().map_err(|_| LiveError::Address)?;
+            encode_b64(&intro)?
+        }
+    };
+    let mut ntcp_options: Options<'_> = Options::new();
+    ntcp_options.insert("host", &ntcp_host_s);
+    ntcp_options.insert("i", &ntcp_i);
+    ntcp_options.insert("port", &ntcp_port_s);
+    ntcp_options.insert("s", &s_b64);
+    ntcp_options.insert("v", "2");
+    let mut ssu2_options: Options<'_> = Options::new();
+    ssu2_options.insert("host", &ssu2_host_s);
+    ssu2_options.insert("i", &ssu2_i);
+    ssu2_options.insert("port", &ssu2_port_s);
+    ssu2_options.insert("s", &s_b64);
+    ssu2_options.insert("v", "2");
+    let addresses = [
+        BuildAddress {
+            cost: 3,
+            expires: Timestamp::from_millis(0),
+            transport: "NTCP2",
+            options: ntcp_options,
+        },
+        BuildAddress {
+            cost: 3,
+            expires: Timestamp::from_millis(0),
+            transport: "SSU2",
+            options: ssu2_options,
+        },
+    ];
+    let published = info.published();
+    let timestamp = if now > published {
+        now
+    } else {
+        Timestamp::from_millis(published.millis().saturating_add(1))
+    };
+    let mut properties: Options<'_> = Options::new();
+    properties.insert("router.version", "0.9.71");
+    match router.update(&addresses, &properties, timestamp) {
+        Ok(_) => {}
+        Err(RouterError::InvalidRecord) => return Err(LiveError::Address),
+        Err(error) => return Err(error.into()),
+    }
+    Ok(router.descriptor()?.to_vec())
+}
+
+/// Ensures the router descriptor advertises an NTCP2 address with its static
+/// X25519 key and a persistent IV. The timestamp may move 1 ms forward when
+/// updating an already-fresh record; `Router::update` persists atomically.
+pub fn ensure_ntcp2_address(
+    router: &mut Router,
+    host: IpAddr,
+    port: u16,
+    now: Timestamp,
+) -> Result<Vec<u8>, LiveError> {
+    if port == 0 {
+        return Err(LiveError::Address);
+    }
+    let descriptor = router.descriptor()?.to_vec();
+    let info = RouterInfo::parse(&descriptor)?;
+    let static_key = *router.encryption_key().public_key().as_bytes();
+    let s_b64 = encode_b64(&static_key)?;
+    let host_text = host.to_string();
+    let port_text = port.to_string();
+    let existing_iv = info.addresses().iter().find_map(|address| {
+        if address.transport != ghosts_protocol::router_info::Transport::Ntcp2 {
+            return None;
+        }
+        if address.options.get("host").copied() != Some(host_text.as_str())
+            || address.options.get("port").copied() != Some(port_text.as_str())
+            || address.options.get("s").copied() != Some(s_b64.as_str())
+            || address.check(now).is_err()
+        {
+            return None;
+        }
+        address.options.get("i").map(|value| (*value).to_owned())
+    });
+    let i_b64 = match existing_iv {
+        Some(iv) => iv,
+        None => {
+            let iv: [u8; 16] =
+                ghosts_crypto::modern::rng::random_array().map_err(|_| LiveError::Address)?;
+            encode_b64(&iv)?
+        }
+    };
+    let mut address_options: Options<'_> = Options::new();
+    address_options.insert("host", &host_text);
+    address_options.insert("i", &i_b64);
+    address_options.insert("port", &port_text);
+    address_options.insert("s", &s_b64);
+    address_options.insert("v", "2");
+    let build = BuildAddress {
+        cost: 3,
+        expires: Timestamp::from_millis(0),
+        transport: "NTCP2",
+        options: address_options,
+    };
+    let published = info.published();
+    let timestamp = if now > published {
+        now
+    } else {
+        Timestamp::from_millis(published.millis().saturating_add(1))
+    };
+    let mut properties: Options<'_> = Options::new();
+    properties.insert("router.version", "0.9.71");
+    match router.update(&[build], &properties, timestamp) {
+        Ok(_) => {}
+        Err(RouterError::InvalidRecord) => return Err(LiveError::Address),
+        Err(error) => return Err(error.into()),
+    }
+    Ok(router.descriptor()?.to_vec())
+}
+
+struct Connection {
+    id: usize,
+    stream: TcpStream,
+    state: State,
+    read_buf: Vec<u8>,
+    write_buf: Vec<u8>,
+    write_offset: usize,
+    created: Instant,
+    last_activity: Instant,
+    peer: Option<RouterHash>,
+    handle: Option<Handle>,
+    padding: usize,
+}
+
+enum State {
+    Connecting {
+        remote_record: Vec<u8>,
+        remote_id: RouterHash,
+        handle: Handle,
+    },
+    InitiatorWaitCreated {
+        initiator: Initiator,
+        handle: Handle,
+        remote_id: RouterHash,
+    },
+    ResponderWaitRequest,
+    ResponderWaitConfirmation {
+        responder: Responder,
+    },
+    Data {
+        session: Session,
+    },
+    Closed,
+}
+
+struct PendingOutbound {
+    peer: RouterHash,
+    kind: Kind,
+    id: MessageId,
+    expires: Timestamp,
+    payload: Vec<u8>,
+}
+
+fn inherited_observed(
+    established: &mut Vec<(RouterHash, IpAddr)>,
+    peer: RouterHash,
+    connection: &Connection,
+) {
+    let observed = connection
+        .stream
+        .peer_addr()
+        .map(|address| address.ip())
+        .unwrap_or(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
+    established.push((peer, observed));
+}
+
+fn load_local_destinations(
+    engine: &RouterEngine,
+) -> Result<BTreeMap<Hash32, LocalDestination>, LiveError> {
+    let Some(bytes) =
+        engine.load_private_record(DESTINATIONS_RECORD, DESTINATIONS_KIND, DESTINATIONS_MAX_LEN)?
+    else {
+        return Ok(BTreeMap::new());
+    };
+    let bytes = Zeroizing::new(bytes);
+    let mut cursor = ByteCursor::new(&bytes);
+    let count = usize::from(cursor.read_u16_be().map_err(|_| LiveError::Config)?);
+    if count > MAX_DESTINATIONS {
+        return Err(LiveError::Config);
+    }
+    let mut map = BTreeMap::new();
+    for _ in 0..count {
+        let entry = cursor
+            .read_bytes(DESTINATION_ENTRY_LEN)
+            .map_err(|_| LiveError::Config)?;
+        let keys =
+            PrivateKeys::from_bytes(KeyRole::Destination, &entry[..PrivateKeys::SERIALIZED_LEN])
+                .map_err(|_| LiveError::Config)?;
+        let secret: [u8; 32] = entry[PrivateKeys::SERIALIZED_LEN..]
+            .try_into()
+            .map_err(|_| LiveError::Config)?;
+        let encryption = X25519Private::from_bytes(&secret);
+        let hash = Hash32::from_bytes(*keys.identity().ident_hash().as_bytes());
+        let listener = Listener::new(X25519Private::from_bytes(&encryption.to_bytes()));
+        if map
+            .insert(
+                hash,
+                LocalDestination {
+                    keys,
+                    encryption,
+                    listener,
+                    sessions: Table::default(),
+                },
+            )
+            .is_some()
+        {
+            return Err(LiveError::Config);
+        }
+    }
+    cursor.finish().map_err(|_| LiveError::Config)?;
+    Ok(map)
+}
+
+struct NatPmpRuntime {
+    client: NatPmpClient,
+    transport: Box<dyn NatPmpTransport>,
+    last: Instant,
+}
+
+struct UpnpRuntime {
+    manager: UpnpManager,
+    transport: Box<dyn UpnpTransport>,
+    last: Instant,
+}
+
+struct NtpRuntime {
+    supervisor: NtpSupervisor,
+    socket: mio::net::UdpSocket,
+    last_tick: Instant,
+}
+
+struct NtpSocket<'a>(&'a mut mio::net::UdpSocket);
+impl NtpDatagram for NtpSocket<'_> {
+    fn send(&mut self, to: SocketAddr, body: &[u8; 48]) -> io::Result<usize> {
+        self.0.send_to(body, to)
+    }
+    fn receive(&mut self, body: &mut [u8; 49]) -> io::Result<(usize, SocketAddr)> {
+        self.0.recv_from(body)
+    }
+}
+
+struct LocalDestination {
+    keys: PrivateKeys,
+    encryption: X25519Private,
+    listener: Listener,
+    sessions: Table,
+}
+
+struct LiveStream {
+    destination: Hash32,
+    remote: Hash32,
+    connection: StreamConnection,
+    inbound: Vec<u8>,
+    pending_write: Vec<u8>,
+    last_activity: Instant,
+    last_send: Instant,
+}
+
+#[derive(Clone)]
+struct RemoteLeaseInfo {
+    key: [u8; 32],
+    leases: Vec<(RouterHash, TunnelId)>,
+    identity: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DestinationReceived {
+    pub destination: Hash32,
+    pub remote: Hash32,
+    pub kind: Kind,
+    pub id: MessageId,
+    pub payload: Vec<u8>,
+}
+
+struct LookupJob {
+    ticket: Ticket,
+    current_attempt: Option<Attempt>,
+    lease_set: bool,
+}
+
+struct ControlConn {
+    stream: UnixStream,
+    read_buf: Vec<u8>,
+    write_buf: Vec<u8>,
+    write_offset: usize,
+    close_after_write: bool,
+    created: Instant,
+}
+
+struct ServiceListener {
+    listener: TcpListener,
+    local_destination: Hash32,
+}
+
+struct TcpForwardListener {
+    listener: Option<TcpListener>,
+    local_destination: Hash32,
+    target: TcpForwardTarget,
+}
+
+enum TcpForwardTarget {
+    Destination { hash: Hash32 },
+    Local(SocketAddr),
+}
+
+struct UdpForwardListener {
+    socket: mio::net::UdpSocket,
+    local_destination: Hash32,
+    local_addr: SocketAddr,
+}
+
+struct SamUdpListener {
+    socket: mio::net::UdpSocket,
+}
+
+pub struct LiveNode {
+    engine: RouterEngine,
+    clock: SystemClock,
+    poll: Poll,
+    events: Events,
+    listener: TcpListener,
+    listen_addr: SocketAddr,
+    control_listener: Option<UnixListener>,
+    control: Option<Control>,
+    control_conns: BTreeMap<usize, ControlConn>,
+    next_control_id: usize,
+    connections: BTreeMap<usize, Connection>,
+    by_peer: BTreeMap<RouterHash, usize>,
+    next_connection_id: usize,
+    settings: LiveSettings,
+    local_record: Vec<u8>,
+    replay: ReplayCache,
+    received: Vec<ReceivedMessage>,
+    pending_outbound: Vec<PendingOutbound>,
+    deferred_outbound: Vec<(Instant, PendingOutbound)>,
+    lookups: BTreeMap<Hash32, LookupJob>,
+    lookup_results: Vec<(RouterHash, bool)>,
+    local_destinations: BTreeMap<Hash32, LocalDestination>,
+    remote_destinations: BTreeMap<Hash32, RemoteLeaseInfo>,
+    destination_pending: BTreeMap<Hash32, Vec<(Hash32, Waiting)>>,
+    destination_sessions: BTreeMap<(Hash32, Hash32), SessionId>,
+    destination_received: Vec<DestinationReceived>,
+    next_session: u64,
+    streams: BTreeMap<u32, LiveStream>,
+    stream_index: BTreeMap<(Hash32, Hash32, u32), u32>,
+    stream_accepted: Vec<u32>,
+    next_stream_id: u32,
+    outbound_pool: Option<Pool>,
+    inbound_pending: BTreeMap<MessageId, InboundPending>,
+    inbound_ready: BTreeMap<TunnelId, InboundEstablished>,
+    inbound_next_attempt: Instant,
+    publication: Publication,
+    publish_pending: Option<(RouterHash, MessageId, Instant)>,
+    publish_results: Vec<(RouterHash, bool)>,
+    last_dial: Instant,
+    nat_pmp: Option<NatPmpRuntime>,
+    upnp: Option<UpnpRuntime>,
+    transit: Option<Registry>,
+    endpoint_reassembly: Endpoint,
+    last_refresh: Instant,
+    last_cache_save: Instant,
+    started: Instant,
+    address_book: AddressBook,
+    socks_listener: Option<ServiceListener>,
+    http_listener: Option<ServiceListener>,
+    sam_listener: Option<ServiceListener>,
+    i2cp_listener: Option<ServiceListener>,
+    tcp_forwarder: TcpForwarder,
+    tcp_forwards: BTreeMap<u16, TcpForwardListener>,
+    udp_forwarder: UdpForwarder,
+    udp_listeners: BTreeMap<u16, UdpForwardListener>,
+    sam_udp: Option<SamUdpListener>,
+    client_conns: BTreeMap<usize, client::ClientConn>,
+    next_client_id: usize,
+    ntp: Option<NtpRuntime>,
+    ntp_offset_ms: i64,
+    ssu2: Option<ssu2::Ssu2Runtime>,
+    shutdown_requested: bool,
+}
+
+impl LiveNode {
+    pub fn new(
+        mut router: Router,
+        config: &RouterConfig,
+        settings: LiveSettings,
+        control: Option<Control>,
+    ) -> Result<Self, LiveError> {
+        if config.network_id == 0
+            || settings.max_connections == 0
+            || settings.max_connections > 1024
+            || settings.padding > MAX_PADDING
+            || settings.handshake_timeout.is_zero()
+            || settings.idle_timeout.is_zero()
+            || (settings.tunnel_quantity == 0
+                && settings.inbound_quantity == 0
+                && settings.tunnel_hops != 0)
+            || ((settings.tunnel_quantity > 0 || settings.inbound_quantity > 0)
+                && (!(1..=8).contains(&settings.tunnel_hops)
+                    || settings.tunnel_quantity > 16
+                    || settings.inbound_quantity > 16))
+            || (settings.ssu2_advertised.is_some() && settings.ssu2_listen.is_none())
+        {
+            return Err(LiveError::Config);
+        }
+        let clock = SystemClock::default();
+        let wall = clock.wall().map_err(|_| LiveError::Config)?;
+        let mono = clock.monotonic().map_err(|_| LiveError::Config)?;
+        let mut listener = TcpListener::bind(settings.listen)?;
+        let listen_addr = listener.local_addr()?;
+        let mut ssu2_socket = match settings.ssu2_listen {
+            Some(address) => Some(mio::net::UdpSocket::bind(address)?),
+            None => None,
+        };
+        let ssu2_listen_addr = match ssu2_socket.as_ref() {
+            Some(socket) => Some(socket.local_addr()?),
+            None => None,
+        };
+        let static_key = *router.encryption_key().public_key().as_bytes();
+        if let Some(ssu2_bound) = ssu2_listen_addr {
+            let descriptor = router.descriptor()?.to_vec();
+            let info = RouterInfo::parse(&descriptor)?;
+            let s_b64 = encode_b64(&static_key)?;
+            let ntcp_address = if let Some(advertised) = settings.advertised {
+                (
+                    advertised.ip(),
+                    if advertised.port() == 0 {
+                        listen_addr.port()
+                    } else {
+                        advertised.port()
+                    },
+                )
+            } else {
+                let Some((host, port, _)) = existing_live_address(&info, false, &s_b64, wall)
+                else {
+                    return Err(LiveError::MissingAddress);
+                };
+                (
+                    host.parse::<IpAddr>().map_err(|_| LiveError::Address)?,
+                    port.parse::<u16>().map_err(|_| LiveError::Address)?,
+                )
+            };
+            let ssu2_address = if let Some(advertised) = settings.ssu2_advertised {
+                (
+                    advertised.ip(),
+                    if advertised.port() == 0 {
+                        ssu2_bound.port()
+                    } else {
+                        advertised.port()
+                    },
+                )
+            } else {
+                let Some((host, port, _)) = existing_live_address(&info, true, &s_b64, wall) else {
+                    return Err(LiveError::MissingAddress);
+                };
+                (
+                    host.parse::<IpAddr>().map_err(|_| LiveError::Address)?,
+                    port.parse::<u16>().map_err(|_| LiveError::Address)?,
+                )
+            };
+            ensure_dual_addresses(
+                &mut router,
+                ntcp_address.0,
+                ntcp_address.1,
+                ssu2_address.0,
+                ssu2_address.1,
+                wall,
+            )?;
+        } else if let Some(advertised) = settings.advertised {
+            let port = if advertised.port() == 0 {
+                listen_addr.port()
+            } else {
+                advertised.port()
+            };
+            ensure_ntcp2_address(&mut router, advertised.ip(), port, wall)?;
+        } else {
+            let descriptor = router.descriptor()?.to_vec();
+            if !router_has_valid_ntcp2_address(&descriptor, static_key, wall)? {
+                return Err(LiveError::MissingAddress);
+            }
+        }
+        let local_record = router.descriptor()?.to_vec();
+        let mut engine = RouterEngine::new(router, config, mono)?;
+        let _ = engine.restore_cache(wall)?;
+        let local_destinations = load_local_destinations(&engine)?;
+        let local_id = engine.identity();
+        let outbound_pool = if settings.tunnel_quantity > 0 {
+            Some(Pool::new(
+                local_id,
+                settings.tunnel_quantity,
+                settings.tunnel_hops,
+            )?)
+        } else {
+            None
+        };
+        let transit = if settings.accept_transit && config.share > 0 {
+            Some(Registry::new(
+                local_id,
+                TransitPolicy {
+                    enabled: true,
+                    tunnels: 64,
+                    per_peer: 8,
+                    bytes_per_second: 1024 * 1024,
+                    peer_bytes_per_second: 64 * 1024,
+                    burst: 64 * 1024,
+                    cells_per_tunnel: 1024,
+                },
+                mono,
+            )?)
+        } else {
+            None
+        };
+        let endpoint_reassembly = Endpoint::new(64, 256 * 1024)?;
+        let publication = Publication::new(local_id, Duration::from_secs(10))?;
+        let mut control = control;
+        if let Some(control) = control.as_mut() {
+            control.set_router_info(env!("CARGO_PKG_VERSION"), "live", 0);
+            let kbps = match config.bandwidth {
+                ghosts_core::config::Bandwidth::Limited(kbps) => u64::from(kbps),
+                ghosts_core::config::Bandwidth::Unlimited => 0,
+            };
+            control.set_bandwidth_kbps(kbps);
+        }
+        let poll = Poll::new()?;
+        let events = Events::with_capacity(128);
+        poll.registry()
+            .register(&mut listener, TOKEN_NTCP_LISTENER, Interest::READABLE)?;
+        let ssu2 = match ssu2_socket.as_mut() {
+            Some(socket) => {
+                poll.registry()
+                    .register(socket, TOKEN_SSU2_UDP, Interest::READABLE)?;
+                let listen = ssu2_listen_addr.expect("bound address");
+                Some(ssu2::Ssu2Runtime::new(
+                    ssu2_socket.take().expect("socket"),
+                    listen,
+                )?)
+            }
+            None => None,
+        };
+        let ntp = if config.ntp_enabled {
+            let mut servers = Vec::new();
+            for (index, text) in config.ntp_servers.iter().enumerate() {
+                let endpoint = if let Ok(address) = text.parse::<SocketAddr>() {
+                    address
+                } else {
+                    (text.as_str(), 123u16)
+                        .to_socket_addrs()
+                        .map_err(|_| LiveError::Config)?
+                        .next()
+                        .ok_or(LiveError::Config)?
+                };
+                servers.push(NtpServer {
+                    endpoint,
+                    source: index as u64,
+                });
+            }
+            let interval = Duration::from_secs(u64::from(config.ntp_interval_hours) * 3600);
+            let freshness = interval
+                .min(Duration::from_secs(24 * 3600))
+                .max(Duration::from_secs(600));
+            let supervisor = NtpSupervisor::new(
+                AdjustmentPolicy {
+                    max_offset_ms: 300_000,
+                    max_rtt: Duration::from_secs(3),
+                    freshness,
+                    quorum: 3,
+                    capacity: 16,
+                    max_spread_ms: 1_000,
+                },
+                &servers,
+                interval,
+                Duration::from_secs(30),
+            )
+            .map_err(|_| LiveError::Config)?;
+            let bind = if config.ipv4 {
+                SocketAddr::from(([0, 0, 0, 0], 0))
+            } else {
+                SocketAddr::from(([0u16; 8], 0))
+            };
+            let mut socket = mio::net::UdpSocket::bind(bind)?;
+            poll.registry()
+                .register(&mut socket, TOKEN_NTP_UDP, Interest::READABLE)?;
+            Some(NtpRuntime {
+                supervisor,
+                socket,
+                last_tick: Instant::now(),
+            })
+        } else {
+            None
+        };
+        let replay = ReplayCache::new(4096)?;
+        Ok(Self {
+            engine,
+            clock,
+            poll,
+            events,
+            listener,
+            listen_addr,
+            control_listener: None,
+            control,
+            control_conns: BTreeMap::new(),
+            next_control_id: 0,
+            connections: BTreeMap::new(),
+            by_peer: BTreeMap::new(),
+            next_connection_id: 0,
+            settings,
+            local_record,
+            replay,
+            received: Vec::new(),
+            pending_outbound: Vec::new(),
+            deferred_outbound: Vec::new(),
+            lookups: BTreeMap::new(),
+            lookup_results: Vec::new(),
+            local_destinations,
+            remote_destinations: BTreeMap::new(),
+            destination_pending: BTreeMap::new(),
+            destination_sessions: BTreeMap::new(),
+            destination_received: Vec::new(),
+            next_session: 1,
+            streams: BTreeMap::new(),
+            stream_index: BTreeMap::new(),
+            stream_accepted: Vec::new(),
+            next_stream_id: 1,
+            outbound_pool,
+            inbound_pending: BTreeMap::new(),
+            inbound_ready: BTreeMap::new(),
+            inbound_next_attempt: Instant::now(),
+            publication,
+            publish_pending: None,
+            publish_results: Vec::new(),
+            last_dial: Instant::now(),
+            nat_pmp: None,
+            upnp: None,
+            transit,
+            endpoint_reassembly,
+            last_refresh: Instant::now(),
+            last_cache_save: Instant::now(),
+            started: Instant::now(),
+            address_book: AddressBook::new(),
+            socks_listener: None,
+            http_listener: None,
+            sam_listener: None,
+            i2cp_listener: None,
+            tcp_forwarder: TcpForwarder::new(1024).map_err(|_| LiveError::Config)?,
+            tcp_forwards: BTreeMap::new(),
+            udp_forwarder: UdpForwarder::new(),
+            udp_listeners: BTreeMap::new(),
+            sam_udp: None,
+            client_conns: BTreeMap::new(),
+            next_client_id: 1,
+            ntp,
+            ntp_offset_ms: 0,
+            ssu2,
+            shutdown_requested: false,
+        })
+    }
+
+    pub fn listener_addr(&self) -> SocketAddr {
+        self.listen_addr
+    }
+    pub fn identity(&self) -> RouterHash {
+        self.engine.identity()
+    }
+    pub fn network(&self) -> u8 {
+        self.engine.network()
+    }
+    pub fn descriptor(&self) -> &[u8] {
+        &self.local_record
+    }
+    pub fn established_peers(&self) -> Vec<RouterHash> {
+        let mut peers: Vec<RouterHash> = self
+            .connections
+            .values()
+            .filter(|connection| matches!(connection.state, State::Data { .. }))
+            .filter_map(|connection| connection.peer)
+            .collect();
+        for peer in self.ssu2_established_peers() {
+            if !peers.contains(&peer) {
+                peers.push(peer);
+            }
+        }
+        peers
+    }
+    pub fn connection_count(&self) -> usize {
+        self.connections.len()
+    }
+    pub fn take_received(&mut self) -> Vec<ReceivedMessage> {
+        std::mem::take(&mut self.received)
+    }
+    pub fn shutdown_requested(&self) -> bool {
+        self.shutdown_requested
+    }
+    pub fn control_connections(&self) -> usize {
+        self.control_conns.len()
+    }
+
+    /// Poll until control shutdown is requested and response/flush grace ends.
+    pub fn serve_until_shutdown(&mut self, grace: Duration) -> Result<(), LiveError> {
+        let mut requested_at: Option<Instant> = None;
+        loop {
+            self.poll_once(Duration::from_millis(100))?;
+            if self.shutdown_requested {
+                let started = *requested_at.get_or_insert_with(Instant::now);
+                if self.control_conns.is_empty() || started.elapsed() >= grace {
+                    break;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Attach the bounded Unix control socket to the same poll loop.
+    pub fn attach_control_socket(&mut self, listener: StdUnixListener) -> Result<(), LiveError> {
+        listener.set_nonblocking(true)?;
+        let mut listener = UnixListener::from_std(listener);
+        self.poll
+            .registry()
+            .register(&mut listener, TOKEN_CONTROL_LISTENER, Interest::READABLE)?;
+        self.control_listener = Some(listener);
+        let control = self.control.get_or_insert_with(Control::local);
+        control.set_router_info(env!("CARGO_PKG_VERSION"), "live", 0);
+        Ok(())
+    }
+
+    fn random_message_id() -> Result<MessageId, LiveError> {
+        for _ in 0..8 {
+            let bytes: [u8; 4] =
+                ghosts_crypto::modern::rng::random_array().map_err(|_| LiveError::Entropy)?;
+            let value = u32::from_be_bytes(bytes);
+            if value != 0 {
+                return Ok(MessageId::new(value));
+            }
+        }
+        Err(LiveError::Entropy)
+    }
+
+    fn queue_i2np(
+        &mut self,
+        peer: RouterHash,
+        kind: Kind,
+        payload: &[u8],
+        wall: Timestamp,
+    ) -> Result<(), LiveError> {
+        let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
+        let message = Message::new(kind, Self::random_message_id()?, expires, payload)?;
+        self.pending_outbound.push(PendingOutbound {
+            peer,
+            kind: message.kind(),
+            id: message.id(),
+            expires: message.expires(),
+            payload: message.payload().to_vec(),
+        });
+        Ok(())
+    }
+
+    fn observed_ip(connection: &Connection) -> IpAddr {
+        connection
+            .stream
+            .peer_addr()
+            .map(|address| address.ip())
+            .unwrap_or(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED))
+    }
+
+    fn admit_router_record_observed(
+        &mut self,
+        observed_ip: IpAddr,
+        record: &[u8],
+        wall: Timestamp,
+    ) -> Result<(), LiveError> {
+        let info = RouterInfo::parse(record)?;
+        info.verify_envelope(
+            self.network(),
+            wall,
+            Duration::from_secs(27 * 3600),
+            Duration::from_secs(120),
+        )?;
+        let _ = self
+            .engine
+            .admit_router(record, observed_ip, wall, self.mono()?)?;
+        Ok(())
+    }
+
+    fn admit_peer_record(
+        &mut self,
+        connection: &Connection,
+        record: &[u8],
+        wall: Timestamp,
+    ) -> Result<(), LiveError> {
+        self.admit_router_record_observed(Self::observed_ip(connection), record, wall)
+    }
+
+    fn process_transport_message(
+        &mut self,
+        peer: RouterHash,
+        observed_ip: IpAddr,
+        body: &[u8],
+        wall: Timestamp,
+    ) -> Result<(), LiveError> {
+        let message = Message::parse(Format::Transport, body)?;
+        message.check_time(wall)?;
+        self.received.push(ReceivedMessage {
+            peer,
+            kind: message.kind(),
+            id: message.id(),
+            expires: message.expires(),
+            payload: message.payload().to_vec(),
+        });
+        match message.kind() {
+            Kind::ShortTunnelBuild => {
+                let mono = self.mono()?;
+                if let Some(pending) = self.inbound_pending.remove(&message.id()) {
+                    if let Ok(established) = pending.finish(&message, wall, mono) {
+                        let local_id = established.local_id();
+                        self.inbound_ready.insert(local_id, established);
+                    }
+                } else {
+                    let local_id = self.identity();
+                    let action = relay_short_build(
+                        message.payload(),
+                        self.engine.encryption_key(),
+                        &local_id,
+                        wall,
+                        mono,
+                        peer,
+                        self.transit.as_mut(),
+                    );
+                    if let Ok(action) = action {
+                        let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
+                        match action {
+                            RelayAction::Forward { next, id, payload } => {
+                                let forwarded =
+                                    Message::new(Kind::ShortTunnelBuild, id, expires, &payload)?;
+                                self.pending_outbound.push(PendingOutbound {
+                                    peer: next,
+                                    kind: forwarded.kind(),
+                                    id: forwarded.id(),
+                                    expires: forwarded.expires(),
+                                    payload: forwarded.payload().to_vec(),
+                                });
+                            }
+                            RelayAction::Reply {
+                                to,
+                                tunnel,
+                                id,
+                                payload,
+                            } => {
+                                let reply = Message::new(
+                                    Kind::ShortTunnelBuildReply,
+                                    id,
+                                    expires,
+                                    &payload,
+                                )?;
+                                if tunnel.value() == 1 {
+                                    self.pending_outbound.push(PendingOutbound {
+                                        peer: to,
+                                        kind: reply.kind(),
+                                        id: reply.id(),
+                                        expires: reply.expires(),
+                                        payload: reply.payload().to_vec(),
+                                    });
+                                } else if to == self.identity() {
+                                    let frames = self.transit.as_mut().map(|registry| {
+                                        registry.gateway_message(tunnel, &reply, wall, mono)
+                                    });
+                                    if let Some(Ok(frames)) = frames {
+                                        for (router, frame) in frames {
+                                            let forwarded = Message::parse(Format::Full, &frame)?;
+                                            self.pending_outbound.push(PendingOutbound {
+                                                peer: router,
+                                                kind: forwarded.kind(),
+                                                id: forwarded.id(),
+                                                expires: forwarded.expires(),
+                                                payload: forwarded.payload().to_vec(),
+                                            });
+                                        }
+                                    }
+                                } else {
+                                    let wrapped = tunnel_gateway(tunnel, &reply)?;
+                                    let wrapper = Message::new(
+                                        Kind::TunnelGateway,
+                                        Self::random_message_id()?,
+                                        expires,
+                                        &wrapped,
+                                    )?;
+                                    self.pending_outbound.push(PendingOutbound {
+                                        peer: to,
+                                        kind: wrapper.kind(),
+                                        id: wrapper.id(),
+                                        expires: wrapper.expires(),
+                                        payload: wrapper.payload().to_vec(),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Kind::ShortTunnelBuildReply => {
+                let mono = self.mono()?;
+                if let Some(pool) = self.outbound_pool.as_mut() {
+                    let _ = pool.finish(&message, wall, mono);
+                }
+            }
+            Kind::TunnelData => {
+                let mono = self.mono()?;
+                if let Payload::TunnelData { tunnel, block } = message.decode(wall)? {
+                    if self.inbound_ready.contains_key(&tunnel) {
+                        let mut cell = [0u8; 1024];
+                        if block.len() != 1024 {
+                            return Err(LiveError::Protocol(I2npError::Length));
+                        }
+                        cell.copy_from_slice(block);
+                        let opened = self
+                            .inbound_ready
+                            .get_mut(&tunnel)
+                            .expect("checked")
+                            .open_cell(&mut cell, mono);
+                        if opened.is_ok() {
+                            self.accept_endpoint_cell(&cell, mono, wall)?;
+                        }
+                    } else if let Some(registry) = self.transit.as_mut() {
+                        match registry.forward_message(peer, &message, wall, mono) {
+                            Ok(Forwarded::Transit(next, frame)) => {
+                                let forwarded = Message::parse(Format::Full, &frame)?;
+                                self.pending_outbound.push(PendingOutbound {
+                                    peer: next,
+                                    kind: forwarded.kind(),
+                                    id: forwarded.id(),
+                                    expires: forwarded.expires(),
+                                    payload: forwarded.payload().to_vec(),
+                                });
+                            }
+                            Ok(Forwarded::Endpoint(cell)) => {
+                                self.accept_endpoint_cell(&cell, mono, wall)?;
+                            }
+                            Err(_) => {}
+                        }
+                    }
+                }
+            }
+            Kind::TunnelGateway => {
+                let mono = self.mono()?;
+                if let Payload::TunnelGateway { tunnel, inner } = message.decode(wall)?
+                    && let Some(registry) = self.transit.as_mut()
+                    && let Ok(frames) = registry.gateway_message(tunnel, &inner, wall, mono)
+                {
+                    for (router, frame) in frames {
+                        let forwarded = Message::parse(Format::Full, &frame)?;
+                        self.pending_outbound.push(PendingOutbound {
+                            peer: router,
+                            kind: forwarded.kind(),
+                            id: forwarded.id(),
+                            expires: forwarded.expires(),
+                            payload: forwarded.payload().to_vec(),
+                        });
+                    }
+                }
+            }
+            Kind::DatabaseStore | Kind::DatabaseLookup | Kind::DatabaseSearchReply => {
+                let payload = message.decode(wall)?;
+                match payload {
+                    Payload::Store(store) => {
+                        let reply = store.reply;
+                        match store.record {
+                            StoreRecord::Router(raw) => {
+                                let _ = self.admit_router_record_observed(observed_ip, &raw, wall);
+                            }
+                            StoreRecord::Leases(lease) => {
+                                let raw = lease.raw_bytes().to_vec();
+                                if self.engine.admit_lease_set(&raw, wall).is_ok() {
+                                    self.remember_remote_leaseset(&raw, wall);
+                                }
+                            }
+                            _ => {}
+                        }
+                        if let Some(reply) = reply
+                            && reply.tunnel.is_none()
+                        {
+                            let status = delivery_status(MessageId::new(reply.token), wall);
+                            self.queue_i2np(reply.gateway, Kind::DeliveryStatus, &status, wall)?;
+                        }
+                    }
+                    Payload::Lookup(lookup)
+                        if lookup.encryption.is_none() && lookup.tunnel.is_none() =>
+                    {
+                        match lookup.kind {
+                            LookupKind::LeaseSet => {
+                                if let Some(raw) = self.engine.get_lease_set(lookup.key, wall)? {
+                                    let payload = database_store(STANDARD, &raw, None)?;
+                                    self.queue_i2np(
+                                        lookup.from,
+                                        Kind::DatabaseStore,
+                                        &payload,
+                                        wall,
+                                    )?;
+                                } else {
+                                    let local_id = self.identity();
+                                    let reply = SearchReply {
+                                        key: lookup.key,
+                                        routers: Vec::new(),
+                                        from: local_id,
+                                    };
+                                    self.queue_i2np(
+                                        lookup.from,
+                                        Kind::DatabaseSearchReply,
+                                        &reply.encode()?,
+                                        wall,
+                                    )?;
+                                }
+                            }
+                            LookupKind::Normal
+                            | LookupKind::RouterInfo
+                            | LookupKind::Exploratory => {
+                                let local_hash = Hash32::from_bytes(*self.identity().as_bytes());
+                                let local_id = self.identity();
+                                let record = if lookup.key == local_hash {
+                                    Some(self.local_record.clone())
+                                } else {
+                                    self.engine
+                                        .get_router(
+                                            RouterHash::from_bytes(*lookup.key.as_bytes()),
+                                            wall,
+                                        )
+                                        .ok()
+                                        .flatten()
+                                };
+                                if let Some(record) = record {
+                                    let payload = database_store(0, &record, None)?;
+                                    self.queue_i2np(
+                                        lookup.from,
+                                        Kind::DatabaseStore,
+                                        &payload,
+                                        wall,
+                                    )?;
+                                } else {
+                                    let mut routers: Vec<RouterHash> = self
+                                        .engine
+                                        .stored_routers(wall)?
+                                        .into_iter()
+                                        .map(|(id, _)| id)
+                                        .filter(|id| {
+                                            *id != local_id
+                                                && *id != lookup.from
+                                                && !lookup.excluded.contains(id)
+                                                && id.as_bytes() != lookup.key.as_bytes()
+                                        })
+                                        .collect();
+                                    routers.truncate(3);
+                                    let reply = SearchReply {
+                                        key: lookup.key,
+                                        routers,
+                                        from: local_id,
+                                    };
+                                    self.queue_i2np(
+                                        lookup.from,
+                                        Kind::DatabaseSearchReply,
+                                        &reply.encode()?,
+                                        wall,
+                                    )?;
+                                }
+                            }
+                        }
+                    }
+                    Payload::SearchReply(reply) => {
+                        if let Some(mut job) = self.lookups.remove(&reply.key) {
+                            let mono = self.mono()?;
+                            if let Some(attempt) = job.current_attempt.take() {
+                                if attempt.peer() == peer {
+                                    let connected = self.established_peers();
+                                    let _ = self.engine.requests.search_reply(
+                                        attempt,
+                                        peer,
+                                        &reply,
+                                        mono,
+                                        |candidate| connected.contains(&candidate),
+                                    );
+                                } else {
+                                    job.current_attempt = Some(attempt);
+                                }
+                            }
+                            self.lookups.insert(reply.key, job);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Kind::DeliveryStatus => {
+                let payload = message.decode(wall)?;
+                let mono = self.mono()?;
+                if self
+                    .publication
+                    .acknowledge(peer, &message, wall, mono)
+                    .is_ok()
+                    && let Payload::DeliveryStatus { id, .. } = payload
+                    && self
+                        .publish_pending
+                        .as_ref()
+                        .is_some_and(|(waiting_peer, token, _)| {
+                            *waiting_peer == peer && *token == id
+                        })
+                {
+                    self.publish_pending = None;
+                    self.publish_results.push((peer, true));
+                }
+            }
+            Kind::Data | Kind::Garlic => {
+                let _ = message.decode(wall)?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    pub fn router_count(&self) -> usize {
+        self.engine.router_count()
+    }
+
+    pub fn get_router(&mut self, peer: RouterHash) -> Result<Option<Vec<u8>>, LiveError> {
+        Ok(self.engine.get_router(peer, self.wall()?)?)
+    }
+
+    pub fn create_local_destination(&mut self) -> Result<Hash32, LiveError> {
+        let keys = PrivateKeys::generate(KeyRole::Destination).map_err(|_| LiveError::Entropy)?;
+        let encryption = X25519Private::generate().map_err(|_| LiveError::Entropy)?;
+        let hash = Hash32::from_bytes(*keys.identity().ident_hash().as_bytes());
+        let listener = Listener::new(X25519Private::from_bytes(&encryption.to_bytes()));
+        self.local_destinations.insert(
+            hash,
+            LocalDestination {
+                keys,
+                encryption,
+                listener,
+                sessions: Table::default(),
+            },
+        );
+        if let Err(error) = self.save_local_destinations() {
+            self.local_destinations.remove(&hash);
+            return Err(error);
+        }
+        Ok(hash)
+    }
+
+    pub fn save_local_destinations(&mut self) -> Result<(), LiveError> {
+        let mut bytes = Zeroizing::new(Vec::with_capacity(
+            2 + self.local_destinations.len() * DESTINATION_ENTRY_LEN,
+        ));
+        bytes.extend_from_slice(&(self.local_destinations.len() as u16).to_be_bytes());
+        for local in self.local_destinations.values() {
+            let mut secret_keys = Zeroizing::new([0u8; PrivateKeys::SERIALIZED_LEN]);
+            local.keys.write_secret(&mut secret_keys);
+            let lease_key = Zeroizing::new(local.encryption.to_bytes());
+            bytes.extend_from_slice(&secret_keys[..]);
+            bytes.extend_from_slice(&lease_key[..]);
+        }
+        self.engine.save_private_record(
+            DESTINATIONS_RECORD,
+            DESTINATIONS_KIND,
+            &bytes,
+            DESTINATIONS_MAX_LEN,
+        )?;
+        Ok(())
+    }
+
+    pub fn local_destination_count(&self) -> usize {
+        self.local_destinations.len()
+    }
+
+    /// Import a caller-owned destination signing keypair into this router.
+    /// Generates the destination's X25519 ratchet/encryption key and persists it.
+    pub fn import_local_destination(&mut self, keys: PrivateKeys) -> Result<Hash32, LiveError> {
+        let hash = Hash32::from_bytes(*keys.identity().ident_hash().as_bytes());
+        if self.local_destinations.contains_key(&hash) {
+            return Err(LiveError::Config);
+        }
+        let encryption = X25519Private::generate().map_err(|_| LiveError::Entropy)?;
+        let listener = Listener::new(X25519Private::from_bytes(&encryption.to_bytes()));
+        self.local_destinations.insert(
+            hash,
+            LocalDestination {
+                keys,
+                encryption,
+                listener,
+                sessions: Table::default(),
+            },
+        );
+        if let Err(error) = self.save_local_destinations() {
+            self.local_destinations.remove(&hash);
+            return Err(error);
+        }
+        Ok(hash)
+    }
+
+    /// Return the first persisted local destination, creating one if none exist.
+    pub fn ensure_local_destination(&mut self) -> Result<Hash32, LiveError> {
+        if let Some(&hash) = self.local_destinations.keys().next() {
+            return Ok(hash);
+        }
+        self.create_local_destination()
+    }
+
+    /// Public destination identity bytes (standard base64 input for SAM).
+    pub fn local_destination_public(&self, destination: Hash32) -> Result<Vec<u8>, LiveError> {
+        self.local_destinations
+            .get(&destination)
+            .map(|local| local.keys.identity().to_bytes())
+            .ok_or(LiveError::NotConfigured)
+    }
+
+    pub fn address_book_mut(&mut self) -> &mut AddressBook {
+        &mut self.address_book
+    }
+
+    /// Build a standard LeaseSet2 body from the current established inbound
+    /// tunnel leases, signed by the local destination.
+    pub fn build_local_leaseset(&self, destination: Hash32) -> Result<Vec<u8>, LiveError> {
+        let local = self
+            .local_destinations
+            .get(&destination)
+            .ok_or(LiveError::NotConfigured)?;
+        let wall = self.wall()?;
+        let published = Timestamp::from_millis((wall.millis() / 1000) * 1000);
+        let end = Timestamp::from_millis(published.millis().saturating_add(300_000));
+        let leases: Vec<Lease> = self
+            .inbound_ready
+            .values()
+            .take(usize::from(ghosts_protocol::lease_set::MAX_LEASES))
+            .map(|tunnel| Lease {
+                gateway: tunnel.gateway().router,
+                tunnel: tunnel.gateway().tunnel,
+                expires: end,
+            })
+            .collect();
+        let body = build_standard(
+            &local.keys,
+            &local.encryption,
+            published,
+            LeasePublication::Public,
+            &leases,
+        )?;
+        Ok(body)
+    }
+
+    pub fn get_leaseset(&mut self, destination: Hash32) -> Result<Option<Vec<u8>>, LiveError> {
+        let wall = self.wall()?;
+        Ok(self.engine.get_lease_set(destination, wall)?)
+    }
+
+    fn remember_remote_leaseset(&mut self, raw: &[u8], wall: Timestamp) {
+        let Ok(set) = LeaseSet::parse(STANDARD, raw) else {
+            return;
+        };
+        let Some(key) = set
+            .encryption_keys()
+            .iter()
+            .find(|key| key.kind == CryptoKeyType::EciesX25519Aead)
+        else {
+            return;
+        };
+        let Ok(key): Result<[u8; 32], _> = key.bytes.try_into() else {
+            return;
+        };
+        let leases = set
+            .leases()
+            .iter()
+            .filter(|lease| lease.expires > wall)
+            .map(|lease| (lease.gateway, lease.tunnel))
+            .collect();
+        let hash = Hash32::from_bytes(*set.identity().ident_hash().as_bytes());
+        let identity = set.identity().to_bytes();
+        self.remote_destinations.insert(
+            hash,
+            RemoteLeaseInfo {
+                key,
+                leases,
+                identity,
+            },
+        );
+    }
+
+    pub fn take_destination_received(&mut self) -> Vec<DestinationReceived> {
+        std::mem::take(&mut self.destination_received)
+    }
+
+    pub fn destination_session_ready(
+        &self,
+        local_destination: Hash32,
+        remote_destination: Hash32,
+    ) -> bool {
+        self.destination_sessions
+            .contains_key(&(local_destination, remote_destination))
+    }
+
+    fn allocate_session(&mut self) -> Result<SessionId, LiveError> {
+        let id = self.next_session;
+        self.next_session = self.next_session.checked_add(1).ok_or(LiveError::Config)?;
+        SessionId::new(id).ok_or(LiveError::Config)
+    }
+
+    fn allocate_stream_id(&mut self) -> Result<u32, LiveError> {
+        let id = self.next_stream_id;
+        if id == 0 || self.streams.contains_key(&id) {
+            return Err(LiveError::Capacity);
+        }
+        self.next_stream_id = id.checked_add(1).ok_or(LiveError::Capacity)?;
+        Ok(id)
+    }
+
+    fn remove_stream(&mut self, id: u32) -> Option<LiveStream> {
+        let stream = self.streams.remove(&id)?;
+        self.stream_index.remove(&(
+            stream.destination,
+            stream.remote,
+            stream.connection.local_id,
+        ));
+        Some(stream)
+    }
+
+    /// Drain live stream connection IDs created by incoming SYNs.
+    pub fn take_stream_accepted(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.stream_accepted)
+    }
+
+    pub fn stream_peer(&self, id: u32) -> Option<(Hash32, Hash32)> {
+        let stream = self.streams.get(&id)?;
+        Some((stream.destination, stream.remote))
+    }
+
+    pub fn stream_state(&self, id: u32) -> Option<StreamState> {
+        Some(self.streams.get(&id)?.connection.state)
+    }
+
+    pub fn stream_read(&mut self, id: u32) -> Result<Vec<u8>, LiveError> {
+        let stream = self.streams.get_mut(&id).ok_or(LiveError::NotConfigured)?;
+        Ok(std::mem::take(&mut stream.inbound))
+    }
+
+    /// Open a streaming connection through an established encrypted destination
+    /// session (starting a ratchet handshake carrying the SYN if needed).
+    pub fn stream_connect(
+        &mut self,
+        local_destination: Hash32,
+        remote_destination: Hash32,
+    ) -> Result<u32, LiveError> {
+        if !self.local_destinations.contains_key(&local_destination)
+            || !self.remote_destinations.contains_key(&remote_destination)
+        {
+            return Err(LiveError::NotConfigured);
+        }
+        let id = self.allocate_stream_id()?;
+        let mut connection = StreamConnection::new(id);
+        let syn = connection.connect()?;
+        let wire = syn.encode(STREAM_MAX_PACKET_SIZE)?;
+        let now = Instant::now();
+        let stream = LiveStream {
+            destination: local_destination,
+            remote: remote_destination,
+            connection,
+            inbound: Vec::new(),
+            pending_write: Vec::new(),
+            last_activity: now,
+            last_send: now,
+        };
+        self.streams.insert(id, stream);
+        self.stream_index
+            .insert((local_destination, remote_destination, id), id);
+        let wall = self.wall()?;
+        let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
+        let message = Message::new(Kind::Data, Self::random_message_id()?, expires, &wire)?;
+        let result = if self
+            .destination_sessions
+            .contains_key(&(local_destination, remote_destination))
+        {
+            self.send_destination_message(local_destination, remote_destination, &message)
+        } else {
+            self.start_destination_message(local_destination, remote_destination, &message)
+        };
+        if let Err(error) = result {
+            self.remove_stream(id);
+            return Err(error);
+        }
+        Ok(id)
+    }
+
+    /// Buffer application bytes and transmit as many streaming packets as the
+    /// sender window permits.
+    pub fn stream_write(&mut self, id: u32, data: &[u8]) -> Result<usize, LiveError> {
+        const MAX_STREAM_BUFFER: usize = 1 << 20;
+        {
+            let stream = self.streams.get_mut(&id).ok_or(LiveError::NotConfigured)?;
+            if stream.connection.state == StreamState::Closed {
+                return Err(StreamError::Closed.into());
+            }
+            if stream.pending_write.len().saturating_add(data.len()) > MAX_STREAM_BUFFER {
+                return Err(LiveError::Capacity);
+            }
+            stream.pending_write.extend_from_slice(data);
+            stream.last_activity = Instant::now();
+        }
+        self.flush_stream_write(id)?;
+        Ok(data.len())
+    }
+
+    fn flush_stream_write(&mut self, id: u32) -> Result<(), LiveError> {
+        loop {
+            let next = {
+                let Some(stream) = self.streams.get_mut(&id) else {
+                    return Ok(());
+                };
+                if stream.connection.state != StreamState::Established
+                    || stream.pending_write.is_empty()
+                    || stream.connection.unacked() >= stream.connection.window as usize
+                    || !self
+                        .destination_sessions
+                        .contains_key(&(stream.destination, stream.remote))
+                {
+                    return Ok(());
+                }
+                let n = (STREAM_MTU - 22).min(stream.pending_write.len());
+                let chunk: Vec<u8> = stream.pending_write.drain(..n).collect();
+                let mut packets = stream.connection.write(&chunk)?;
+                if packets.is_empty() {
+                    return Ok(());
+                }
+                let packet = packets.remove(0);
+                stream.last_send = Instant::now();
+                stream.last_activity = Instant::now();
+                (stream.destination, stream.remote, packet)
+            };
+            self.send_stream_packet(next.0, next.1, &next.2)?;
+        }
+    }
+
+    fn send_stream_packet(
+        &mut self,
+        local_destination: Hash32,
+        remote_destination: Hash32,
+        packet: &StreamPacket,
+    ) -> Result<(), LiveError> {
+        let wire = packet.encode(STREAM_MAX_PACKET_SIZE)?;
+        let wall = self.wall()?;
+        let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
+        let message = Message::new(Kind::Data, Self::random_message_id()?, expires, &wire)?;
+        self.send_destination_message(local_destination, remote_destination, &message)
+    }
+
+    /// Send a streaming CLOSE packet and mark the connection closed.
+    pub fn stream_close(&mut self, id: u32) -> Result<(), LiveError> {
+        let (local, remote, packet) = {
+            let stream = self.streams.get_mut(&id).ok_or(LiveError::NotConfigured)?;
+            let packet = stream.connection.close()?;
+            (stream.destination, stream.remote, packet)
+        };
+        if self.destination_sessions.contains_key(&(local, remote)) {
+            self.send_stream_packet(local, remote, &packet)?;
+        }
+        Ok(())
+    }
+
+    /// Send a streaming RESET packet and discard queued writes.
+    pub fn stream_reset(&mut self, id: u32) -> Result<(), LiveError> {
+        let (local, remote, packet) = {
+            let stream = self.streams.get_mut(&id).ok_or(LiveError::NotConfigured)?;
+            stream.pending_write.clear();
+            let packet = stream.connection.reset();
+            (stream.destination, stream.remote, packet)
+        };
+        if self.destination_sessions.contains_key(&(local, remote)) {
+            self.send_stream_packet(local, remote, &packet)?;
+        }
+        Ok(())
+    }
+
+    /// Accept an incoming initial SYN and build its SYN-ACK without sending it;
+    /// the caller places the encoded SYN-ACK in the ratchet NSR reply clove.
+    fn accept_stream_syn(
+        &mut self,
+        local_destination: Hash32,
+        remote_destination: Hash32,
+        payload: &[u8],
+    ) -> Result<Option<(u32, StreamPacket)>, LiveError> {
+        let Ok(packet) = StreamPacket::decode(payload) else {
+            return Ok(None);
+        };
+        if packet.flags & FLAG_SYN == 0 || packet.receive_stream != 0 {
+            return Ok(None);
+        }
+        let id = self.allocate_stream_id()?;
+        let mut connection = StreamConnection::new(id);
+        let (data, reply) = connection.receive(packet)?;
+        let Some(reply) = reply else {
+            return Err(LiveError::Config);
+        };
+        let now = Instant::now();
+        let stream = LiveStream {
+            destination: local_destination,
+            remote: remote_destination,
+            connection,
+            inbound: data,
+            pending_write: Vec::new(),
+            last_activity: now,
+            last_send: now,
+        };
+        self.streams.insert(id, stream);
+        self.stream_index
+            .insert((local_destination, remote_destination, id), id);
+        self.stream_accepted.push(id);
+        Ok(Some((id, reply)))
+    }
+
+    fn handle_incoming_stream_packet(
+        &mut self,
+        local_destination: Hash32,
+        remote_destination: Hash32,
+        payload: &[u8],
+    ) -> Result<bool, LiveError> {
+        let Ok(packet) = StreamPacket::decode(payload) else {
+            return Ok(false);
+        };
+        let id = self
+            .stream_index
+            .get(&(local_destination, remote_destination, packet.receive_stream))
+            .copied();
+        if let Some(id) = id {
+            let Some(mut stream) = self.remove_stream(id) else {
+                return Ok(false);
+            };
+            match stream.connection.receive(packet) {
+                Ok((data, reply)) => {
+                    if !data.is_empty() {
+                        stream.inbound.extend_from_slice(&data);
+                    }
+                    let now = Instant::now();
+                    stream.last_activity = now;
+                    stream.last_send = now;
+                    let state = stream.connection.state;
+                    let key = (
+                        stream.destination,
+                        stream.remote,
+                        stream.connection.local_id,
+                    );
+                    self.streams.insert(id, stream);
+                    self.stream_index.insert(key, id);
+                    if let Some(reply) = reply {
+                        self.send_stream_packet(local_destination, remote_destination, &reply)?;
+                    }
+                    if state == StreamState::Established {
+                        self.flush_stream_write(id)?;
+                    }
+                    Ok(true)
+                }
+                Err(_) => {
+                    stream.connection.state = StreamState::Closed;
+                    let key = (
+                        stream.destination,
+                        stream.remote,
+                        stream.connection.local_id,
+                    );
+                    self.streams.insert(id, stream);
+                    self.stream_index.insert(key, id);
+                    Ok(true)
+                }
+            }
+        } else if let Some((_, reply)) =
+            self.accept_stream_syn(local_destination, remote_destination, payload)?
+        {
+            self.send_stream_packet(local_destination, remote_destination, &reply)?;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+
+    fn deliver_destination_events(
+        &mut self,
+        events: Vec<DestinationReceived>,
+    ) -> Result<(), LiveError> {
+        for event in events {
+            if event.kind == Kind::Data
+                && self.handle_incoming_udp_datagram(
+                    event.destination,
+                    event.remote,
+                    &event.payload,
+                )?
+            {
+                continue;
+            }
+            if event.kind == Kind::Data
+                && self.handle_incoming_stream_packet(
+                    event.destination,
+                    event.remote,
+                    &event.payload,
+                )?
+            {
+                continue;
+            }
+            if event.kind == Kind::Data
+                && self.deliver_i2cp_payload(event.destination, &event.payload)?
+            {
+                continue;
+            }
+            self.destination_received.push(event);
+        }
+        Ok(())
+    }
+
+    fn stream_tick(&mut self) -> Result<(), LiveError> {
+        let ids: Vec<u32> = self.streams.keys().copied().collect();
+        let now = Instant::now();
+        for id in ids {
+            self.flush_stream_write(id)?;
+            let resend = {
+                let Some(stream) = self.streams.get_mut(&id) else {
+                    continue;
+                };
+                if stream.connection.state != StreamState::Established
+                    || stream.connection.unacked() == 0
+                    || now.duration_since(stream.last_send) < Duration::from_millis(250)
+                {
+                    None
+                } else {
+                    match stream.connection.resend() {
+                        Ok(Some(packet)) => {
+                            stream.last_send = now;
+                            Some((stream.destination, stream.remote, packet))
+                        }
+                        _ => None,
+                    }
+                }
+            };
+            if let Some((local, remote, packet)) = resend
+                && self.destination_sessions.contains_key(&(local, remote))
+            {
+                let _ = self.send_stream_packet(local, remote, &packet);
+            }
+        }
+        Ok(())
+    }
+
+    fn clove_events(
+        destination: Hash32,
+        remote: Hash32,
+        payload: &ghosts_destination::ratchet::Payload<'_>,
+    ) -> Vec<DestinationReceived> {
+        payload
+            .cloves
+            .iter()
+            .filter(|clove| !clove.message.payload().is_empty())
+            .map(|clove| DestinationReceived {
+                destination,
+                remote,
+                kind: clove.message.kind(),
+                id: clove.message.id(),
+                payload: clove.message.payload().to_vec(),
+            })
+            .collect()
+    }
+
+    /// Start an ECIES-X25519 existing-session handshake to a remote destination
+    /// using its stored LeaseSet encryption key and first inbound lease.
+    pub fn start_destination_message(
+        &mut self,
+        local_destination: Hash32,
+        remote_destination: Hash32,
+        message: &Message<'_>,
+    ) -> Result<(), LiveError> {
+        let wall = self.wall()?;
+        let mono = self.mono()?;
+        let info = self
+            .remote_destinations
+            .get(&remote_destination)
+            .cloned()
+            .ok_or(LiveError::NotConfigured)?;
+        let (gateway, tunnel) = *info.leases.first().ok_or(LiveError::NotConfigured)?;
+        let local = self
+            .local_destinations
+            .get(&local_destination)
+            .ok_or(LiveError::NotConfigured)?;
+        let inner = Message::new(
+            message.kind(),
+            message.id(),
+            message.expires(),
+            message.payload(),
+        )?;
+        let (initiation, waiting) = handshake::initiate(
+            &local.encryption,
+            &X25519Public::from_bytes(info.key),
+            inner,
+            wall,
+            mono,
+        )
+        .map_err(|_| LiveError::Encrypted)?;
+        let wire = initiation
+            .encode(65_519)
+            .map_err(|_| LiveError::Encrypted)?;
+        let outer = Message::new(
+            Kind::Garlic,
+            Self::random_message_id()?,
+            Timestamp::from_millis(wall.millis().saturating_add(60_000)),
+            &wire,
+        )?;
+        self.send_to_lease(gateway, tunnel, &outer)?;
+        self.destination_pending
+            .entry(local_destination)
+            .or_default()
+            .push((remote_destination, waiting));
+        Ok(())
+    }
+
+    /// Seal one I2NP message clove in an established destination session and
+    /// deliver it through the remote destination's inbound lease.
+    pub fn send_destination_message(
+        &mut self,
+        local_destination: Hash32,
+        remote_destination: Hash32,
+        message: &Message<'_>,
+    ) -> Result<(), LiveError> {
+        let wall = self.wall()?;
+        let mono = self.mono()?;
+        let session = *self
+            .destination_sessions
+            .get(&(local_destination, remote_destination))
+            .ok_or(LiveError::NotConfigured)?;
+        let info = self
+            .remote_destinations
+            .get(&remote_destination)
+            .cloned()
+            .ok_or(LiveError::NotConfigured)?;
+        let (gateway, tunnel) = *info.leases.first().ok_or(LiveError::NotConfigured)?;
+        let inner = Message::new(
+            message.kind(),
+            message.id(),
+            message.expires(),
+            message.payload(),
+        )?;
+        let wire = {
+            let local = self
+                .local_destinations
+                .get_mut(&local_destination)
+                .ok_or(LiveError::NotConfigured)?;
+            let clove = Clove {
+                delivery: GarlicDelivery::Local,
+                message: inner,
+            };
+            let outgoing = local
+                .sessions
+                .seal(session, &[clove], false, 65_519, wall, mono)
+                .map_err(|_| LiveError::Encrypted)?;
+            let bytes = outgoing.bytes().to_vec();
+            outgoing.commit();
+            bytes
+        };
+        let outer = Message::new(
+            Kind::Garlic,
+            Self::random_message_id()?,
+            Timestamp::from_millis(wall.millis().saturating_add(60_000)),
+            &wire,
+        )?;
+        self.send_to_lease(gateway, tunnel, &outer)?;
+        Ok(())
+    }
+
+    fn process_local_destination_message(
+        &mut self,
+        message: &Message<'_>,
+        wall: Timestamp,
+    ) -> Result<(), LiveError> {
+        let mono = self.mono()?;
+        if message.kind() != Kind::Garlic {
+            return Ok(());
+        }
+        let local_hashes: Vec<Hash32> = self.local_destinations.keys().copied().collect();
+        // 1. Established session open.
+        for local_hash in &local_hashes {
+            let mut events: Vec<DestinationReceived> = Vec::new();
+            let result = {
+                let Some(local) = self.local_destinations.get_mut(local_hash) else {
+                    continue;
+                };
+                local.sessions.open(message, wall, mono, |sid, received| {
+                    events.extend(Self::clove_events(
+                        *local_hash,
+                        Hash32::from_bytes([0; 32]),
+                        &received.payload,
+                    ));
+                    sid
+                })
+            };
+            if let Ok(sid) = result {
+                let remote = self
+                    .destination_sessions
+                    .iter()
+                    .find_map(|((l, r), id)| (*l == *local_hash && *id == sid).then_some(*r));
+                if let Some(remote) = remote {
+                    for event in &mut events {
+                        event.remote = remote;
+                    }
+                }
+                self.deliver_destination_events(events)?;
+                return Ok(());
+            }
+        }
+        // 2. Handshake reply completion.
+        if let Ok(reply) = Reply::parse(message, wall) {
+            for local_hash in &local_hashes {
+                let Some(pending) = self.destination_pending.remove(local_hash) else {
+                    continue;
+                };
+                let mut response_events = Vec::new();
+                let mut any_success = false;
+                for (remote, waiting) in pending {
+                    let sid = self.allocate_session()?;
+                    let finished = waiting.finish(&reply, sid, wall, mono, |inner| {
+                        (inner.kind(), inner.id(), inner.payload().to_vec())
+                    });
+                    if let Ok((existing, (kind, id, payload))) = finished {
+                        let mut adopt_ok = false;
+                        if let Some(local) = self.local_destinations.get_mut(local_hash)
+                            && local.sessions.adopt(existing, mono).is_ok()
+                        {
+                            adopt_ok = true;
+                        }
+                        if adopt_ok {
+                            any_success = true;
+                            self.destination_sessions.insert((*local_hash, remote), sid);
+                            if !payload.is_empty() {
+                                response_events.push(DestinationReceived {
+                                    destination: *local_hash,
+                                    remote,
+                                    kind,
+                                    id,
+                                    payload,
+                                });
+                            }
+                        }
+                    }
+                }
+                if any_success {
+                    self.deliver_destination_events(response_events)?;
+                    return Ok(());
+                }
+            }
+        }
+        // 3. New initiation.
+        if let Ok(first) = Initiation::parse(message, wall) {
+            let remotes: Vec<(Hash32, RemoteLeaseInfo)> = self
+                .remote_destinations
+                .iter()
+                .map(|(hash, info)| (*hash, info.clone()))
+                .collect();
+            for local_hash in &local_hashes {
+                for (remote_hash, info) in &remotes {
+                    let sid = self.allocate_session()?;
+                    let accepted_inner = {
+                        let Some(local) = self.local_destinations.get_mut(local_hash) else {
+                            continue;
+                        };
+                        local.listener.accept(
+                            &first,
+                            &X25519Public::from_bytes(info.key),
+                            wall,
+                            mono,
+                            |inner| (inner.kind(), inner.id(), inner.payload().to_vec()),
+                        )
+                    };
+                    let Ok((accepted, (kind, id, payload))) = accepted_inner else {
+                        continue;
+                    };
+                    let mut stream_consumed = None;
+                    let response_payload = if kind == Kind::Data {
+                        match self.accept_stream_syn(*local_hash, *remote_hash, &payload)? {
+                            Some((stream_id, reply)) => {
+                                stream_consumed = Some(stream_id);
+                                reply.encode(STREAM_MAX_PACKET_SIZE)?
+                            }
+                            None => Vec::new(),
+                        }
+                    } else {
+                        Vec::new()
+                    };
+                    let response = Message::new(
+                        Kind::Data,
+                        Self::random_message_id()?,
+                        Timestamp::from_millis(wall.millis().saturating_add(60_000)),
+                        &response_payload,
+                    )?;
+                    let mut reply_wire = None;
+                    let mut adopted = false;
+                    if let Some(local) = self.local_destinations.get_mut(local_hash)
+                        && let Ok((reply, existing)) = accepted.respond(response, sid, wall, mono)
+                        && local.sessions.adopt(existing, mono).is_ok()
+                    {
+                        adopted = true;
+                        reply_wire = reply.encode(65_519).ok();
+                    }
+                    if adopted {
+                        self.destination_sessions
+                            .insert((*local_hash, *remote_hash), sid);
+                        let Some((gateway, tunnel)) = info.leases.first().copied() else {
+                            continue;
+                        };
+                        if let Some(wire) = reply_wire {
+                            let outer = Message::new(
+                                Kind::Garlic,
+                                Self::random_message_id()?,
+                                Timestamp::from_millis(wall.millis().saturating_add(60_000)),
+                                &wire,
+                            )?;
+                            self.send_to_lease(gateway, tunnel, &outer)?;
+                        }
+                        if stream_consumed.is_none() && (!payload.is_empty() || kind == Kind::Data)
+                        {
+                            self.deliver_destination_events(vec![DestinationReceived {
+                                destination: *local_hash,
+                                remote: *remote_hash,
+                                kind,
+                                id,
+                                payload,
+                            }])?;
+                        }
+                        return Ok(());
+                    } else if let Some(stream_id) = stream_consumed {
+                        self.remove_stream(stream_id);
+                        self.stream_accepted.retain(|id| *id != stream_id);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Publish the local destination's LeaseSet2 to connected peers through
+    /// signed DatabaseStore messages.
+    pub fn publish_local_leaseset(
+        &mut self,
+        destination: Hash32,
+        peers: &[RouterHash],
+    ) -> Result<usize, LiveError> {
+        let body = self.build_local_leaseset(destination)?;
+        let wall = self.wall()?;
+        let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
+        let payload = database_store(STANDARD, &body, None)?;
+        let message = Message::new(
+            Kind::DatabaseStore,
+            Self::random_message_id()?,
+            expires,
+            &payload,
+        )?;
+        let mut sent = 0usize;
+        for &peer in peers {
+            match self.send_i2np(peer, &message) {
+                Ok(()) => sent += 1,
+                Err(LiveError::NotConnected) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(sent)
+    }
+
+    /// Start a bounded iterative RouterInfo lookup using currently connected
+    /// peers as initial seeds.
+    pub fn lookup_router(&mut self, target: RouterHash) -> Result<(), LiveError> {
+        let key = Hash32::from_bytes(*target.as_bytes());
+        if self.lookups.contains_key(&key) {
+            return Ok(());
+        }
+        let wall = self.wall()?;
+        if target == self.identity() || self.engine.get_router(target, wall)?.is_some() {
+            self.lookup_results.push((target, true));
+            return Ok(());
+        }
+        let seeds = self.established_peers();
+        if seeds.is_empty() {
+            return Err(LiveError::NotConnected);
+        }
+        let ticket = self
+            .engine
+            .start_lookup_with_seeds(Key::Router(key), &seeds, self.mono()?)?;
+        self.lookups.insert(
+            key,
+            LookupJob {
+                ticket,
+                current_attempt: None,
+                lease_set: false,
+            },
+        );
+        self.drive_lookups()?;
+        Ok(())
+    }
+
+    /// Start a bounded iterative LeaseSet lookup using connected peers.
+    pub fn lookup_leaseset(&mut self, destination: Hash32) -> Result<(), LiveError> {
+        if self.lookups.contains_key(&destination) {
+            return Ok(());
+        }
+        let wall = self.wall()?;
+        if self.engine.get_lease_set(destination, wall)?.is_some() {
+            self.lookup_results
+                .push((RouterHash::from_bytes(*destination.as_bytes()), true));
+            return Ok(());
+        }
+        let seeds = self.established_peers();
+        if seeds.is_empty() {
+            return Err(LiveError::NotConnected);
+        }
+        let ticket = self.engine.start_lookup_with_seeds(
+            Key::LeaseSet(destination),
+            &seeds,
+            self.mono()?,
+        )?;
+        self.lookups.insert(
+            destination,
+            LookupJob {
+                ticket,
+                current_attempt: None,
+                lease_set: true,
+            },
+        );
+        self.drive_lookups()?;
+        Ok(())
+    }
+
+    pub fn lookup_pending(&self, target: RouterHash) -> bool {
+        self.lookups
+            .contains_key(&Hash32::from_bytes(*target.as_bytes()))
+    }
+
+    pub fn lookup_count(&self) -> usize {
+        self.lookups.len()
+    }
+
+    pub fn take_lookup_results(&mut self) -> Vec<(RouterHash, bool)> {
+        std::mem::take(&mut self.lookup_results)
+    }
+
+    fn drive_lookups(&mut self) -> Result<(), LiveError> {
+        let keys: Vec<Hash32> = self.lookups.keys().copied().collect();
+        for key in keys {
+            let Some(mut job) = self.lookups.remove(&key) else {
+                continue;
+            };
+            let target = RouterHash::from_bytes(*key.as_bytes());
+            let wall = self.wall()?;
+            let mono = self.mono()?;
+            let found = if job.lease_set {
+                self.engine.get_lease_set(key, wall)?.is_some()
+            } else {
+                self.engine.get_router(target, wall)?.is_some()
+            };
+            if found {
+                let _ = self.engine.complete_lookup(job.ticket, wall, mono);
+                self.lookup_results.push((target, true));
+                continue;
+            }
+            match self.engine.requests.step(job.ticket, mono) {
+                Ok(Step::Send(attempt)) => {
+                    let query = if job.lease_set {
+                        self.engine.requests.direct_lease_set_query(attempt, mono)
+                    } else {
+                        self.engine.requests.direct_router_query(attempt, mono)
+                    };
+                    let sent = match query {
+                        Ok(query) => match query.encode() {
+                            Ok(payload) => {
+                                let expires =
+                                    Timestamp::from_millis(wall.millis().saturating_add(10_000));
+                                Message::new(
+                                    Kind::DatabaseLookup,
+                                    Self::random_message_id()?,
+                                    expires,
+                                    &payload,
+                                )
+                                .ok()
+                                .is_some_and(|message| {
+                                    self.send_i2np(attempt.peer(), &message).is_ok()
+                                })
+                            }
+                            Err(_) => false,
+                        },
+                        Err(_) => false,
+                    };
+                    if sent {
+                        job.current_attempt = Some(attempt);
+                    } else {
+                        let _ = self.engine.requests.failed(attempt, mono);
+                    }
+                    self.lookups.insert(key, job);
+                }
+                Ok(Step::Waiting) => {
+                    self.lookups.insert(key, job);
+                }
+                Ok(Step::Exhausted) | Ok(Step::TimedOut) => {
+                    self.lookup_results.push((target, false));
+                }
+                Err(_) => {
+                    self.lookup_results.push((target, false));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Enable or configure the outbound tunnel pool on an existing node.
+    pub fn enable_outbound_tunnels(
+        &mut self,
+        quantity: usize,
+        hops: usize,
+    ) -> Result<(), LiveError> {
+        if !(1..=16).contains(&quantity) || !(1..=8).contains(&hops) {
+            return Err(LiveError::Config);
+        }
+        if self.outbound_pool.is_none() {
+            self.outbound_pool = Some(Pool::new(self.identity(), quantity, hops)?);
+        }
+        self.settings.tunnel_quantity = quantity;
+        self.settings.tunnel_hops = hops;
+        Ok(())
+    }
+
+    pub fn tunnel_active(&self) -> usize {
+        self.outbound_pool.as_ref().map_or(0, |pool| pool.active())
+    }
+
+    pub fn tunnel_pending(&self) -> usize {
+        self.outbound_pool.as_ref().map_or(0, |pool| pool.pending())
+    }
+
+    pub fn inbound_tunnel_count(&self) -> usize {
+        self.inbound_ready.len()
+    }
+
+    pub fn inbound_pending_count(&self) -> usize {
+        self.inbound_pending.len()
+    }
+
+    /// First established inbound tunnel lease target: (gateway router, gateway
+    /// receive tunnel ID advertised to remote senders).
+    pub fn inbound_lease(&self) -> Option<(RouterHash, TunnelId)> {
+        self.inbound_ready
+            .values()
+            .next()
+            .map(|tunnel| (tunnel.gateway().router, tunnel.gateway().tunnel))
+    }
+
+    fn random_tunnel_id() -> Result<TunnelId, LiveError> {
+        for _ in 0..8 {
+            let bytes: [u8; 4] =
+                ghosts_crypto::modern::rng::random_array().map_err(|_| LiveError::Entropy)?;
+            let value = u32::from_be_bytes(bytes);
+            if value != 0 {
+                return Ok(TunnelId::new(value));
+            }
+        }
+        Err(LiveError::Entropy)
+    }
+
+    fn try_build_inbound(&mut self, wall: Timestamp, mono: Monotonic) -> Result<(), LiveError> {
+        if self.settings.inbound_quantity == 0
+            || self.inbound_ready.len() + self.inbound_pending.len()
+                >= self.settings.inbound_quantity
+            || Instant::now() < self.inbound_next_attempt
+        {
+            return Ok(());
+        }
+        let peers = self.tunnel_peers(wall)?;
+        if peers.len() < self.settings.tunnel_hops {
+            return Ok(());
+        }
+        let candidates: Vec<Candidate> = peers.iter().map(|peer| peer.candidate).collect();
+        let local_id = self.identity();
+        let Ok(route) = select_path(
+            &mut self.engine.profiles,
+            local_id,
+            &candidates,
+            &[],
+            self.settings.tunnel_hops,
+            mono,
+        ) else {
+            return Ok(());
+        };
+        let mut hops = Vec::with_capacity(route.len());
+        for router in route {
+            let Some(peer) = peers.iter().find(|peer| peer.candidate.peer == router) else {
+                return Ok(());
+            };
+            hops.push(Hop {
+                target: Target {
+                    router,
+                    tunnel: Self::random_tunnel_id()?,
+                },
+                key: peer.key,
+            });
+        }
+        let Ok(inbound) = Inbound::new(
+            hops,
+            Target {
+                router: local_id,
+                tunnel: Self::random_tunnel_id()?,
+            },
+        ) else {
+            return Ok(());
+        };
+        let mut reply = Self::random_message_id()?;
+        while self.inbound_pending.contains_key(&reply) {
+            reply = Self::random_message_id()?;
+        }
+        let Ok((pending, payload)) = inbound.request(reply, wall, mono) else {
+            return Ok(());
+        };
+        let first = pending.gateway().router;
+        let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
+        let message = Message::new(Kind::ShortTunnelBuild, reply, expires, &payload)?;
+        self.inbound_pending.insert(reply, pending);
+        self.inbound_next_attempt = Instant::now() + Duration::from_secs(10);
+        let _ = self.send_i2np(first, &message);
+        Ok(())
+    }
+
+    fn accept_endpoint_cell(
+        &mut self,
+        cell: &[u8; 1024],
+        mono: Monotonic,
+        wall: Timestamp,
+    ) -> Result<(), LiveError> {
+        let mut completed = Vec::new();
+        for fragment in unpack(cell)? {
+            if let Some(complete) = self.endpoint_reassembly.push(fragment, mono, wall)? {
+                completed.push(complete);
+            }
+        }
+        for complete in completed {
+            self.deliver_tunnel_complete(complete, wall)?;
+        }
+        Ok(())
+    }
+
+    fn tunnel_peers(&mut self, wall: Timestamp) -> Result<Vec<PoolPeer>, LiveError> {
+        let mut established = Vec::new();
+        for connection in self.connections.values() {
+            if !matches!(connection.state, State::Data { .. }) {
+                continue;
+            }
+            if let Some(peer) = connection.peer {
+                inherited_observed(&mut established, peer, connection);
+            }
+        }
+        for (peer, ip) in self.ssu2_established_endpoints() {
+            if !established.iter().any(|(existing, _)| *existing == peer) {
+                established.push((peer, ip));
+            }
+        }
+        let mut peers = Vec::new();
+        for (peer, observed) in established {
+            let Some(raw) = self.engine.get_router(peer, wall)? else {
+                continue;
+            };
+            let Ok(info) = RouterInfo::parse(&raw) else {
+                continue;
+            };
+            if info
+                .verify_envelope(
+                    self.network(),
+                    wall,
+                    Duration::from_secs(27 * 3600),
+                    Duration::from_secs(120),
+                )
+                .is_err()
+            {
+                continue;
+            }
+            let Some(checked) = info
+                .addresses()
+                .iter()
+                .filter(|address| matches!(address.transport, Transport::Ntcp2 | Transport::Ssu2))
+                .find_map(|address| address.check(wall).ok())
+            else {
+                continue;
+            };
+            let observed = checked.endpoint.map_or(observed, |endpoint| endpoint.ip());
+            peers.push(PoolPeer {
+                candidate: Candidate { peer, observed },
+                key: X25519Public::from_bytes(checked.static_key),
+            });
+        }
+        Ok(peers)
+    }
+
+    fn tunnel_tick(&mut self) -> Result<(), LiveError> {
+        if self.outbound_pool.is_none() && self.settings.inbound_quantity == 0 {
+            return Ok(());
+        }
+        let wall = self.wall()?;
+        let mono = self.mono()?;
+        self.inbound_ready.retain(|_, tunnel| !tunnel.expired(mono));
+        if self.settings.inbound_quantity > 0 {
+            self.try_build_inbound(wall, mono)?;
+        }
+        if self.outbound_pool.is_none() {
+            return Ok(());
+        }
+        let peers = self.tunnel_peers(wall)?;
+        if peers.len() < self.settings.tunnel_hops {
+            return Ok(());
+        }
+        let reply = self.inbound_lease().map_or(
+            Target {
+                router: self.identity(),
+                tunnel: TunnelId::new(1),
+            },
+            |(router, tunnel)| Target { router, tunnel },
+        );
+        let request = {
+            let pool = self.outbound_pool.as_mut().expect("checked");
+            pool.tick(&mut self.engine.profiles, &peers, reply, wall, mono)
+        };
+        if let Ok(Some(_)) = &request {}
+        if let Ok(Some(request)) = request {
+            let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
+            let message = Message::new(
+                Kind::ShortTunnelBuild,
+                request.reply,
+                expires,
+                &request.payload,
+            )?;
+            let _ = self.send_i2np(request.first, &message);
+        }
+        Ok(())
+    }
+
+    /// Pack and send one I2NP message through the active outbound tunnel to the
+    /// endpoint's `Delivery::Router(target)` instruction.
+    pub fn send_via_tunnel(
+        &mut self,
+        target: RouterHash,
+        message: &Message<'_>,
+    ) -> Result<usize, LiveError> {
+        let mono = self.mono()?;
+        let Some(pool) = self.outbound_pool.as_mut() else {
+            return Err(LiveError::NoTunnel);
+        };
+        if pool.active() == 0 {
+            return Err(LiveError::NoTunnel);
+        }
+        let cells = pack(Delivery::Router(target), message)?;
+        let prepared = pool.prepare(cells, mono)?;
+        let mut sent = 0usize;
+        for (router, wire) in prepared {
+            let forwarded = Message::new(
+                Kind::TunnelData,
+                Self::random_message_id()?,
+                message.expires(),
+                &wire,
+            )?;
+            self.pending_outbound.push(PendingOutbound {
+                peer: router,
+                kind: forwarded.kind(),
+                id: forwarded.id(),
+                expires: forwarded.expires(),
+                payload: forwarded.payload().to_vec(),
+            });
+            sent += 1;
+        }
+        self.flush_pending_outbound()?;
+        Ok(sent)
+    }
+
+    /// Deliver one I2NP message through the active outbound tunnel to a remote
+    /// inbound tunnel lease target (outbound endpoint's Delivery::Tunnel).
+    pub fn send_to_lease(
+        &mut self,
+        gateway: RouterHash,
+        lease_tunnel: TunnelId,
+        message: &Message<'_>,
+    ) -> Result<usize, LiveError> {
+        let mono = self.mono()?;
+        let Some(pool) = self.outbound_pool.as_mut() else {
+            return Err(LiveError::NoTunnel);
+        };
+        if pool.active() == 0 {
+            return Err(LiveError::NoTunnel);
+        }
+        let delivery = Delivery::Tunnel(Target {
+            router: gateway,
+            tunnel: lease_tunnel,
+        });
+        let cells = pack(delivery, message)?;
+        let prepared = pool.prepare(cells, mono)?;
+        let mut sent = 0usize;
+        for (router, wire) in prepared {
+            let forwarded = Message::new(
+                Kind::TunnelData,
+                Self::random_message_id()?,
+                message.expires(),
+                &wire,
+            )?;
+            self.pending_outbound.push(PendingOutbound {
+                peer: router,
+                kind: forwarded.kind(),
+                id: forwarded.id(),
+                expires: forwarded.expires(),
+                payload: forwarded.payload().to_vec(),
+            });
+            sent += 1;
+        }
+        self.flush_pending_outbound()?;
+        Ok(sent)
+    }
+
+    /// Fetch and import one SU3 reseed archive over verified pure-Rust HTTPS.
+    pub fn import_reseed_url(
+        &mut self,
+        url: &str,
+        trust: &TrustStore,
+        limits: &ReseedLimits,
+        policy: &ghosts_netdb::reseed::FetchPolicy,
+    ) -> Result<usize, LiveError> {
+        let bytes = crate::reseed_tls::fetch_https_su3_verified(url, policy)?;
+        self.import_su3(&bytes, trust, limits)
+    }
+
+    /// Import one signed SU3 reseed archive into the validated store/DHT/profiles
+    /// using a trusted certificate set.
+    pub fn import_su3(
+        &mut self,
+        input: &[u8],
+        trust: &TrustStore,
+        limits: &ReseedLimits,
+    ) -> Result<usize, LiveError> {
+        let wall = self.wall()?;
+        let mono = self.mono()?;
+        let batch = ingest_su3(
+            input,
+            trust,
+            limits,
+            self.network(),
+            wall,
+            Duration::from_secs(120),
+        )?;
+        let observed = IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED);
+        for bytes in &batch.routers {
+            let _ = self.engine.admit_router(bytes, observed, wall, mono)?;
+        }
+        Ok(batch.routers.len())
+    }
+
+    /// Verify and admit a single RouterInfo record (e.g. operator-provided seed).
+    pub fn import_router_info(&mut self, bytes: &[u8]) -> Result<(), LiveError> {
+        let wall = self.wall()?;
+        let info = RouterInfo::parse(bytes)?;
+        info.verify_envelope(
+            self.network(),
+            wall,
+            Duration::from_secs(27 * 3600),
+            Duration::from_secs(120),
+        )?;
+        let observed = IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED);
+        let _ = self
+            .engine
+            .admit_router(bytes, observed, wall, self.mono()?)?;
+        Ok(())
+    }
+
+    /// Dial up to `limit` stored peers that advertise a validated public NTCP2
+    /// endpoint. Connection establishment completes asynchronously in the loop.
+    pub fn connect_known_peers(&mut self, limit: usize) -> Result<usize, LiveError> {
+        if limit == 0 {
+            return Ok(0);
+        }
+        let wall = self.wall()?;
+        let records = self.engine.stored_routers(wall)?;
+        let mut attempts = 0usize;
+        for (peer, raw) in records {
+            if attempts >= limit || self.connections.len() >= self.settings.max_connections {
+                break;
+            }
+            if peer == self.identity()
+                || self.by_peer.contains_key(&peer)
+                || self.ssu2_handle(&peer).is_some()
+            {
+                continue;
+            }
+            let Ok(info) = RouterInfo::parse(&raw) else {
+                continue;
+            };
+            let ntcp = info.addresses().iter().find_map(|address| {
+                if address.transport != Transport::Ntcp2 {
+                    return None;
+                }
+                address
+                    .check(wall)
+                    .ok()
+                    .and_then(|checked| checked.endpoint)
+            });
+            if let Some(target) = ntcp {
+                if self.connect(raw, target).is_ok() {
+                    attempts += 1;
+                }
+                continue;
+            }
+            if self.ssu2.is_some() {
+                let ssu2 = info.addresses().iter().find_map(|address| {
+                    if address.transport != Transport::Ssu2 {
+                        return None;
+                    }
+                    address
+                        .check(wall)
+                        .ok()
+                        .and_then(|checked| checked.endpoint)
+                });
+                if let Some(target) = ssu2
+                    && self.connect_ssu2(raw, target).is_ok()
+                {
+                    attempts += 1;
+                }
+            }
+        }
+        Ok(attempts)
+    }
+
+    /// Persist only the public validated RouterInfo cache into the router store.
+    pub fn save_cache(&mut self) -> Result<(), LiveError> {
+        let wall = self.wall()?;
+        self.engine.save_cache(wall)?;
+        Ok(())
+    }
+
+    /// Refresh the signed local RouterInfo (preserving published addresses) and
+    /// advertise it to currently connected peers.
+    pub fn refresh_local_info(&mut self) -> Result<bool, LiveError> {
+        let wall = self.wall()?;
+        if !self.engine.refresh(wall)? {
+            return Ok(false);
+        }
+        self.local_record = self.engine.descriptor()?.to_vec();
+        let peers = self.established_peers();
+        let _ = self.publish_router_info(&peers)?;
+        self.last_refresh = Instant::now();
+        Ok(true)
+    }
+
+    /// Send a DatabaseStore advertisement of this router's signed RouterInfo
+    /// to the given currently-connected peers.
+    pub fn publish_router_info(&mut self, peers: &[RouterHash]) -> Result<usize, LiveError> {
+        let wall = self.wall()?;
+        let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
+        let payload = database_store(0, &self.local_record, None)?;
+        let message = Message::new(
+            Kind::DatabaseStore,
+            Self::random_message_id()?,
+            expires,
+            &payload,
+        )?;
+        let mut sent = 0usize;
+        for &peer in peers {
+            match self.send_i2np(peer, &message) {
+                Ok(()) => sent += 1,
+                Err(LiveError::NotConnected) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(sent)
+    }
+
+    /// Publish this router's RouterInfo with a direct DeliveryStatus token
+    /// tracked by the bounded `Publication` state machine.
+    pub fn publish_router_info_tracked(
+        &mut self,
+        peer: RouterHash,
+    ) -> Result<MessageId, LiveError> {
+        let wall = self.wall()?;
+        let mono = self.mono()?;
+        let token = self.publication.begin(peer, mono)?;
+        let reply = StoreReply {
+            token: token.value(),
+            tunnel: None,
+            gateway: self.identity(),
+        };
+        let payload = database_store(0, &self.local_record, Some(&reply))?;
+        let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
+        let message = Message::new(
+            Kind::DatabaseStore,
+            Self::random_message_id()?,
+            expires,
+            &payload,
+        )?;
+        self.send_i2np(peer, &message)?;
+        self.publish_pending = Some((peer, token, Instant::now()));
+        Ok(token)
+    }
+
+    pub fn publication_pending(&self) -> bool {
+        self.publish_pending.is_some()
+    }
+
+    pub fn take_publish_results(&mut self) -> Vec<(RouterHash, bool)> {
+        std::mem::take(&mut self.publish_results)
+    }
+
+    fn poll_publication(&mut self) {
+        if let Some((peer, _token, started)) = self.publish_pending
+            && started.elapsed() >= Duration::from_secs(10)
+        {
+            self.publish_pending = None;
+            self.publish_results.push((peer, false));
+        }
+    }
+
+    fn auto_dial_tick(&mut self) {
+        if self.settings.auto_dial == 0
+            || self.connections.len() >= self.settings.auto_dial
+            || self.last_dial.elapsed() < Duration::from_secs(2)
+        {
+            return;
+        }
+        let want = self.settings.auto_dial - self.connections.len();
+        let _ = self.connect_known_peers(want);
+        self.last_dial = Instant::now();
+    }
+
+    /// Discover the gateway, map the live listener TCP port and retain the
+    /// renewal/cleanup lifecycle on the injected NAT-PMP transport.
+    pub fn enable_nat_pmp(
+        &mut self,
+        gateway: std::net::Ipv4Addr,
+        lifetime_secs: u32,
+        mut transport: Box<dyn NatPmpTransport>,
+    ) -> Result<(), LiveError> {
+        let now_ms = self.wall()?.millis();
+        let mut client = NatPmpClient::new();
+        client.discover(&mut *transport, gateway, now_ms)?;
+        let port = self.listen_addr.port();
+        client.add_mapping(
+            &mut *transport,
+            PortProtocol::Tcp,
+            port,
+            port,
+            lifetime_secs,
+            now_ms,
+        )?;
+        self.nat_pmp = Some(NatPmpRuntime {
+            client,
+            transport,
+            last: Instant::now(),
+        });
+        Ok(())
+    }
+
+    pub fn enable_nat_pmp_udp(
+        &mut self,
+        gateway: std::net::Ipv4Addr,
+        lifetime_secs: u32,
+    ) -> Result<(), LiveError> {
+        self.enable_nat_pmp(
+            gateway,
+            lifetime_secs,
+            Box::new(UdpNatPmpTransport::new(Duration::from_secs(1))),
+        )
+    }
+
+    /// Probe an already-discovered UPnP IGD endpoint, refresh external address,
+    /// map the live TCP port and retain renewal/cleanup state.
+    pub fn enable_upnp(
+        &mut self,
+        source: IpAddr,
+        ssdp: &[u8],
+        mut transport: Box<dyn UpnpTransport>,
+        internal_client: std::net::Ipv4Addr,
+        lease_secs: u32,
+        description: &str,
+    ) -> Result<(), LiveError> {
+        let wall = self.wall()?;
+        let max_lease = lease_secs.clamp(1, 604_800);
+        let mut manager = UpnpManager::with_max_lease(max_lease)?;
+        manager.ingest_ssdp(ssdp, source, wall.millis())?;
+        manager.probe(&mut *transport)?;
+        manager.refresh_external_ip(&mut *transport, wall.millis())?;
+        let port = self.listen_addr.port();
+        let spec = MappingSpec {
+            external_port: port,
+            internal_client,
+            internal_port: port,
+            protocol: PortProtocol::Tcp,
+            description: description.to_owned(),
+            lease_secs: max_lease,
+        };
+        manager.ensure_mapping(&mut *transport, spec, wall.millis())?;
+        self.upnp = Some(UpnpRuntime {
+            manager,
+            transport,
+            last: Instant::now(),
+        });
+        Ok(())
+    }
+
+    fn nat_tick(&mut self) -> Result<(), LiveError> {
+        let now_ms = self.wall()?.millis();
+        if let Some(runtime) = self.nat_pmp.as_mut()
+            && runtime.last.elapsed() >= Duration::from_secs(5)
+        {
+            let _ = runtime.client.renew_due(&mut *runtime.transport, now_ms);
+            runtime.last = Instant::now();
+        }
+        if let Some(runtime) = self.upnp.as_mut()
+            && runtime.last.elapsed() >= Duration::from_secs(5)
+        {
+            let _ = runtime.manager.renew_due(&mut *runtime.transport, now_ms);
+            let _ = runtime
+                .manager
+                .refresh_external_ip(&mut *runtime.transport, now_ms);
+            runtime.last = Instant::now();
+        }
+        Ok(())
+    }
+
+    fn nat_shutdown(&mut self) {
+        if let Some(mut runtime) = self.nat_pmp.take() {
+            let _ = runtime.client.shutdown(&mut *runtime.transport);
+        }
+        if let Some(mut runtime) = self.upnp.take() {
+            let _ = runtime.manager.shutdown(&mut *runtime.transport);
+        }
+    }
+
+    pub fn ntp_offset_ms(&self) -> i64 {
+        self.ntp_offset_ms
+    }
+    fn update_ntp_offset(&mut self, runtime: &mut NtpRuntime) {
+        if let (Ok(wall), Ok(adjusted)) =
+            (self.clock.wall(), runtime.supervisor.adjusted(&self.clock))
+        {
+            self.ntp_offset_ms = adjusted.millis().saturating_sub(wall.millis()) as i64;
+        }
+    }
+    fn wall(&self) -> Result<Timestamp, LiveError> {
+        let wall = self.clock.wall().map_err(|_| LiveError::Config)?;
+        if self.ntp_offset_ms == 0 {
+            Ok(wall)
+        } else {
+            wall.adjusted(self.ntp_offset_ms)
+                .map_err(|_| LiveError::Config)
+        }
+    }
+    fn mono(&self) -> Result<Monotonic, LiveError> {
+        self.clock.monotonic().map_err(|_| LiveError::Config)
+    }
+    fn time(&self) -> Result<Time, LiveError> {
+        Ok(Time {
+            wall: self.wall()?,
+            mono: self.mono()?,
+        })
+    }
+
+    fn queue_write(connection: &mut Connection, bytes: &[u8]) -> Result<(), LiveError> {
+        if connection.write_buf.len() - connection.write_offset + bytes.len() > MAX_WRITE_BUFFER {
+            return Err(LiveError::Oversized);
+        }
+        if connection.write_offset > 0 && connection.write_offset >= connection.write_buf.len() / 2
+        {
+            connection.write_buf.drain(..connection.write_offset);
+            connection.write_offset = 0;
+        }
+        connection.write_buf.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    fn flush_connection(connection: &mut Connection) -> Result<bool, LiveError> {
+        while connection.write_offset < connection.write_buf.len() {
+            match connection
+                .stream
+                .write(&connection.write_buf[connection.write_offset..])
+            {
+                Ok(0) => return Ok(false),
+                Ok(n) => connection.write_offset += n,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(true),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        connection.write_buf.clear();
+        connection.write_offset = 0;
+        Ok(true)
+    }
+
+    fn close_connection(&mut self, mut connection: Connection) {
+        if let Some(handle) = connection.handle
+            && let Ok(mono) = self.mono()
+        {
+            let _ = self.engine.disconnect_session(handle, mono);
+        }
+        if let Some(peer) = connection.peer
+            && self.by_peer.get(&peer) == Some(&connection.id)
+        {
+            self.by_peer.remove(&peer);
+        }
+        connection.state = State::Closed;
+    }
+
+    pub fn connect(
+        &mut self,
+        remote_record: Vec<u8>,
+        target: SocketAddr,
+    ) -> Result<RouterHash, LiveError> {
+        if self.connections.len() >= self.settings.max_connections {
+            return Err(LiveError::Capacity);
+        }
+        let wall = self.wall()?;
+        let info = RouterInfo::parse(&remote_record)?;
+        info.verify_envelope(
+            self.network(),
+            wall,
+            Duration::from_secs(27 * 3600),
+            Duration::from_secs(120),
+        )?;
+        let remote_id = RouterHash::from_bytes(*info.identity().ident_hash().as_bytes());
+        if self.by_peer.contains_key(&remote_id) {
+            return Err(LiveError::Capacity);
+        }
+        let handle = self
+            .engine
+            .reserve_session(remote_id, Mode::Ntcp2, self.mono()?)?;
+        let mut stream = TcpStream::connect(target)?;
+        stream.set_nodelay(true)?;
+        let id = self.next_connection_id;
+        self.next_connection_id = self.next_connection_id.wrapping_add(1);
+        let token = Token(TOKEN_NTCP_BASE + id);
+        self.poll.registry().register(
+            &mut stream,
+            token,
+            Interest::READABLE | Interest::WRITABLE,
+        )?;
+        let now = Instant::now();
+        let connection = Connection {
+            id,
+            stream,
+            state: State::Connecting {
+                remote_record,
+                remote_id,
+                handle,
+            },
+            read_buf: Vec::new(),
+            write_buf: Vec::new(),
+            write_offset: 0,
+            created: now,
+            last_activity: now,
+            peer: Some(remote_id),
+            handle: Some(handle),
+            padding: self.settings.padding,
+        };
+        self.connections.insert(id, connection);
+        self.by_peer.insert(remote_id, id);
+        Ok(remote_id)
+    }
+
+    fn accept_ntcp2(&mut self) -> Result<(), LiveError> {
+        loop {
+            match self.listener.accept() {
+                Ok((mut stream, _address)) => {
+                    if self.connections.len() >= self.settings.max_connections {
+                        drop(stream);
+                        continue;
+                    }
+                    stream.set_nodelay(true)?;
+                    let id = self.next_connection_id;
+                    self.next_connection_id = self.next_connection_id.wrapping_add(1);
+                    let token = Token(TOKEN_NTCP_BASE + id);
+                    self.poll.registry().register(
+                        &mut stream,
+                        token,
+                        Interest::READABLE | Interest::WRITABLE,
+                    )?;
+                    let now = Instant::now();
+                    self.connections.insert(
+                        id,
+                        Connection {
+                            id,
+                            stream,
+                            state: State::ResponderWaitRequest,
+                            read_buf: Vec::new(),
+                            write_buf: Vec::new(),
+                            write_offset: 0,
+                            created: now,
+                            last_activity: now,
+                            peer: None,
+                            handle: None,
+                            padding: self.settings.padding,
+                        },
+                    );
+                }
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(())
+    }
+
+    fn accept_control(&mut self) -> Result<(), LiveError> {
+        let Some(listener) = self.control_listener.as_mut() else {
+            return Ok(());
+        };
+        loop {
+            match listener.accept() {
+                Ok((mut stream, _address)) => {
+                    if self.control_conns.len() >= MAX_CONTROL_CONNECTIONS {
+                        drop(stream);
+                        continue;
+                    }
+                    let id = self.next_control_id;
+                    self.next_control_id = self.next_control_id.wrapping_add(1);
+                    let token = Token(TOKEN_CONTROL_BASE + id);
+                    self.poll.registry().register(
+                        &mut stream,
+                        token,
+                        Interest::READABLE | Interest::WRITABLE,
+                    )?;
+                    self.control_conns.insert(
+                        id,
+                        ControlConn {
+                            stream,
+                            read_buf: Vec::new(),
+                            write_buf: Vec::new(),
+                            write_offset: 0,
+                            close_after_write: false,
+                            created: Instant::now(),
+                        },
+                    );
+                }
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(())
+    }
+
+    fn control_readable(&mut self, id: usize) -> Result<(), LiveError> {
+        let mut eof = false;
+        {
+            let Some(connection) = self.control_conns.get_mut(&id) else {
+                return Ok(());
+            };
+            let mut buffer = [0u8; 4096];
+            loop {
+                match connection.stream.read(&mut buffer) {
+                    Ok(0) => {
+                        eof = true;
+                        break;
+                    }
+                    Ok(n) => {
+                        if connection.read_buf.len() + n > MAX_REQUEST + 2 {
+                            connection.close_after_write = true;
+                            break;
+                        }
+                        connection.read_buf.extend_from_slice(&buffer[..n]);
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(error) => return Err(error.into()),
+                }
+            }
+        }
+        let wall = self.wall()?;
+        let Some(connection) = self.control_conns.get_mut(&id) else {
+            return Ok(());
+        };
+        let complete = connection
+            .read_buf
+            .iter()
+            .rposition(|byte| *byte == b'\n')
+            .map(|position| position + 1)
+            .unwrap_or(0);
+        let lines: Vec<Vec<u8>> = connection.read_buf[..complete]
+            .split(|byte| *byte == b'\n')
+            .filter(|line| !line.is_empty())
+            .map(|line| line.to_vec())
+            .collect();
+        if complete > 0 {
+            connection.read_buf.drain(..complete);
+        }
+        if eof {
+            connection.close_after_write = true;
+        }
+        let mut shutdown = false;
+        if let Some(control) = self.control.as_mut() {
+            for line in lines {
+                let response = control.handle(&line, wall.seconds());
+                if connection.write_buf.len() - connection.write_offset + response.len() + 1
+                    > MAX_WRITE_BUFFER
+                {
+                    return Err(LiveError::Oversized);
+                }
+                connection.write_buf.extend_from_slice(&response);
+                connection.write_buf.push(b'\n');
+            }
+            shutdown = control.shutdown_requested();
+        }
+        if shutdown {
+            self.shutdown_requested = true;
+        }
+        Ok(())
+    }
+
+    fn flush_control(&mut self, id: usize) -> Result<bool, LiveError> {
+        let Some(connection) = self.control_conns.get_mut(&id) else {
+            return Ok(false);
+        };
+        while connection.write_offset < connection.write_buf.len() {
+            match connection
+                .stream
+                .write(&connection.write_buf[connection.write_offset..])
+            {
+                Ok(0) => return Ok(false),
+                Ok(n) => connection.write_offset += n,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(true),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        if connection.close_after_write {
+            return Ok(false);
+        }
+        connection.write_buf.clear();
+        connection.write_offset = 0;
+        Ok(true)
+    }
+
+    fn start_initiator(
+        &mut self,
+        connection: &mut Connection,
+        remote_record: &[u8],
+        remote_id: RouterHash,
+        handle: Handle,
+    ) -> Result<(), LiveError> {
+        let time = self.time()?;
+        let (initiator, request) = Initiator::start(
+            self.engine.encryption_key(),
+            &self.local_record,
+            remote_record,
+            self.network(),
+            time,
+            connection.padding,
+        )?;
+        Self::queue_write(connection, &request)?;
+        connection.state = State::InitiatorWaitCreated {
+            initiator,
+            handle,
+            remote_id,
+        };
+        let _ = Self::flush_connection(connection)?;
+        Ok(())
+    }
+
+    fn deliver_tunnel_complete(
+        &mut self,
+        complete: Complete,
+        wall: Timestamp,
+    ) -> Result<(), LiveError> {
+        let message = complete.message();
+        let kind = message.kind();
+        let id = message.id();
+        let expires = message.expires();
+        let payload = message.payload().to_vec();
+        match complete.delivery {
+            Delivery::Router(router) => {
+                if router == self.identity() {
+                    let _ = message.decode(wall)?;
+                    self.received.push(ReceivedMessage {
+                        peer: self.identity(),
+                        kind,
+                        id,
+                        expires,
+                        payload,
+                    });
+                } else {
+                    self.pending_outbound.push(PendingOutbound {
+                        peer: router,
+                        kind,
+                        id,
+                        expires,
+                        payload,
+                    });
+                }
+            }
+            Delivery::Local => {
+                if kind == Kind::ShortTunnelBuildReply {
+                    let mono = self.mono()?;
+                    if let Some(pool) = self.outbound_pool.as_mut() {
+                        let _ = pool.finish(&message, wall, mono);
+                    }
+                } else {
+                    let _ = message.decode(wall)?;
+                    self.process_local_destination_message(&message, wall)?;
+                }
+                self.received.push(ReceivedMessage {
+                    peer: self.identity(),
+                    kind,
+                    id,
+                    expires,
+                    payload,
+                });
+            }
+            Delivery::Tunnel(target) => {
+                let mono = self.mono()?;
+                if target.router == self.identity() {
+                    if let Some(registry) = self.transit.as_mut()
+                        && let Ok(frames) =
+                            registry.gateway_message(target.tunnel, &message, wall, mono)
+                    {
+                        for (router, frame) in frames {
+                            let forwarded = Message::parse(Format::Full, &frame)?;
+                            self.pending_outbound.push(PendingOutbound {
+                                peer: router,
+                                kind: forwarded.kind(),
+                                id: forwarded.id(),
+                                expires: forwarded.expires(),
+                                payload: forwarded.payload().to_vec(),
+                            });
+                        }
+                    }
+                } else {
+                    let payload = tunnel_gateway(target.tunnel, &message)?;
+                    let wrapper = Message::new(
+                        Kind::TunnelGateway,
+                        Self::random_message_id()?,
+                        message.expires(),
+                        &payload,
+                    )?;
+                    self.pending_outbound.push(PendingOutbound {
+                        peer: target.router,
+                        kind: wrapper.kind(),
+                        id: wrapper.id(),
+                        expires: wrapper.expires(),
+                        payload: wrapper.payload().to_vec(),
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn process_plaintext(
+        &mut self,
+        connection: &mut Connection,
+        plaintext: &[u8],
+        wall: Timestamp,
+    ) -> Result<bool, LiveError> {
+        let mut cursor = ByteCursor::new(plaintext);
+        let mut termination = false;
+        let peer = connection.peer.ok_or(LiveError::NotConnected)?;
+        while !cursor.is_empty() {
+            let kind = cursor
+                .read_u8()
+                .map_err(|_| LiveError::Protocol(I2npError::Truncated))?;
+            let len = cursor
+                .read_u16_be()
+                .map_err(|_| LiveError::Protocol(I2npError::Truncated))?;
+            let body = cursor
+                .read_bytes(len.into())
+                .map_err(|_| LiveError::Protocol(I2npError::Truncated))?;
+            match kind {
+                2 => {
+                    let (&_flags, record) = body
+                        .split_first()
+                        .ok_or(LiveError::Protocol(I2npError::Truncated))?;
+                    self.admit_peer_record(connection, record, wall)?;
+                }
+                3 => {
+                    let observed_ip = Self::observed_ip(connection);
+                    self.process_transport_message(peer, observed_ip, body, wall)?;
+                }
+                4 => {
+                    termination = true;
+                }
+                _ => {}
+            }
+        }
+        Ok(termination)
+    }
+
+    fn connection_readable(&mut self, connection: &mut Connection) -> Result<(), LiveError> {
+        let mut buffer = [0u8; 8192];
+        let mut eof = false;
+        loop {
+            match connection.stream.read(&mut buffer) {
+                Ok(0) => {
+                    eof = true;
+                    break;
+                }
+                Ok(n) => {
+                    if connection.read_buf.len() + n > MAX_READ_BUFFER {
+                        return Err(LiveError::Oversized);
+                    }
+                    connection.read_buf.extend_from_slice(&buffer[..n]);
+                    connection.last_activity = Instant::now();
+                }
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        if eof {
+            return Err(LiveError::Io(io::ErrorKind::UnexpectedEof));
+        }
+        loop {
+            let time = self.time()?;
+            match &mut connection.state {
+                State::ResponderWaitRequest => {
+                    let needed = responder_request_len(
+                        self.engine.encryption_key(),
+                        &self.local_record,
+                        &connection.read_buf,
+                        self.network(),
+                        time,
+                    )?;
+                    let Some(needed) = needed else {
+                        break;
+                    };
+                    if connection.read_buf.len() < needed {
+                        break;
+                    }
+                    let request = connection.read_buf[..needed].to_vec();
+                    let (responder, created) = Responder::accept(
+                        self.engine.encryption_key(),
+                        &self.local_record,
+                        &request,
+                        self.network(),
+                        time,
+                        connection.padding,
+                        &mut self.replay,
+                    )?;
+                    connection.read_buf.drain(..needed);
+                    Self::queue_write(connection, &created)?;
+                    connection.state = State::ResponderWaitConfirmation { responder };
+                    let _ = Self::flush_connection(connection)?;
+                }
+                State::ResponderWaitConfirmation { .. } => {
+                    let needed = match &connection.state {
+                        State::ResponderWaitConfirmation { responder } => {
+                            responder.confirmation_len()
+                        }
+                        _ => unreachable!(),
+                    };
+                    if connection.read_buf.len() < needed {
+                        break;
+                    }
+                    let confirmation = connection.read_buf[..needed].to_vec();
+                    let state = std::mem::replace(&mut connection.state, State::Closed);
+                    let State::ResponderWaitConfirmation { responder } = state else {
+                        unreachable!()
+                    };
+                    let session = responder.finish(&confirmation, time)?;
+                    let peer = session.peer();
+                    let peer_record = session.peer_record().to_vec();
+                    let handle = self.engine.reserve_session(peer, Mode::Ntcp2, time.mono)?;
+                    self.engine.establish_session(handle, peer, time.mono)?;
+                    connection.read_buf.drain(..needed);
+                    connection.peer = Some(peer);
+                    connection.handle = Some(handle);
+                    self.by_peer.insert(peer, connection.id);
+                    let _ = self.admit_peer_record(connection, &peer_record, time.wall);
+                    connection.state = State::Data { session };
+                }
+                State::InitiatorWaitCreated { .. } => {
+                    let needed = match &connection.state {
+                        State::InitiatorWaitCreated { initiator, .. } => {
+                            initiator.expected_created_len(&connection.read_buf, time)?
+                        }
+                        _ => unreachable!(),
+                    };
+                    let Some(needed) = needed else {
+                        break;
+                    };
+                    if connection.read_buf.len() < needed {
+                        break;
+                    }
+                    let created = connection.read_buf[..needed].to_vec();
+                    let state = std::mem::replace(&mut connection.state, State::Closed);
+                    let State::InitiatorWaitCreated {
+                        initiator,
+                        handle,
+                        remote_id,
+                    } = state
+                    else {
+                        unreachable!()
+                    };
+                    let (confirmation, session) = initiator.confirm(&created, time)?;
+                    let peer_record = session.peer_record().to_vec();
+                    connection.read_buf.drain(..needed);
+                    Self::queue_write(connection, &confirmation)?;
+                    self.engine
+                        .establish_session(handle, remote_id, time.mono)?;
+                    let _ = self.admit_peer_record(connection, &peer_record, time.wall);
+                    connection.state = State::Data { session };
+                    let _ = Self::flush_connection(connection)?;
+                }
+                State::Data { .. } => {
+                    if connection.read_buf.is_empty() {
+                        break;
+                    }
+                    let (used, plaintext, closed) = match &mut connection.state {
+                        State::Data { session } => {
+                            let Received { used, plaintext } =
+                                session.receive(&connection.read_buf, time.wall)?;
+                            let closed = session.is_closed();
+                            (used, plaintext, closed)
+                        }
+                        _ => unreachable!(),
+                    };
+                    if used == 0 {
+                        break;
+                    }
+                    connection.read_buf.drain(..used);
+                    let mut terminate = false;
+                    if let Some(plaintext) = plaintext {
+                        terminate = self.process_plaintext(connection, &plaintext, time.wall)?;
+                    }
+                    if terminate || closed {
+                        return Err(LiveError::Ntcp2(Ntcp2Error::Closed));
+                    }
+                }
+                State::Connecting { .. } | State::Closed => break,
+            }
+        }
+        Ok(())
+    }
+
+    fn connection_writable(&mut self, connection: &mut Connection) -> Result<(), LiveError> {
+        if matches!(connection.state, State::Connecting { .. }) {
+            if let Some(error) = connection.stream.take_error()? {
+                return Err(error.into());
+            }
+            let state = std::mem::replace(&mut connection.state, State::Closed);
+            let State::Connecting {
+                remote_record,
+                remote_id,
+                handle,
+            } = state
+            else {
+                unreachable!()
+            };
+            self.start_initiator(connection, &remote_record, remote_id, handle)?;
+            return Ok(());
+        }
+        let _ = Self::flush_connection(connection)?;
+        Ok(())
+    }
+
+    fn flush_pending_outbound(&mut self) -> Result<(), LiveError> {
+        let now = Instant::now();
+        let mut pending: Vec<PendingOutbound> = self
+            .deferred_outbound
+            .drain(..)
+            .filter(|(queued, _)| now.duration_since(*queued) < Duration::from_secs(10))
+            .map(|(_, item)| item)
+            .collect();
+        pending.append(&mut self.pending_outbound);
+        for item in pending {
+            let result = {
+                let message = Message::new(item.kind, item.id, item.expires, &item.payload)?;
+                self.send_i2np(item.peer, &message)
+            };
+            match result {
+                Ok(()) => {}
+                Err(LiveError::NotConnected) => {
+                    if self.deferred_outbound.len() < 64 {
+                        self.deferred_outbound.push((now, item));
+                    }
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
+    fn pump_outbound(&mut self) -> Result<(), LiveError> {
+        loop {
+            let time = self.time()?;
+            let next = self.engine.next_frame(time.mono, time.wall)?;
+            let Some((handle, frame)) = next else {
+                break;
+            };
+            let peer = handle.peer();
+            if frame.mode() == Mode::Ssu2 {
+                let expires = frame.expires();
+                let bytes = frame.bytes().to_vec();
+                self.ssu2_send_transport(peer, &bytes, expires)?;
+                continue;
+            }
+            let Some(&conn_id) = self.by_peer.get(&peer) else {
+                self.engine.disconnect_session(handle, time.mono)?;
+                continue;
+            };
+            let Some(mut connection) = self.connections.remove(&conn_id) else {
+                self.engine.disconnect_session(handle, time.mono)?;
+                continue;
+            };
+            let result = match &mut connection.state {
+                State::Data { session } => match session.seal_queued(frame, time.wall) {
+                    Ok(bytes) => Self::queue_write(&mut connection, &bytes).and_then(|_| {
+                        if Self::flush_connection(&mut connection)? {
+                            Ok(())
+                        } else {
+                            Err(LiveError::Io(io::ErrorKind::WriteZero))
+                        }
+                    }),
+                    Err(error) => Err(error.into()),
+                },
+                _ => Err(LiveError::NotConnected),
+            };
+            if result.is_ok() {
+                connection.last_activity = Instant::now();
+                self.connections.insert(conn_id, connection);
+            } else {
+                self.close_connection(connection);
+                result?;
+            }
+        }
+        Ok(())
+    }
+
+    fn ntp_readable(&mut self) {
+        let Some(mut runtime) = self.ntp.take() else {
+            return;
+        };
+        let mut processed = 0usize;
+        while processed < 16 {
+            let progress = {
+                let mut io = NtpSocket(&mut runtime.socket);
+                runtime.supervisor.receive(&self.clock, &mut io)
+            };
+            match progress {
+                Ok(NtpProgress::Idle) | Ok(NtpProgress::Stopped) => break,
+                Ok(NtpProgress::Ignored) => processed += 1,
+                Ok(_) => {
+                    processed += 1;
+                    self.update_ntp_offset(&mut runtime);
+                }
+                Err(_) => break,
+            }
+        }
+        self.ntp = Some(runtime);
+    }
+
+    fn ntp_tick(&mut self) {
+        let Some(mut runtime) = self.ntp.take() else {
+            return;
+        };
+        let now = Instant::now();
+        if now.duration_since(runtime.last_tick) >= Duration::from_millis(100) {
+            runtime.last_tick = now;
+            let progress = {
+                let mut io = NtpSocket(&mut runtime.socket);
+                runtime.supervisor.tick(&self.clock, &mut io)
+            };
+            if progress.is_ok() {
+                self.update_ntp_offset(&mut runtime);
+            }
+        }
+        self.ntp = Some(runtime);
+    }
+
+    fn expire_connections(&mut self) {
+        let now = Instant::now();
+        let expired: Vec<usize> = self
+            .connections
+            .iter()
+            .filter_map(|(&id, connection)| {
+                let timed_out = match connection.state {
+                    State::Data { .. } => {
+                        now.duration_since(connection.last_activity) > self.settings.idle_timeout
+                    }
+                    _ => now.duration_since(connection.created) > self.settings.handshake_timeout,
+                };
+                timed_out.then_some(id)
+            })
+            .collect();
+        for id in expired {
+            if let Some(connection) = self.connections.remove(&id) {
+                self.close_connection(connection);
+            }
+        }
+        let control_expired: Vec<usize> = self
+            .control_conns
+            .iter()
+            .filter_map(|(&id, connection)| {
+                (now.duration_since(connection.created) > Duration::from_secs(5)).then_some(id)
+            })
+            .collect();
+        for id in control_expired {
+            self.control_conns.remove(&id);
+        }
+    }
+
+    /// Poll the OS selector once, process descriptors and flush queued frames.
+    pub fn poll_once(&mut self, timeout: Duration) -> Result<usize, LiveError> {
+        self.events.clear();
+        self.poll.poll(&mut self.events, Some(timeout))?;
+        let tokens: Vec<(Token, bool, bool)> = self
+            .events
+            .iter()
+            .map(|event| (event.token(), event.is_readable(), event.is_writable()))
+            .collect();
+        for (token, readable, writable) in tokens {
+            let token_index = token.0;
+            if token == TOKEN_NTCP_LISTENER && readable {
+                self.accept_ntcp2()?;
+            } else if token == TOKEN_CONTROL_LISTENER && readable {
+                self.accept_control()?;
+            } else if token == TOKEN_SOCKS_LISTENER && readable {
+                self.accept_service_client(client::ServiceKind::Socks)?;
+            } else if token == TOKEN_HTTP_LISTENER && readable {
+                self.accept_service_client(client::ServiceKind::Http)?;
+            } else if token == TOKEN_SAM_LISTENER && readable {
+                self.accept_service_client(client::ServiceKind::Sam)?;
+            } else if token == TOKEN_I2CP_LISTENER && readable {
+                self.accept_service_client(client::ServiceKind::I2cp)?;
+            } else if token == TOKEN_SSU2_UDP && readable {
+                self.ssu2_readable()?;
+            } else if token == TOKEN_NTP_UDP && readable {
+                self.ntp_readable();
+            } else if token == TOKEN_SAM_UDP && readable {
+                self.sam_udp_readable()?;
+            } else if (TOKEN_FORWARD_BASE..TOKEN_UDP_BASE).contains(&token_index) {
+                let forward_id = (token_index - TOKEN_FORWARD_BASE) as u16;
+                if readable {
+                    self.accept_tcp_forward(forward_id)?;
+                }
+            } else if (TOKEN_UDP_BASE..TOKEN_CLIENT_BASE).contains(&token_index) {
+                let listener_id = (token_index - TOKEN_UDP_BASE) as u16;
+                if readable {
+                    self.udp_readable(listener_id)?;
+                }
+            } else if (TOKEN_NTCP_BASE..TOKEN_CLIENT_BASE).contains(&token_index) {
+                let id = token_index - TOKEN_NTCP_BASE;
+                // Reconstruct a minimal event-like check via booleans.
+                let Some(mut connection) = self.connections.remove(&id) else {
+                    continue;
+                };
+                let mut result = Ok(());
+                if writable {
+                    result = self.connection_writable(&mut connection);
+                }
+                if result.is_ok() && readable {
+                    if let Err(error) = self.connection_readable(&mut connection) {
+                        result = Err(error);
+                    } else {
+                        result = self.connection_writable(&mut connection);
+                    }
+                }
+                if result.is_ok() {
+                    match Self::flush_connection(&mut connection) {
+                        Ok(true) => {}
+                        Ok(false) => result = Err(LiveError::Io(io::ErrorKind::WriteZero)),
+                        Err(error) => result = Err(error),
+                    }
+                }
+                if result.is_ok() {
+                    connection.last_activity = Instant::now();
+                    self.connections.insert(id, connection);
+                } else {
+                    self.close_connection(connection);
+                }
+            } else if (TOKEN_CLIENT_BASE..TOKEN_CONTROL_BASE).contains(&token_index) {
+                let id = token_index - TOKEN_CLIENT_BASE;
+                if readable {
+                    let _ = self.client_readable(id);
+                }
+            } else if token_index >= TOKEN_CONTROL_BASE {
+                let id = token_index - TOKEN_CONTROL_BASE;
+                if readable {
+                    let _ = self.control_readable(id);
+                }
+                if writable || readable {
+                    match self.flush_control(id) {
+                        Ok(true) => {}
+                        Ok(false) | Err(_) => {
+                            self.control_conns.remove(&id);
+                        }
+                    }
+                }
+            }
+        }
+        self.drive_lookups()?;
+        self.tunnel_tick()?;
+        self.stream_tick()?;
+        self.client_tick()?;
+        self.ssu2_tick()?;
+        self.ntp_tick();
+        self.flush_pending_outbound()?;
+        self.pump_outbound()?;
+        self.poll_publication();
+        self.auto_dial_tick();
+        self.nat_tick()?;
+        self.expire_connections();
+        if !self.settings.refresh_interval.is_zero()
+            && self.last_refresh.elapsed() >= self.settings.refresh_interval
+        {
+            let _ = self.refresh_local_info();
+            self.last_refresh = Instant::now();
+        }
+        if !self.settings.cache_save_interval.is_zero()
+            && self.last_cache_save.elapsed() >= self.settings.cache_save_interval
+        {
+            let _ = self.save_cache();
+            self.last_cache_save = Instant::now();
+        }
+        if let Some(kbps) = self
+            .control
+            .as_mut()
+            .and_then(|c| c.take_bandwidth_update())
+            && let Ok(mono) = self.mono()
+            && let Err(_) = self.engine.set_bandwidth_limit(kbps, mono)
+        {
+            // Keep the previous transport policy if the update is rejected.
+        }
+        let network = self.network();
+        if let Some(control) = self.control.as_mut() {
+            let tcp_client_forwards = self
+                .tcp_forwards
+                .values()
+                .filter(|forward| matches!(forward.target, TcpForwardTarget::Destination { .. }))
+                .count();
+            let tcp_server_forwards = self
+                .tcp_forwards
+                .values()
+                .filter(|forward| forward.listener.is_some())
+                .count();
+            let listeners = [
+                self.socks_listener.is_some(),
+                self.http_listener.is_some(),
+                self.sam_listener.is_some(),
+                self.i2cp_listener.is_some(),
+            ]
+            .into_iter()
+            .filter(|enabled| *enabled)
+            .count()
+                + tcp_server_forwards
+                + self.udp_listeners.len();
+            control.set_router_info(
+                env!("CARGO_PKG_VERSION"),
+                "live",
+                self.started.elapsed().as_secs(),
+            );
+            control.set_runtime_stats(RuntimeStats {
+                peers: self.by_peer.len(),
+                ntcp_connections: self.connections.len(),
+                outbound_tunnels: self.outbound_pool.as_ref().map_or(0, |pool| pool.active()),
+                inbound_tunnels: self.inbound_ready.len(),
+                netdb_routers: self.engine.router_count(),
+                streams: self.streams.len(),
+                client_connections: self.client_conns.len(),
+                client_listeners: listeners,
+                descriptor_bytes: self.local_record.len(),
+                network,
+                socks: self.socks_listener.is_some(),
+                http_proxy: self.http_listener.is_some(),
+                sam: self.sam_listener.is_some(),
+                i2cp: self.i2cp_listener.is_some(),
+                tcp_client_forwards,
+                tcp_server_forwards,
+                udp_forwarders: self.udp_listeners.len(),
+                address_book_entries: self.address_book.local().len()
+                    + self.address_book.subscriptions().len(),
+                ssu2_enabled: self.ssu2.is_some(),
+            });
+        }
+        Ok(self.events.iter().count())
+    }
+
+    /// Poll until `condition` becomes true or `timeout` elapses.
+    pub fn run_until(
+        &mut self,
+        timeout: Duration,
+        mut condition: impl FnMut(&Self) -> bool,
+    ) -> Result<bool, LiveError> {
+        let start = Instant::now();
+        loop {
+            if condition(self) {
+                return Ok(true);
+            }
+            if start.elapsed() >= timeout {
+                return Ok(false);
+            }
+            let _ = self.poll_once(Duration::from_millis(10))?;
+        }
+    }
+
+    pub fn send_i2np(&mut self, peer: RouterHash, message: &Message<'_>) -> Result<(), LiveError> {
+        let wall = self.wall()?;
+        let handle = if let Some(conn_id) = self.by_peer.get(&peer).copied() {
+            self.connections
+                .get(&conn_id)
+                .filter(|connection| matches!(connection.state, State::Data { .. }))
+                .and_then(|connection| connection.handle)
+                .ok_or(LiveError::NotConnected)?
+        } else {
+            self.ssu2_handle(&peer).ok_or(LiveError::NotConnected)?
+        };
+        self.engine.enqueue(handle, message, wall)?;
+        self.pump_outbound()
+    }
+
+    pub fn send_data(
+        &mut self,
+        peer: RouterHash,
+        id: MessageId,
+        payload: &[u8],
+    ) -> Result<(), LiveError> {
+        let wall = self.wall()?;
+        let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
+        let mut body = Vec::with_capacity(4 + payload.len());
+        body.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+        body.extend_from_slice(payload);
+        let message = Message::new(Kind::Data, id, expires, &body)?;
+        self.send_i2np(peer, &message)
+    }
+
+    /// Stop accepting, disconnect all NTCP2 sessions and close control sockets.
+    pub fn shutdown(mut self) {
+        let _ = self.save_local_destinations();
+        if let Ok(wall) = self.wall() {
+            let _ = self.engine.save_cache(wall);
+        }
+        let connections: Vec<Connection> = std::mem::take(&mut self.connections)
+            .into_values()
+            .collect();
+        for connection in connections {
+            self.close_connection(connection);
+        }
+        self.control_conns.clear();
+        self.client_conns.clear();
+        self.socks_listener = None;
+        self.http_listener = None;
+        self.sam_listener = None;
+        self.i2cp_listener = None;
+        self.tcp_forwards.clear();
+        self.udp_listeners.clear();
+        self.sam_udp = None;
+        self.tcp_forwarder.shutdown();
+        self.udp_forwarder.shutdown();
+        if let Some(mut ntp) = self.ntp.take() {
+            ntp.supervisor.stop();
+        }
+        self.ssu2 = None;
+        self.nat_shutdown();
+        self.engine.shutdown();
+    }
+}

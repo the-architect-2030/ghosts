@@ -1,0 +1,184 @@
+//! Bounded local Unix-socket client for the Ghosts daemon control API.
+//! Linux-only; no TCP or DNS.
+use std::{
+    io::{Read, Write},
+    os::unix::net::UnixStream,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+pub const MAX_RESPONSE: usize = 64 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Error {
+    Io(std::io::ErrorKind),
+    TooLarge,
+    Malformed,
+}
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "daemon client: {self:?}")
+    }
+}
+impl std::error::Error for Error {}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RouterInfo {
+    pub version: String,
+    pub status: String,
+    pub uptime_seconds: u64,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuntimeStatus {
+    pub version: String,
+    pub status: String,
+    pub uptime_seconds: u64,
+    pub network: u64,
+    pub descriptor_bytes: u64,
+    pub peers: u64,
+    pub ntcp_connections: u64,
+    pub outbound_tunnels: u64,
+    pub inbound_tunnels: u64,
+    pub netdb_routers: u64,
+    pub streams: u64,
+    pub client_connections: u64,
+    pub client_listeners: u64,
+    pub socks: bool,
+    pub http_proxy: bool,
+    pub sam: bool,
+    pub i2cp: bool,
+    pub tcp_client_forwards: u64,
+    pub tcp_server_forwards: u64,
+    pub udp_forwarders: u64,
+    pub address_book_entries: u64,
+    pub ssu2_enabled: bool,
+}
+pub struct DaemonClient {
+    path: PathBuf,
+}
+impl DaemonClient {
+    pub fn new(path: impl AsRef<Path>) -> Self {
+        Self {
+            path: path.as_ref().to_owned(),
+        }
+    }
+    pub fn default_socket() -> Result<Self, Error> {
+        let dir =
+            std::env::var_os("XDG_RUNTIME_DIR").ok_or(Error::Io(std::io::ErrorKind::NotFound))?;
+        Ok(Self::new(PathBuf::from(dir).join("ghosts/control.sock")))
+    }
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+    fn call(&self, request: &str) -> Result<String, Error> {
+        let mut stream = UnixStream::connect(&self.path).map_err(|e| Error::Io(e.kind()))?;
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+        stream
+            .write_all(request.as_bytes())
+            .map_err(|e| Error::Io(e.kind()))?;
+        stream.write_all(b"\n").map_err(|e| Error::Io(e.kind()))?;
+        stream
+            .shutdown(std::net::Shutdown::Write)
+            .map_err(|e| Error::Io(e.kind()))?;
+        let mut response = Vec::new();
+        stream
+            .take((MAX_RESPONSE + 1) as u64)
+            .read_to_end(&mut response)
+            .map_err(|e| Error::Io(e.kind()))?;
+        if response.len() > MAX_RESPONSE {
+            return Err(Error::TooLarge);
+        }
+        String::from_utf8(response).map_err(|_| Error::Malformed)
+    }
+    pub fn router_info(&self) -> Result<RouterInfo, Error> {
+        let response = self.call(r#"{"id":1,"method":"RouterInfo","params":{}}"#)?;
+        if !response.contains("\"error\":null") {
+            return Err(Error::Malformed);
+        }
+        let version = extract_string(&response, "\"Version\":").ok_or(Error::Malformed)?;
+        let status = extract_string(&response, "\"Status\":").ok_or(Error::Malformed)?;
+        let uptime_seconds = extract_number(&response, "\"Uptime\":").ok_or(Error::Malformed)?;
+        Ok(RouterInfo {
+            version,
+            status,
+            uptime_seconds,
+        })
+    }
+    pub fn runtime_status(&self) -> Result<RuntimeStatus, Error> {
+        let response = self.call(r#"{"id":3,"method":"RuntimeStatus","params":{}}"#)?;
+        if !response.contains("\"error\":null") {
+            return Err(Error::Malformed);
+        }
+        Ok(RuntimeStatus {
+            version: extract_string(&response, "\"Version\":").ok_or(Error::Malformed)?,
+            status: extract_string(&response, "\"Status\":").ok_or(Error::Malformed)?,
+            uptime_seconds: extract_number(&response, "\"Uptime\":").ok_or(Error::Malformed)?,
+            network: extract_number(&response, "\"Network\":").ok_or(Error::Malformed)?,
+            descriptor_bytes: extract_number(&response, "\"DescriptorBytes\":")
+                .ok_or(Error::Malformed)?,
+            peers: extract_number(&response, "\"Peers\":").ok_or(Error::Malformed)?,
+            ntcp_connections: extract_number(&response, "\"NtcpConnections\":")
+                .ok_or(Error::Malformed)?,
+            outbound_tunnels: extract_number(&response, "\"OutboundTunnels\":")
+                .ok_or(Error::Malformed)?,
+            inbound_tunnels: extract_number(&response, "\"InboundTunnels\":")
+                .ok_or(Error::Malformed)?,
+            netdb_routers: extract_number(&response, "\"NetDbRouters\":")
+                .ok_or(Error::Malformed)?,
+            streams: extract_number(&response, "\"Streams\":").ok_or(Error::Malformed)?,
+            client_connections: extract_number(&response, "\"ClientConnections\":")
+                .ok_or(Error::Malformed)?,
+            client_listeners: extract_number(&response, "\"ClientListeners\":")
+                .ok_or(Error::Malformed)?,
+            socks: extract_bool(&response, "\"Socks\":"),
+            http_proxy: extract_bool(&response, "\"HttpProxy\":"),
+            sam: extract_bool(&response, "\"Sam\":"),
+            i2cp: extract_bool(&response, "\"I2cp\":"),
+            tcp_client_forwards: extract_number(&response, "\"TcpClientForwards\":").unwrap_or(0),
+            tcp_server_forwards: extract_number(&response, "\"TcpServerForwards\":").unwrap_or(0),
+            udp_forwarders: extract_number(&response, "\"UdpForwarders\":").unwrap_or(0),
+            address_book_entries: extract_number(&response, "\"AddressBookEntries\":").unwrap_or(0),
+            ssu2_enabled: extract_bool(&response, "\"Ssu2\":"),
+        })
+    }
+    pub fn shutdown(&self) -> Result<(), Error> {
+        let response =
+            self.call(r#"{"id":2,"method":"RouterManager","params":{"Shutdown":null}}"#)?;
+        if response.contains("\"error\":null") {
+            Ok(())
+        } else {
+            Err(Error::Malformed)
+        }
+    }
+}
+
+fn extract_string(text: &str, key: &str) -> Option<String> {
+    let rest = text.split_once(key)?.1.trim_start();
+    let rest = rest.strip_prefix('"')?;
+    let mut out = String::new();
+    let mut chars = rest.chars();
+    loop {
+        match chars.next()? {
+            '"' => return Some(out),
+            '\\' => match chars.next()? {
+                '"' => out.push('"'),
+                '\\' => out.push('\\'),
+                'n' => out.push('\n'),
+                'r' => out.push('\r'),
+                't' => out.push('\t'),
+                _ => return None,
+            },
+            c => out.push(c),
+        }
+    }
+}
+fn extract_bool(text: &str, key: &str) -> bool {
+    text.split_once(key)
+        .is_some_and(|(_, rest)| rest.trim_start().starts_with("true"))
+}
+fn extract_number(text: &str, key: &str) -> Option<u64> {
+    let rest = text.split_once(key)?.1.trim_start();
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    digits.parse().ok()
+}

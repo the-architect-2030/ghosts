@@ -1,0 +1,19 @@
+# Attribution and project boundaries
+
+`ghosts` is an independent Rust rewrite project, not an official PurpleI2P release
+or an endorsed replacement for i2pd. The i2pd checkout is a behavioral reference.
+
+Reference baseline: i2pd 2.61.0, commit
+`95ef8d1692f9c95b12757ba9851d955ec6689755`.
+
+The upstream BSD-3-Clause license is retained in `LICENSE`. Preserve applicable
+copyrights, license terms, and attribution when adapting code, test vectors,
+translations, assets, or documentation. Track dependency licenses separately as
+dependencies are introduced. Do not imply that upstream endorses this project.
+
+Upstream's `README.md` states that it does not accept AI-generated code in pull
+requests or AI-generated issue text. Work here is for this separate project;
+do not submit it upstream in violation of that policy.
+
+No existing C++ source files or build rules are replaced by this scaffold.
+No foreign-language wrapper or implementation will be included in ghosts.

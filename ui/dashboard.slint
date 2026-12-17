@@ -1,0 +1,132 @@
+// Declarative, read-only Slint viewer. All snapshot properties default to absent.
+component Spirit inherits Rectangle {
+    Path {
+        viewbox-width: 64; viewbox-height: 64;
+        fill: #c6b8ff;
+        commands: "M 7 31 C 7 -3 57 -3 57 31 L 57 55 Q 57 61 52 58 L 45 53 Q 43 51 41 53 L 34 59 Q 32 61 30 59 L 23 53 Q 21 51 19 53 L 12 58 Q 7 61 7 55 Z";
+    }
+    for xpos in [0.34, 0.61]: Rectangle {
+        x: parent.width * xpos; y: parent.height * 0.4;
+        width: parent.width * 0.085; height: parent.height * 0.15;
+        border-radius: self.width / 2; background: #241f37;
+    }
+}
+component Tab inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback activate();
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.activate(); }
+    background: selected ? #363343 : area.has-hover ? #292831 : transparent;
+    border-radius: 8px;
+    Text { text: root.label; color: root.selected ? #f8f6ff : #b1adbf; font-size: 14px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+    area := TouchArea { mouse-cursor: pointer; clicked => { root.activate(); } }
+}
+component Item inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    height: 46px;
+    Text { x: 20px; text: root.label; color: #aaa9ba; font-size: 14px; vertical-alignment: center; height: 100%; }
+    Text { x: 0px; width: parent.width - 20px; text: root.value; color: #f1eff8; font-size: 14px; font-weight: 600; horizontal-alignment: right; vertical-alignment: center; height: 100%; }
+}
+component Box inherits Rectangle {
+    in property <string> heading;
+    background: #1b1b24; border-color: #30303a; border-width: 1px; border-radius: 16px;
+    Text { x: 20px; y: 20px; text: root.heading; color: #e9e8f2; font-size: 17px; font-weight: 700; }
+    Rectangle { x: 20px; y: 56px; width: parent.width - 40px; height: 1px; background: #30303a; }
+}
+export component Dashboard inherits Window {
+    title: "Ghosts";
+    preferred-width: 880px; preferred-height: 620px;
+    min-width: 750px; min-height: 600px;
+    background: #121219;
+    in property <bool> loaded: false;
+    in property <int> network: 0;
+    in property <int> bytes: 0;
+    in property <string> published: "";
+    in property <bool> live: false;
+    in property <string> router-state: "Offline";
+    in property <string> peer-text: "None";
+    in property <string> tunnel-text: "None";
+    in property <string> netdb-text: "0";
+    in property <string> uptime-text: "—";
+    in property <string> socket-text: "No runtime socket";
+    in property <string> services-text: "None";
+    in property <string> forwarders-text: "None";
+    in property <string> ssu2-text: "Disabled";
+    in property <string> hosts-text: "0";
+    in property <string> control-note: "";
+    callback shutdown-requested();
+    private property <bool> commands: false;
+    Spirit { x: 32px; y: 26px; width: 32px; height: 32px; }
+    Text { x: 72px; y: 28px; text: "Ghosts"; color: #faf8ff; font-size: 22px; font-weight: 800; }
+    Rectangle {
+        x: parent.width - 266px; y: 21px; width: 234px; height: 42px; background: #1e1e27; border-radius: 11px;
+        Tab { x: 4px; y: 4px; width: 111px; height: 34px; label: "Overview"; selected: !root.commands; activate => { root.commands = false; } }
+        Tab { x: 119px; y: 4px; width: 111px; height: 34px; label: "Commands"; selected: root.commands; activate => { root.commands = true; } }
+    }
+    Rectangle {
+        x: 32px; y: 86px; width: parent.width - 64px; height: 184px;
+        background: @linear-gradient(105deg, #252239, #302848 70%, #39305a);
+        border-radius: 18px; border-width: 1px; border-color: #494061; clip: true;
+        Text { x: 28px; y: 26px; text: root.live ? "LIVE DAEMON" : "LOCAL SNAPSHOT"; color: #b9a7fd; font-size: 12px; font-weight: 700; letter-spacing: 1.2px; }
+        Text { x: 26px; y: 54px; text: root.live ? "Router connected" : (root.loaded ? "Identity verified" : "No snapshot loaded"); color: #faf8ff; font-size: 32px; font-weight: 700; }
+        Text { x: 28px; y: 107px; width: parent.width - 250px; wrap: word-wrap; text: root.live ? "Connected to the local Ghosts daemon.\nClosing this window keeps the router running." : (root.loaded ? "The saved keys match the signed router descriptor.\nThis snapshot is read-only." : "Open Commands to inspect a local identity.\nThe router stays offline."); color: #d1ccdf; font-size: 15px; }
+        for r in [69, 96, 124]: Rectangle {
+            x: parent.width - 132px - r * 1px; y: 92px - r * 1px;
+            width: r * 2px; height: self.width; border-radius: self.width / 2;
+            border-width: 1px; border-color: #60547e;
+        }
+        Spirit { x: parent.width - 173px; y: 51px; width: 82px; height: 82px; }
+        for xy in [{x: 211,y: 38},{x: 74,y: 129},{x: 161,y: 154}]: Rectangle {
+            x: parent.width - xy.x * 1px; y: xy.y * 1px; width: 7px; height: 7px; border-radius: 4px; background: #d0baff;
+        }
+    }
+    if !root.commands: HorizontalLayout {
+        x: 32px; y: 290px; width: parent.width - 64px; height: 219px; spacing: 18px;
+        Box { heading: "Router identity";
+            Item { y: 66px; width: 100%; label: "Network ID"; value: root.loaded ? "\{root.network}" : "—"; }
+            Item { y: 112px; width: 100%; label: "Descriptor size"; value: root.loaded && root.bytes > 0 ? "\{root.bytes} bytes" : "—"; }
+            Item { y: 158px; width: 100%; label: root.live ? "Daemon" : "Signed on (UTC)"; value: root.loaded ? root.published : "—"; }
+        }
+        Box { heading: "Network activity";
+            Item { y: 66px; width: 100%; label: "Router"; value: root.live ? root.router-state : "Offline"; }
+            Item { y: 112px; width: 100%; label: "Peer connections"; value: root.live ? root.peer-text : "None"; }
+            Item { y: 158px; width: 100%; label: "Tunnels (out / in)"; value: root.live ? root.tunnel-text : "None"; }
+        }
+    }
+    if root.commands && root.live: Box {
+        x: 32px; y: 290px; width: parent.width - 64px; height: 250px; heading: "Daemon controls";
+        Item { y: 66px; width: 100%; label: "Control socket"; value: root.socket-text; }
+        Item { y: 104px; width: 100%; label: "Client services"; value: root.services-text; }
+        Item { y: 142px; width: 100%; label: "Forwarders"; value: root.forwarders-text; }
+        Item { y: 180px; width: 100%; label: "SSU2 / address book"; value: "\{root.ssu2-text} · \{root.hosts-text} hosts"; }
+        Rectangle {
+            x: 20px; y: 214px; width: 150px; height: 26px; background: #3b2340; border-radius: 8px;
+            border-width: 1px; border-color: #653b6d;
+            Text { text: "Shut down router"; color: #ffd9e2; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+            area := TouchArea { mouse-cursor: pointer; clicked => { root.shutdown-requested(); } }
+        }
+        Text { x: 190px; y: 216px; text: root.control-note; color: #d5c7ff; font-size: 13px; vertical-alignment: center; }
+    }
+    if root.commands && !root.live: Box {
+        x: 32px; y: 290px; width: parent.width - 64px; height: 219px; heading: "Inspect a saved identity";
+        Text { x: 20px; y: 76px; text: "From ghosts/, replace DIR with the absolute path to your existing private store."; color: #bbb8cc; font-size: 14px; }
+        Text { x: 20px; y: 113px; text: "cargo run --offline -- --snapshot-offline DIR |"; color: #d5c7ff; font-size: 15px; font-family: "monospace"; }
+        Text { x: 20px; y: 138px; text: "  slint-viewer -p ui --load-data - ui/dashboard.slint"; color: #d5c7ff; font-size: 15px; font-family: "monospace"; }
+        Text { x: 20px; y: 180px; text: "Run the command again to load a fresh snapshot."; color: #bbb8cc; font-size: 14px; }
+    }
+    Text { x: 34px; y: 570px; text: root.live ? "Live router   /   NetDb \{root.netdb-text} routers   /   Uptime \{root.uptime-text}" : "Offline inspector   /   No live routing"; color: #a09db2; font-size: 13px; }
+}
+
+export component Tray inherits SystemTrayIcon {
+    icon: @image-url("tray-icon.png");
+    tooltip: "Ghosts";
+    callback open();
+    callback quit();
+    Menu {
+        MenuItem { title: "Open Ghosts"; activated => { root.open(); } }
+        MenuItem { title: "Quit"; activated => { root.quit(); } }
+    }
+}

@@ -1,0 +1,251 @@
+use ghosts_core::config::*;
+
+fn load(text: &str, args: &[&str]) -> Result<RouterConfig, ConfigError> {
+    RouterConfig::load(text, args, ParseLimits::default())
+}
+
+#[test]
+fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
+    let defaults = load("", &[]).unwrap();
+    assert_eq!(
+        (defaults.network_id, defaults.port, defaults.share),
+        (2, 0, 100)
+    );
+    assert!(defaults.ipv4 && !defaults.ipv6);
+    assert!(defaults.ntp_servers.is_empty());
+    let config = load(
+        "# comment\r\nport=1234\r\nloglevel=info\r\n[nettime]\r\nntpsyncinterval=48\r\n",
+        &["--port=5678", "--ipv6", "--loglevel", "debug"],
+    )
+    .unwrap();
+    assert_eq!(config.port, 5678);
+    assert!(config.ipv6);
+    assert_eq!(config.log_level, LogLevel::Debug);
+    assert_eq!(config.ntp_interval_hours, 48);
+    assert_eq!(load("port=not-a-number", &["--port=42"]).unwrap().port, 42);
+}
+
+#[test]
+fn every_catalog_option_has_an_explicit_status_and_deferred_options_fail() {
+    let mut unique = std::collections::BTreeSet::new();
+    for key in KNOWN_OPTIONS.lines() {
+        assert!(unique.insert(key), "duplicate catalog key");
+        let status = option_status(key);
+        assert_ne!(status, OptionStatus::Unknown);
+        if matches!(
+            status,
+            OptionStatus::Deferred | OptionStatus::DeprecatedRejected
+        ) {
+            assert_eq!(
+                load(&format!("{key}=sentinel"), &[]).unwrap_err(),
+                ConfigError::UnsupportedOption
+            );
+        }
+    }
+    assert_eq!(option_status("ssu2.typo"), OptionStatus::Unknown);
+    assert_eq!(
+        load("ssu2.typo=true", &[]).unwrap_err(),
+        ConfigError::UnknownOption
+    );
+}
+
+#[test]
+fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
+    for text in [
+        "port=65536",
+        "port=-1",
+        "netid=0",
+        "netid=256",
+        "share=101",
+        "share=NaN",
+        "ipv4=false\nipv6=false",
+        "ipv4=yes",
+        "loglevel=verbose",
+        "bandwidth=0",
+        "bandwidth=-1",
+        "datadir=",
+        "nettime.ntpsyncinterval=0",
+        "nettime.ntpsyncinterval=8761",
+        "nettime.ntpservers=a,,b",
+    ] {
+        assert_eq!(load(text, &[]).unwrap_err(), ConfigError::InvalidValue);
+    }
+    assert_eq!(
+        load("reseed.verify=false", &[]).unwrap_err(),
+        ConfigError::UnsafeSetting
+    );
+    assert_eq!(
+        load("nettime.enabled=true", &[]).unwrap_err(),
+        ConfigError::InvalidValue
+    );
+    assert_eq!(
+        load("nettime.frompeers=true", &[]).unwrap_err(),
+        ConfigError::UnsupportedOption
+    );
+    assert!(load("[nettime]\nenabled=false\nfrompeers=false\nntpservers=ntp.example,127.0.0.1,[::1]\n[reseed]\nverify=true", &[]).is_ok());
+    let sync = load(
+        "nettime.enabled=true\nnettime.ntpservers=127.0.0.2:123,127.0.0.3:123,127.0.0.4:123",
+        &[],
+    )
+    .unwrap();
+    assert!(sync.ntp_enabled);
+    assert_eq!(sync.ntp_servers.len(), 3);
+}
+
+#[test]
+fn bandwidth_values_and_reload_classification_are_typed() {
+    for (value, expected) in [
+        ("L", Bandwidth::Limited(32)),
+        ("O", Bandwidth::Limited(256)),
+        ("P", Bandwidth::Limited(2048)),
+        ("X", Bandwidth::Unlimited),
+        ("4096", Bandwidth::Limited(4096)),
+    ] {
+        assert_eq!(
+            load(&format!("bandwidth={value}"), &[]).unwrap().bandwidth,
+            expected
+        );
+    }
+    let old = load("", &[]).unwrap();
+    let reload = load("loglevel=debug\nshare=50", &[]).unwrap();
+    assert!(!old.reload_requires_restart(&reload));
+    for text in [
+        "port=1234",
+        "datadir=separate",
+        "netid=3",
+        "ipv6=true",
+        "nettime.ntpsyncinterval=1",
+    ] {
+        assert!(old.reload_requires_restart(&load(text, &[]).unwrap()));
+    }
+}
+
+#[test]
+fn duplicate_ambiguous_and_malformed_inputs_are_not_guessed() {
+    for text in [
+        "port=1\nport=2",
+        "[x]\na=1\n[x]\nb=2",
+        "nettime.enabled=false\n[nettime]\nenabled=false",
+    ] {
+        assert!(matches!(
+            load(text, &[]),
+            Err(ConfigError::Duplicate { .. })
+        ));
+    }
+    for text in [
+        "[x",
+        "[x] trailing",
+        "[../x]",
+        "=secret",
+        "missing assignment",
+        "a=\0secret",
+    ] {
+        assert!(matches!(load(text, &[]), Err(ConfigError::Syntax { .. })));
+    }
+    for args in [
+        vec!["--port=1", "--port=2"],
+        vec!["port=1"],
+        vec!["--port"],
+        vec!["--por=1"],
+        vec!["--port=-1"],
+    ] {
+        assert!(load("", &args).is_err());
+    }
+}
+
+#[test]
+fn document_and_snapshot_diagnostics_never_echo_values() {
+    let secret = "UNIQUE-SECRET-MARKER";
+    let document = Document::parse(
+        &format!("[i2pcontrol]\npassword={secret}"),
+        ParseLimits::default(),
+    )
+    .unwrap();
+    assert!(!format!("{document:?}").contains(secret));
+    let error = load(&format!("[i2pcontrol]\npassword={secret}"), &[]).unwrap_err();
+    assert!(!error.to_string().contains(secret));
+    let config = load(&format!("datadir={secret}"), &[]).unwrap();
+    assert!(!format!("{config:?}").contains(secret));
+    let error = load(&format!("port={secret}"), &[]).unwrap_err();
+    assert!(!format!("{error:?}").contains(secret));
+}
+
+#[test]
+fn parsing_limits_bound_text_sections_entries_values_and_cli_work() {
+    let limits = ParseLimits {
+        bytes: 10,
+        entries: 1,
+        sections: 1,
+        value_bytes: 2,
+    };
+    for text in ["a=123", "a=1\nb=2", "[a]\n[b]", "a=12345678901"] {
+        assert_eq!(
+            Document::parse(text, limits).unwrap_err(),
+            ConfigError::Limit
+        );
+    }
+    assert!(Document::parse("a=12", limits).is_ok());
+    assert_eq!(
+        RouterConfig::load("", &["--port=123456"], limits).unwrap_err(),
+        ConfigError::Limit
+    );
+}
+
+#[test]
+fn tunnel_sections_validate_required_fields_and_do_not_create_services() {
+    let text = "[client]\ntype=client\nport=6668\ndestination=irc.example.i2p\n[server]\ntype=server\nport=8080\nhost=127.0.0.1\nkeys=PRIVATE-KEY-PATH";
+    let specs = parse_tunnels(text, ParseLimits::default()).unwrap();
+    assert_eq!(specs.len(), 2);
+    assert!(!specs[0].server);
+    assert_eq!(specs[0].keys, "transient");
+    assert!(specs[1].server);
+    assert_eq!(specs[1].port, 8080);
+    assert!(!format!("{:?}", specs[1]).contains("PRIVATE-KEY-PATH"));
+    for bad in [
+        "a=1",
+        "[x]\ntype=client\nport=1",
+        "[x]\ntype=server\nport=1\nhost=x",
+        "[x]\ntype=client\nport=0\ndestination=x",
+        "[x]\ntype=client\nport=1\ndestination=x\nkeys=",
+        "[x]\ntype=udpclient\nport=1\ndestination=x",
+        "[x]\ntype=client\nport=1\ndestination=x\nssl=true",
+    ] {
+        assert!(parse_tunnels(bad, ParseLimits::default()).is_err());
+    }
+}
+
+#[test]
+fn stream_validation_bounds_reads_and_rejects_partial_input() {
+    use std::io::{ErrorKind, Read};
+    let limits = ParseLimits {
+        bytes: 7,
+        ..ParseLimits::default()
+    };
+    assert_eq!(
+        RouterConfig::from_reader(&b"port=42"[..], limits)
+            .unwrap()
+            .port,
+        42
+    );
+    let mut long = &b"port=420000"[..];
+    assert_eq!(
+        RouterConfig::from_reader(&mut long, limits).unwrap_err(),
+        InputError::Config(ConfigError::Limit)
+    );
+    assert_eq!(long, b"000");
+    assert_eq!(
+        RouterConfig::from_reader(&[255][..], limits).unwrap_err(),
+        InputError::Encoding
+    );
+    struct Failed;
+    impl Read for Failed {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            Err(ErrorKind::BrokenPipe.into())
+        }
+    }
+    let partial = (&b"port=42"[..]).chain(Failed);
+    assert_eq!(
+        RouterConfig::from_reader(partial, limits).unwrap_err(),
+        InputError::Read(ErrorKind::BrokenPipe)
+    );
+}

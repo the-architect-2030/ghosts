@@ -1,0 +1,480 @@
+//! Bounded, offline configuration parsing. Schema support is not a running router.
+//! Explicitly rejects unknown/deferred features; never echoes option values in
+//! diagnostics/Debug. Filesystem discovery and live reload belong to M05/M50.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::PathBuf;
+
+mod destination;
+mod snapshot;
+mod tunnels;
+pub use destination::{
+    DESTINATION_OPTIONS, DestinationOptions, TunnelDemand, destination_option_status,
+};
+pub use snapshot::{ConfigurationSnapshot, MAIN_CONFIG_KIND, SnapshotError, TUNNEL_CONFIG_KIND};
+pub use tunnels::{AccessPolicy, ConfigWarning, TunnelSpec, parse_tunnels};
+
+/// Pinned Config.cpp names, including platform/conditional options. Defaults and
+/// runtime behavior of deferred keys are not implemented by this inventory.
+pub const KNOWN_OPTIONS: &str = include_str!("config/catalog.txt");
+
+/// Metadata-only configuration errors. No key/value text is copied into errors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConfigError {
+    /// Work/allocation cap exceeded.
+    Limit,
+    /// Invalid INI or CLI syntax at a one-based line/argument index.
+    Syntax { location: usize },
+    /// Duplicate section/key in one input layer.
+    Duplicate { location: usize },
+    /// Key not in the pinned/ghosts schema.
+    UnknownOption,
+    /// Known key/type not implemented; even a disabled value is not silently ignored.
+    UnsupportedOption,
+    /// Typed value/range/combination invalid; value intentionally redacted.
+    InvalidValue,
+    /// A security setting attempted to disable mandatory verification.
+    UnsafeSetting,
+}
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "configuration error: {self:?}")
+    }
+}
+impl std::error::Error for ConfigError {}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputError {
+    Read(std::io::ErrorKind),
+    Encoding,
+    Config(ConfigError),
+}
+impl fmt::Display for InputError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Config(error) => error.fmt(f),
+            Self::Encoding => f.write_str("configuration must be UTF-8"),
+            Self::Read(kind) => write!(f, "configuration input failed: {kind}"),
+        }
+    }
+}
+impl std::error::Error for InputError {}
+
+/// Bounds checked before storing entries or duplicating text.
+#[derive(Debug, Clone, Copy)]
+pub struct ParseLimits {
+    pub bytes: usize,
+    pub entries: usize,
+    pub sections: usize,
+    pub value_bytes: usize,
+}
+impl Default for ParseLimits {
+    fn default() -> Self {
+        Self {
+            bytes: 65_536,
+            entries: 512,
+            sections: 128,
+            value_bytes: 4096,
+        }
+    }
+}
+
+type Section = BTreeMap<String, String>;
+/// An INI document, with no interpolation, includes, shell expansion, quote
+/// unescaping or inline-comment rewriting. Full-line `#`/`;` comments are accepted.
+pub struct Document {
+    sections: BTreeMap<String, Section>,
+}
+impl fmt::Debug for Document {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Document")
+            .field("sections", &self.sections.len())
+            .finish_non_exhaustive()
+    }
+}
+
+fn name_valid(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 128
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+}
+
+impl Document {
+    /// Parses a bounded document atomically. Duplicate sections/keys are errors.
+    pub fn parse(text: &str, limits: ParseLimits) -> Result<Self, ConfigError> {
+        if text.len() > limits.bytes {
+            return Err(ConfigError::Limit);
+        }
+        let mut sections = BTreeMap::from([(String::new(), Section::new())]);
+        let mut current = String::new();
+        let mut entries = 0usize;
+        for (index, line) in text.lines().enumerate() {
+            let location = index + 1;
+            let line = line.trim();
+            if line.is_empty() || line.starts_with(['#', ';']) {
+                continue;
+            }
+            if line.starts_with('[') {
+                let name = line
+                    .strip_prefix('[')
+                    .and_then(|value| value.strip_suffix(']'))
+                    .filter(|value| name_valid(value))
+                    .ok_or(ConfigError::Syntax { location })?;
+                if sections.contains_key(name) {
+                    return Err(ConfigError::Duplicate { location });
+                }
+                if sections.len() > limits.sections {
+                    return Err(ConfigError::Limit);
+                }
+                current = name.to_owned();
+                sections.insert(current.clone(), Section::new());
+                continue;
+            }
+            let (key, value) = line
+                .split_once('=')
+                .ok_or(ConfigError::Syntax { location })?;
+            let (key, value) = (key.trim(), value.trim());
+            if !name_valid(key) || value.chars().any(char::is_control) {
+                return Err(ConfigError::Syntax { location });
+            }
+            if value.len() > limits.value_bytes || entries >= limits.entries {
+                return Err(ConfigError::Limit);
+            }
+            let section = sections
+                .get_mut(&current)
+                .ok_or(ConfigError::Syntax { location })?;
+            if section.contains_key(key) {
+                return Err(ConfigError::Duplicate { location });
+            }
+            section.insert(key.to_owned(), value.to_owned());
+            entries += 1;
+        }
+        Ok(Self { sections })
+    }
+
+    /// Flattens main INI `[section] key` to `section.key`. Detects collisions
+    /// with already-qualified root keys rather than guessing which wins.
+    fn main_values(&self) -> Result<Section, ConfigError> {
+        let mut values = Section::new();
+        for (section, entries) in &self.sections {
+            for (key, value) in entries {
+                let name = if section.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{section}.{key}")
+                };
+                if values.insert(name, value.clone()).is_some() {
+                    return Err(ConfigError::Duplicate { location: 0 });
+                }
+            }
+        }
+        Ok(values)
+    }
+}
+
+/// Status is schema capability, never a claim the configured subsystem runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OptionStatus {
+    Supported,
+    DeprecatedRejected,
+    Deferred,
+    Unknown,
+}
+
+/// Exact-name classification; no namespace wildcards or spelling guesses.
+pub fn option_status(key: &str) -> OptionStatus {
+    if matches!(
+        key,
+        "datadir"
+            | "netid"
+            | "ipv4"
+            | "ipv6"
+            | "port"
+            | "loglevel"
+            | "bandwidth"
+            | "share"
+            | "reseed.verify"
+            | "nettime.enabled"
+            | "nettime.frompeers"
+            | "nettime.ntpsyncinterval"
+            | "nettime.ntpservers"
+    ) {
+        OptionStatus::Supported
+    } else if matches!(
+        key,
+        "ntcp"
+            | "ssu"
+            | "ntcpproxy"
+            | "svcctl"
+            | "limits.ntcpsoft"
+            | "limits.ntcphard"
+            | "limits.ntcpthreads"
+            | "reseed.floodfill"
+            | "websockets.enabled"
+            | "websockets.address"
+            | "websockets.port"
+            | "cpuext.aesni"
+            | "cpuext.avx"
+            | "cpuext.force"
+    ) {
+        OptionStatus::DeprecatedRejected
+    } else if KNOWN_OPTIONS.lines().any(|known| known == key) {
+        OptionStatus::Deferred
+    } else {
+        OptionStatus::Unknown
+    }
+}
+
+/// Log verbosity, parsed but not installed as a global logger.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogLevel {
+    Debug,
+    Info,
+    Warn,
+    Error,
+    Critical,
+    None,
+}
+/// Bandwidth policy in the reference's configured KB/s units. Byte accounting is M26.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bandwidth {
+    Limited(u32),
+    Unlimited,
+}
+
+/// Validated core configuration snapshot. Debug is deliberately metadata-only.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RouterConfig {
+    pub data_dir: PathBuf,
+    pub network_id: u8,
+    pub ipv4: bool,
+    pub ipv6: bool,
+    pub port: u16,
+    pub log_level: LogLevel,
+    pub bandwidth: Bandwidth,
+    pub share: u8,
+    pub ntp_interval_hours: u32,
+    pub ntp_servers: Vec<String>,
+    pub ntp_enabled: bool,
+    pub ntp_from_peers: bool,
+}
+impl fmt::Debug for RouterConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("RouterConfig { values: <redacted> }")
+    }
+}
+impl Default for RouterConfig {
+    fn default() -> Self {
+        Self {
+            data_dir: PathBuf::from("ghosts-data"),
+            network_id: 2,
+            ipv4: true,
+            ipv6: false,
+            port: 0,
+            log_level: LogLevel::Warn,
+            bandwidth: Bandwidth::Limited(32),
+            share: 100,
+            ntp_interval_hours: 72,
+            ntp_servers: Vec::new(),
+            ntp_enabled: false,
+            ntp_from_peers: false,
+        }
+    }
+}
+
+fn boolean(value: &str) -> Result<bool, ConfigError> {
+    match value {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        _ => Err(ConfigError::InvalidValue),
+    }
+}
+fn number<T: std::str::FromStr>(value: &str) -> Result<T, ConfigError> {
+    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(ConfigError::InvalidValue);
+    }
+    value.parse().map_err(|_| ConfigError::InvalidValue)
+}
+
+impl RouterConfig {
+    /// Validate one main configuration from a bounded stream. The extra byte
+    /// distinguishes an exact fit from a truncated valid prefix. Read failures
+    /// expose only an error kind, never the input or its source path.
+    pub fn from_reader(
+        reader: impl std::io::Read,
+        limits: ParseLimits,
+    ) -> Result<Self, InputError> {
+        use std::io::Read;
+        let cap = u64::try_from(limits.bytes)
+            .ok()
+            .and_then(|n| n.checked_add(1))
+            .ok_or(InputError::Config(ConfigError::Limit))?;
+        let mut bytes = Vec::new();
+        reader
+            .take(cap)
+            .read_to_end(&mut bytes)
+            .map_err(|e| InputError::Read(e.kind()))?;
+        if bytes.len() > limits.bytes {
+            return Err(InputError::Config(ConfigError::Limit));
+        }
+        let text = std::str::from_utf8(&bytes).map_err(|_| InputError::Encoding)?;
+        Self::load(text, &[], limits).map_err(InputError::Config)
+    }
+
+    /// Defaults < file < CLI. CLI syntax is exact `--key=value` or `--key value`;
+    /// bare supported booleans mean true. No positional arguments/abbreviations.
+    /// Validation constructs a new snapshot; existing state is never modified.
+    pub fn load(file: &str, args: &[&str], limits: ParseLimits) -> Result<Self, ConfigError> {
+        if args.len() > limits.entries.saturating_mul(2) {
+            return Err(ConfigError::Limit);
+        }
+        let document = Document::parse(file, limits)?;
+        let mut values = document.main_values()?;
+        let total = args.iter().try_fold(0usize, |size, arg| {
+            size.checked_add(arg.len()).ok_or(ConfigError::Limit)
+        })?;
+        if total > limits.bytes || args.len() > limits.entries.saturating_mul(2) {
+            return Err(ConfigError::Limit);
+        }
+        let mut cli = Section::new();
+        let mut index = 0;
+        while index < args.len() {
+            let location = index + 1;
+            let arg = args[index]
+                .strip_prefix("--")
+                .ok_or(ConfigError::Syntax { location })?;
+            let (key, value) = if let Some(pair) = arg.split_once('=') {
+                pair
+            } else if index + 1 < args.len() && !args[index + 1].starts_with("--") {
+                index += 1;
+                (arg, args[index])
+            } else if matches!(
+                arg,
+                "ipv4" | "ipv6" | "reseed.verify" | "nettime.enabled" | "nettime.frompeers"
+            ) {
+                (arg, "true")
+            } else {
+                return Err(ConfigError::Syntax { location });
+            };
+            if !name_valid(key) || value.chars().any(char::is_control) {
+                return Err(ConfigError::Syntax { location });
+            }
+            if value.len() > limits.value_bytes || cli.len() >= limits.entries {
+                return Err(ConfigError::Limit);
+            }
+            if cli.insert(key.to_owned(), value.to_owned()).is_some() {
+                return Err(ConfigError::Duplicate { location });
+            }
+            index += 1;
+        }
+        values.extend(cli);
+        if values.len() > limits.entries {
+            return Err(ConfigError::Limit);
+        }
+        let mut config = Self::default();
+        for (key, value) in &values {
+            match option_status(key) {
+                OptionStatus::Unknown => return Err(ConfigError::UnknownOption),
+                OptionStatus::Deferred | OptionStatus::DeprecatedRejected => {
+                    return Err(ConfigError::UnsupportedOption);
+                }
+                OptionStatus::Supported => {}
+            }
+            match key.as_str() {
+                "datadir" => {
+                    if value.is_empty() {
+                        return Err(ConfigError::InvalidValue);
+                    }
+                    config.data_dir = PathBuf::from(value);
+                }
+                "netid" => config.network_id = number(value)?,
+                "ipv4" => config.ipv4 = boolean(value)?,
+                "ipv6" => config.ipv6 = boolean(value)?,
+                "port" => config.port = number(value)?,
+                "share" => config.share = number(value)?,
+                "loglevel" => {
+                    config.log_level = match value.as_str() {
+                        "debug" => LogLevel::Debug,
+                        "info" => LogLevel::Info,
+                        "warn" => LogLevel::Warn,
+                        "error" => LogLevel::Error,
+                        "critical" => LogLevel::Critical,
+                        "none" => LogLevel::None,
+                        _ => return Err(ConfigError::InvalidValue),
+                    }
+                }
+                "bandwidth" => {
+                    config.bandwidth = match value.as_str() {
+                        "L" => Bandwidth::Limited(32),
+                        "O" => Bandwidth::Limited(256),
+                        "P" => Bandwidth::Limited(2048),
+                        "X" => Bandwidth::Unlimited,
+                        _ => {
+                            let value = number::<u32>(value)?;
+                            if value == 0 {
+                                return Err(ConfigError::InvalidValue);
+                            }
+                            Bandwidth::Limited(value)
+                        }
+                    }
+                }
+                "reseed.verify" => {
+                    if !boolean(value)? {
+                        return Err(ConfigError::UnsafeSetting);
+                    }
+                }
+                "nettime.enabled" => config.ntp_enabled = boolean(value)?,
+                "nettime.frompeers" => {
+                    if boolean(value)? {
+                        return Err(ConfigError::UnsupportedOption);
+                    }
+                    config.ntp_from_peers = false;
+                }
+                "nettime.ntpsyncinterval" => config.ntp_interval_hours = number(value)?,
+                "nettime.ntpservers" => {
+                    for server in value.split(',') {
+                        let server = server.trim();
+                        if server.is_empty()
+                            || server.len() > 253
+                            || !server.bytes().all(|byte| {
+                                byte.is_ascii_alphanumeric() || b".:-[]".contains(&byte)
+                            })
+                            || config.ntp_servers.len() == 16
+                        {
+                            return Err(ConfigError::InvalidValue);
+                        }
+                        config.ntp_servers.push(server.to_owned());
+                    }
+                }
+                _ => return Err(ConfigError::UnsupportedOption),
+            }
+        }
+        if config.network_id == 0
+            || (!config.ipv4 && !config.ipv6)
+            || config.share > 100
+            || config.ntp_interval_hours == 0
+            || config.ntp_interval_hours > 8760
+            || (config.ntp_enabled && config.ntp_servers.len() < 3)
+        {
+            return Err(ConfigError::InvalidValue);
+        }
+        Ok(config)
+    }
+
+    /// Only the implementable log/bandwidth/share policy changes are reloadable
+    /// metadata. Applying them to real services is explicitly M50 work.
+    pub fn reload_requires_restart(&self, replacement: &Self) -> bool {
+        self.data_dir != replacement.data_dir
+            || self.network_id != replacement.network_id
+            || self.ipv4 != replacement.ipv4
+            || self.ipv6 != replacement.ipv6
+            || self.port != replacement.port
+            || self.ntp_interval_hours != replacement.ntp_interval_hours
+            || self.ntp_servers != replacement.ntp_servers
+            || self.ntp_enabled != replacement.ntp_enabled
+            || self.ntp_from_peers != replacement.ntp_from_peers
+    }
+}

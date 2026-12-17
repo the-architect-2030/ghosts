@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Ghosts UI
+Comment=Slint desktop client for the Ghosts daemon
+Exec=ghosts-ui --minimized
+Terminal=false
+X-GNOME-Autostart-enabled=true

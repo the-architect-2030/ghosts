@@ -1,0 +1,547 @@
+//! Offline IK flights. Elligator2 representatives are wire-only; transcripts use decoded keys.
+use super::{
+    Chain, Error, Existing, Key, MAX_PAYLOAD, Message, Monotonic, Role, SessionId, Timestamp,
+    aead_decrypt, aead_encrypt, split,
+};
+use crate::ratchet::oneway;
+use ghosts_crypto::{
+    blinding,
+    modern::x25519::{X25519Private as Private, X25519Public as Public},
+    noise::{SymmetricState, init_noise_ik_ratchet},
+};
+use std::collections::BTreeMap;
+use zeroize::Zeroizing;
+
+pub struct Initiation {
+    representative: [u8; 32],
+    ephemeral: Public,
+    encrypted_static: Vec<u8>,
+    payload: Vec<u8>,
+}
+pub struct Reply {
+    representative: [u8; 32],
+    tag: [u8; 8],
+    ephemeral: Public,
+    proof: Vec<u8>,
+    payload: Vec<u8>,
+}
+// Pinned ECIESX25519_NSR_NUM_GENERATED_TAGS. Accept one winner only.
+pub(crate) const REPLY_WINDOW: usize = 12;
+pub struct Waiting {
+    tags: [[u8; 8]; REPLY_WINDOW],
+    identity: Private,
+    ephemeral: Private,
+    state: SymmetricState,
+    started: Monotonic,
+}
+pub struct Accepted {
+    peer: Public,
+    ephemeral: Public,
+    state: SymmetricState,
+    started: Monotonic,
+}
+pub struct Listener {
+    identity: Private,
+    seen: BTreeMap<[u8; 32], u64>,
+    last: Timestamp,
+    clock: Monotonic,
+}
+fn fresh() -> Result<(Private, [u8; 32]), Error> {
+    blinding::generate().map_err(|e| match e {
+        blinding::Error::Entropy => Error::Entropy,
+        blinding::Error::Exhausted => Error::Exhausted,
+        blinding::Error::Invalid
+        | blinding::Error::UnsupportedSignature
+        | blinding::Error::MalformedAddress
+        | blinding::Error::Crypto => Error::InvalidKey,
+    })
+}
+fn frame(fields: &[&[u8]], budget: usize) -> Result<Vec<u8>, Error> {
+    let len: usize = fields.iter().map(|field| field.len()).sum();
+    if len + 4 > budget.min(MAX_PAYLOAD) {
+        return Err(Error::Length);
+    }
+    let mut wire = Vec::with_capacity(len + 4);
+    wire.extend_from_slice(&(len as u32).to_be_bytes());
+    for field in fields {
+        wire.extend_from_slice(field);
+    }
+    Ok(wire)
+}
+fn body<'a>(message: &Message<'a>, wall: Timestamp) -> Result<&'a [u8], Error> {
+    use ghosts_protocol::i2np::{Kind, Payload};
+    if message.kind() != Kind::Garlic {
+        return Err(Error::Length);
+    }
+    let Payload::Garlic(raw) = message.decode(wall).map_err(|_| Error::Length)? else {
+        return Err(Error::Length);
+    };
+    Ok(raw)
+}
+impl Initiation {
+    /// Length-prefixed I2NP Garlic payload, without its outer header.
+    pub fn encode(&self, budget: usize) -> Result<Vec<u8>, Error> {
+        frame(
+            &[&self.representative, &self.encrypted_static, &self.payload],
+            budget,
+        )
+    }
+    pub fn parse(message: &Message<'_>, wall: Timestamp) -> Result<Self, Error> {
+        let raw = body(message, wall)?;
+        if raw.len() < 96 {
+            return Err(Error::Length);
+        }
+        let representative = raw[..32].try_into().map_err(|_| Error::Length)?;
+        let ephemeral = blinding::decode(representative).map_err(|_| Error::InvalidKey)?;
+        Ok(Self {
+            representative,
+            ephemeral,
+            encrypted_static: raw[32..80].to_vec(),
+            payload: raw[80..].to_vec(),
+        })
+    }
+}
+impl Reply {
+    pub(crate) fn tag(&self) -> [u8; 8] {
+        self.tag
+    }
+    pub fn encode(&self, budget: usize) -> Result<Vec<u8>, Error> {
+        frame(
+            &[&self.tag, &self.representative, &self.proof, &self.payload],
+            budget,
+        )
+    }
+    pub fn parse(message: &Message<'_>, wall: Timestamp) -> Result<Self, Error> {
+        let raw = body(message, wall)?;
+        if raw.len() < 72 {
+            return Err(Error::Length);
+        }
+        let tag = raw[..8].try_into().map_err(|_| Error::Length)?;
+        let representative = raw[8..40].try_into().map_err(|_| Error::Length)?;
+        let ephemeral = blinding::decode(representative).map_err(|_| Error::InvalidKey)?;
+        Ok(Self {
+            representative,
+            tag,
+            ephemeral,
+            proof: raw[40..56].to_vec(),
+            payload: raw[56..].to_vec(),
+        })
+    }
+}
+fn mix(state: &mut SymmetricState, local: &Private, remote: &Public) -> Result<(), Error> {
+    let secret = local.diffie_hellman(remote).ok_or(Error::InvalidKey)?;
+    state.mix_key(secret.as_bytes());
+    Ok(())
+}
+fn start(responder: &Public, ephemeral: &Public) -> SymmetricState {
+    let mut state = init_noise_ik_ratchet(responder.as_bytes());
+    state.mix_hash(ephemeral.as_bytes());
+    state
+}
+fn reply_chain(state: &SymmetricState) -> Chain {
+    let root = Zeroizing::new(state.chaining_key());
+    let (seed, _) = split(&root[..], &[], b"SessionReplyTags");
+    Chain::new(&root, seed)
+}
+fn reply_tags(state: &SymmetricState) -> Result<[[u8; 8]; REPLY_WINDOW], Error> {
+    let mut chain = reply_chain(state);
+    let mut tags = [[0; 8]; REPLY_WINDOW];
+    for i in 0..REPLY_WINDOW {
+        let (tag, _) = chain.take()?;
+        if tags[..i].contains(&tag) {
+            return Err(Error::Collision);
+        }
+        tags[i] = tag;
+    }
+    Ok(tags)
+}
+fn attachment(state: &SymmetricState) -> Key {
+    let root = Zeroizing::new(state.chaining_key());
+    let (_, ba) = split(&root[..], &[], &[]);
+    split(&ba[..], &[], b"AttachPayloadKDF").0
+}
+pub(crate) fn timely(start: Monotonic, now: Monotonic) -> Result<(), Error> {
+    if now < start || now.micros() - start.micros() >= 60_000_000 {
+        return Err(Error::Time);
+    }
+    Ok(())
+}
+fn payload(
+    msg: Message<'_>,
+    wall: Timestamp,
+    overhead: usize,
+) -> Result<Zeroizing<Vec<u8>>, Error> {
+    // Reuse the one-local-clove + DateTime profile. Its router wrapper
+    // reserves 52 bytes; adjust for the larger NS or NSR envelope.
+    oneway::encode(msg, wall, true, MAX_PAYLOAD - overhead + 52).map_err(|_| Error::Length)
+}
+/// Pin the responder static key before creating the first flight.
+pub fn initiate(
+    identity: &Private,
+    responder: &Public,
+    message: Message<'_>,
+    wall: Timestamp,
+    now: Monotonic,
+) -> Result<(Initiation, Waiting), Error> {
+    let plain = payload(message, wall, 4 + 32 + 48 + 16)?;
+    let (ephemeral, representative) = fresh()?;
+    let public = ephemeral.public_key();
+    let mut state = start(responder, &public);
+    mix(&mut state, &ephemeral, responder)?;
+    let encrypted_static = state
+        .encrypt_and_hash(identity.public_key().as_bytes())
+        .map_err(|_| Error::Authentication)?;
+    mix(&mut state, identity, responder)?;
+    let payload = state
+        .encrypt_and_hash(&plain)
+        .map_err(|_| Error::Authentication)?;
+    Ok((
+        Initiation {
+            representative,
+            ephemeral: public,
+            encrypted_static,
+            payload,
+        },
+        Waiting {
+            tags: reply_tags(&state)?,
+            identity: Private::from_bytes(&identity.to_bytes()),
+            ephemeral,
+            state,
+            started: now,
+        },
+    ))
+}
+impl Listener {
+    /// Keep one replay window per static key. Authorize the initiator's
+    /// expected key independently before accepting any first-flight clove.
+    pub fn new(identity: Private) -> Self {
+        Self {
+            identity,
+            seen: BTreeMap::new(),
+            last: Timestamp::from_millis(0),
+            clock: Monotonic::from_micros(0),
+        }
+    }
+    pub fn accept<T>(
+        &mut self,
+        first: &Initiation,
+        expected: &Public,
+        wall: Timestamp,
+        now: Monotonic,
+        consume: impl FnOnce(Message<'_>) -> T,
+    ) -> Result<(Accepted, T), Error> {
+        if wall < self.last || now < self.clock {
+            return Err(Error::Time);
+        }
+        self.last = wall;
+        self.clock = now;
+        self.seen.retain(|_, end| wall.seconds() <= *end);
+        if self.seen.contains_key(first.ephemeral.as_bytes()) {
+            return Err(Error::Authentication);
+        }
+        if self.seen.len() >= 256 {
+            return Err(Error::Capacity);
+        }
+        if first.encrypted_static.len() != 48 || first.payload.len() > MAX_PAYLOAD - 84 {
+            return Err(Error::Length);
+        }
+        let mut state = start(&self.identity.public_key(), &first.ephemeral);
+        mix(&mut state, &self.identity, &first.ephemeral)?;
+        let sender = Zeroizing::new(
+            state
+                .decrypt_and_hash(&first.encrypted_static)
+                .map_err(|_| Error::Authentication)?,
+        );
+        if sender.as_slice() != expected.as_bytes() {
+            return Err(Error::Authentication);
+        }
+        mix(&mut state, &self.identity, expected)?;
+        let plain = Zeroizing::new(
+            state
+                .decrypt_and_hash(&first.payload)
+                .map_err(|_| Error::Authentication)?,
+        );
+        let (date, message) = oneway::local(&plain, wall).map_err(|_| Error::Authentication)?;
+        let date = date.ok_or(Error::Time)?;
+        self.seen
+            .insert(*first.ephemeral.as_bytes(), u64::from(date) + 60);
+        Ok((
+            Accepted {
+                peer: *expected,
+                ephemeral: first.ephemeral,
+                state,
+                started: now,
+            },
+            consume(message),
+        ))
+    }
+}
+impl Accepted {
+    /// One reply only. Dropping this object abandons the exchange.
+    pub fn respond(
+        self,
+        message: Message<'_>,
+        session: SessionId,
+        wall: Timestamp,
+        now: Monotonic,
+    ) -> Result<(Reply, Existing), Error> {
+        let (tag, _) = reply_chain(&self.state).take()?;
+        self.respond_at(tag, message, session, wall, now)
+    }
+    fn respond_at(
+        mut self,
+        tag: [u8; 8],
+        message: Message<'_>,
+        session: SessionId,
+        wall: Timestamp,
+        now: Monotonic,
+    ) -> Result<(Reply, Existing), Error> {
+        timely(self.started, now)?;
+        let plain = payload(message, wall, 4 + 8 + 32 + 16 + 16)?;
+        let (ephemeral, representative) = fresh()?;
+        let public = ephemeral.public_key();
+        let state = &mut self.state;
+        state.mix_hash(&tag);
+        state.mix_hash(public.as_bytes());
+        mix(state, &ephemeral, &self.ephemeral)?;
+        mix(state, &ephemeral, &self.peer)?;
+        let proof = state
+            .encrypt_and_hash(&[])
+            .map_err(|_| Error::Authentication)?;
+        let payload = aead_encrypt(
+            &attachment(state),
+            &[0; 12],
+            &state.handshake_hash(),
+            &plain,
+        )
+        .map_err(|_| Error::Authentication)?;
+        let established = Existing::new(
+            Zeroizing::new(state.chaining_key()),
+            Role::Responder,
+            session,
+            now,
+        )?;
+        Ok((
+            Reply {
+                tag,
+                representative,
+                ephemeral: public,
+                proof,
+                payload,
+            },
+            established,
+        ))
+    }
+}
+impl Waiting {
+    pub(crate) fn tags(&self) -> &[[u8; 8]; REPLY_WINDOW] {
+        &self.tags
+    }
+    /// A failed attempt consumes this pending handshake. Restart with a new
+    /// ephemeral instead of retrying a modified transcript.
+    pub fn finish<T>(
+        self,
+        reply: &Reply,
+        session: SessionId,
+        wall: Timestamp,
+        now: Monotonic,
+        consume: impl FnOnce(Message<'_>) -> T,
+    ) -> Result<(Existing, T), Error> {
+        self.complete(reply, session, wall, now, |established, message| {
+            Ok((established, consume(message)))
+        })
+    }
+    pub(crate) fn complete<T>(
+        mut self,
+        reply: &Reply,
+        session: SessionId,
+        wall: Timestamp,
+        now: Monotonic,
+        commit: impl FnOnce(Existing, Message<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        timely(self.started, now)?;
+        let state = &mut self.state;
+        if reply.proof.len() != 16 || reply.payload.len() > MAX_PAYLOAD - 60 {
+            return Err(Error::Length);
+        }
+        if !self.tags.contains(&reply.tag) {
+            return Err(Error::Authentication);
+        }
+        state.mix_hash(&reply.tag);
+        state.mix_hash(reply.ephemeral.as_bytes());
+        mix(state, &self.ephemeral, &reply.ephemeral)?;
+        mix(state, &self.identity, &reply.ephemeral)?;
+        state
+            .decrypt_and_hash(&reply.proof)
+            .map_err(|_| Error::Authentication)?;
+        let plain = Zeroizing::new(
+            aead_decrypt(
+                &attachment(state),
+                &[0; 12],
+                &state.handshake_hash(),
+                &reply.payload,
+            )
+            .map_err(|_| Error::Authentication)?,
+        );
+        let (date, message) = oneway::local(&plain, wall).map_err(|_| Error::Authentication)?;
+        date.ok_or(Error::Time)?;
+        let established = Existing::new(
+            Zeroizing::new(state.chaining_key()),
+            Role::Initiator,
+            session,
+            now,
+        )?;
+        commit(established, message)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ghosts_core::wire::MessageId;
+    use ghosts_protocol::i2np::Kind;
+    const WALL: Timestamp = Timestamp::from_millis(100_000);
+    const T: Monotonic = Monotonic::from_micros(0);
+    fn message() -> Message<'static> {
+        Message::new(
+            Kind::Data,
+            MessageId::new(1),
+            Timestamp::from_millis(200_000),
+            &[0; 4],
+        )
+        .unwrap()
+    }
+    #[test]
+    fn reply_window_uses_actual_tag_and_retires_siblings() {
+        use crate::garlic::replies::Replies;
+        use crate::ratchet::existing::table::Table;
+        let alice = Private::from_bytes(&[5; 32]);
+        let bob = Private::from_bytes(&[9; 32]);
+        let peer = bob.public_key();
+        let mut listener = Listener::new(bob);
+        for index in [1, 11, 12] {
+            let mut q = Replies::new(&alice, T);
+            let mut table = Table::default();
+            let wire = q.begin(&peer, message(), 512, WALL, T).unwrap();
+            let outer =
+                Message::new(Kind::Garlic, MessageId::new(2), message().expires(), &wire).unwrap();
+            let first = Initiation::parse(&outer, WALL).unwrap();
+            let (accepted, _) = listener
+                .accept(&first, &alice.public_key(), WALL, T, |_| ())
+                .unwrap();
+            let mut chain = reply_chain(&accepted.state);
+            let (initial, _) = chain.take().unwrap();
+            let mut tag = initial;
+            for _ in 0..index {
+                tag = chain.take().unwrap().0;
+            }
+            // Model a later reply as the only encryption for this exchange.
+            let (reply, _) = accepted
+                .respond_at(tag, message(), SessionId::MIN, WALL, T)
+                .unwrap();
+            let mut bytes = reply.encode(512).unwrap();
+            let mut deliver = |raw: &[u8]| {
+                let msg = Message::new(Kind::Garlic, MessageId::new(3), message().expires(), raw)
+                    .unwrap();
+                q.open(&mut table, &msg, SessionId::MIN, WALL, T, |sender, m| {
+                    sender == peer && m.id() == message().id()
+                })
+            };
+            if index == 12 {
+                assert_eq!(deliver(&bytes), Err(Error::Authentication));
+                assert!(q.cancel(&peer));
+            } else {
+                assert_eq!(deliver(&bytes), Ok(true));
+                bytes[4..12].copy_from_slice(&initial);
+                assert_eq!(deliver(&bytes), Err(Error::Authentication));
+                assert!(!q.cancel(&peer));
+            }
+        }
+    }
+    #[test]
+    fn tampered_initiation_cannot_dispatch_or_poison_replay_cache() {
+        let alice = Private::from_bytes(&[5; 32]);
+        let bob = Private::from_bytes(&[9; 32]);
+        let (mut first, _) = initiate(&alice, &bob.public_key(), message(), WALL, T).unwrap();
+        let mut listener = Listener::new(bob);
+        let mut try_first = |first: &Initiation| {
+            listener
+                .accept(first, &alice.public_key(), WALL, T, |_| panic!())
+                .err()
+        };
+        first.encrypted_static[47] ^= 1;
+        assert_eq!(try_first(&first), Some(Error::Authentication));
+        first.encrypted_static[47] ^= 1;
+        first.payload[0] ^= 1;
+        assert_eq!(try_first(&first), Some(Error::Authentication));
+        first.payload[0] ^= 1;
+        listener
+            .accept(&first, &alice.public_key(), WALL, T, |_| ())
+            .unwrap();
+        assert_eq!(
+            listener
+                .accept(&first, &alice.public_key(), WALL, T, |_| panic!())
+                .err(),
+            Some(Error::Authentication)
+        );
+    }
+    #[test]
+    fn each_reply_section_is_bound_to_the_transcript() {
+        let alice = Private::from_bytes(&[5; 32]);
+        let bob = Private::from_bytes(&[9; 32]);
+        let public = bob.public_key();
+        let mut listener = Listener::new(bob);
+        for i in 0..5 {
+            let (first, pending) = initiate(&alice, &public, message(), WALL, T).unwrap();
+            let (accepted, _) = listener
+                .accept(&first, &alice.public_key(), WALL, T, |_| ())
+                .unwrap();
+            let (mut reply, _) = accepted
+                .respond(message(), SessionId::MIN, WALL, T)
+                .unwrap();
+            match i {
+                0 => reply.tag[0] ^= 1,
+                1 => reply.ephemeral = alice.public_key(),
+                2 => reply.proof[15] ^= 1,
+                3 => reply.payload[0] ^= 1,
+                _ => {
+                    reply.proof.pop();
+                }
+            }
+            assert!(
+                pending
+                    .finish(&reply, SessionId::MIN, WALL, T, |_| panic!())
+                    .is_err()
+            );
+        }
+    }
+    #[test]
+    fn stale_or_unexpected_static_key_cannot_admit_first_flight() {
+        let alice = Private::from_bytes(&[5; 32]);
+        let bob = Private::from_bytes(&[9; 32]);
+        let (first, _) = initiate(&alice, &bob.public_key(), message(), WALL, T).unwrap();
+        let wrong = bob.public_key();
+        let mut listener = Listener::new(bob);
+        assert_eq!(
+            listener.accept(&first, &wrong, WALL, T, |_| panic!()).err(),
+            Some(Error::Authentication)
+        );
+        let late = Timestamp::from_millis(161_000);
+        assert_eq!(
+            listener
+                .accept(&first, &alice.public_key(), late, T, |_| panic!())
+                .err(),
+            Some(Error::Authentication)
+        );
+        assert_eq!(
+            listener
+                .accept(&first, &alice.public_key(), WALL, T, |_| panic!())
+                .err(),
+            Some(Error::Time)
+        );
+        assert_eq!(
+            initiate(&alice, &Public::from_bytes([0; 32]), message(), WALL, T).err(),
+            Some(Error::InvalidKey)
+        );
+    }
+}

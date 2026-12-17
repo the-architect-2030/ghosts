@@ -1,0 +1,52 @@
+[package]
+name = "ghosts"
+version = "0.1.0-dev"
+edition = "2024"
+rust-version = "1.89"
+license = "BSD-3-Clause"
+description = "An incremental, pure-Rust I2P router rewrite (planning scaffold only)"
+publish = false
+
+[dependencies]
+ghosts-core = { path = "crates/ghosts-core" }
+ghosts-protocol = { path = "crates/ghosts-protocol" }
+ghosts-client = { path = "crates/ghosts-client" }
+ghosts-crypto = { path = "crates/ghosts-crypto" }
+ghosts-transport = { path = "crates/ghosts-transport" }
+ghosts-netdb = { path = "crates/ghosts-netdb" }
+ghosts-destination = { path = "crates/ghosts-destination" }
+ghosts-tunnel = { path = "crates/ghosts-tunnel" }
+zeroize = "1"
+rustls = { version = "0.23.40", default-features = false, features = ["std", "custom-provider"] }
+webpki-roots = "1.0.7"
+sha2 = "0.10.9"
+hmac = "0.12.1"
+chacha20poly1305 = { version = "0.10.1", default-features = false, features = ["alloc"] }
+num-bigint = "0.4.6"
+getrandom = "0.2.17"
+mio = { version = "1.2", default-features = false, features = ["net", "os-poll"] }
+
+[workspace]
+members = [
+    ".",
+    "crates/ghosts-core",
+    "crates/ghosts-crypto",
+    "crates/ghosts-protocol",
+    "crates/ghosts-netdb",
+    "crates/ghosts-transport",
+    "crates/ghosts-tunnel",
+    "crates/ghosts-destination",
+    "crates/ghosts-client",
+    "crates/ghosts-ui",
+]
+resolver = "3"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[lints]
+workspace = true
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

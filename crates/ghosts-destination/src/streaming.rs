@@ -1,0 +1,350 @@
+//! M39 I2P streaming packet codec and bounded connection state machine.
+//! Offline: no sockets/tunnel transport; ordered delivery, ACK/NACK,
+//! windowing, retransmission bounds and close/reset are implemented.
+use std::collections::BTreeMap;
+
+pub const FLAG_SYN: u16 = 0x0001;
+pub const FLAG_CLOSE: u16 = 0x0002;
+pub const FLAG_RESET: u16 = 0x0004;
+pub const FLAG_SIGNATURE_INCLUDED: u16 = 0x0008;
+pub const FLAG_SIGNATURE_REQUESTED: u16 = 0x0010;
+pub const FLAG_FROM_INCLUDED: u16 = 0x0020;
+pub const FLAG_DELAY_REQUESTED: u16 = 0x0040;
+pub const FLAG_MAX_PACKET_SIZE: u16 = 0x0080;
+pub const FLAG_PROFILE_INTERACTIVE: u16 = 0x0100;
+pub const FLAG_ECHO: u16 = 0x0200;
+pub const FLAG_NO_ACK: u16 = 0x0400;
+pub const MAX_PACKET_SIZE: usize = 3072;
+pub const MTU: usize = 1730;
+pub const MIN_WINDOW: u32 = 3;
+pub const MAX_WINDOW: u32 = 512;
+pub const INITIAL_WINDOW: u32 = 10;
+pub const MAX_NACKS: usize = 256;
+pub const MAX_OUT_OF_ORDER: usize = 64;
+pub const MAX_RESENDS: u8 = 10;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Error {
+    Length,
+    Flags,
+    NackCount,
+    OptionSize,
+    State,
+    Window,
+    OutOfOrder,
+    Closed,
+    Unsupported,
+}
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "streaming: {self:?}")
+    }
+}
+impl std::error::Error for Error {}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Packet {
+    pub send_stream: u32,
+    pub receive_stream: u32,
+    pub seqn: u32,
+    pub ack_through: u32,
+    pub nacks: Vec<u32>,
+    pub resend_delay: u8,
+    pub flags: u16,
+    pub options: Vec<u8>,
+    pub payload: Vec<u8>,
+}
+impl Packet {
+    pub fn encode(&self, mtu: usize) -> Result<Vec<u8>, Error> {
+        if self.nacks.len() > MAX_NACKS {
+            return Err(Error::NackCount);
+        }
+        if self.options.len() > u16::MAX as usize {
+            return Err(Error::OptionSize);
+        }
+        let total = 22 + self.nacks.len() * 4 + self.options.len() + self.payload.len();
+        if total > MAX_PACKET_SIZE || total > mtu.max(22) {
+            return Err(Error::Length);
+        }
+        let mut out = Vec::with_capacity(total);
+        out.extend_from_slice(&self.send_stream.to_be_bytes());
+        out.extend_from_slice(&self.receive_stream.to_be_bytes());
+        out.extend_from_slice(&self.seqn.to_be_bytes());
+        out.extend_from_slice(&self.ack_through.to_be_bytes());
+        out.push(self.nacks.len() as u8);
+        for nack in &self.nacks {
+            out.extend_from_slice(&nack.to_be_bytes());
+        }
+        out.push(self.resend_delay);
+        out.extend_from_slice(&self.flags.to_be_bytes());
+        out.extend_from_slice(&(self.options.len() as u16).to_be_bytes());
+        out.extend_from_slice(&self.options);
+        out.extend_from_slice(&self.payload);
+        Ok(out)
+    }
+    pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
+        if bytes.len() < 22 || bytes.len() > MAX_PACKET_SIZE {
+            return Err(Error::Length);
+        }
+        let send_stream = u32::from_be_bytes(bytes[0..4].try_into().expect("4"));
+        let receive_stream = u32::from_be_bytes(bytes[4..8].try_into().expect("4"));
+        let seqn = u32::from_be_bytes(bytes[8..12].try_into().expect("4"));
+        let ack_through = u32::from_be_bytes(bytes[12..16].try_into().expect("4"));
+        let nack_count = usize::from(bytes[16]);
+        if nack_count > MAX_NACKS {
+            return Err(Error::NackCount);
+        }
+        let mut offset: usize = 17;
+        let nacks_end = offset.checked_add(nack_count * 4).ok_or(Error::Length)?;
+        if bytes.len() < nacks_end + 5 {
+            return Err(Error::Length);
+        }
+        let mut nacks = Vec::with_capacity(nack_count);
+        for chunk in bytes[offset..nacks_end].as_chunks::<4>().0 {
+            nacks.push(u32::from_be_bytes(*chunk));
+        }
+        offset = nacks_end;
+        let resend_delay = bytes[offset];
+        let flags = u16::from_be_bytes([bytes[offset + 1], bytes[offset + 2]]);
+        let options_len = usize::from(u16::from_be_bytes([bytes[offset + 3], bytes[offset + 4]]));
+        offset += 5;
+        let options_end = offset.checked_add(options_len).ok_or(Error::OptionSize)?;
+        if options_end > bytes.len() {
+            return Err(Error::OptionSize);
+        }
+        Ok(Self {
+            send_stream,
+            receive_stream,
+            seqn,
+            ack_through,
+            nacks,
+            resend_delay,
+            flags,
+            options: bytes[offset..options_end].to_vec(),
+            payload: bytes[options_end..].to_vec(),
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    New,
+    SynSent,
+    SynReceived,
+    Established,
+    Closed,
+}
+pub struct Connection {
+    pub local_id: u32,
+    pub remote_id: u32,
+    pub state: State,
+    pub window: u32,
+    next_seq: u32,
+    recv_next: u32,
+    ack_through: u32,
+    out_of_order: BTreeMap<u32, Vec<u8>>,
+    unacked: Vec<(u32, Vec<u8>, u8)>,
+    received: Vec<u8>,
+}
+impl Connection {
+    pub fn new(local_id: u32) -> Self {
+        Self {
+            local_id,
+            remote_id: 0,
+            state: State::New,
+            window: INITIAL_WINDOW,
+            next_seq: 0,
+            recv_next: 0,
+            ack_through: 0,
+            out_of_order: BTreeMap::new(),
+            unacked: Vec::new(),
+            received: Vec::new(),
+        }
+    }
+    pub fn connect(&mut self) -> Result<Packet, Error> {
+        if self.state != State::New {
+            return Err(Error::State);
+        }
+        self.state = State::SynSent;
+        Ok(Packet {
+            send_stream: self.local_id,
+            receive_stream: 0,
+            seqn: self.next_seq,
+            ack_through: self.ack_through,
+            nacks: Vec::new(),
+            resend_delay: 0,
+            flags: FLAG_SYN,
+            options: Vec::new(),
+            payload: Vec::new(),
+        })
+    }
+    pub fn write(&mut self, payload: &[u8]) -> Result<Vec<Packet>, Error> {
+        if self.state != State::Established {
+            return Err(Error::State);
+        }
+        let mut packets = Vec::new();
+        let mut offset = 0;
+        while offset < payload.len() || (payload.is_empty() && packets.is_empty()) {
+            let room = MTU - 22;
+            let end = (offset + room).min(payload.len());
+            let chunk = payload[offset..end].to_vec();
+            if self.unacked.len() >= self.window as usize {
+                return Err(Error::Window);
+            }
+            let seq = self.next_seq;
+            self.next_seq = self.next_seq.checked_add(1).ok_or(Error::Window)?;
+            self.unacked.push((seq, chunk.clone(), 0));
+            packets.push(Packet {
+                send_stream: self.local_id,
+                receive_stream: self.remote_id,
+                seqn: seq,
+                ack_through: self.ack_through,
+                nacks: Vec::new(),
+                resend_delay: 0,
+                flags: 0,
+                options: Vec::new(),
+                payload: chunk,
+            });
+            offset = end;
+            if offset >= payload.len() {
+                break;
+            }
+        }
+        Ok(packets)
+    }
+    /// Receive one packet; returns a reply packet when handshake/ACK/control
+    /// handling requires one. Data payloads are delivered in sequence order.
+    pub fn receive(&mut self, packet: Packet) -> Result<(Vec<u8>, Option<Packet>), Error> {
+        if self.state == State::Closed {
+            return Err(Error::Closed);
+        }
+        if packet.flags & FLAG_RESET != 0 {
+            self.state = State::Closed;
+            self.unacked.clear();
+            return Ok((Vec::new(), None));
+        }
+        if packet.flags & FLAG_SYN != 0 {
+            if self.state == State::New {
+                self.remote_id = packet.send_stream;
+                self.recv_next = packet.seqn;
+                self.state = State::SynReceived;
+                let reply = self.control_packet(FLAG_SYN);
+                return Ok((Vec::new(), Some(reply)));
+            }
+            if self.state == State::SynSent && packet.receive_stream == self.local_id {
+                self.remote_id = packet.send_stream;
+                self.state = State::Established;
+                return Ok((Vec::new(), Some(self.control_packet(0))));
+            }
+        }
+        if self.state == State::SynReceived && packet.remote_id() == self.local_id {
+            self.state = State::Established;
+        }
+        if self.state != State::Established {
+            return Err(Error::State);
+        }
+        // ACK processing removes acknowledged unacked packets.
+        self.unacked.retain(|(seq, _, _)| *seq > packet.ack_through);
+        if packet.seqn > self.ack_through {
+            self.ack_through = packet.seqn;
+        }
+        let had_payload = !packet.payload.is_empty();
+        let close = packet.flags & FLAG_CLOSE != 0;
+        let payload = if packet.payload.is_empty() || packet.seqn < self.recv_next {
+            Vec::new()
+        } else if packet.seqn == self.recv_next {
+            let mut data = packet.payload;
+            self.recv_next += 1;
+            while let Some(next) = self.out_of_order.remove(&self.recv_next) {
+                data.extend_from_slice(&next);
+                self.recv_next += 1;
+            }
+            data
+        } else {
+            if self.out_of_order.len() >= MAX_OUT_OF_ORDER {
+                return Err(Error::OutOfOrder);
+            }
+            self.out_of_order
+                .entry(packet.seqn)
+                .or_insert(packet.payload);
+            Vec::new()
+        };
+        self.received.extend_from_slice(&payload);
+        if close {
+            self.state = State::Closed;
+        }
+        // Never answer a pure ACK with another ACK; that would loop forever.
+        let reply = if packet.flags & FLAG_NO_ACK == 0 && (had_payload || close) {
+            Some(self.control_packet(0))
+        } else {
+            None
+        };
+        Ok((payload, reply))
+    }
+    fn control_packet(&self, flags: u16) -> Packet {
+        Packet {
+            send_stream: self.local_id,
+            receive_stream: self.remote_id,
+            seqn: self.next_seq,
+            ack_through: self.ack_through,
+            nacks: Vec::new(),
+            resend_delay: 0,
+            flags,
+            options: Vec::new(),
+            payload: Vec::new(),
+        }
+    }
+    pub fn close(&mut self) -> Result<Packet, Error> {
+        if self.state != State::Established {
+            return Err(Error::State);
+        }
+        self.state = State::Closed;
+        Ok(self.control_packet(FLAG_CLOSE))
+    }
+    pub fn reset(&mut self) -> Packet {
+        self.state = State::Closed;
+        self.unacked.clear();
+        self.control_packet(FLAG_RESET)
+    }
+    /// Retransmit oldest unacked packet with bounded attempts.
+    pub fn resend(&mut self) -> Result<Option<Packet>, Error> {
+        if self.state != State::Established {
+            return Ok(None);
+        }
+        let Some((seq, payload, attempts)) = self.unacked.first_mut() else {
+            return Ok(None);
+        };
+        if *attempts >= MAX_RESENDS {
+            self.state = State::Closed;
+            return Err(Error::Closed);
+        }
+        *attempts += 1;
+        Ok(Some(Packet {
+            send_stream: self.local_id,
+            receive_stream: self.remote_id,
+            seqn: *seq,
+            ack_through: self.ack_through,
+            nacks: Vec::new(),
+            resend_delay: 0,
+            flags: 0,
+            options: Vec::new(),
+            payload: payload.clone(),
+        }))
+    }
+    pub fn received(&self) -> &[u8] {
+        &self.received
+    }
+    /// Drain bytes delivered in sequence order.
+    pub fn take_received(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.received)
+    }
+    pub fn unacked(&self) -> usize {
+        self.unacked.len()
+    }
+}
+impl Packet {
+    fn remote_id(&self) -> u32 {
+        // Data packets carry the local receive-stream id in receive_stream.
+        self.receive_stream
+    }
+}

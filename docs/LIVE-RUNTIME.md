@@ -1,0 +1,379 @@
+# Live runtime (Phase 1–2 milestone)
+
+`ghosts::live::LiveNode` is the first live socket runtime around `RouterEngine`:
+
+- `mio` event loop with nonblocking NTCP2 TCP listener/connector and optional
+  Unix control listener on the same poll loop.
+- Local RouterInfo address provisioning (`ensure_ntcp2_address`) publishes an
+  NTCP2 address with the router's static X25519 key, persistent IV and
+  configured public host/port; `Router::update` persists it atomically.
+- NTCP2 handshake adapter buffers fragmented SessionRequest/Created and
+  SessionConfirmed bytes, computes expected frame lengths from encrypted
+  padding options, uses `ReplayCache`, and enforces timeout/size caps.
+- After handshake, connections register with `RouterEngine`'s transport
+  manager; outbound I2NP messages are sealed through `Session::seal_queued` and
+  inbound blocks are parsed/decoded (verified Data messages surface via
+  `take_received`; RouterInfo blocks are admitted to the validated store).
+- Control socket JSON-RPC (`RouterInfo`, `RouterManager Shutdown`) is served
+  nonblocking in the same loop and remains bounded.
+
+## CLI
+
+```bash
+ghosts --daemon-init-live /abs/store \
+  --listen 0.0.0.0:4567 --advertise PUBLIC_IP:4567 \
+  [--ssu2-listen 0.0.0.0:4568 --ssu2-advertise PUBLIC_IP:4568] [--config main.conf]
+ghosts --daemon-live /abs/store --listen 0.0.0.0:4567 \
+  [--reseed signed.su3 | --reseed-url https://reseed.example/i2pseeds.su3] \
+  --certs /path/to/reseed-certs [--dial-peers 8] \
+  [--socks 127.0.0.1:4447] [--http 127.0.0.1:4444] \
+  [--sam 127.0.0.1:7656] [--i2cp 127.0.0.1:7654]
+```
+
+`--advertise` is required on first init (RouterInfo address validation rejects
+private/loopback addresses); tests dial a real loopback listener while
+publishing a synthetic public address. Config files use the existing bounded
+`RouterConfig` parser.
+
+## Evidence
+
+`tests/live.rs` runs two distinct persisted Ghosts identities through a real
+TCP loopback connection, completes the full NTCP2 XK handshake, exchanges a
+verified I2NP Data message in both directions, rejects a tampered RouterInfo,
+and serves bounded Unix control requests inside the poll loop.
+
+## Cache and refresh
+
+- `RouterEngine::save_cache`/`restore_cache` persist and revalidate the public
+  RouterInfo cache in the router's existing bounded M05 `router-cache` record;
+  `LiveNode` restores on startup and saves on shutdown.
+- `Router::refresh` now preserves published addresses/properties and rebuilds a
+  fresh signed RouterInfo instead of reverting to an unpublished record.
+- `LiveNode::refresh_local_info` and a configurable periodic refresh timer
+  re-sign the descriptor and publish DatabaseStore updates to connected peers.
+
+## Outbound tunnel build and data path
+
+- Added `ghosts-tunnel::build::relay_short_build`: decrypts the local
+  ShortTunnelBuild slot with the router X25519 key, parses next/receive/reply
+  fields, admits transit/endpoint state into `transit::Registry`, re-encrypts
+  all response records and returns `Forward` or `Reply` actions.
+- `transit::Registry` now supports endpoint tunnels and returns
+  `Forwarded::Transit` (next-hop full frame) or `Forwarded::Endpoint` (final
+  decrypted cell).
+- `LiveNode` can run an outbound `Pool` (`tunnel_quantity`/`tunnel_hops`
+  settings), sends ShortTunnelBuild requests, finishes ShortTunnelBuildReply
+  into active tunnel paths, and `send_via_tunnel` packs I2NP messages into
+  leading-fragment cells and sends TunnelData to the first hop.
+- Incoming TunnelData is forwarded hop-by-hop through `Registry`; endpoint
+  cells are reassembled with `data::Endpoint` and delivered by instruction
+  (`Delivery::Router` sends over NTCP2; `Delivery::Local` surfaces locally).
+- Pending internal messages are deferred for a bounded 10 s while the next hop
+  connection is being established.
+- Added inbound tunnel build: `ghosts-tunnel::build::Inbound::request` creates
+  gateway-flagged ShortTunnelBuild records with local endpoint next target;
+  `InboundPending::finish` consumes the forwarded ShortTunnelBuild response;
+  `InboundEstablished::open_cell` decrypts all hop layers in reverse.
+- Added `Registry::admit_relay` gateway flag and `Registry::gateway_message` to
+  pack a received TunnelGateway inner I2NP message into tunnel cells at an
+  inbound gateway. `LiveNode` builds local inbound tunnels
+  (`inbound_quantity`/`tunnel_hops`), exposes `inbound_lease()` for the
+  gateway/tunnel ID pairing, accepts inbound TunnelData at the local endpoint,
+  and delivers `Delivery::Local` messages locally.
+- Endpoint ShortTunnelBuildReply now carries the reply tunnel target from the
+  build request: when an inbound lease exists, outbound builds advertise that
+  gateway/tunnel as reply target, endpoints wrap the transformed reply in
+  `TunnelGateway` (or inject locally for a same-router gateway), and the
+  receiving router dispatches the reply from its inbound endpoint to the
+  outbound pool (`finish`). Existing direct reply routing remains for the
+  no-reply-tunnel fallback. Inbound tunnels are pruned/rebuildable after their
+  600-second validity window (`InboundEstablished::expired`).
+- Test: A builds an inbound tunnel through gateway X, enables an outbound
+  tunnel through Y with reply target X, and verifies the build completes through
+  X's injected inbound tunnel. Garlic-wrapped general tunnel data/build reply
+  interoperability with Java I2P/i2pd remains an external gate.
+
+## Local destinations and LeaseSet lookup/publication
+
+- `LiveNode::create_local_destination` creates an in-memory destination
+  (Ed25519/X25519 key record) keyed by destination hash.
+- `build_local_leaseset` signs a standard LeaseSet2 from established inbound
+  tunnel gateway leases (up to 16, 300 s lease lifetime, public flag);
+  `publish_local_leaseset` sends signed DatabaseStore type-3 messages to peers.
+- Incoming standard LeaseSet DatabaseStore records are admitted to the
+  validated NetDb store via `RouterEngine::admit_lease_set` (raw body accessor
+  added to `LeaseSet`); private/expired/invalid records fail closed.
+- Added `Requests::direct_lease_set_query` and `LiveNode::lookup_leaseset`:
+  direct DatabaseLookup LeaseSet queries are answered from the live store or a
+  bounded SearchReply, and DatabaseStore LeaseSet replies complete the lookup.
+- Local destination key records (PrivateKeys + LeaseSet X25519 encryption key)
+  are persisted in the router's bounded M05 private `destinations` record on
+  creation and shutdown, and restored/validated on startup. The local LeaseSet
+  is not auto-admitted by the publisher; encrypted LeaseSet live publication
+  and garlic destination delivery are future work.
+
+## Publication acknowledgement, peer dialing, config and NAT lifecycle
+
+- `publish_router_info_tracked(peer)` sends a DatabaseStore with a direct
+  StoreReply token; peers answer with direct DeliveryStatus, acknowledged by
+  the bounded `Publication` state machine (`publication_pending`,
+  `take_publish_results`; timed-out flights report failure after 10 s).
+- `LiveSettings.auto_dial` enables bounded periodic `connect_known_peers`
+  attempts from the validated RouterInfo cache.
+- RouterConfig bandwidth is applied to RouterEngine transport policy
+  (global/peer/burst rates); share=0 disables transit acceptance even when
+  requested. Listen/network/config parsing flow through the live CLI.
+- NAT-PMP runtime: `UdpNatPmpTransport` (port 5351), `enable_nat_pmp`/
+  `enable_nat_pmp_udp` discover the gateway, map the live listener TCP port,
+  renew on the poll loop and delete the mapping on shutdown; CLI accepts
+  `--nat-pmp GATEWAY_IPV4`.
+- UPnP runtime: `enable_upnp` consumes a validated SSDP response, probes the
+  IGD description via the injected transport, refreshes the external address,
+  adds the listener TCP mapping, renews on the poll loop and deletes cleanup
+  mappings on shutdown.
+
+## Live SSU2 UDP loopback adapter
+
+- Added `ghosts::ssu2_live::Ssu2Node` on `mio` UDP sockets with a published
+  SSU2 RouterInfo address (static X25519 key, random intro key, public host/port).
+- Full token/Retry handshake flow: first request token zero triggers Retry,
+  initiator resends with token, responder Created, initiator Confirmed and
+  directional packet data phases.
+- Data phase uses SSU2 packet Sender/Receiver, I2NP block and fragment
+  reassembly, and bounded datagram limits; `send_data` fragments Data messages
+  and delivers verified received events.
+- Test: two live SSU2 UDP loopback nodes complete token/retry handshake and
+  exchange a verified I2NP Data message.
+- Data phase now uses the offline bounded `recovery::Window` send window:
+  outgoing I2NP fragments consume packet numbers through the window, incoming
+  ACK blocks update RTT/window credits, ACK-only control packets are emitted
+  untracked for received payload packets, and poll ticks retry unacknowledged
+  packets with bounded attempts. `outstanding_packets(peer)` exposes pending
+  packet count for tests/diagnostics.
+- Test extended to assert A's send window clears after B's ACK and to exchange
+  a B→A reply with its own ACK clearing.
+- Integrated reachability tables into the live SSU2 node: per-address Retry
+  tokens use `TokenTable::token_for/accept` with expiry/use bounds; established
+  data sessions handle RelayTagRequest by reserving in `RelayTable` and replying
+  with a RelayTag block; remote RelayTag values are remembered per peer
+  (`relay_tag(peer)`); PathChallenge blocks echo PathResponse. `request_relay_tag`,
+  `relay_reservations` and `token_count` expose live diagnostics.
+- Test extended to request a relay tag across the loopback SSU2 session and
+  verify a nonzero tag plus a server reservation.
+- Embedded SSU2 runtime (`src/live/ssu2.rs`) also tracks PathChallenge/PathResponse
+  liveness probes with PeerTests/Reachability (`send_ssu2_path_challenge`,
+  `ssu2_reachability`, `ssu2_active_peer_tests`). It shares the LiveNode Poll,
+  RouterEngine session manager, descriptor and I2NP dispatch. Enabling
+  `ssu2_listen`/`ssu2_advertised` publishes validated NTCP2 + SSU2 addresses in
+  the same signed RouterInfo (preserving per-transport IV/intro keys across
+  restarts), handles token/retry handshake, data Window/ACK/retries and
+  RelayTag/PathChallenge control blocks, and routes queued engine frames by
+  `Mode::Ssu2`; `connect_ssu2`, `ssu2_listener_addr` and SSU2 fallback in
+  `connect_known_peers` expose live operation. SSU2 received I2NP messages use
+  the same transport dispatch path as NTCP2.
+- Test: two LiveNode instances publish valid NTCP2 + SSU2 addresses, complete
+  SSU2 UDP handshake through their shared engines, and exchange verified Data
+  in both directions.
+- CLI `--ssu2-listen` / `--ssu2-advertise` enable optional SSU2 in the live
+  daemon (advertise requires listen). Full peer-test NAT probing transport
+  remains follow-up integration.
+
+## Outbound-to-inbound lease delivery
+
+- `Delivery::Tunnel(Target)` at an outbound endpoint is now dispatched:
+  - same-router gateway target injects the inner I2NP message through the
+    local inbound gateway registry (`gateway_message`),
+  - remote gateway target wraps the message in a TunnelGateway frame and sends
+    it to the gateway router.
+- Added `send_to_lease(gateway, lease_tunnel, message)` to pack messages with
+  `Delivery::Tunnel` through the active outbound tunnel.
+- Test: A outbound tunnel through B delivers an inner Data message addressed
+  to C's inbound lease at gateway B; B injects it into C's inbound tunnel and C
+  receives the verified message locally.
+
+## Live garlic/ratchet destination delivery
+
+- Local destinations now own an IK ratchet handshake `Listener` and an
+  established-session `Table`. Incoming standard LeaseSets remembered from
+  NetDb supply the remote X25519 encryption key and active inbound leases.
+- `start_destination_message(local, remote, message)` initiates the NS
+  handshake through the active outbound tunnel to the remote destination's
+  first lease (`Delivery::Tunnel`); `send_destination_message` seals a local
+  clove in an established existing session and delivers it through the remote
+  inbound lease.
+- Local endpoint delivery of `Kind::Garlic` dispatches in order:
+  established existing-session open, NSR reply completion/adopt, then new NS
+  initiation acceptance/response. Replies and encrypted messages travel through
+  outbound→gateway→inbound tunnel paths; received cloves surface via
+  `take_destination_received()`.
+- Test: A and B publish/fetch LeaseSets via X, complete IK handshake through
+  their outbound/inbound tunnels, deliver the initiation clove, then exchange a
+  second AES-ChaCha encrypted destination message (no plaintext Data forwarded).
+- Session rotation/ACK-status maintenance and reply-tunnel interoperability
+  remain follow-up.
+
+## Live streaming over encrypted destination sessions
+
+- `LiveNode` now owns per-stream `streaming::Connection` state keyed by local
+  stream ID and indexed by `(local destination, remote destination, local ID)`.
+- Incoming clove `Kind::Data` payloads are decoded as streaming packets and
+  routed to existing connections or accepted as new SYN connections. Non-packet
+  Data cloves still surface through `take_destination_received()`.
+- `stream_connect(local, remote)` carries the streaming SYN inside the initial
+  ratchet handshake clove; the responder places SYN-ACK in the ratchet NSR
+  reply clove, so session adoption and stream establishment share one round
+  trip. `take_stream_accepted()` reports incoming connection IDs.
+- `stream_write` buffers application bytes and emits MTU-sized packets as the
+  sender window permits; received bytes drain through `stream_read`;
+  `stream_close` / `stream_reset` propagate control packets; `stream_peer` and
+  `stream_state` expose lifecycle metadata.
+- Incoming packets generate ACK replies while pure ACKs do not (preventing ACK
+  loops); the stream tick retries unacknowledged packets with bounded attempts
+  and resumes buffered writes when ACKs reopen the window.
+- Test: A and B establish an encrypted destination session through X, complete
+  the streaming SYN/SYN-ACK/ACK handshake, transfer a 5000-byte multi-packet
+  stream A→B, send B→A bytes on the same connection, and propagate CLOSE.
+- Next client-service depth: full I2CP inbound payload delivery and
+  datagram/raw SAM modes remain follow-up.
+
+## Live local client service listeners
+
+- `enable_socks_proxy(listen, local_destination)` binds a real nonblocking TCP
+  listener for SOCKS5 and SOCKS4a requests. Greeting/request parsing reuses the
+  offline codecs and I2P-only policy, `.i2p`/`.b32.i2p` names resolve through
+  the node address book, and successful connects become raw byte relays over
+  live destination streaming connections.
+- `enable_http_proxy(listen, local_destination)` implements CONNECT tunnels and
+  HTTP request forwarding (absolute-form and Host-based), strips hop-by-hop
+  headers through the offline parser, sends bounded error pages, and relays
+  bytes over streaming.
+- `enable_sam(listen, local_destination)` exposes SAM v3 line commands
+  HELLO/SESSION CREATE/NAMING/DEST plus live STREAM CONNECT and STREAM ACCEPT,
+  mapping SAM session DESTINATIONs to local destinations and relaying stream
+  bytes on the same connection after `STREAM STATUS RESULT=OK`.
+- Proxy stream opens wait for a stored remote LeaseSet, trigger a bounded
+  `lookup_leaseset` when needed, retry/timeout through the client tick, and
+  close/reset failed streams. Client writes/reads are flushed through the mio
+  poll loop with bounded buffers and cleanup on EOF/close.
+- Tests: real local TCP clients through A's listeners relay bytes to B's live
+  destination stream and back for SOCKS5, SOCKS4a, HTTP CONNECT plus GET
+  request forwarding, and SAM v3 STREAM CONNECT/ACCEPT echo.
+
+## Live I2CP, TCP and UDP client adapters
+
+- `enable_i2cp(listen, local_destination)` runs the bounded I2CP framer and
+  session engine on a real local TCP listener. GET_DATE, signed CREATE_SESSION,
+  RECONFIGURE_SESSION, DESTROY_SESSION, HOST_LOOKUP, bandwidth limits and
+  SEND_MESSAGE are handled; CREATE_SESSION only accepts identities imported as
+  local destinations via `import_local_destination`. Accepted SEND_MESSAGE
+  payloads are forwarded over the live encrypted destination path; inbound
+  destination Data messages for a live I2CP session are encoded as bounded
+  MessagePayload frame type 6 (session/message ID/length/payload) to the
+  interface client.
+- `enable_tcp_client_forwarder(...)` binds a real local TCP listener registered
+  with the offline TcpForwarder quota/ACL engine and opens a destination stream
+  for each accepted client connection. `enable_tcp_server_forwarder(...)` maps
+  newly accepted destination streams to a local TCP target and relays bytes
+  bidirectionally.
+- `enable_udp_forwarder(...)` binds a nonblocking mio UDP socket and routes
+  local datagrams through the offline UdpForwarder flow table using signed
+  repliable Datagram1 payloads wrapped in the M40 Data message envelope.
+  Incoming verified datagrams are decoded and returned only to matching live
+  listener/remote/port flows. `send_destination_datagram(...)` exposes direct
+  signed datagram send.
+- Tests: real local TCP I2CP framing/session/GET_DATE/SEND_MESSAGE delivering
+  an encrypted destination clove; TCP client forwarder -> server forwarder ->
+  local TCP echo target round trip; UDP local client -> signed datagram ->
+  remote destination -> signed reply -> local UDP client.
+- Limits: encrypted/offline datagram options, SAM datagram/raw modes and
+  richer I2CP option matrices remain follow-up.
+
+## Live runtime checkpoints and control uptime
+
+- `LiveSettings::cache_save_interval` (default 300 s, zero disables) checkpoints
+  the validated NetDb RouterInfo cache through `engine.save_cache` during
+  `poll_once`, in addition to the existing graceful-shutdown save.
+- `LiveNode` now updates the Unix control `RouterInfo` response with live
+  process uptime each poll while keeping the existing `live` status contract.
+
+## Daemon client-service CLI flags
+
+- `--socks ADDR`, `--http ADDR`, `--sam ADDR` and `--i2cp ADDR` bind the live
+  client listeners from `--daemon-live` / `--daemon-init-live`; the daemon uses
+  the first persisted local destination or creates one via
+  `ensure_local_destination()`. Duplicate/invalid address flags fail closed.
+
+## Live control metrics and Slint dashboard
+
+- Added `Control::RuntimeStats` and the bounded `RuntimeStatus` JSON-RPC method
+  returning version/status/uptime plus network, descriptor size, peer count,
+  NTCP2 connection count, outbound/inbound tunnels, NetDb routers, streams,
+  client connections and client listener count.
+- `LiveNode::poll_once` publishes these updated metrics to the attached control
+  socket each tick.
+- `ghosts_client::daemon_client::DaemonClient::runtime_status()` parses the
+  response with the same bounded Unix-socket client rules.
+- The Slint dashboard (`ui/dashboard.slint`, `ghosts-ui`) now displays live
+  daemon state, peers, tunnel counts, NetDb routers and uptime; offline snapshots
+  retain their read-only display fields and disconnected states stay explicit.
+
+## Local i2pd reference interop and pure-Rust HTTPS reseed
+
+- `tests/reference_i2pd.rs` is an opt-in local reference test against installed
+  `/usr/bin/i2pd` (v3.0.0) inside an isolated network namespace with `8.8.8.8/32`
+  assigned to loopback (`GHOSTS_RUN_REFERENCE_TESTS=1`); no public network is
+  used. It validates i2pd RouterInfo parsing, NTCP2 XK handshake plus data
+  decryption, and SSU2 token/Retry/Created/Confirmed handshake plus data
+  decryption. i2pd config disables reseed URLs and client services and sets
+  `netid=2`, `host=8.8.8.8`, `address4=8.8.8.8`, `nat=true`,
+  `reservedrange=false`.
+- Fixed i2pd RouterInfo rejection by publishing `router.version=0.9.71` in
+  generated RouterInfo properties, and fixed the SSU2 Noise transcript order so
+  `MixHash` receives the packet header concatenated with the first 16 bytes of
+  decrypted `headerX` before the ephemeral key, matching i2pd.
+- Added pure-Rust TLS 1.3 reseed transport (`src/reseed_tls.rs`): `rustls`
+  0.23.43 with a local `CryptoProvider` (X25519, ChaCha20-Poly1305/SHA-256,
+  SHA-256/HMAC/HKDF from reviewed RustCrypto/dalek crates), `rustls-webpki` +
+  `webpki-roots` for X.509 chain/hostname/validity verification, and
+  public-key-only RSA PKCS#1/PSS plus Ed25519 certificate verification. No
+  `ring`, AWS-LC or native TLS backend is enabled. Supported scope is TLS 1.3
+  only with RSA or Ed25519 certificate chains; ECDSA certificate chains fail
+  closed pending an approved pure-Rust provider.
+- `LiveNode::import_reseed_url` and CLI `--reseed-url` fetch an HTTPS SU3 archive
+  through `fetch_https_su3_verified` (URL/SSRF/redirect policies and bounded
+  attempts/sizes preserved), verify it with the `--certs` SU3 trust store, admit
+  routers and then dial stored peers. `tests/reseed_tls.rs` adds opt-in local
+  OpenSSL TLS 1.3 RSA/Ed25519 interop tests, including untrusted-root rejection.
+  Known-answer RSA PKCS#1/PSS and Ed25519 provider tests run in the default
+  suite.
+
+## Remaining work
+
+- Local loopback i2pd interop is automated; external Java I2P/i2pd public
+  network interoperability requires explicit network authorization and is not
+  run in offline tests.
+- Public-network HTTPS reseed validation is pending. ECDSA TLS certificate
+  chains are not supported by the offline pure-Rust provider and fail closed.
+- SSU2 full third-party peer-test NAT probing and relay data forwarding.
+- SAM datagram/raw modes, richer I2CP/HTTP option matrices, and production
+  deployment validation of systemd/KDE service installation.
+
+
+## SAM UDP forwarding, master sessions, CLI stop and SNTP/UI controls
+
+- SAM live listener now supports `STYLE=MASTER` plus destination-inheriting
+  `SESSION ADD`, and optional UDP forwarding (`--sam-udp`,
+  `LiveNode::enable_sam_udp`). Datagram/raw sessions with `HOST`/`PORT` send and
+  receive UDP frames to/from their local target; client-to-SAM UDP frames use
+  `<sessionID> <destination> [FROM_PORT=.. TO_PORT=..]\n<payload>`. Live test
+  covers MASTER/ADD and UDP datagram round trip both ways.
+- NTP servers enabled through `nettime.enabled` and at least three
+  `nettime.ntpservers` now run the M03 SNTP supervisor inside the live poll
+  loop and adjust protocol wall timestamps within bounded consensus.
+- `ghosts --stop` sends an authenticated/local `RouterManager Shutdown` request
+  to the default daemon socket; `contrib/ghosts.service` uses it as `ExecStop`.
+- Control RuntimeStatus now reports client-service/forwarder/SSU2/address-book
+  metrics and the Slint Commands tab shows them with a shutdown control.
+- Remaining: live SSU2 Relay/PeerTest NAT probing/relay forwarding, I2PControl
+  TLS listener, full config reload/UI editing, and public deployment/interop
+  validation.

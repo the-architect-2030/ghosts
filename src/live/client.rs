@@ -1,0 +1,2006 @@
+//! Live local client-service listeners: SOCKS4a/5, HTTP proxy and SAM v3
+//! wired onto the encrypted destination streaming transport.
+use super::*;
+use ghosts_client::{
+    address_book::decode_destination,
+    http_proxy::{self, parse_proxy_request},
+    i2cp::{
+        CREATE_SESSION, DESTROY_SESSION, I2cpServer, SEND_MESSAGE, SESSION_STATUS, STATUS_CREATED,
+        STATUS_DESTROYED, STATUS_REFUSED, encode_frame,
+    },
+    sam::{MAX_LINE as SAM_MAX_LINE, SamServer, SendKind, Style, parse_send as parse_sam_send},
+    socks_proxy::{self, Request as SocksRequest},
+    tcp_tunnel::{ForwardConfig, Target as TcpTunnelTarget},
+    udp_tunnel::Listener as UdpListener,
+};
+use ghosts_core::{
+    config::TunnelSpec,
+    encoding::{Limits, base64_decode},
+    http::HttpLimits,
+    wire::DestinationHash,
+};
+use ghosts_destination::datagram::{
+    MAX_DATAGRAM_SIZE, PROTOCOL_DATAGRAM, PROTOCOL_DATAGRAM2, PROTOCOL_DATAGRAM3, PROTOCOL_RAW,
+    decode_data_message, decode_datagram1, decode_datagram2, decode_datagram3, encode_data_message,
+    encode_datagram1, encode_datagram2, encode_datagram3,
+};
+use ghosts_protocol::identity::IdentityEx;
+use std::time::Duration;
+
+const MAX_CLIENT_CONNECTIONS: usize = 256;
+const MAX_CLIENT_READ: usize = 128 * 1024;
+const CLIENT_OPEN_TIMEOUT: Duration = Duration::from_secs(30);
+
+pub(super) enum ServiceKind {
+    Socks,
+    Http,
+    Sam,
+    I2cp,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SocksStage {
+    Greeting,
+    Request5,
+    Request4,
+}
+
+enum PendingProtocol {
+    Socks5,
+    Socks4,
+    HttpConnect,
+    HttpRequest(Vec<u8>),
+    Sam,
+    TcpForward,
+}
+
+struct PendingOpen {
+    protocol: PendingProtocol,
+    local_destination: Hash32,
+    target: Hash32,
+    stream_id: Option<u32>,
+    lookup_started: bool,
+    preload: Vec<u8>,
+}
+
+#[derive(Clone, Copy)]
+struct SamSessionState {
+    destination: Hash32,
+    style: Style,
+    udp_forward: Option<SocketAddr>,
+}
+
+struct SamPendingSend {
+    target: Hash32,
+    style: Style,
+    size: usize,
+    payload: Vec<u8>,
+}
+
+enum ClientMode {
+    Socks {
+        stage: SocksStage,
+        local_destination: Hash32,
+    },
+    Http {
+        local_destination: Hash32,
+    },
+    Sam {
+        server: SamServer,
+        sessions: BTreeMap<String, SamSessionState>,
+        local_destination: Hash32,
+        pending_send: Option<SamPendingSend>,
+    },
+    SamAccept {
+        local_destination: Hash32,
+    },
+    I2cp {
+        server: I2cpServer,
+        sessions: BTreeMap<u16, Hash32>,
+        next_incoming: u32,
+    },
+    Pending {
+        open: PendingOpen,
+        deadline: Instant,
+    },
+    Relay {
+        stream_id: u32,
+        local_destination: Hash32,
+        remote: Hash32,
+        client_eof: bool,
+    },
+    Closing,
+}
+
+pub(super) struct ClientConn {
+    stream: TcpStream,
+    read_buf: Vec<u8>,
+    write_buf: Vec<u8>,
+    write_offset: usize,
+    mode: ClientMode,
+    close_after_write: bool,
+    last_activity: Instant,
+    forward_conn: Option<(u16, u32)>,
+}
+
+impl ClientConn {
+    fn new(stream: TcpStream, mode: ClientMode) -> Self {
+        Self {
+            stream,
+            read_buf: Vec::new(),
+            write_buf: Vec::new(),
+            write_offset: 0,
+            mode,
+            close_after_write: false,
+            last_activity: Instant::now(),
+            forward_conn: None,
+        }
+    }
+    fn queue(&mut self, bytes: &[u8]) -> Result<(), LiveError> {
+        let pending = self.write_buf.len().saturating_sub(self.write_offset);
+        if pending + bytes.len() > MAX_WRITE_BUFFER {
+            return Err(LiveError::Oversized);
+        }
+        if self.write_offset > 0 && self.write_offset >= self.write_buf.len() / 2 {
+            self.write_buf.drain(..self.write_offset);
+            self.write_offset = 0;
+        }
+        self.write_buf.extend_from_slice(bytes);
+        Ok(())
+    }
+    fn write_empty(&self) -> bool {
+        self.write_offset >= self.write_buf.len()
+    }
+    fn flush(&mut self) -> Result<bool, LiveError> {
+        while self.write_offset < self.write_buf.len() {
+            match self.stream.write(&self.write_buf[self.write_offset..]) {
+                Ok(0) => return Ok(false),
+                Ok(n) => self.write_offset += n,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(true),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        self.write_buf.clear();
+        self.write_offset = 0;
+        Ok(true)
+    }
+}
+
+fn find_header_end(input: &[u8]) -> Option<usize> {
+    input
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .map(|pos| pos + 4)
+}
+
+fn socks5_consumed(input: &[u8]) -> Option<usize> {
+    if input.len() < 4 {
+        return None;
+    }
+    let address = match input[3] {
+        1 => 4,
+        3 => {
+            let len = usize::from(*input.get(4)?);
+            1 + len
+        }
+        4 => 16,
+        _ => return None,
+    };
+    Some(6 + address)
+}
+
+fn socks4_consumed(input: &[u8]) -> Option<usize> {
+    if input.len() < 9 {
+        return None;
+    }
+    let user_end = input[8..].iter().position(|byte| *byte == 0)?;
+    let after_user = 8 + user_end + 1;
+    let ip = &input[4..8];
+    if ip[..3] == [0, 0, 0] && ip[3] != 0 {
+        let host_end = input
+            .get(after_user..)?
+            .iter()
+            .position(|byte| *byte == 0)?;
+        Some(after_user + host_end + 1)
+    } else {
+        Some(after_user)
+    }
+}
+
+fn sam_param(tokens: &[&str], key: &str) -> Option<String> {
+    tokens.iter().skip(2).find_map(|token| {
+        let (name, value) = token.split_once('=')?;
+        name.eq_ignore_ascii_case(key).then(|| value.to_owned())
+    })
+}
+
+impl LiveNode {
+    pub fn enable_socks_proxy(
+        &mut self,
+        listen: SocketAddr,
+        local_destination: Hash32,
+    ) -> Result<SocketAddr, LiveError> {
+        self.enable_service(ServiceKind::Socks, listen, local_destination)
+    }
+
+    pub fn enable_http_proxy(
+        &mut self,
+        listen: SocketAddr,
+        local_destination: Hash32,
+    ) -> Result<SocketAddr, LiveError> {
+        self.enable_service(ServiceKind::Http, listen, local_destination)
+    }
+
+    pub fn enable_sam(
+        &mut self,
+        listen: SocketAddr,
+        local_destination: Hash32,
+    ) -> Result<SocketAddr, LiveError> {
+        self.enable_service(ServiceKind::Sam, listen, local_destination)
+    }
+
+    pub fn enable_i2cp(
+        &mut self,
+        listen: SocketAddr,
+        local_destination: Hash32,
+    ) -> Result<SocketAddr, LiveError> {
+        self.enable_service(ServiceKind::I2cp, listen, local_destination)
+    }
+
+    /// Load a bounded hosts file (`name=base64destination`) into the live
+    /// destination address book. No OS DNS or automatic discovery is used.
+    pub fn load_hosts_file(&mut self, path: &std::path::Path) -> Result<usize, LiveError> {
+        let metadata = std::fs::metadata(path).map_err(|_| LiveError::Config)?;
+        if metadata.len() > 1024 * 1024 {
+            return Err(LiveError::Oversized);
+        }
+        let text = std::fs::read_to_string(path).map_err(|_| LiveError::Config)?;
+        self.address_book
+            .load_text(&text, true)
+            .map_err(|_| LiveError::Config)
+    }
+
+    /// Bind the SAM v3 UDP datagram forwarding socket. Sessions that specify
+    /// `HOST`/`PORT` use UDP instead of TCP control-socket datagram lines.
+    pub fn enable_sam_udp(
+        &mut self,
+        listen: SocketAddr,
+        local_destination: Hash32,
+    ) -> Result<SocketAddr, LiveError> {
+        if !self.local_destinations.contains_key(&local_destination) {
+            return Err(LiveError::NotConfigured);
+        }
+        if self.sam_udp.is_some() {
+            return Err(LiveError::Config);
+        }
+        let mut socket = mio::net::UdpSocket::bind(listen)?;
+        let addr = socket.local_addr()?;
+        self.poll
+            .registry()
+            .register(&mut socket, super::TOKEN_SAM_UDP, Interest::READABLE)?;
+        self.sam_udp = Some(super::SamUdpListener { socket });
+        Ok(addr)
+    }
+
+    pub(super) fn sam_udp_readable(&mut self) -> Result<(), LiveError> {
+        let Some(udp) = self.sam_udp.take() else {
+            return Ok(());
+        };
+        let result = (|| -> Result<(), LiveError> {
+            loop {
+                let mut buffer = [0u8; 32768];
+                match udp.socket.recv_from(&mut buffer) {
+                    Ok((n, _)) => {
+                        let _ = self.handle_sam_udp_datagram(&buffer[..n]);
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            Ok(())
+        })();
+        self.sam_udp = Some(udp);
+        result
+    }
+
+    fn handle_sam_udp_datagram(&mut self, packet: &[u8]) -> Result<(), LiveError> {
+        let Some(pos) = packet.iter().position(|byte| *byte == b'\n') else {
+            return Ok(());
+        };
+        let mut header = &packet[..pos];
+        if header.last() == Some(&b'\r') {
+            header = &header[..header.len() - 1];
+        }
+        if header.is_empty() || header.len() > SAM_MAX_LINE || !header.is_ascii() {
+            return Ok(());
+        }
+        let payload = &packet[pos + 1..];
+        if payload.len() > MAX_DATAGRAM_SIZE {
+            return Ok(());
+        }
+        let header = std::str::from_utf8(header).map_err(|_| LiveError::Config)?;
+        let tokens: Vec<&str> = header.split_whitespace().collect();
+        if tokens.len() < 2 {
+            return Ok(());
+        }
+        let session_id = tokens[0];
+        let destination = tokens[1];
+        let port_param = |key: &str| {
+            tokens[2..].iter().find_map(|token| {
+                let (name, value) = token.split_once('=')?;
+                name.eq_ignore_ascii_case(key)
+                    .then(|| value.parse::<u16>().ok())
+                    .flatten()
+            })
+        };
+        let from_port = port_param("FROM_PORT").unwrap_or(0);
+        let to_port = port_param("TO_PORT").unwrap_or(0);
+        let mut found = None;
+        for conn in self.client_conns.values() {
+            if let ClientMode::Sam {
+                sessions,
+                local_destination,
+                ..
+            } = &conn.mode
+                && let Some(session) = sessions.get(session_id)
+            {
+                found = Some((*local_destination, session.style));
+                break;
+            }
+        }
+        let Some((local_destination, style)) = found else {
+            return Ok(());
+        };
+        let target = if destination.contains(".i2p") {
+            self.resolve_i2p_host(destination)
+        } else {
+            self.resolve_endpoint_destination(destination)
+        };
+        let Some(target) = target else {
+            return Ok(());
+        };
+        match style {
+            Style::Datagram(_) | Style::Raw => {
+                self.send_sam_datagram(
+                    local_destination,
+                    target,
+                    style,
+                    payload,
+                    from_port,
+                    to_port,
+                )?;
+            }
+            Style::Stream | Style::Master => {}
+        }
+        Ok(())
+    }
+
+    fn resolve_endpoint_destination(&self, endpoint: &str) -> Option<Hash32> {
+        if endpoint.contains(".i2p") {
+            return self
+                .address_book
+                .resolve(endpoint)
+                .ok()
+                .flatten()
+                .map(|hash| Hash32::from_bytes(*hash.as_bytes()));
+        }
+        if let Ok(hash) = decode_destination(endpoint) {
+            return Some(Hash32::from_bytes(*hash.as_bytes()));
+        }
+        let mut bytes = [0u8; 32];
+        let written = base64_decode(
+            endpoint.as_bytes(),
+            &mut bytes,
+            Limits {
+                input: endpoint.len(),
+                output: 32,
+            },
+        )
+        .ok()?;
+        (written == 32).then(|| Hash32::from_bytes(bytes))
+    }
+
+    /// Activate validated `clients.config`/tunnels sections on the live node.
+    /// Uses the first local destination; server tunnels map accepted streams to
+    /// the configured local TCP target, client tunnels bind the local address.
+    pub fn apply_tunnel_specs(&mut self, specs: &[TunnelSpec]) -> Result<usize, LiveError> {
+        let local_destination = self.ensure_local_destination()?;
+        let mut applied = 0usize;
+        for spec in specs {
+            if spec.server {
+                let host = spec.endpoint.as_str();
+                let ip = if host.eq_ignore_ascii_case("localhost") {
+                    IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)
+                } else {
+                    host.parse::<IpAddr>().map_err(|_| LiveError::Address)?
+                };
+                if spec.port == 0 || spec.inbound_port == 0 {
+                    return Err(LiveError::Config);
+                }
+                let target = SocketAddr::new(ip, spec.port);
+                let listen = SocketAddr::new(spec.address, spec.inbound_port);
+                self.enable_tcp_server_forwarder(&spec.name, listen, local_destination, target)?;
+            } else {
+                let target = self
+                    .resolve_endpoint_destination(&spec.endpoint)
+                    .ok_or(LiveError::Address)?;
+                let port = if spec.destination_port != 0 {
+                    spec.destination_port
+                } else {
+                    return Err(LiveError::Config);
+                };
+                if spec.port == 0 {
+                    return Err(LiveError::Config);
+                }
+                let listen = SocketAddr::new(spec.address, spec.port);
+                self.enable_tcp_client_forwarder(
+                    &spec.name,
+                    listen,
+                    local_destination,
+                    target,
+                    port,
+                )?;
+            }
+            applied += 1;
+        }
+        Ok(applied)
+    }
+
+    /// Bind one UDP forwarder from the CLI (`LISTEN,DESTINATION,PORT`).
+    pub fn enable_udp_forwarder_spec(
+        &mut self,
+        listen: SocketAddr,
+        destination: &str,
+        port: u16,
+    ) -> Result<SocketAddr, LiveError> {
+        let local_destination = self.ensure_local_destination()?;
+        let target = self
+            .resolve_endpoint_destination(destination)
+            .ok_or(LiveError::Address)?;
+        if port == 0 {
+            return Err(LiveError::Config);
+        }
+        self.enable_udp_forwarder(listen, local_destination, target, port)
+    }
+
+    pub fn enable_tcp_client_forwarder(
+        &mut self,
+        name: &str,
+        listen: SocketAddr,
+        local_destination: Hash32,
+        target: Hash32,
+        target_port: u16,
+    ) -> Result<SocketAddr, LiveError> {
+        if !self.local_destinations.contains_key(&local_destination) {
+            return Err(LiveError::NotConfigured);
+        }
+        let mut listener = TcpListener::bind(listen)?;
+        let addr = listener.local_addr()?;
+        let config = ForwardConfig {
+            name: name.to_owned(),
+            listen: addr,
+            target: TcpTunnelTarget::Destination {
+                hash: DestinationHash::from_bytes(*target.as_bytes()),
+                port: target_port,
+            },
+            max_connections: 16,
+            allowed_peers: None,
+        };
+        let forward_id = self
+            .tcp_forwarder
+            .register(config)
+            .map_err(|_| LiveError::Config)?;
+        let token = Token(TOKEN_FORWARD_BASE + usize::from(forward_id));
+        self.poll
+            .registry()
+            .register(&mut listener, token, Interest::READABLE)?;
+        self.tcp_forwards.insert(
+            forward_id,
+            TcpForwardListener {
+                listener: Some(listener),
+                local_destination,
+                target: TcpForwardTarget::Destination { hash: target },
+            },
+        );
+        Ok(addr)
+    }
+
+    pub fn enable_tcp_server_forwarder(
+        &mut self,
+        name: &str,
+        listen: SocketAddr,
+        local_destination: Hash32,
+        target: SocketAddr,
+    ) -> Result<SocketAddr, LiveError> {
+        if !self.local_destinations.contains_key(&local_destination) {
+            return Err(LiveError::NotConfigured);
+        }
+        let config = ForwardConfig {
+            name: name.to_owned(),
+            listen,
+            target: TcpTunnelTarget::Local(target),
+            max_connections: 16,
+            allowed_peers: None,
+        };
+        let forward_id = self
+            .tcp_forwarder
+            .register(config)
+            .map_err(|_| LiveError::Config)?;
+        self.tcp_forwards.insert(
+            forward_id,
+            TcpForwardListener {
+                listener: None,
+                local_destination,
+                target: TcpForwardTarget::Local(target),
+            },
+        );
+        Ok(listen)
+    }
+
+    pub fn enable_udp_forwarder(
+        &mut self,
+        listen: SocketAddr,
+        local_destination: Hash32,
+        target: Hash32,
+        target_port: u16,
+    ) -> Result<SocketAddr, LiveError> {
+        if !self.local_destinations.contains_key(&local_destination) {
+            return Err(LiveError::NotConfigured);
+        }
+        let mut socket = mio::net::UdpSocket::bind(listen)?;
+        let local_addr = socket.local_addr()?;
+        let listener_id = self
+            .udp_forwarder
+            .add_listener(UdpListener {
+                local: local_addr,
+                target: DestinationHash::from_bytes(*target.as_bytes()),
+                target_port,
+            })
+            .map_err(|_| LiveError::Config)?;
+        let token = Token(TOKEN_UDP_BASE + usize::from(listener_id));
+        self.poll
+            .registry()
+            .register(&mut socket, token, Interest::READABLE)?;
+        self.udp_listeners.insert(
+            listener_id,
+            UdpForwardListener {
+                socket,
+                local_destination,
+                local_addr,
+            },
+        );
+        Ok(local_addr)
+    }
+
+    /// Sign and send a repliable datagram through the live destination
+    /// encrypted session.
+    pub fn send_destination_datagram(
+        &mut self,
+        local_destination: Hash32,
+        target: Hash32,
+        from_port: u16,
+        to_port: u16,
+        payload: &[u8],
+    ) -> Result<(), LiveError> {
+        let encoded = {
+            let local = self
+                .local_destinations
+                .get(&local_destination)
+                .ok_or(LiveError::NotConfigured)?;
+            let signed = encode_datagram1(&local.keys, payload)?;
+            encode_data_message(from_port, to_port, PROTOCOL_DATAGRAM, &signed)?
+        };
+        let wall = self.wall()?;
+        let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
+        let message = Message::new(Kind::Data, Self::random_message_id()?, expires, &encoded)?;
+        if self.destination_session_ready(local_destination, target) {
+            self.send_destination_message(local_destination, target, &message)
+        } else {
+            self.start_destination_message(local_destination, target, &message)
+        }
+    }
+
+    pub(super) fn udp_readable(&mut self, listener_id: u16) -> Result<(), LiveError> {
+        let Some(service) = self.udp_listeners.remove(&listener_id) else {
+            return Ok(());
+        };
+        let result = (|| -> Result<(), LiveError> {
+            loop {
+                let mut buffer = [0u8; 32768];
+                match service.socket.recv_from(&mut buffer) {
+                    Ok((n, client)) => {
+                        let mono = self.mono()?;
+                        if let Ok(outgoing) =
+                            self.udp_forwarder
+                                .send(listener_id, client, &buffer[..n], mono)
+                        {
+                            let target = Hash32::from_bytes(*outgoing.destination.as_bytes());
+                            self.send_destination_datagram(
+                                service.local_destination,
+                                target,
+                                outgoing.from_port,
+                                outgoing.to_port,
+                                &outgoing.payload,
+                            )?;
+                        }
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            Ok(())
+        })();
+        self.udp_listeners.insert(listener_id, service);
+        result
+    }
+
+    pub(super) fn handle_incoming_udp_datagram(
+        &mut self,
+        local_destination: Hash32,
+        remote: Hash32,
+        payload: &[u8],
+    ) -> Result<bool, LiveError> {
+        let Ok(message) = decode_data_message(payload, MAX_DATAGRAM_SIZE) else {
+            return Ok(false);
+        };
+        let mono = self.mono()?;
+        let peer = DestinationHash::from_bytes(*remote.as_bytes());
+        match message.protocol {
+            PROTOCOL_DATAGRAM => {
+                let Ok(signed) = decode_datagram1(&message.payload) else {
+                    return Ok(false);
+                };
+                if signed.sender.as_bytes() != remote.as_bytes() {
+                    return Ok(true);
+                }
+                let mut delivered = false;
+                if let Ok(Some(incoming)) =
+                    self.udp_forwarder
+                        .receive(&peer, message.to_port, &signed.payload, mono)
+                    && let Some(service) = self.udp_listeners.values().find(|service| {
+                        service.local_addr.port() == message.to_port
+                            && service.local_destination == local_destination
+                    })
+                {
+                    let _ = service.socket.send_to(&incoming.payload, incoming.client);
+                    delivered = true;
+                }
+                let sam = self.deliver_sam_datagram(
+                    local_destination,
+                    remote,
+                    message.from_port,
+                    message.to_port,
+                    &signed.payload,
+                    Style::Datagram(1),
+                )?;
+                Ok(delivered || sam)
+            }
+            PROTOCOL_DATAGRAM2 => {
+                let Ok(signed) = decode_datagram2(&message.payload, &peer) else {
+                    return Ok(false);
+                };
+                if signed.sender.as_bytes() != remote.as_bytes() {
+                    return Ok(true);
+                }
+                self.deliver_sam_datagram(
+                    local_destination,
+                    remote,
+                    message.from_port,
+                    message.to_port,
+                    &signed.payload,
+                    Style::Datagram(2),
+                )
+            }
+            PROTOCOL_DATAGRAM3 => {
+                let Ok(signed) = decode_datagram3(&message.payload, &peer) else {
+                    return Ok(false);
+                };
+                self.deliver_sam_datagram(
+                    local_destination,
+                    remote,
+                    message.from_port,
+                    message.to_port,
+                    &signed.payload,
+                    Style::Datagram(3),
+                )
+            }
+            PROTOCOL_RAW => self.deliver_sam_datagram(
+                local_destination,
+                remote,
+                message.from_port,
+                message.to_port,
+                &message.payload,
+                Style::Raw,
+            ),
+            _ => Ok(false),
+        }
+    }
+
+    fn deliver_sam_datagram(
+        &mut self,
+        local_destination: Hash32,
+        remote: Hash32,
+        from_port: u16,
+        to_port: u16,
+        payload: &[u8],
+        style: Style,
+    ) -> Result<bool, LiveError> {
+        let identity = self
+            .remote_destinations
+            .get(&remote)
+            .map(|info| info.identity.clone())
+            .unwrap_or_else(|| remote.as_bytes().to_vec());
+        let destination_full = encode_b64(&identity)?;
+        let destination_hash = encode_b64(remote.as_bytes())?;
+        let header = match style {
+            Style::Datagram(_) => format!(
+                "DATAGRAM RECEIVED DESTINATION={} SIZE={} FROM_PORT={} TO_PORT={}\n",
+                destination_full,
+                payload.len(),
+                from_port,
+                to_port
+            ),
+            Style::Raw => format!("RAW RECEIVED SIZE={}\n", payload.len()),
+            Style::Stream | Style::Master => return Ok(false),
+        };
+        let has_udp = self.sam_udp.is_some();
+        let mut delivered = false;
+        let mut udp_packets: Vec<(SocketAddr, Vec<u8>)> = Vec::new();
+        for conn in self.client_conns.values_mut() {
+            let mut needs_line = false;
+            {
+                let ClientMode::Sam { sessions, .. } = &mut conn.mode else {
+                    continue;
+                };
+                for session in sessions.values() {
+                    let matches = session.destination == local_destination
+                        && match (style, session.style) {
+                            (Style::Datagram(v), Style::Datagram(sv)) => v == sv,
+                            (Style::Raw, Style::Raw) => true,
+                            _ => false,
+                        };
+                    if !matches {
+                        continue;
+                    }
+                    if let Some(target) = session.udp_forward
+                        && has_udp
+                    {
+                        let packet = match style {
+                            Style::Raw => payload.to_vec(),
+                            Style::Datagram(version) => {
+                                let destination = if version == 3 {
+                                    &destination_hash
+                                } else {
+                                    &destination_full
+                                };
+                                let mut packet = destination.as_bytes().to_vec();
+                                packet.push(b'\n');
+                                packet.extend_from_slice(payload);
+                                packet
+                            }
+                            _ => continue,
+                        };
+                        udp_packets.push((target, packet));
+                        delivered = true;
+                    } else {
+                        needs_line = true;
+                    }
+                }
+            }
+            if needs_line && conn.queue(header.as_bytes()).is_ok() && conn.queue(payload).is_ok() {
+                delivered = true;
+            }
+        }
+        if let Some(udp) = self.sam_udp.as_ref() {
+            for (target, packet) in udp_packets {
+                let _ = udp.socket.send_to(&packet, target);
+            }
+        }
+        Ok(delivered)
+    }
+
+    fn send_sam_datagram(
+        &mut self,
+        local_destination: Hash32,
+        target: Hash32,
+        style: Style,
+        payload: &[u8],
+        from_port: u16,
+        to_port: u16,
+    ) -> Result<(), LiveError> {
+        let local_hash = DestinationHash::from_bytes(*local_destination.as_bytes());
+        let target_hash = DestinationHash::from_bytes(*target.as_bytes());
+        let (protocol, body) = {
+            let local = self
+                .local_destinations
+                .get(&local_destination)
+                .ok_or(LiveError::NotConfigured)?;
+            match style {
+                Style::Datagram(1) => (PROTOCOL_DATAGRAM, encode_datagram1(&local.keys, payload)?),
+                Style::Datagram(2) => (
+                    PROTOCOL_DATAGRAM2,
+                    encode_datagram2(&local.keys, &target_hash, payload)?,
+                ),
+                Style::Datagram(3) => (PROTOCOL_DATAGRAM3, encode_datagram3(&local_hash, payload)?),
+                Style::Raw => (PROTOCOL_RAW, payload.to_vec()),
+                Style::Stream | Style::Master | Style::Datagram(_) => {
+                    return Err(LiveError::Config);
+                }
+            }
+        };
+        let encoded = encode_data_message(from_port, to_port, protocol, &body)?;
+        let wall = self.wall()?;
+        let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
+        let message = Message::new(Kind::Data, Self::random_message_id()?, expires, &encoded)?;
+        if self.destination_session_ready(local_destination, target) {
+            self.send_destination_message(local_destination, target, &message)
+        } else {
+            self.start_destination_message(local_destination, target, &message)
+        }
+    }
+
+    pub(super) fn deliver_i2cp_payload(
+        &mut self,
+        destination: Hash32,
+        payload: &[u8],
+    ) -> Result<bool, LiveError> {
+        let mut delivered = false;
+        for conn in self.client_conns.values_mut() {
+            let mut frames = Vec::new();
+            if let ClientMode::I2cp {
+                server,
+                sessions,
+                next_incoming,
+            } = &mut conn.mode
+            {
+                for (&sid, &local) in sessions.iter() {
+                    if local != destination {
+                        continue;
+                    }
+                    let id = *next_incoming;
+                    if let Ok(frame) = server.incoming(sid, id, payload) {
+                        let next = id.wrapping_add(1);
+                        *next_incoming = if next == 0 { 1 } else { next };
+                        frames.push(frame);
+                    }
+                }
+            }
+            for frame in frames {
+                conn.queue(&frame)?;
+                delivered = true;
+            }
+        }
+        Ok(delivered)
+    }
+
+    fn cleanup_client(&mut self, conn: &ClientConn) {
+        if let Some((_, connection_id)) = conn.forward_conn {
+            self.tcp_forwarder.close(connection_id);
+        }
+        if let ClientMode::Relay { stream_id, .. } = &conn.mode
+            && self.stream_state(*stream_id) == Some(StreamState::Established)
+        {
+            let _ = self.stream_close(*stream_id);
+        }
+    }
+
+    pub(super) fn accept_tcp_forward(&mut self, forward_id: u16) -> Result<(), LiveError> {
+        let Some(mut service) = self.tcp_forwards.remove(&forward_id) else {
+            return Ok(());
+        };
+        let result = (|| -> Result<(), LiveError> {
+            let target = match service.target {
+                TcpForwardTarget::Destination { hash, .. } => hash,
+                TcpForwardTarget::Local(_) => return Ok(()),
+            };
+            let local_destination = service.local_destination;
+            while let Some(listener) = service.listener.as_mut() {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        if self.client_conns.len() >= MAX_CLIENT_CONNECTIONS {
+                            drop(stream);
+                            continue;
+                        }
+                        let mono = self.mono()?;
+                        let Ok(forward_conn) = self.tcp_forwarder.open(forward_id, None, mono)
+                        else {
+                            drop(stream);
+                            continue;
+                        };
+                        stream.set_nodelay(true)?;
+                        let id = self.next_client_id;
+                        self.next_client_id = self.next_client_id.wrapping_add(1);
+                        if id == 0 || TOKEN_CLIENT_BASE + id >= TOKEN_CONTROL_BASE {
+                            self.next_client_id = 1;
+                            self.tcp_forwarder.close(forward_conn);
+                            drop(stream);
+                            continue;
+                        }
+                        let token = Token(TOKEN_CLIENT_BASE + id);
+                        self.poll.registry().register(
+                            &mut stream,
+                            token,
+                            Interest::READABLE | Interest::WRITABLE,
+                        )?;
+                        let mode = ClientMode::Pending {
+                            open: PendingOpen {
+                                protocol: PendingProtocol::TcpForward,
+                                local_destination,
+                                target,
+                                stream_id: None,
+                                lookup_started: false,
+                                preload: Vec::new(),
+                            },
+                            deadline: Instant::now() + CLIENT_OPEN_TIMEOUT,
+                        };
+                        let mut conn = ClientConn::new(stream, mode);
+                        conn.forward_conn = Some((forward_id, forward_conn));
+                        self.client_conns.insert(id, conn);
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            Ok(())
+        })();
+        self.tcp_forwards.insert(forward_id, service);
+        result
+    }
+
+    fn open_server_forward(
+        &mut self,
+        forward_id: u16,
+        stream_id: u32,
+        local_destination: Hash32,
+        remote: Hash32,
+        target: SocketAddr,
+    ) -> Result<(), LiveError> {
+        let mono = self.mono()?;
+        let peer = DestinationHash::from_bytes(*remote.as_bytes());
+        let forward_conn = self
+            .tcp_forwarder
+            .open(forward_id, Some(peer), mono)
+            .map_err(|_| LiveError::Config)?;
+        let std_stream = std::net::TcpStream::connect_timeout(&target, Duration::from_secs(2))?;
+        std_stream.set_nonblocking(true)?;
+        let mut stream = TcpStream::from_std(std_stream);
+        if self.client_conns.len() >= MAX_CLIENT_CONNECTIONS {
+            return Err(LiveError::Capacity);
+        }
+        let id = self.next_client_id;
+        self.next_client_id = self.next_client_id.wrapping_add(1);
+        if id == 0 || TOKEN_CLIENT_BASE + id >= TOKEN_CONTROL_BASE {
+            self.next_client_id = 1;
+            self.tcp_forwarder.close(forward_conn);
+            return Err(LiveError::Capacity);
+        }
+        let token = Token(TOKEN_CLIENT_BASE + id);
+        self.poll.registry().register(
+            &mut stream,
+            token,
+            Interest::READABLE | Interest::WRITABLE,
+        )?;
+        let mode = ClientMode::Pending {
+            open: PendingOpen {
+                protocol: PendingProtocol::TcpForward,
+                local_destination,
+                target: remote,
+                stream_id: Some(stream_id),
+                lookup_started: true,
+                preload: Vec::new(),
+            },
+            deadline: Instant::now() + CLIENT_OPEN_TIMEOUT,
+        };
+        let mut conn = ClientConn::new(stream, mode);
+        conn.forward_conn = Some((forward_id, forward_conn));
+        self.client_conns.insert(id, conn);
+        Ok(())
+    }
+
+    fn enable_service(
+        &mut self,
+        kind: ServiceKind,
+        listen: SocketAddr,
+        local_destination: Hash32,
+    ) -> Result<SocketAddr, LiveError> {
+        if !self.local_destinations.contains_key(&local_destination) {
+            return Err(LiveError::NotConfigured);
+        }
+        match kind {
+            ServiceKind::Socks if self.socks_listener.is_some() => return Err(LiveError::Config),
+            ServiceKind::Http if self.http_listener.is_some() => return Err(LiveError::Config),
+            ServiceKind::Sam if self.sam_listener.is_some() => return Err(LiveError::Config),
+            ServiceKind::I2cp if self.i2cp_listener.is_some() => return Err(LiveError::Config),
+            _ => {}
+        }
+        let mut listener = TcpListener::bind(listen)?;
+        let addr = listener.local_addr()?;
+        let token = match kind {
+            ServiceKind::Socks => TOKEN_SOCKS_LISTENER,
+            ServiceKind::Http => TOKEN_HTTP_LISTENER,
+            ServiceKind::Sam => TOKEN_SAM_LISTENER,
+            ServiceKind::I2cp => TOKEN_I2CP_LISTENER,
+        };
+        self.poll
+            .registry()
+            .register(&mut listener, token, Interest::READABLE)?;
+        let service = ServiceListener {
+            listener,
+            local_destination,
+        };
+        match kind {
+            ServiceKind::Socks => self.socks_listener = Some(service),
+            ServiceKind::Http => self.http_listener = Some(service),
+            ServiceKind::Sam => self.sam_listener = Some(service),
+            ServiceKind::I2cp => self.i2cp_listener = Some(service),
+        }
+        Ok(addr)
+    }
+
+    pub(super) fn accept_service_client(&mut self, kind: ServiceKind) -> Result<(), LiveError> {
+        let service = match kind {
+            ServiceKind::Socks => self.socks_listener.take(),
+            ServiceKind::Http => self.http_listener.take(),
+            ServiceKind::Sam => self.sam_listener.take(),
+            ServiceKind::I2cp => self.i2cp_listener.take(),
+        }
+        .ok_or(LiveError::NotConfigured)?;
+        let local_destination = service.local_destination;
+        let result = (|| -> Result<(), LiveError> {
+            loop {
+                match service.listener.accept() {
+                    Ok((mut stream, _)) => {
+                        if self.client_conns.len() >= MAX_CLIENT_CONNECTIONS {
+                            drop(stream);
+                            continue;
+                        }
+                        stream.set_nodelay(true)?;
+                        let id = self.next_client_id;
+                        self.next_client_id = self.next_client_id.wrapping_add(1);
+                        if id == 0 || TOKEN_CLIENT_BASE + id >= TOKEN_CONTROL_BASE {
+                            self.next_client_id = 1;
+                            drop(stream);
+                            continue;
+                        }
+                        let token = Token(TOKEN_CLIENT_BASE + id);
+                        self.poll.registry().register(
+                            &mut stream,
+                            token,
+                            Interest::READABLE | Interest::WRITABLE,
+                        )?;
+                        let mode = match kind {
+                            ServiceKind::Socks => ClientMode::Socks {
+                                stage: SocksStage::Greeting,
+                                local_destination,
+                            },
+                            ServiceKind::Http => ClientMode::Http { local_destination },
+                            ServiceKind::Sam => ClientMode::Sam {
+                                server: SamServer::new(AddressBook::new()),
+                                sessions: BTreeMap::new(),
+                                local_destination,
+                                pending_send: None,
+                            },
+                            ServiceKind::I2cp => ClientMode::I2cp {
+                                server: I2cpServer::new(),
+                                sessions: BTreeMap::new(),
+                                next_incoming: 1,
+                            },
+                        };
+                        self.client_conns.insert(id, ClientConn::new(stream, mode));
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            Ok(())
+        })();
+        match kind {
+            ServiceKind::Socks => self.socks_listener = Some(service),
+            ServiceKind::Http => self.http_listener = Some(service),
+            ServiceKind::Sam => self.sam_listener = Some(service),
+            ServiceKind::I2cp => self.i2cp_listener = Some(service),
+        }
+        result
+    }
+
+    fn resolve_i2p_host(&self, host: &str) -> Option<Hash32> {
+        let lower = host.to_ascii_lowercase();
+        if !lower.ends_with(".i2p") || lower.len() > 255 {
+            return None;
+        }
+        match self.address_book.resolve(&lower) {
+            Ok(Some(hash)) => Some(Hash32::from_bytes(*hash.as_bytes())),
+            _ => None,
+        }
+    }
+
+    fn send_live_destination_payload(
+        &mut self,
+        local_destination: Hash32,
+        target: Hash32,
+        payload: &[u8],
+    ) -> Result<(), LiveError> {
+        let wall = self.wall()?;
+        let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
+        let message = Message::new(Kind::Data, Self::random_message_id()?, expires, payload)?;
+        if self.destination_session_ready(local_destination, target) {
+            self.send_destination_message(local_destination, target, &message)
+        } else {
+            self.start_destination_message(local_destination, target, &message)
+        }
+    }
+
+    fn fail_pending(&mut self, conn: &mut ClientConn, open: &PendingOpen) {
+        if let Some(sid) = open.stream_id
+            && self.stream_state(sid) != Some(StreamState::Closed)
+        {
+            let _ = self.stream_reset(sid);
+        }
+        match &open.protocol {
+            PendingProtocol::Socks5 => {
+                let _ = conn.queue(&socks_proxy::socks5_reply(4));
+            }
+            PendingProtocol::Socks4 => {
+                let _ = conn.queue(&socks_proxy::socks4_reply(false));
+            }
+            PendingProtocol::HttpConnect | PendingProtocol::HttpRequest(_) => {
+                let _ = conn.queue(&http_proxy::error_response(502, "destination unavailable"));
+            }
+            PendingProtocol::Sam => {
+                let _ = conn.queue(b"STREAM STATUS RESULT=CANT_CONNECT\n");
+            }
+            PendingProtocol::TcpForward => {}
+        }
+        conn.close_after_write = true;
+        conn.mode = ClientMode::Closing;
+    }
+
+    fn start_pending(
+        &mut self,
+        conn: &mut ClientConn,
+        protocol: PendingProtocol,
+        local_destination: Hash32,
+        target: Hash32,
+        preload: Vec<u8>,
+    ) {
+        conn.read_buf.clear();
+        conn.mode = ClientMode::Pending {
+            open: PendingOpen {
+                protocol,
+                local_destination,
+                target,
+                stream_id: None,
+                lookup_started: false,
+                preload,
+            },
+            deadline: Instant::now() + CLIENT_OPEN_TIMEOUT,
+        };
+    }
+
+    fn begin_socks_request(
+        &mut self,
+        conn: &mut ClientConn,
+        local_destination: Hash32,
+        request: SocksRequest,
+        socks5: bool,
+    ) {
+        let failed = || {
+            if socks5 {
+                socks_proxy::socks5_reply(1)
+            } else {
+                socks_proxy::socks4_reply(false)
+            }
+        };
+        let host = match socks_proxy::require_i2p_host(&request) {
+            Ok(host) => host,
+            Err(_) => {
+                let _ = conn.queue(&failed());
+                conn.close_after_write = true;
+                conn.mode = ClientMode::Closing;
+                return;
+            }
+        };
+        let Some(target) = self.resolve_i2p_host(&host) else {
+            let code = if socks5 {
+                socks_proxy::socks5_reply(4)
+            } else {
+                socks_proxy::socks4_reply(false)
+            };
+            let _ = conn.queue(&code);
+            conn.close_after_write = true;
+            conn.mode = ClientMode::Closing;
+            return;
+        };
+        let preload = std::mem::take(&mut conn.read_buf);
+        self.start_pending(
+            conn,
+            if socks5 {
+                PendingProtocol::Socks5
+            } else {
+                PendingProtocol::Socks4
+            },
+            local_destination,
+            target,
+            preload,
+        );
+    }
+
+    fn client_process(&mut self, conn: &mut ClientConn) -> Result<(), LiveError> {
+        let mode = std::mem::replace(&mut conn.mode, ClientMode::Closing);
+        match mode {
+            ClientMode::Socks {
+                mut stage,
+                local_destination,
+            } => {
+                if stage == SocksStage::Greeting {
+                    if conn.read_buf.is_empty() {
+                        conn.mode = ClientMode::Socks {
+                            stage,
+                            local_destination,
+                        };
+                        return Ok(());
+                    }
+                    match conn.read_buf[0] {
+                        5 => match socks_proxy::greeting(&conn.read_buf) {
+                            Ok(None) => {
+                                conn.mode = ClientMode::Socks {
+                                    stage,
+                                    local_destination,
+                                };
+                                return Ok(());
+                            }
+                            Ok(Some([5, 0])) => {
+                                let n = 2 + usize::from(conn.read_buf[1]);
+                                conn.read_buf.drain(..n);
+                                conn.queue(&[5, 0])?;
+                                stage = SocksStage::Request5;
+                            }
+                            Ok(Some(_)) | Err(_) => {
+                                conn.queue(&[5, 0xff])?;
+                                conn.close_after_write = true;
+                                conn.mode = ClientMode::Closing;
+                                return Ok(());
+                            }
+                        },
+                        4 => stage = SocksStage::Request4,
+                        _ => return Ok(()),
+                    }
+                }
+                if stage == SocksStage::Request4 {
+                    match socks_proxy::parse_v4_request(&conn.read_buf) {
+                        Ok(None) => {
+                            conn.mode = ClientMode::Socks {
+                                stage,
+                                local_destination,
+                            };
+                            return Ok(());
+                        }
+                        Ok(Some(request)) => {
+                            if let Some(consumed) = socks4_consumed(&conn.read_buf) {
+                                conn.read_buf.drain(..consumed);
+                            }
+                            self.begin_socks_request(conn, local_destination, request, false);
+                            return Ok(());
+                        }
+                        Err(_) => {
+                            conn.queue(&socks_proxy::socks4_reply(false))?;
+                            conn.close_after_write = true;
+                            conn.mode = ClientMode::Closing;
+                            return Ok(());
+                        }
+                    }
+                }
+                if stage == SocksStage::Request5 {
+                    match socks_proxy::parse_v5_request(&conn.read_buf) {
+                        Ok(None) => {
+                            conn.mode = ClientMode::Socks {
+                                stage,
+                                local_destination,
+                            };
+                            return Ok(());
+                        }
+                        Ok(Some(request)) => {
+                            if let Some(consumed) = socks5_consumed(&conn.read_buf) {
+                                conn.read_buf.drain(..consumed);
+                            }
+                            self.begin_socks_request(conn, local_destination, request, true);
+                            return Ok(());
+                        }
+                        Err(_) => {
+                            conn.queue(&socks_proxy::socks5_reply(1))?;
+                            conn.close_after_write = true;
+                            conn.mode = ClientMode::Closing;
+                            return Ok(());
+                        }
+                    }
+                }
+                conn.mode = ClientMode::Socks {
+                    stage,
+                    local_destination,
+                };
+                Ok(())
+            }
+            ClientMode::Http { local_destination } => {
+                let Some(header_end) = find_header_end(&conn.read_buf) else {
+                    if conn.read_buf.len() > 64 * 1024 {
+                        conn.queue(&http_proxy::error_response(431, "request too large"))?;
+                        conn.close_after_write = true;
+                        conn.mode = ClientMode::Closing;
+                    } else {
+                        conn.mode = ClientMode::Http { local_destination };
+                    }
+                    return Ok(());
+                };
+                let parsed =
+                    parse_proxy_request(&conn.read_buf[..header_end], &HttpLimits::default());
+                let request = match parsed {
+                    Ok(Some(request)) => request,
+                    Ok(None) => {
+                        conn.mode = ClientMode::Http { local_destination };
+                        return Ok(());
+                    }
+                    Err(error) => {
+                        let code = match error {
+                            http_proxy::Error::TooLarge => 431,
+                            http_proxy::Error::NonI2pTarget
+                            | http_proxy::Error::InvalidHost
+                            | http_proxy::Error::CredentialInUrl => 403,
+                            _ => 400,
+                        };
+                        conn.queue(&http_proxy::error_response(code, "bad request"))?;
+                        conn.close_after_write = true;
+                        conn.mode = ClientMode::Closing;
+                        return Ok(());
+                    }
+                };
+                let Some(target) = self.resolve_i2p_host(&request.host) else {
+                    conn.queue(&http_proxy::error_response(
+                        502,
+                        "destination name not found",
+                    ))?;
+                    conn.close_after_write = true;
+                    conn.mode = ClientMode::Closing;
+                    return Ok(());
+                };
+                let extra = conn.read_buf.split_off(header_end);
+                conn.read_buf.clear();
+                if request.connect {
+                    self.start_pending(
+                        conn,
+                        PendingProtocol::HttpConnect,
+                        local_destination,
+                        target,
+                        extra,
+                    );
+                } else {
+                    let mut bytes =
+                        format!("{} {} HTTP/1.1\r\n", request.method, request.target).into_bytes();
+                    for (name, value) in &request.headers {
+                        bytes.extend_from_slice(name.as_bytes());
+                        bytes.extend_from_slice(b": ");
+                        bytes.extend_from_slice(value.as_bytes());
+                        bytes.extend_from_slice(b"\r\n");
+                    }
+                    bytes.extend_from_slice(b"\r\n");
+                    bytes.extend_from_slice(&extra);
+                    self.start_pending(
+                        conn,
+                        PendingProtocol::HttpRequest(bytes),
+                        local_destination,
+                        target,
+                        Vec::new(),
+                    );
+                }
+                Ok(())
+            }
+            ClientMode::Sam {
+                mut server,
+                mut sessions,
+                local_destination,
+                mut pending_send,
+            } => loop {
+                if let Some(pending) = pending_send.as_mut() {
+                    let remaining = pending.size.saturating_sub(pending.payload.len());
+                    if remaining > 0 {
+                        let take = remaining.min(conn.read_buf.len());
+                        pending.payload.extend(conn.read_buf.drain(..take));
+                    }
+                    if pending.payload.len() < pending.size {
+                        conn.mode = ClientMode::Sam {
+                            server,
+                            sessions,
+                            local_destination,
+                            pending_send,
+                        };
+                        return Ok(());
+                    }
+                    let pending = pending_send.take().expect("pending send");
+                    let _ = self.send_sam_datagram(
+                        local_destination,
+                        pending.target,
+                        pending.style,
+                        &pending.payload,
+                        0,
+                        0,
+                    );
+                    continue;
+                }
+                let Some(pos) = conn.read_buf.iter().position(|byte| *byte == b'\n') else {
+                    if conn.read_buf.len() > SAM_MAX_LINE * 2 {
+                        conn.queue(b"ERROR RESULT=LINE_TOO_LONG\n")?;
+                        conn.close_after_write = true;
+                        conn.mode = ClientMode::Closing;
+                    } else {
+                        conn.mode = ClientMode::Sam {
+                            server,
+                            sessions,
+                            local_destination,
+                            pending_send,
+                        };
+                    }
+                    return Ok(());
+                };
+                let mut line_bytes: Vec<u8> = conn.read_buf.drain(..=pos).collect();
+                line_bytes.pop();
+                if line_bytes.last() == Some(&b'\r') {
+                    line_bytes.pop();
+                }
+                if line_bytes.len() > SAM_MAX_LINE || !line_bytes.is_ascii() {
+                    conn.queue(b"ERROR RESULT=INVALID\n")?;
+                    continue;
+                }
+                let line = String::from_utf8_lossy(&line_bytes).into_owned();
+                let tokens: Vec<&str> = line.split_whitespace().collect();
+                let command = tokens
+                    .first()
+                    .map(|s| s.to_ascii_uppercase())
+                    .unwrap_or_default();
+                let sub = tokens
+                    .get(1)
+                    .map(|s| s.to_ascii_uppercase())
+                    .unwrap_or_default();
+                if command == "STREAM" && sub == "CONNECT" {
+                    let id = sam_param(&tokens, "ID").unwrap_or_default();
+                    let Some(session) = sessions.get(&id) else {
+                        conn.queue(b"STREAM STATUS RESULT=INVALID_ID\n")?;
+                        continue;
+                    };
+                    if session.style != Style::Stream {
+                        conn.queue(b"STREAM STATUS RESULT=INVALID_ID\n")?;
+                        continue;
+                    }
+                    let destination = sam_param(&tokens, "DESTINATION").unwrap_or_default();
+                    let Ok(target) = decode_destination(&destination) else {
+                        conn.queue(b"STREAM STATUS RESULT=INVALID_KEY\n")?;
+                        continue;
+                    };
+                    let target = Hash32::from_bytes(*target.as_bytes());
+                    let preload = std::mem::take(&mut conn.read_buf);
+                    self.start_pending(
+                        conn,
+                        PendingProtocol::Sam,
+                        session.destination,
+                        target,
+                        preload,
+                    );
+                    return Ok(());
+                }
+                if command == "STREAM" && sub == "ACCEPT" {
+                    let id = sam_param(&tokens, "ID").unwrap_or_default();
+                    let Some(session) = sessions.get(&id) else {
+                        conn.queue(b"STREAM STATUS RESULT=INVALID_ID\n")?;
+                        continue;
+                    };
+                    if session.style != Style::Stream {
+                        conn.queue(b"STREAM STATUS RESULT=INVALID_ID\n")?;
+                        continue;
+                    }
+                    conn.mode = ClientMode::SamAccept {
+                        local_destination: session.destination,
+                    };
+                    return Ok(());
+                }
+                if command == "SESSION" && (sub == "CREATE" || sub == "ADD") {
+                    let id = sam_param(&tokens, "ID").unwrap_or_default();
+                    let destination = sam_param(&tokens, "DESTINATION").unwrap_or_default();
+                    if !id.is_empty()
+                        && !destination.is_empty()
+                        && let Ok(hash) = decode_destination(&destination)
+                        && !self
+                            .local_destinations
+                            .contains_key(&Hash32::from_bytes(*hash.as_bytes()))
+                    {
+                        conn.queue(b"SESSION STATUS RESULT=INVALID_DESTINATION\n")?;
+                        continue;
+                    }
+                    let style_name = sam_param(&tokens, "STYLE")
+                        .unwrap_or_else(|| "STREAM".to_owned())
+                        .to_ascii_uppercase();
+                    let datagram_or_raw = style_name == "RAW" || style_name.starts_with("DATAGRAM");
+                    let host_param = sam_param(&tokens, "HOST");
+                    let port_param = sam_param(&tokens, "PORT");
+                    let mut udp_forward = None;
+                    if datagram_or_raw && (host_param.is_some() || port_param.is_some()) {
+                        let Some(host) = host_param else {
+                            conn.queue(b"SESSION STATUS RESULT=I2P_ERROR\n")?;
+                            continue;
+                        };
+                        let Some(port) = port_param else {
+                            conn.queue(b"SESSION STATUS RESULT=I2P_ERROR\n")?;
+                            continue;
+                        };
+                        let Ok(ip) = host.parse::<IpAddr>() else {
+                            conn.queue(b"SESSION STATUS RESULT=I2P_ERROR\n")?;
+                            continue;
+                        };
+                        let Ok(port) = port.parse::<u16>() else {
+                            conn.queue(b"SESSION STATUS RESULT=I2P_ERROR\n")?;
+                            continue;
+                        };
+                        if port == 0 {
+                            conn.queue(b"SESSION STATUS RESULT=I2P_ERROR\n")?;
+                            continue;
+                        }
+                        udp_forward = Some(SocketAddr::new(ip, port));
+                    }
+                    let master_destination = sessions
+                        .values()
+                        .find(|session| session.style == Style::Master)
+                        .map(|session| session.destination);
+                    let reply = server.handle_line(&line);
+                    if reply.starts_with("SESSION STATUS RESULT=OK") && !id.is_empty() {
+                        let destination_hash = if !destination.is_empty() {
+                            decode_destination(&destination)
+                                .ok()
+                                .map(|hash| Hash32::from_bytes(*hash.as_bytes()))
+                        } else if sub == "ADD" {
+                            master_destination
+                        } else {
+                            None
+                        };
+                        if let Some(destination) = destination_hash {
+                            let style = server.session_style(&id).unwrap_or(Style::Stream);
+                            sessions.insert(
+                                id,
+                                SamSessionState {
+                                    destination,
+                                    style,
+                                    udp_forward,
+                                },
+                            );
+                        }
+                    }
+                    conn.queue(format!("{reply}\n").as_bytes())?;
+                    continue;
+                }
+                if command == "SESSION" && sub == "REMOVE" {
+                    let id = sam_param(&tokens, "ID").unwrap_or_default();
+                    let reply = server.handle_line(&line);
+                    if reply.starts_with("SESSION STATUS RESULT=OK") {
+                        sessions.remove(&id);
+                    }
+                    conn.queue(format!("{reply}\n").as_bytes())?;
+                    continue;
+                }
+                if (command == "DATAGRAM" || command == "RAW") && sub == "SEND" {
+                    let Some((kind, request)) = parse_sam_send(&line) else {
+                        continue;
+                    };
+                    let Some(session) = sessions.get(&request.session).copied() else {
+                        continue;
+                    };
+                    let style = match (kind, session.style) {
+                        (SendKind::Raw, Style::Raw) => Style::Raw,
+                        (SendKind::Datagram, Style::Datagram(version)) => Style::Datagram(version),
+                        _ => continue,
+                    };
+                    let target = if request.destination.contains(".i2p") {
+                        self.resolve_i2p_host(&request.destination)
+                    } else {
+                        decode_destination(&request.destination)
+                            .ok()
+                            .map(|hash| Hash32::from_bytes(*hash.as_bytes()))
+                    };
+                    let Some(target) = target else {
+                        continue;
+                    };
+                    pending_send = Some(SamPendingSend {
+                        target,
+                        style,
+                        size: request.size,
+                        payload: Vec::with_capacity(request.size),
+                    });
+                    continue;
+                }
+                let reply = server.handle_line(&line);
+                conn.queue(format!("{reply}\n").as_bytes())?;
+                if command == "QUIT" {
+                    conn.close_after_write = true;
+                    conn.mode = ClientMode::Closing;
+                    return Ok(());
+                }
+            },
+            ClientMode::I2cp {
+                mut server,
+                mut sessions,
+                next_incoming,
+            } => {
+                let data = std::mem::take(&mut conn.read_buf);
+                let frames = match server.framer_mut().feed(&data) {
+                    Ok(frames) => frames,
+                    Err(_) => {
+                        conn.close_after_write = true;
+                        conn.mode = ClientMode::Closing;
+                        return Ok(());
+                    }
+                };
+                let now_ms = self.wall()?.millis();
+                for (kind, payload) in frames {
+                    if kind == CREATE_SESSION {
+                        let identity_hash = IdentityEx::from_bytes(&payload)
+                            .ok()
+                            .map(|(id, _)| Hash32::from_bytes(*id.ident_hash().as_bytes()));
+                        let Some(identity_hash) = identity_hash else {
+                            for response in server.handle(kind, &payload, now_ms)? {
+                                conn.queue(&response)?;
+                            }
+                            continue;
+                        };
+                        if !self.local_destinations.contains_key(&identity_hash) {
+                            let frame = encode_frame(SESSION_STATUS, &[0, 0, STATUS_REFUSED])?;
+                            conn.queue(&frame)?;
+                            continue;
+                        }
+                        for response in server.handle(kind, &payload, now_ms)? {
+                            if response.len() >= 8 && response[4] == SESSION_STATUS {
+                                let sid = u16::from_be_bytes([response[5], response[6]]);
+                                if response[7] == STATUS_CREATED {
+                                    sessions.insert(sid, identity_hash);
+                                }
+                            }
+                            conn.queue(&response)?;
+                        }
+                        continue;
+                    }
+                    let responses = server.handle(kind, &payload, now_ms)?;
+                    if kind == DESTROY_SESSION
+                        && payload.len() >= 2
+                        && responses.iter().any(|response| {
+                            response.len() >= 8
+                                && response[4] == SESSION_STATUS
+                                && response[7] == STATUS_DESTROYED
+                        })
+                    {
+                        let sid = u16::from_be_bytes([payload[0], payload[1]]);
+                        sessions.remove(&sid);
+                    }
+                    for response in responses {
+                        conn.queue(&response)?;
+                    }
+                    if kind == SEND_MESSAGE {
+                        for message in server.take_outgoing() {
+                            let Some(&local_destination) = sessions.get(&message.session) else {
+                                continue;
+                            };
+                            let target = Hash32::from_bytes(*message.destination.as_bytes());
+                            let _ = self.send_live_destination_payload(
+                                local_destination,
+                                target,
+                                &message.payload,
+                            );
+                        }
+                    }
+                }
+                conn.mode = ClientMode::I2cp {
+                    server,
+                    sessions,
+                    next_incoming,
+                };
+                Ok(())
+            }
+            ClientMode::Pending { open, deadline } => {
+                conn.mode = ClientMode::Pending { open, deadline };
+                Ok(())
+            }
+            ClientMode::SamAccept { local_destination } => {
+                conn.mode = ClientMode::SamAccept { local_destination };
+                Ok(())
+            }
+            ClientMode::Relay {
+                stream_id,
+                local_destination,
+                remote,
+                client_eof,
+            } => {
+                conn.mode = ClientMode::Relay {
+                    stream_id,
+                    local_destination,
+                    remote,
+                    client_eof,
+                };
+                Ok(())
+            }
+            ClientMode::Closing => {
+                conn.mode = ClientMode::Closing;
+                Ok(())
+            }
+        }
+    }
+
+    pub(super) fn client_readable(&mut self, id: usize) -> Result<(), LiveError> {
+        let Some(mut conn) = self.client_conns.remove(&id) else {
+            return Ok(());
+        };
+        let keep = self.client_readable_conn(&mut conn).unwrap_or_default();
+        if keep {
+            let _ = conn.flush();
+            if conn.close_after_write && conn.write_empty() {
+                self.cleanup_client(&conn);
+                return Ok(());
+            }
+            self.client_conns.insert(id, conn);
+        } else {
+            self.cleanup_client(&conn);
+        }
+        Ok(())
+    }
+
+    fn client_readable_conn(&mut self, conn: &mut ClientConn) -> Result<bool, LiveError> {
+        let mut eof = false;
+        loop {
+            let mut buffer = [0u8; 4096];
+            match conn.stream.read(&mut buffer) {
+                Ok(0) => {
+                    eof = true;
+                    break;
+                }
+                Ok(n) => {
+                    conn.last_activity = Instant::now();
+                    if let ClientMode::Relay { stream_id, .. } = &conn.mode {
+                        let stream_id = *stream_id;
+                        self.stream_write(stream_id, &buffer[..n])?;
+                    } else {
+                        if conn.read_buf.len() + n > MAX_CLIENT_READ {
+                            return Ok(false);
+                        }
+                        conn.read_buf.extend_from_slice(&buffer[..n]);
+                    }
+                }
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        if !matches!(conn.mode, ClientMode::Relay { .. }) {
+            self.client_process(conn)?;
+        }
+        if eof {
+            if let ClientMode::Relay {
+                stream_id,
+                client_eof,
+                ..
+            } = &mut conn.mode
+            {
+                *client_eof = true;
+                let stream_id = *stream_id;
+                if self.stream_state(stream_id) == Some(StreamState::Established) {
+                    let _ = self.stream_close(stream_id);
+                }
+            } else {
+                return Ok(false);
+            }
+        }
+        match conn.mode {
+            ClientMode::Closing if conn.write_empty() => Ok(false),
+            _ => Ok(true),
+        }
+    }
+
+    fn match_sam_accepts(&mut self) {
+        if self.stream_accepted.is_empty() {
+            return;
+        }
+        let accepted = std::mem::take(&mut self.stream_accepted);
+        let mut remaining = Vec::new();
+        for stream_id in accepted {
+            let Some((local_destination, remote)) = self.stream_peer(stream_id) else {
+                continue;
+            };
+            let mut matched = None;
+            for (&cid, conn) in self.client_conns.iter() {
+                if let ClientMode::SamAccept {
+                    local_destination: wanted,
+                } = &conn.mode
+                    && *wanted == local_destination
+                {
+                    matched = Some(cid);
+                    break;
+                }
+            }
+            if let Some(cid) = matched
+                && let Some(conn) = self.client_conns.get_mut(&cid)
+            {
+                conn.mode = ClientMode::Pending {
+                    open: PendingOpen {
+                        protocol: PendingProtocol::Sam,
+                        local_destination,
+                        target: remote,
+                        stream_id: Some(stream_id),
+                        lookup_started: true,
+                        preload: Vec::new(),
+                    },
+                    deadline: Instant::now() + CLIENT_OPEN_TIMEOUT,
+                };
+                continue;
+            }
+            let forward = self.tcp_forwards.iter().find_map(|(&fid, service)| {
+                if service.local_destination == local_destination
+                    && let TcpForwardTarget::Local(target) = service.target
+                {
+                    Some((fid, target))
+                } else {
+                    None
+                }
+            });
+            if let Some((fid, target)) = forward {
+                if self
+                    .open_server_forward(fid, stream_id, local_destination, remote, target)
+                    .is_ok()
+                {
+                    continue;
+                }
+                let _ = self.stream_reset(stream_id);
+                continue;
+            }
+            remaining.push(stream_id);
+        }
+        self.stream_accepted = remaining;
+    }
+
+    pub(super) fn client_tick(&mut self) -> Result<(), LiveError> {
+        self.match_sam_accepts();
+        let ids: Vec<usize> = self.client_conns.keys().copied().collect();
+        for id in ids {
+            let Some(mut conn) = self.client_conns.remove(&id) else {
+                continue;
+            };
+            let keep = self.client_tick_conn(&mut conn).unwrap_or_default();
+            if keep {
+                let _ = conn.flush();
+            }
+            let keep = keep && !(conn.close_after_write && conn.write_empty());
+            if keep {
+                self.client_conns.insert(id, conn);
+            } else {
+                self.cleanup_client(&conn);
+            }
+        }
+        Ok(())
+    }
+
+    fn client_tick_conn(&mut self, conn: &mut ClientConn) -> Result<bool, LiveError> {
+        if conn.close_after_write && conn.write_empty() {
+            return Ok(false);
+        }
+        let mode = std::mem::replace(&mut conn.mode, ClientMode::Closing);
+        match mode {
+            ClientMode::Pending { mut open, deadline } => {
+                if Instant::now() >= deadline {
+                    self.fail_pending(conn, &open);
+                    return Ok(true);
+                }
+                if open.stream_id.is_none() {
+                    if !self.remote_destinations.contains_key(&open.target) {
+                        if !open.lookup_started {
+                            let _ = self.lookup_leaseset(open.target);
+                            open.lookup_started = true;
+                        }
+                        conn.mode = ClientMode::Pending { open, deadline };
+                        return Ok(true);
+                    }
+                    match self.stream_connect(open.local_destination, open.target) {
+                        Ok(sid) => open.stream_id = Some(sid),
+                        Err(_) => {
+                            self.fail_pending(conn, &open);
+                            return Ok(true);
+                        }
+                    }
+                }
+                let sid = open.stream_id.expect("stream id assigned");
+                match self.stream_state(sid) {
+                    Some(StreamState::Established) => {
+                        if let PendingProtocol::HttpRequest(bytes) = &open.protocol
+                            && self.stream_write(sid, bytes).is_err()
+                        {
+                            self.fail_pending(conn, &open);
+                            return Ok(true);
+                        }
+                        match &open.protocol {
+                            PendingProtocol::Socks5 => {
+                                conn.queue(&socks_proxy::socks5_reply(0))?;
+                            }
+                            PendingProtocol::Socks4 => {
+                                conn.queue(&socks_proxy::socks4_reply(true))?;
+                            }
+                            PendingProtocol::HttpConnect => {
+                                conn.queue(b"HTTP/1.1 200 Connection Established\r\n\r\n")?;
+                            }
+                            PendingProtocol::HttpRequest(_) => {}
+                            PendingProtocol::Sam => {
+                                conn.queue(b"STREAM STATUS RESULT=OK\n")?;
+                            }
+                            PendingProtocol::TcpForward => {}
+                        }
+                        if !open.preload.is_empty()
+                            && self.stream_write(sid, &open.preload).is_err()
+                        {
+                            self.fail_pending(conn, &open);
+                            return Ok(true);
+                        }
+                        if !conn.read_buf.is_empty() {
+                            let buffered = std::mem::take(&mut conn.read_buf);
+                            if self.stream_write(sid, &buffered).is_err() {
+                                self.fail_pending(conn, &open);
+                                return Ok(true);
+                            }
+                        }
+                        conn.mode = ClientMode::Relay {
+                            stream_id: sid,
+                            local_destination: open.local_destination,
+                            remote: open.target,
+                            client_eof: false,
+                        };
+                        Ok(true)
+                    }
+                    Some(StreamState::Closed) | None => {
+                        self.fail_pending(conn, &open);
+                        Ok(true)
+                    }
+                    _ => {
+                        conn.mode = ClientMode::Pending { open, deadline };
+                        Ok(true)
+                    }
+                }
+            }
+            ClientMode::Relay {
+                stream_id,
+                local_destination,
+                remote,
+                client_eof,
+            } => {
+                let data = self.stream_read(stream_id)?;
+                if !data.is_empty() {
+                    conn.queue(&data)?;
+                }
+                let state = self.stream_state(stream_id);
+                if state == Some(StreamState::Closed) && data.is_empty() && conn.write_empty() {
+                    return Ok(false);
+                }
+                if client_eof
+                    && state != Some(StreamState::Established)
+                    && data.is_empty()
+                    && conn.write_empty()
+                {
+                    return Ok(false);
+                }
+                conn.mode = ClientMode::Relay {
+                    stream_id,
+                    local_destination,
+                    remote,
+                    client_eof,
+                };
+                Ok(true)
+            }
+            ClientMode::Closing => Ok(!conn.write_empty()),
+            other => {
+                conn.mode = other;
+                Ok(true)
+            }
+        }
+    }
+}

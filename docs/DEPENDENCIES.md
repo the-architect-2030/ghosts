@@ -1,0 +1,316 @@
+# Dependency adoption record
+
+This is the `PURE_RUST.md` "required adoption record" for the first external
+crates the workspace adopts. It covers the M07 (runtime I/O reactor) OS selector,
+the M09 (symmetric crypto and Noise transcript) and M10 (modern key agreement /
+Ed25519) building blocks, and the OS entropy adapter.
+
+Scope of this record: **the OS I/O selector, cryptographic primitives, OS
+entropy and the reviewed pure-Rust TLS/X.509 provider chain recorded in the
+2026-12-17 section below.** No async runtime, HTTP-client or PQ provider is
+approved here. The M13 mapping-only exception and legacy arithmetic/TLS
+adoptions are recorded below. Other legacy/curve/PQ work remains unapproved
+(see "Known provider gaps" below).
+
+## Decision
+
+The anchors are RustCrypto, dalek and the `mio` project, which are reviewed Rust
+implementations the policy prefers over handwritten crypto or custom syscall
+shims. Several earlier modules (M01/M02/M05/M06/M08) deliberately stayed
+dependency-free; that remains true for byte parsing, text
+encodings, storage and DEFLATE/HTTP/ZIP. Cryptography and OS readiness are
+different: the policy says to
+prefer reviewed implementations and never to invent low-level cryptosystems, so
+this is the first place a dependency is justified.
+
+Selected direct dependencies (exact versions resolved in `Cargo.lock`):
+
+| Crate | Version | License | Reason | Selected features |
+| --- | --- | --- | --- | --- |
+| `mio` | 1.2.4 | MIT | OS readiness selector for the M07 reactor | `default-features=false`, `net`, `os-poll` |
+| `sha1` | 0.10.7 | MIT OR Apache-2.0 | protocol-mandated legacy SHA-1 only | default (`std`) |
+| `sha2` | 0.10.9 | MIT OR Apache-2.0 | SHA-256/512 (I2P primary hash, Noise) | default (`std`) |
+| `hmac` | 0.12.1 | MIT OR Apache-2.0 | HMAC-SHA-256 | default |
+| `hkdf` | 0.12.4 | MIT OR Apache-2.0 | HKDF-SHA-256 (Noise `MixKey`, key derivation) | default |
+| `siphasher` | 1.0.4 | MIT OR Apache-2.0 | SipHash-2-4 64-bit and 128-bit | default |
+| `aes` | 0.8.4 | MIT OR Apache-2.0 | AES-256 block cipher | default |
+| `cbc` | 0.1.2 | MIT OR Apache-2.0 | AES-CBC mode | default |
+| `ecb` | 0.1.2 | MIT | AES-ECB mode (IV encryption) | default |
+| `chacha20` | 0.9.1 | MIT OR Apache-2.0 | ChaCha20 stream (SSU2/LeaseSet) | default |
+| `chacha20poly1305` | 0.10.1 | Apache-2.0 OR MIT | ChaCha20-Poly1305 AEAD (Noise) | `default-features=false`, `alloc` |
+| `subtle` | 2.6.1 | BSD-3-Clause | constant-time tag comparison | default |
+| `zeroize` | 1.9.1 | Apache-2.0 OR MIT | secret wiping | default |
+| `getrandom` | 0.2.17 | MIT OR Apache-2.0 | OS CSPRNG (M10) | default |
+| `x25519-dalek` | 2.0.1 | BSD-3-Clause | X25519 agreement (M10) | `static_secrets` (defaults on) |
+| `ed25519-dalek` | 2.2.0 | BSD-3-Clause | Ed25519/Ed25519ph sign/verify (M10) | default (`fast`,`std`,`zeroize`) plus `digest` for RFC 8032 prehashed signatures; `sha2`/`digest` already in the reviewed graph |
+
+`ghosts-destination` plaintext and key buffers, `ghosts-tunnel` key material, `ghosts-transport` frame buffers, `ghosts-protocol`, the root router context and Linux x86_64 core storage use the same locked `zeroize` 1.9.1 with
+unchanged features for M16 export, M20 snapshots and M05 temporary record buffers. No new backend or package.
+
+Deliberately **not** enabled: `mio/log` and `mio/os-ext` (the reactor needs only
+the OS selector and networking, not mio's logging or the extra pipe/Win32 APIs).
+Also disabled: `sha2/asm` (and therefore `sha2-asm`), `aes_armv8`,
+`ed25519-dalek/asm|batch|rand_core|serde|pkcs8|pem|legacy_compatibility`,
+`chacha20poly1305/getrandom|rand_core|reduced-round`, `x25519-dalek/getrandom|serde`,
+`getrandom/js`. The `reduced-round` ChaCha20 flag is *never* set: only the
+full-round cipher is acceptable.
+
+## Transitive graph (linux x86_64, normal + build edges)
+
+`cargo tree --offline -p ghosts-crypto -e normal,build` compiles **43 dependency
+crates** (44 nodes including `ghosts-crypto`); `ghosts-core` adds **`mio`**
+plus already-present **`libc`** and **`zeroize`**. `Cargo.lock` records **57 external
+packages / 65 total** because it also resolves optional-but-unenabled packages
+(for example `const-oid` and a second `syn`); those are **not** in the build graph
+and are not built. Direct/important transitive crates:
+
+- I/O (M07): `mio`; on Unix it uses `libc` for `epoll`/`kqueue`/event-port
+  syscalls. No `log`, no async runtime, no thread pool.
+- RustCrypto traits: `cipher`, `crypto-common`, `digest`, `block-buffer`,
+  `block-padding`, `inout`, `aead`, `universal-hash`, `poly1305`, `opaque-debug`.
+- dalek: `curve25519-dalek`, `curve25519-dalek-derive` (proc-macro), `ed25519`,
+  `signature`, `rand_core`.
+- Support: `cfg-if`, `generic-array`, `typenum`, `subtle`, `zeroize` +
+  `zeroize_derive` (proc-macro), `cpufeatures`, `getrandom`, `libc`.
+- Build-only: `version_check` (via `generic-array`), `rustc_version` + `semver`
+  (via `curve25519-dalek`), plus `proc-macro2`/`quote`/`syn`/`unicode-ident`.
+
+The graph counts above are the original baseline; the M13 delta below adds two packages.
+
+## Native / foreign-code review
+
+Commands used: `cargo tree --offline -e normal,build`, `cargo build --offline`
+with verbose output, and direct source inspection of every crate's `Cargo.toml`
+and `src/` in the local registry cache.
+
+- **`links`:** none. No crate declares `links`, so no crate injects a linked
+  native archive or `cargo:` metadata to a native build.
+- **`build.rs`:** five, all pure Rust and cfg-emitting. None compiles or links
+  foreign code; the only subprocesses they spawn are the **Rust toolchain**
+  (`rustc`) for capability/version probes, never `cc` or a C compiler:
+  - `generic-array` (5 lines) uses `version_check` to detect const-generics support.
+  - `curve25519-dalek` uses `rustc_version` to pick `curve25519_dalek_bits` and the
+    `curve25519_dalek_backend` (`simd` on x86_64/64-bit, else `serial`/`fiat`); it
+    only prints `cargo:rustc-cfg=...`.
+  - `libc` runs `rustc`-based target probes (through any configured compiler
+    wrapper) to emit cfg flags.
+  - `proc-macro2` runs a `rustc` compile probe to detect unstable `proc_macro`
+    support; `quote` runs `rustc --version` and reads the result.
+- **`asm!`/`global_asm!`:** present in upstream sources but **not compiled** on the
+  supported target and not by default:
+  - `sha2` ships `asm!` only in `sha256/aarch64.rs` and `loongarch64_asm.rs`,
+    gated behind the non-default `asm`/`asm-aarch64`/`loongarch64_asm` features.
+    Its x86_64 path (`src/sha256/x86.rs`, `src/sha512/x86.rs`) uses
+    `core::arch::x86_64` SHA-NI intrinsics behind runtime `cpufeatures` detection,
+    with a portable soft fallback.
+  - `aes` ships `asm!` only in `src/armv8/intrinsics.rs`, gated behind the
+    non-default `aes_armv8` cfg. x86/x86_64 uses `src/ni/*` AES-NI intrinsics via
+    `cpufeatures`; every other target uses the pure-Rust `soft` backend.
+  - `curve25519-dalek`, `chacha20`, `chacha20poly1305`, `poly1305`, `sha1`, `hmac`,
+    `hkdf`, `siphasher`, `zeroize`, `getrandom` contain no `asm!`.
+  - Rust `core::arch` intrinsics and proc-macro code generation are Rust language
+    features, explicitly allowed by `PURE_RUST.md`, not bundled foreign assembly.
+- **FFI:** only `libc` (via `getrandom`), used to make OS syscalls — the allowed OS
+  boundary. No crate binds a foreign crypto/compression/TLS library.
+- **Dependency `unsafe`:** permitted only as reviewed Rust `unsafe` for
+  optimization or the OS boundary, never as foreign code. Recorded uses include
+  `siphasher` (`core::ptr::read_volatile` in a constant-time `Hash128` compare),
+  `aes`/`sha2`/`poly1305`/`curve25519-dalek` (`core::arch` intrinsics and
+  precomputed-table code behind runtime detection), and `getrandom`/`libc`
+  (syscall wrappers). Project-owned code keeps `unsafe_code = "forbid"`.
+- **Vendored/generated C:** none. No `cc`, `bindgen`, `*-sys`, or generated C.
+- **Backend selection:** `curve25519-dalek` selects `simd` (AVX2/IFMA intrinsics)
+  on x86_64; that path is pure Rust intrinsics, not assembly. A Rust-only
+  `serial`/`fiat` backend exists and can be forced with
+  `RUSTFLAGS='--cfg curve25519_dalek_backend="fiat"'` if a target review requires
+  it.
+- **Advisories:** no advisory is known for the pinned versions at adoption time;
+  this is a local, offline statement, not a live `cargo audit` result, and must be
+  rechecked against the RustSec database when online access is available.
+
+## Known-answer and misuse testing
+
+Each primitive is exercised with published/reference vectors, not round trips:
+
+- SHA-1 (RFC 3174), SHA-256/512 (FIPS 180-4 `abc` and multi-block vectors).
+- HMAC-SHA-256 (RFC 4231), HKDF-SHA-256 extract+expand (RFC 5869).
+- SipHash-2-4 64-bit (SipHash reference empty-message vector) plus an independent
+  in-test SipHash oracle over many inputs; 64- vs 128-bit output separation.
+- AES-256 ECB and CBC (NIST SP 800-38A F.1.5 / F.2.5).
+- ChaCha20-Poly1305 AEAD (RFC 8439 §2.8.2) including the tag, wrong-tag, wrong-AAD
+  and truncated-input rejections.
+- Noise `SymmetricState` protocol-name hashes reproduced from the pinned i2pd
+  `InitNoiseNState`/`XK`/`XK1`/`IK` constants.
+- X25519 (RFC 7748 §5.2 and §6.1), Ed25519 (RFC 8032 §7.1 TEST 1 and 2).
+
+Constant-time comparison of tags uses `subtle::ConstantTimeEq`; secret key
+material is held in dalek/`zeroize` types that wipe on drop. `getrandom` failure
+returns an error and is **never** silently replaced with fallback entropy.
+
+## Residual risks and review status
+
+- Independent human review of the graph, features, licenses and the adapters is
+  **pending**. Compiled source review here is self-audit, not approval.
+- Only the linux x86_64 target has been built. Other targets, the `fiat`/`soft`
+  backend overrides, and the exact Rust 1.89 minimum are **untested**.
+- `curve25519-dalek`'s build script selects a backend by arch; a future target
+  matrix must re-audit `aes`/`sha2`/`curve25519-dalek` backend selection there.
+- Ed25519ph (protocol-required for some I2P signature types) is **not** provided by
+  `ed25519-dalek` and has no approved provider yet; see M10 status.
+- No live-network, interop or performance claim is made from this record.
+
+Re-run and diff this record in every session that changes a version, feature,
+target or lockfile. Never claim an unbuilt target is verified pure Rust.
+
+## Known provider gaps (blockers, not approvals)
+
+The offline registry cache used for this workspace contains the M07/M09/M10
+providers above but **none** of the following reviewed implementations. They are
+therefore *blocked*, not silently substituted with handwritten crypto:
+
+| Need | Module | Status |
+| --- | --- | --- |
+| RSA (PKCS#1 v1.5) verification, e.g. the `rsa`/`bsa` family | M11 SU3 verifier subset | **blocked**: no reviewed crate cached; `num-bigint` is arithmetic only, and hand-rolling RSA is forbidden by `PURE_RUST.md` |
+| DSA-SHA1 and ECDSA P-256/P-384/P-521 (`ecdsa`, `p256`/`p384`/`p521`, `elliptic-curve`) | M11 | **blocked**: not cached |
+| Ed25519ph | M10 | **blocked**: not provided by `ed25519-dalek` |
+| ElGamal / big-integer secret exponentiation | M12 | **blocked**: `num-bigint` alone is explicitly not approved for secret exponents |
+| GOST (`gost`) | M15 | **blocked**: not cached |
+| ML-KEM (`ml-kem`/RustCrypto PQ) | M14 | **blocked**: not cached |
+
+Unblocking requires either those crates to become available for offline review, or
+an explicit user decision to fund a new reviewed implementation. Handwritten
+substitutes must not be added to preserve a schedule.
+
+M36 adds ghosts-destination, using local ghosts-core, ghosts-protocol, ghosts-crypto and the existing reviewed zeroize 1.9.1 with default features. No external package or feature changes.
+
+## M13 / M37 offline mapping review — 2026-12-15
+
+Linux x86_64, rustc 1.100.1. Mapping only for offline wire testing; no
+production approval. Registry sources and exact selected graph:
+
+- https://crates.io/crates/elligator2/0.1.0 (MIT OR Apache-2.0, published
+  2026-08-07, first release, SHA256 bda9a01fd3e5f7867279ca9b5104507cb2421e7987cb96af6397d84676de4af5).
+  Disable defaults; no keygen, curve25519-dalek 5, RNG or x25519 features.
+  Its only selected children are the following two leaves.
+- https://crates.io/crates/fiat-crypto/0.3.0 (MIT OR Apache-2.0 OR BSD-1-Clause,
+  published 2025-06-04, SHA256 64cd1e32ddd350061ae6edb1b082d7c54915b5c672c389143b9a63403a109f24).
+  No features. Separate from dalek's existing 0.2.9 lockfile edge.
+- https://crates.io/crates/subtle/2.6.1 (BSD-3-Clause, existing reviewed
+  dependency; no new features). OSV queries for all three exact versions
+  returned no entries. This is not assurance of security or future maintenance.
+
+Checked both downloaded archives against registry hashes. Reviewed selected
+manifest edges, no_std mapping/field source and generated Rust backend selection.
+Neither new package uses links, build scripts, native objects, subprocesses,
+assembly or FFI. elligator2 forbids unsafe. Uses fiat_crypto::curve25519_64
+generated Rust and subtle choices for public-point operations. No scalar
+operations delegated to this dependency. Upstream explicitly unaudited.
+Eligibility rejection branches on discarded public candidates; bound retries
+and randomize both ignored high bits with OS entropy. Standard clamped keys
+as in the pinned profile have a subgroup distinguisher; no claim of uniform
+traffic or censorship resistance. Do not enable production without independent
+review of distribution, timing, key generation and protocol compatibility.
+
+Standalone Rust probe: pinned 95ef8d169 tests/test-elligator.cpp decode cases
+1–3 and failed_key agree. The reference treats its high-bit-set encoding input
+as a full integer modulo p, whereas the crate masks bit 255. Both branches
+match on the canonical field value (also obtained by decoding encoded_key).
+Use only canonical generated public keys for outbound mapping. Enforce the
+reference's inclusive representative bound after masking; reject low-order
+DH in the existing M10 adapter. No native fallback.
+
+## Linux Slint UI dependency (2026-12-16)
+
+`ghosts-ui` adopts `slint` 1.19.1 and build-only `slint-build` 1.19.1 from the
+local Cargo cache for the Linux desktop client and SystemTrayIcon support. This
+is a UI-only dependency; core/protocol crates do not depend on Slint. The UI
+crate denies `unsafe_code`; Slint's generated platform/vtable code contains its
+own macro-level allow. Slint's license files (royalty-free/software/GPL options)
+must be reviewed for distribution before release. No network is used at build
+or test time.
+
+## Legacy interop arithmetic adoption (2026-12-16)
+
+- `num-bigint` 0.4.8 (MIT OR Apache-2.0) added to `ghosts-crypto` from the
+  local offline cache for SU3 RSA-raw verification and ElGamal modular
+  arithmetic. No `links`, native code, build script or foreign backend. RSA
+  verification uses public values; ElGamal decryption/k generation uses secret
+  exponents through generic big integers, so constant-time side-channel behavior
+  is not claimed and remains a residual risk for production legacy traffic.
+- `curve25519-dalek` 4.1.3 is now a direct dependency of `ghosts-crypto` (it was
+  already transitively present via `x25519-dalek`, same license/features) for
+  RedDSA and blinding group operations.
+- At that step no TLS provider had yet been added; see the pure-Rust TLS/X.509
+  reseed provider section below for the later user-authorized adoption.
+  `ring`/AWS-LC/native TLS remain unused.
+
+
+## Pure-Rust TLS/X.509 reseed provider (2026-12-17)
+
+User-authorized adoption after dependency/backend review for online HTTPS
+reseed (`ghosts::reseed_tls`). The provider is self-reviewed under the project's
+test-based acceptance policy; independent specialist review is not required by
+the user decision, and public-network reseed validation remains open.
+
+| Crate | Resolved version | License | Reason / selected features |
+| --- | --- | --- | --- |
+| `rustls` | 0.23.43 (manifest `0.23.40`) | Apache-2.0 OR ISC OR MIT | TLS 1.3 record/key-schedule engine with custom provider; `default-features=false`, `std`, `custom-provider` |
+| `rustls-webpki` | 0.103.15 | ISC | Pure-Rust X.509 path, validity, name and usage verification; default `std` only via rustls |
+| `rustls-pki-types` | 1.15.1 | MIT OR Apache-2.0 | TLS/X.509 value types and algorithm identifiers |
+| `untrusted` | 0.9.0 | ISC | Bounds-checked parser primitives used by webpki |
+| `webpki-roots` | 1.0.9 (manifest `1.0.7`) | CDLA-Permissive-2.0 | Built-in CA root trust anchors (static data) |
+
+The root package also directly lists `sha2` 0.10.9, `hmac` 0.12.1,
+`chacha20poly1305` 0.10.1 (`default-features=false`, `alloc`), `num-bigint`
+0.4.8 and `getrandom` 0.2.17, all already present in the reviewed workspace
+graph with unchanged features and licenses (MIT/Apache-2.0 variants; see the
+direct table above). No new primitive backend, package version or feature was
+introduced by those direct edges.
+
+### Graph, native code and build-script review
+
+- Normal+build graph for the workspace on linux x86_64 has **65 unique package
+  nodes**. Newly added packages relative to the previous lock are `rustls`,
+  `rustls-webpki`, `rustls-pki-types`, `untrusted` and `webpki-roots`.
+  `once_cell` 1.21.4 was already in the lockfile and is now used by rustls.
+- `cargo tree --locked --offline --edges normal,build -i ring` prints nothing;
+  no `ring`, `aws-lc-rs` or `aws-lc-sys` node/feature is resolved or compiled.
+  `Cargo.lock` contains a `ring` package stanza only because rustls-webpki's
+  optional weak feature `alloc = ["ring?/alloc"]` records it as unactivated
+  lock metadata; it is absent from the resolved tree and build output.
+- No crate in this chain declares `links`, links a native archive, bundles C or
+  assembly, or invokes a compiler/subprocess. `rustls`'s `build.rs` is a no-op
+  for the selected features (it only emits a cfg for the disabled `read_buf`
+  nightly feature). `rustls-pki-types`, `rustls-webpki`, `untrusted` and
+  `webpki-roots` have no build script. `rustls-webpki`'s `ring_algs.rs` is not
+  compiled. Dependency `unsafe` is limited to reviewed Rust internals (for
+  example `once_cell` synchronization and a localized IPv6 transmute in
+  `rustls-pki-types`); project code remains `unsafe_code = "forbid"`.
+- Advisories are not live-checked offline; recheck pinned versions before
+  release. The built-in `webpki-roots` data reflects the crate version and may
+  lag CA changes until updated.
+
+### Provider composition, tests and limits
+
+- `CryptoProvider` supplies only `TLS13_CHACHA20_POLY1305_SHA256`, X25519 and
+  Ed25519/RSA-PSS TLS 1.3 signature schemes. Primitives are composed from
+  existing reviewed RustCrypto/dalek adapters (`sha2`, `hmac`, `chacha20poly1305`,
+  `x25519-dalek`, `ed25519-dalek`, `getrandom`). RSA PKCS#1 v1.5 and RSA-PSS
+  verification is project-authored public-key-only padding/`num-bigint`
+  exponentiation code; it never handles private keys or secret exponents. This
+  is a documented residual risk, not a reviewed low-level crypto provider.
+- Default tests include RFC 8032 Ed25519 verification and OpenSSL-generated RSA
+  PKCS#1 (SHA-256/384/512) and RSA-PSS (salt length 0/32) known-answer vectors,
+  plus provider metadata assertions. Opt-in local loopback tests
+  (`GHOSTS_RUN_REFERENCE_TESTS=1`) run OpenSSL TLS 1.3 servers with RSA,
+  Ed25519 and ECDSA P-256/P-384/P-521 certificate chains, verify HTTP response
+  retrieval, and assert an untrusted root fails closed. No public network is used.
+- Supported: TLS 1.3, X25519, ChaCha20-Poly1305/SHA-256, RSA 2048–8192-bit
+  `rsaEncryption` keys, Ed25519 keys and NIST P-256/P-384/P-521 uncompressed EC
+  keys, certificate signatures RSA PKCS#1/PSS SHA-256/384/512, Ed25519 and
+  ECDSA SHA-256/384/512, CertificateVerify Ed25519/ECDSA-NISTP*/RSA-PSS.
+  Unsupported and fail-closed: RSA-PSS SPKI keys, RSA <2048 bits, compressed or
+  other EC curves, TLS 1.2 and all other cipher suites. Online reseed traffic is
+  not validated against public endpoints yet. ECDSA verification is
+  project-authored public-key-only arithmetic over `num-bigint` (same residual
+  timing/review posture as RSA padding, no secret exponents).

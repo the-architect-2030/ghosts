@@ -1,0 +1,16 @@
+[package]
+name = "ghosts-client"
+version = "0.1.0-dev"
+edition = "2024"
+rust-version = "1.89"
+license = "BSD-3-Clause"
+description = "Offline client-service engines for ghosts (Linux modern scope)"
+publish = false
+
+[dependencies]
+ghosts-core = { path = "../ghosts-core" }
+ghosts-protocol = { path = "../ghosts-protocol" }
+ghosts-crypto = { path = "../ghosts-crypto" }
+
+[lints]
+workspace = true

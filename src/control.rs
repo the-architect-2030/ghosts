@@ -1,0 +1,482 @@
+//! Bounded I2PControl JSON-RPC offline engine (Linux HTTP loopback scope).
+//! Supports Authenticate, Echo, RouterInfo, I2PControl password change and
+//! RouterManager Shutdown with OS-random expiring tokens; unknown methods fail.
+use ghosts_crypto::modern::rng::random_array;
+use std::collections::BTreeMap;
+
+pub const MAX_REQUEST: usize = 64 * 1024;
+pub const TOKEN_LIFETIME: u64 = 600;
+pub const MAX_TOKENS: usize = 64;
+
+#[derive(Debug, Clone, PartialEq)]
+enum Value {
+    Null,
+    Bool(bool),
+    Number(i64),
+    String(String),
+    Array(Vec<Value>),
+    Object(BTreeMap<String, Value>),
+}
+struct Parser<'a> {
+    b: &'a [u8],
+    p: usize,
+}
+impl<'a> Parser<'a> {
+    fn ws(&mut self) {
+        while self.p < self.b.len() && self.b[self.p].is_ascii_whitespace() {
+            self.p += 1;
+        }
+    }
+    fn value(&mut self, depth: usize) -> Result<Value, ()> {
+        if depth > 16 {
+            return Err(());
+        }
+        self.ws();
+        let byte = *self.b.get(self.p).ok_or(())?;
+        match byte {
+            b'"' => self.string().map(Value::String),
+            b'{' => {
+                self.p += 1;
+                let mut map = BTreeMap::new();
+                self.ws();
+                if self.b.get(self.p) == Some(&b'}') {
+                    self.p += 1;
+                    return Ok(Value::Object(map));
+                }
+                loop {
+                    self.ws();
+                    if self.b.get(self.p) != Some(&b'"') {
+                        return Err(());
+                    }
+                    let key = self.string()?;
+                    self.ws();
+                    if self.b.get(self.p) != Some(&b':') {
+                        return Err(());
+                    }
+                    self.p += 1;
+                    let value = self.value(depth + 1)?;
+                    if map.insert(key, value).is_some() {
+                        return Err(());
+                    }
+                    self.ws();
+                    match self.b.get(self.p) {
+                        Some(b',') => self.p += 1,
+                        Some(b'}') => {
+                            self.p += 1;
+                            return Ok(Value::Object(map));
+                        }
+                        _ => return Err(()),
+                    }
+                }
+            }
+            b'[' => {
+                self.p += 1;
+                let mut list = Vec::new();
+                self.ws();
+                if self.b.get(self.p) == Some(&b']') {
+                    self.p += 1;
+                    return Ok(Value::Array(list));
+                }
+                loop {
+                    list.push(self.value(depth + 1)?);
+                    self.ws();
+                    match self.b.get(self.p) {
+                        Some(b',') => self.p += 1,
+                        Some(b']') => {
+                            self.p += 1;
+                            return Ok(Value::Array(list));
+                        }
+                        _ => return Err(()),
+                    }
+                }
+            }
+            b't' if self.b[self.p..].starts_with(b"true") => {
+                self.p += 4;
+                Ok(Value::Bool(true))
+            }
+            b'f' if self.b[self.p..].starts_with(b"false") => {
+                self.p += 5;
+                Ok(Value::Bool(false))
+            }
+            b'n' if self.b[self.p..].starts_with(b"null") => {
+                self.p += 4;
+                Ok(Value::Null)
+            }
+            b'-' | b'0'..=b'9' => {
+                let start = self.p;
+                if byte == b'-' {
+                    self.p += 1;
+                }
+                while self.p < self.b.len() && self.b[self.p].is_ascii_digit() {
+                    self.p += 1;
+                }
+                let text = std::str::from_utf8(&self.b[start..self.p]).map_err(|_| ())?;
+                text.parse().map(Value::Number).map_err(|_| ())
+            }
+            _ => Err(()),
+        }
+    }
+    fn string(&mut self) -> Result<String, ()> {
+        if self.b.get(self.p) != Some(&b'"') {
+            return Err(());
+        }
+        self.p += 1;
+        let mut out = String::new();
+        loop {
+            let byte = *self.b.get(self.p).ok_or(())?;
+            self.p += 1;
+            match byte {
+                b'"' => return Ok(out),
+                b'\\' => {
+                    let esc = *self.b.get(self.p).ok_or(())?;
+                    self.p += 1;
+                    match esc {
+                        b'"' | b'\\' | b'/' => out.push(esc as char),
+                        b'n' => out.push('\n'),
+                        b'r' => out.push('\r'),
+                        b't' => out.push('\t'),
+                        _ => return Err(()),
+                    }
+                }
+                0..=0x1f => return Err(()),
+                b if b < 0x80 => out.push(b as char),
+                _ => return Err(()),
+            }
+        }
+    }
+    fn parse(input: &'a [u8]) -> Result<Value, ()> {
+        let mut p = Parser { b: input, p: 0 };
+        let value = p.value(0)?;
+        p.ws();
+        if p.p != input.len() {
+            return Err(());
+        }
+        Ok(value)
+    }
+}
+fn string_json(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) >= 0x20 => out.push(c),
+            _ => {}
+        }
+    }
+    out.push('"');
+    out
+}
+fn error_response(id: Value, code: i64, message: &str) -> String {
+    let id = match id {
+        Value::String(s) => string_json(&s),
+        Value::Number(n) => n.to_string(),
+        _ => "null".into(),
+    };
+    format!(
+        "{{\"id\":{id},\"result\":null,\"error\":{{\"code\":{code},\"message\":{}}}}}",
+        string_json(message)
+    )
+}
+fn result_response(id: Value, result: &str) -> String {
+    let id = match id {
+        Value::String(s) => string_json(&s),
+        Value::Number(n) => n.to_string(),
+        _ => "null".into(),
+    };
+    format!("{{\"id\":{id},\"result\":{result},\"error\":null}}")
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RuntimeStats {
+    pub peers: usize,
+    pub ntcp_connections: usize,
+    pub outbound_tunnels: usize,
+    pub inbound_tunnels: usize,
+    pub netdb_routers: usize,
+    pub streams: usize,
+    pub client_connections: usize,
+    pub client_listeners: usize,
+    pub descriptor_bytes: usize,
+    pub network: u8,
+    pub socks: bool,
+    pub http_proxy: bool,
+    pub sam: bool,
+    pub i2cp: bool,
+    pub tcp_client_forwards: usize,
+    pub tcp_server_forwards: usize,
+    pub udp_forwarders: usize,
+    pub address_book_entries: usize,
+    pub ssu2_enabled: bool,
+}
+
+pub struct Control {
+    password: String,
+    tokens: BTreeMap<String, u64>,
+    token_lifetime: u64,
+    shutdown_requested: bool,
+    require_auth: bool,
+    version: String,
+    status: String,
+    uptime_seconds: u64,
+    stats: RuntimeStats,
+    bandwidth_kbps: u64,
+    pending_bandwidth: Option<u64>,
+}
+impl Control {
+    pub fn new(password: impl Into<String>) -> Self {
+        Self {
+            password: password.into(),
+            tokens: BTreeMap::new(),
+            token_lifetime: TOKEN_LIFETIME,
+            shutdown_requested: false,
+            require_auth: true,
+            version: "0.1.0-dev".into(),
+            status: "OK".into(),
+            uptime_seconds: 0,
+            stats: RuntimeStats::default(),
+            bandwidth_kbps: 0,
+            pending_bandwidth: None,
+        }
+    }
+    /// Same-user local transport mode: the caller has already enforced
+    /// 0600 socket permissions, so methods skip token authentication while
+    /// Authenticate still works for clients that send it.
+    pub fn local() -> Self {
+        let mut control = Self::new(String::new());
+        control.require_auth = false;
+        control
+    }
+    pub fn shutdown_requested(&self) -> bool {
+        self.shutdown_requested
+    }
+    pub fn set_router_info(&mut self, version: &str, status: &str, uptime_seconds: u64) {
+        self.version = version.into();
+        self.status = status.into();
+        self.uptime_seconds = uptime_seconds;
+    }
+    pub fn set_runtime_stats(&mut self, stats: RuntimeStats) {
+        self.stats = stats;
+    }
+    pub fn set_bandwidth_kbps(&mut self, kbps: u64) {
+        self.bandwidth_kbps = kbps;
+    }
+    pub fn bandwidth_kbps(&self) -> u64 {
+        self.bandwidth_kbps
+    }
+    pub fn take_bandwidth_update(&mut self) -> Option<u64> {
+        self.pending_bandwidth.take()
+    }
+    fn valid_token(&mut self, token: &str, now: u64) -> bool {
+        self.tokens.retain(|_, expiry| *expiry > now);
+        self.tokens.contains_key(token)
+    }
+    fn equal(a: &str, b: &str) -> bool {
+        let (a, b) = (a.as_bytes(), b.as_bytes());
+        let mut diff = a.len() ^ b.len();
+        for i in 0..a.len().max(b.len()) {
+            diff |= usize::from(*a.get(i).unwrap_or(&0) ^ *b.get(i).unwrap_or(&0));
+        }
+        diff == 0
+    }
+    /// Handle one JSON-RPC request body (`now` in Unix seconds).
+    pub fn handle(&mut self, input: &[u8], now: u64) -> Vec<u8> {
+        let response = if input.len() > MAX_REQUEST {
+            error_response(Value::Null, -32600, "Request too large")
+        } else {
+            let parsed = Parser::parse(input);
+            match parsed {
+                Ok(Value::Object(mut root)) => {
+                    let id = root.remove("id").unwrap_or(Value::Null);
+                    let Some(Value::String(method)) = root.remove("method") else {
+                        return error_response(id, -32600, "Invalid Request").into_bytes();
+                    };
+                    let params = match root.remove("params") {
+                        Some(Value::Object(map)) => map,
+                        _ => BTreeMap::new(),
+                    };
+                    self.dispatch(id, &method, &params, now)
+                }
+                _ => error_response(Value::Null, -32700, "Parse error"),
+            }
+        };
+        response.into_bytes()
+    }
+    fn dispatch(
+        &mut self,
+        id: Value,
+        method: &str,
+        params: &BTreeMap<String, Value>,
+        now: u64,
+    ) -> String {
+        if method == "Authenticate" {
+            let api = matches!(params.get("API"), Some(Value::Number(1)));
+            let password = match params.get("Password") {
+                Some(Value::String(p)) => p.as_str(),
+                _ => "",
+            };
+            if !api || !Self::equal(password, &self.password) {
+                return error_response(id, -32001, "Invalid password");
+            }
+            self.tokens.retain(|_, expiry| *expiry > now);
+            if self.tokens.len() >= MAX_TOKENS
+                && let Some(oldest) = self
+                    .tokens
+                    .iter()
+                    .min_by_key(|(_, expiry)| **expiry)
+                    .map(|(token, _)| token.clone())
+            {
+                self.tokens.remove(&oldest);
+            }
+            let Ok(bytes) = random_array::<24>() else {
+                return error_response(id, -32603, "Entropy unavailable");
+            };
+            let mut token = String::with_capacity(32);
+            for b in bytes {
+                token.push_str(&format!("{b:02x}"));
+            }
+            self.tokens
+                .insert(token.clone(), now.saturating_add(self.token_lifetime));
+            return result_response(id, &format!("{{\"Token\":{}}}", string_json(&token)));
+        }
+        if self.require_auth {
+            let token = match params.get("Token") {
+                Some(Value::String(t)) => t.as_str(),
+                _ => "",
+            };
+            if !self.valid_token(token, now) {
+                return error_response(id, -32602, "Invalid or missing token");
+            }
+        }
+        match method {
+            "Echo" => {
+                let echo = match params.get("Echo") {
+                    Some(Value::String(s)) => s.as_str(),
+                    _ => "",
+                };
+                result_response(id, &format!("{{\"Result\":{}}}", string_json(echo)))
+            }
+            "RouterInfo" => result_response(
+                id,
+                &format!(
+                    "{{\"Version\":{},\"Status\":{},\"Uptime\":{},\"i2p.router.version\":{},\"i2p.router.status\":{},\"i2p.router.uptime\":{},\"i2p.router.netdb.knownpeers\":{},\"i2p.router.netdb.activepeers\":{},\"i2p.router.netdb.floodfills\":0,\"i2p.router.netdb.leasesets\":0,\"i2p.router.net.tunnels.participating\":0,\"i2p.router.net.tunnels.inbound\":{},\"i2p.router.net.tunnels.outbound\":{},\"i2p.router.net.tunnels.successrate\":0,\"i2p.router.net.tunnels.totalsuccessrate\":0,\"i2p.router.net.tunnels.queue\":0,\"i2p.router.net.tunnels.tbmqueue\":0,\"i2p.router.net.bw.in\":{},\"i2p.router.net.bw.out\":{}}}",
+                    string_json(&self.version),
+                    string_json(&self.status),
+                    self.uptime_seconds,
+                    string_json(&self.version),
+                    if self.status == "live" { "1" } else { "0" },
+                    self.uptime_seconds.saturating_mul(1000),
+                    self.stats.netdb_routers,
+                    self.stats.peers,
+                    self.stats.inbound_tunnels,
+                    self.stats.outbound_tunnels,
+                    self.bandwidth_kbps,
+                    self.bandwidth_kbps
+                ),
+            ),
+            "RuntimeStatus" => result_response(
+                id,
+                &format!(
+                    "{{\"Version\":{},\"Status\":{},\"Uptime\":{},\"Network\":{},\"DescriptorBytes\":{},\"Peers\":{},\"NtcpConnections\":{},\"OutboundTunnels\":{},\"InboundTunnels\":{},\"NetDbRouters\":{},\"Streams\":{},\"ClientConnections\":{},\"ClientListeners\":{},\"Socks\":{},\"HttpProxy\":{},\"Sam\":{},\"I2cp\":{},\"TcpClientForwards\":{},\"TcpServerForwards\":{},\"UdpForwarders\":{},\"AddressBookEntries\":{},\"Ssu2\":{}}}",
+                    string_json(&self.version),
+                    string_json(&self.status),
+                    self.uptime_seconds,
+                    self.stats.network,
+                    self.stats.descriptor_bytes,
+                    self.stats.peers,
+                    self.stats.ntcp_connections,
+                    self.stats.outbound_tunnels,
+                    self.stats.inbound_tunnels,
+                    self.stats.netdb_routers,
+                    self.stats.streams,
+                    self.stats.client_connections,
+                    self.stats.client_listeners,
+                    self.stats.socks,
+                    self.stats.http_proxy,
+                    self.stats.sam,
+                    self.stats.i2cp,
+                    self.stats.tcp_client_forwards,
+                    self.stats.tcp_server_forwards,
+                    self.stats.udp_forwarders,
+                    self.stats.address_book_entries,
+                    self.stats.ssu2_enabled
+                ),
+            ),
+            "I2PControl" => {
+                if let Some(Value::String(new)) = params.get("i2pcontrol.password") {
+                    if new.is_empty() || new.len() > 128 {
+                        return error_response(id, -32602, "Invalid password");
+                    }
+                    self.password = new.clone();
+                    self.tokens.clear();
+                    result_response(id, "{}")
+                } else {
+                    error_response(id, -32601, "Unsupported I2PControl parameter")
+                }
+            }
+            "NetworkSetting" => {
+                if let Some(value) = params
+                    .get("i2p.router.net.bw.in")
+                    .or_else(|| params.get("i2p.router.net.bw.out"))
+                {
+                    match value {
+                        Value::Number(kbps) if (1..=1_000_000).contains(kbps) => {
+                            self.bandwidth_kbps = *kbps as u64;
+                            self.pending_bandwidth = Some(self.bandwidth_kbps);
+                        }
+                        Value::Null => {}
+                        _ => return error_response(id, -32602, "Invalid bandwidth limit"),
+                    }
+                }
+                result_response(
+                    id,
+                    &format!(
+                        "{{\"i2p.router.net.bw.in\":{},\"i2p.router.net.bw.out\":{}}}",
+                        self.bandwidth_kbps, self.bandwidth_kbps
+                    ),
+                )
+            }
+            "ClientServicesInfo" => {
+                let bools = [
+                    ("SOCKS", self.stats.socks),
+                    ("HTTPProxy", self.stats.http_proxy),
+                    ("SAM", self.stats.sam),
+                    ("I2CP", self.stats.i2cp),
+                    ("BOB", false),
+                ];
+                let mut body = String::from("{");
+                for (index, (name, enabled)) in bools.iter().enumerate() {
+                    if index > 0 {
+                        body.push(',');
+                    }
+                    body.push_str(&format!("\"{name}\":{{\"enabled\":{enabled}}}"));
+                }
+                body.push_str(&format!(
+                    ",\"I2PTunnel\":{{\"client\":{},\"server\":{}}}}}",
+                    self.stats.tcp_client_forwards, self.stats.tcp_server_forwards
+                ));
+                result_response(id, &body)
+            }
+            "LocalDestinationInfo" => result_response(id, "{\"error\":\"destination not found\"}"),
+            "RouterManager" => {
+                if params.contains_key("Shutdown") || params.contains_key("ShutdownGraceful") {
+                    if params
+                        .get("Shutdown")
+                        .or_else(|| params.get("ShutdownGraceful"))
+                        .is_some_and(|value| !matches!(value, Value::Null))
+                    {
+                        return error_response(id, -32602, "Shutdown takes no value");
+                    }
+                    self.shutdown_requested = true;
+                    result_response(id, "{}")
+                } else {
+                    error_response(id, -32601, "Unsupported RouterManager parameter")
+                }
+            }
+            _ => error_response(id, -32601, "Method not found"),
+        }
+    }
+}

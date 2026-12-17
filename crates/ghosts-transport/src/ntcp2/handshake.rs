@@ -1,0 +1,466 @@
+//! Whole-message standard XK handshake. No PQ fallback or socket parsing.
+use super::{Error, Session};
+use ghosts_core::{
+    time::{Deadline, Monotonic, Timestamp},
+    wire::RouterHash,
+};
+use ghosts_crypto::{
+    modern::{
+        rng::fill_random,
+        x25519::{X25519Private, X25519Public},
+    },
+    noise::{SymmetricState, init_noise_xk_ntcp2},
+    symmetric::{
+        aes::{aes256_cbc_decrypt, aes256_cbc_encrypt},
+        hash::sha256,
+    },
+};
+use ghosts_protocol::router_info::{RouterInfo, Transport, TransportKeys};
+use std::{collections::BTreeMap, time::Duration};
+
+const MAX_HANDSHAKE: usize = 944;
+const MAX_CONFIRMED: usize = 3072 + 4 + 16;
+const DEADLINE: Duration = Duration::from_secs(10);
+
+/// Shared by inbound attempts at a single router. Never evict unexpired
+/// handshakes to accommodate new entries.
+pub struct ReplayCache {
+    clock: Monotonic,
+    capacity: usize,
+    seen: BTreeMap<[u8; 32], Deadline>,
+}
+impl ReplayCache {
+    pub fn new(capacity: usize) -> Result<Self, Error> {
+        if !(1..=4096).contains(&capacity) {
+            return Err(Error::Capacity);
+        }
+        Ok(Self {
+            clock: Monotonic::from_micros(0),
+            capacity,
+            seen: BTreeMap::new(),
+        })
+    }
+    fn insert(&mut self, ephemeral: &[u8; 32], now: Monotonic) -> Result<(), Error> {
+        if now < self.clock {
+            return Err(Error::Time);
+        }
+        self.clock = now;
+        let hash = sha256(ephemeral);
+        self.seen.retain(|_, end| !end.expired(now));
+        if self.seen.contains_key(&hash) {
+            return Err(Error::Replay);
+        }
+        if self.seen.len() >= self.capacity {
+            return Err(Error::Capacity);
+        }
+        self.seen.insert(
+            hash,
+            Deadline::after(now, Duration::from_secs(122)).map_err(|_| Error::Time)?,
+        );
+        Ok(())
+    }
+}
+
+/// Clock values must come from the same domains for all transitions.
+#[derive(Clone, Copy)]
+pub struct Time {
+    pub wall: Timestamp,
+    pub mono: Monotonic,
+}
+impl Time {
+    fn check(self, later: Self) -> Result<(), Error> {
+        if later
+            .mono
+            .elapsed_since(self.mono)
+            .map_err(|_| Error::Time)?
+            >= DEADLINE
+        {
+            return Err(Error::Time);
+        }
+        Ok(())
+    }
+}
+
+struct Remote {
+    id: RouterHash,
+    public: [u8; 32],
+    iv: Option<[u8; 16]>,
+}
+fn descriptor(
+    raw: &[u8],
+    network: u8,
+    now: Timestamp,
+    expected: Option<&[u8; 32]>,
+) -> Result<Remote, Error> {
+    let info = RouterInfo::parse(raw).map_err(|_| Error::Identity)?;
+    info.verify_envelope(
+        network,
+        now,
+        Duration::from_secs(27 * 3600),
+        Duration::from_secs(120),
+    )
+    .map_err(|_| Error::Identity)?;
+    let id = RouterHash::from_bytes(*info.identity().ident_hash().as_bytes());
+    for address in info.addresses() {
+        if address.transport != Transport::Ntcp2 {
+            continue;
+        }
+        let checked = address.check(now).map_err(|_| Error::Identity)?;
+        if expected.is_some_and(|key| *key != checked.static_key) {
+            continue;
+        }
+        let TransportKeys::Ntcp2 { iv } = checked.keys else {
+            continue;
+        };
+        if expected.is_none() && iv.is_none() {
+            continue;
+        }
+        return Ok(Remote {
+            id,
+            public: checked.static_key,
+            iv,
+        });
+    }
+    Err(Error::Identity)
+}
+
+fn dh(state: &mut SymmetricState, private: &X25519Private, public: [u8; 32]) -> Result<(), Error> {
+    if public[31] & 0x80 != 0 {
+        return Err(Error::Unsupported);
+    }
+    let secret = private
+        .diffie_hellman(&X25519Public::from_bytes(public))
+        .ok_or(Error::Agreement)?;
+    state.mix_key(secret.as_bytes());
+    Ok(())
+}
+
+fn options(now: Timestamp, padding: usize) -> Result<[u8; 16], Error> {
+    if padding > MAX_HANDSHAKE - 64 {
+        return Err(Error::Length);
+    }
+    let timestamp =
+        u32::try_from(now.millis().saturating_add(500) / 1000).map_err(|_| Error::Time)?;
+    let mut out = [0; 16];
+    out[2..4].copy_from_slice(&(padding as u16).to_be_bytes());
+    out[8..12].copy_from_slice(&timestamp.to_be_bytes());
+    Ok(out)
+}
+fn hello(
+    state: &mut SymmetricState,
+    peer: RouterHash,
+    iv: &[u8; 16],
+    mut public: [u8; 32],
+    opts: [u8; 16],
+) -> Result<Vec<u8>, Error> {
+    aes256_cbc_encrypt(peer.as_bytes(), iv, &mut public).map_err(|_| Error::Length)?;
+    let len = usize::from(u16::from_be_bytes([opts[2], opts[3]]));
+    let mut bytes = Vec::with_capacity(64 + len);
+    bytes.extend_from_slice(&public);
+    bytes.extend_from_slice(
+        &state
+            .encrypt_and_hash(&opts)
+            .map_err(|_| Error::Authentication)?,
+    );
+    if len != 0 {
+        bytes.resize(64 + len, 0);
+        fill_random(&mut bytes[64..]).map_err(|_| Error::Entropy)?;
+        state.mix_hash(&bytes[64..]);
+    }
+    Ok(bytes)
+}
+fn unmask(bytes: &[u8], id: RouterHash, iv: &[u8; 16]) -> Result<[u8; 32], Error> {
+    if !(64..=MAX_HANDSHAKE).contains(&bytes.len()) {
+        return Err(Error::Length);
+    }
+    let mut key: [u8; 32] = bytes[..32].try_into().expect("checked fixed prefix");
+    aes256_cbc_decrypt(id.as_bytes(), iv, &mut key).map_err(|_| Error::Length)?;
+    Ok(key)
+}
+fn read_options(
+    state: &mut SymmetricState,
+    bytes: &[u8],
+    now: Timestamp,
+) -> Result<[u8; 16], Error> {
+    // Both callers have already checked the 64-byte minimum in unmask.
+    let opts: [u8; 16] = state
+        .decrypt_and_hash(&bytes[32..64])
+        .map_err(|_| Error::Authentication)?
+        .try_into()
+        .map_err(|_| Error::Length)?;
+    if usize::from(u16::from_be_bytes([opts[2], opts[3]])) != bytes.len() - 64 {
+        return Err(Error::Length);
+    }
+    let secs = u32::from_be_bytes(opts[8..12].try_into().expect("timestamp"));
+    if now.seconds().abs_diff(secs.into()) > 60 {
+        return Err(Error::Time);
+    }
+    if bytes.len() > 64 {
+        state.mix_hash(&bytes[64..]);
+    }
+    Ok(opts)
+}
+
+pub struct Initiator {
+    start: Time,
+    noise: SymmetricState,
+    ephemeral: X25519Private,
+    local: X25519Private,
+    peer: RouterHash,
+    iv: [u8; 16],
+    record: Vec<u8>,
+    remote_record: Vec<u8>,
+}
+impl Initiator {
+    /// Verify the signed static-key bindings before sending anything. Use a
+    /// fresh ephemeral for each attempt. Caller pins the remote descriptor.
+    /// The local key and record are copied so the initiator can be stored by a
+    /// nonblocking socket adapter without borrowing router state.
+    pub fn start(
+        local: &X25519Private,
+        record: &[u8],
+        remote: &[u8],
+        network: u8,
+        time: Time,
+        padding: usize,
+    ) -> Result<(Self, Vec<u8>), Error> {
+        if network == 0 {
+            return Err(Error::Network);
+        }
+        let mut opts = options(time.wall, padding)?;
+        let mine = descriptor(
+            record,
+            network,
+            time.wall,
+            Some(local.public_key().as_bytes()),
+        )?;
+        let other = descriptor(remote, network, time.wall, None)?;
+        if mine.id == other.id || mine.public == other.public {
+            return Err(Error::Identity);
+        }
+        let ephemeral = X25519Private::generate().map_err(|_| Error::Entropy)?;
+        let x = *ephemeral.public_key().as_bytes();
+        let mut noise = init_noise_xk_ntcp2(&other.public);
+        noise.mix_hash(&x);
+        dh(&mut noise, &ephemeral, other.public)?;
+        opts[0] = network;
+        opts[1] = 2;
+        opts[4..6].copy_from_slice(&((record.len() + 20) as u16).to_be_bytes());
+        let request = hello(
+            &mut noise,
+            other.id,
+            &other.iv.ok_or(Error::Identity)?,
+            x,
+            opts,
+        )?;
+        let iv = request[16..32].try_into().expect("CBC tail");
+        let local = X25519Private::from_bytes(&local.to_bytes());
+        Ok((
+            Self {
+                start: time,
+                noise,
+                ephemeral,
+                local,
+                peer: other.id,
+                iv,
+                record: record.to_vec(),
+                remote_record: remote.to_vec(),
+            },
+            request,
+        ))
+    }
+
+    /// Determine the complete SessionCreated length from a 64-byte prefix.
+    /// Returns `None` until at least 64 bytes have arrived.
+    pub fn expected_created_len(&self, prefix: &[u8], time: Time) -> Result<Option<usize>, Error> {
+        if prefix.len() < 64 {
+            return Ok(None);
+        }
+        let y = unmask(&prefix[..64], self.peer, &self.iv)?;
+        let mut noise = self.noise.clone();
+        noise.mix_hash(&y);
+        dh(&mut noise, &self.ephemeral, y)?;
+        let opts: [u8; 16] = noise
+            .decrypt_and_hash(&prefix[32..64])
+            .map_err(|_| Error::Authentication)?
+            .try_into()
+            .map_err(|_| Error::Length)?;
+        let secs = u32::from_be_bytes(opts[8..12].try_into().expect("timestamp"));
+        if time.wall.seconds().abs_diff(secs.into()) > 60 {
+            return Err(Error::Time);
+        }
+        let padding = usize::from(u16::from_be_bytes([opts[2], opts[3]]));
+        if padding > MAX_HANDSHAKE - 64 {
+            return Err(Error::Length);
+        }
+        Ok(Some(64 + padding))
+    }
+    /// The returned confirmation must precede every data-phase frame.
+    pub fn confirm(mut self, created: &[u8], time: Time) -> Result<(Vec<u8>, Session), Error> {
+        self.start.check(time)?;
+        let y = unmask(created, self.peer, &self.iv)?;
+        self.noise.mix_hash(&y);
+        dh(&mut self.noise, &self.ephemeral, y)?;
+        read_options(&mut self.noise, created, time.wall)?;
+        let mut confirmation = self
+            .noise
+            .encrypt_and_hash(self.local.public_key().as_bytes())
+            .map_err(|_| Error::Authentication)?;
+        dh(&mut self.noise, &self.local, y)?;
+        let mut block = Vec::with_capacity(4 + self.record.len());
+        block.push(2);
+        block.extend_from_slice(&((self.record.len() + 1) as u16).to_be_bytes());
+        block.push(0);
+        block.extend_from_slice(&self.record);
+        confirmation.extend_from_slice(
+            &self
+                .noise
+                .encrypt_and_hash(&block)
+                .map_err(|_| Error::Authentication)?,
+        );
+        Ok((
+            confirmation,
+            Session::derive(self.noise, self.peer, true, self.remote_record),
+        ))
+    }
+}
+
+pub struct Responder {
+    start: Time,
+    noise: SymmetricState,
+    ephemeral: X25519Private,
+    expected: usize,
+    network: u8,
+    local: Remote,
+}
+impl Responder {
+    pub fn accept(
+        local: &X25519Private,
+        record: &[u8],
+        request: &[u8],
+        network: u8,
+        time: Time,
+        padding: usize,
+        replays: &mut ReplayCache,
+    ) -> Result<(Self, Vec<u8>), Error> {
+        if network == 0 {
+            return Err(Error::Network);
+        }
+        let response = options(time.wall, padding)?;
+        let mine = descriptor(
+            record,
+            network,
+            time.wall,
+            Some(local.public_key().as_bytes()),
+        )?;
+        let x = unmask(request, mine.id, &mine.iv.ok_or(Error::Identity)?)?;
+        let mut noise = init_noise_xk_ntcp2(&mine.public);
+        noise.mix_hash(&x);
+        dh(&mut noise, local, x)?;
+        let opts = read_options(&mut noise, request, time.wall)?;
+        if opts[0] != network || opts[1] != 2 {
+            return Err(Error::Network);
+        }
+        let expected = usize::from(u16::from_be_bytes([opts[4], opts[5]]));
+        if !(19..=MAX_CONFIRMED).contains(&expected) {
+            return Err(Error::Length);
+        }
+        replays.insert(&x, time.mono)?;
+        let ephemeral = X25519Private::generate().map_err(|_| Error::Entropy)?;
+        let y = *ephemeral.public_key().as_bytes();
+        noise.mix_hash(&y);
+        dh(&mut noise, &ephemeral, x)?;
+        let iv = request[16..32].try_into().expect("CBC tail");
+        let created = hello(&mut noise, mine.id, &iv, y, response)?;
+        Ok((
+            Self {
+                start: time,
+                noise,
+                ephemeral,
+                expected,
+                network,
+                local: mine,
+            },
+            created,
+        ))
+    }
+    /// Exact length of the initiator SessionConfirmed message.
+    pub fn confirmation_len(&self) -> usize {
+        48 + self.expected
+    }
+    pub fn finish(mut self, confirmation: &[u8], time: Time) -> Result<Session, Error> {
+        self.start.check(time)?;
+        if confirmation.len() != 48 + self.expected {
+            return Err(Error::Length);
+        }
+        let key = self
+            .noise
+            .decrypt_and_hash(&confirmation[..48])
+            .map_err(|_| Error::Authentication)?
+            .try_into()
+            .map_err(|_| Error::Length)?;
+        dh(&mut self.noise, &self.ephemeral, key)?;
+        let block = self
+            .noise
+            .decrypt_and_hash(&confirmation[48..])
+            .map_err(|_| Error::Authentication)?;
+        if block.len() < 4
+            || block[0] != 2
+            || block[3] != 0
+            || usize::from(u16::from_be_bytes([block[1], block[2]])) != block.len() - 3
+        {
+            return Err(Error::Block);
+        }
+        let peer = descriptor(&block[4..], self.network, time.wall, Some(&key))?;
+        if peer.id == self.local.id || peer.public == self.local.public {
+            return Err(Error::Identity);
+        }
+        Ok(Session::derive(
+            self.noise,
+            peer.id,
+            false,
+            block[4..].to_vec(),
+        ))
+    }
+}
+
+/// Determine the complete NTCP2 SessionRequest length from a 64-byte prefix
+/// without consuming replay state. Returns `None` until 64 bytes are buffered.
+pub fn responder_request_len(
+    local: &X25519Private,
+    record: &[u8],
+    prefix: &[u8],
+    network: u8,
+    time: Time,
+) -> Result<Option<usize>, Error> {
+    if network == 0 {
+        return Err(Error::Network);
+    }
+    if prefix.len() < 64 {
+        return Ok(None);
+    }
+    let mine = descriptor(
+        record,
+        network,
+        time.wall,
+        Some(local.public_key().as_bytes()),
+    )?;
+    let x = unmask(&prefix[..64], mine.id, &mine.iv.ok_or(Error::Identity)?)?;
+    let mut noise = init_noise_xk_ntcp2(&mine.public);
+    noise.mix_hash(&x);
+    dh(&mut noise, local, x)?;
+    let opts: [u8; 16] = noise
+        .decrypt_and_hash(&prefix[32..64])
+        .map_err(|_| Error::Authentication)?
+        .try_into()
+        .map_err(|_| Error::Length)?;
+    let secs = u32::from_be_bytes(opts[8..12].try_into().expect("timestamp"));
+    if time.wall.seconds().abs_diff(secs.into()) > 60 {
+        return Err(Error::Time);
+    }
+    let padding = usize::from(u16::from_be_bytes([opts[2], opts[3]]));
+    if padding > MAX_HANDSHAKE - 64 {
+        return Err(Error::Length);
+    }
+    Ok(Some(64 + padding))
+}

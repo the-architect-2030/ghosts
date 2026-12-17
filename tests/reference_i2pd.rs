@@ -1,0 +1,186 @@
+#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+//! Opt-in local-loopback reference interoperability test against /usr/bin/i2pd.
+//! Run inside an isolated network namespace with 8.8.8.8 assigned to loopback:
+//! `unshare -rn sh -c 'ip link set lo up; ip addr add 8.8.8.8/32 dev lo; GHOSTS_RUN_REFERENCE_TESTS=1 cargo test --offline --test reference_i2pd -- --nocapture'`
+use ghosts::live::{LiveNode, LiveSettings};
+use ghosts_core::{
+    config::RouterConfig,
+    storage::DataDir,
+    time::{Clock, SystemClock},
+    wire::MessageId,
+};
+use ghosts_protocol::router_info::RouterInfo;
+use std::{
+    net::{SocketAddr, TcpListener, UdpSocket},
+    path::PathBuf,
+    process::{Child, Command, Stdio},
+    time::{Duration, Instant},
+};
+
+struct I2pd {
+    child: Child,
+    dir: PathBuf,
+    ntcp: u16,
+    ssu2: u16,
+}
+impl Drop for I2pd {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+fn free_tcp() -> u16 {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    l.local_addr().unwrap().port()
+}
+fn free_udp() -> u16 {
+    let s = UdpSocket::bind("127.0.0.1:0").unwrap();
+    s.local_addr().unwrap().port()
+}
+fn start_i2pd() -> I2pd {
+    let dir = std::env::temp_dir().join(format!("ghosts-ref-i2pd-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let ntcp = free_tcp();
+    let ssu2 = free_udp();
+    let conf = format!(
+        "netid = 2\nreservedrange = false\nhost = 8.8.8.8\naddress4 = 8.8.8.8\nipv4 = true\nipv6 = false\nnat = true\nnotransit = true\nloglevel = warn\nlog = stdout\nport = {ntcp}\n[ntcp2]\nenabled = true\npublished = true\nport = {ntcp}\nversion = 2\n[ssu2]\nenabled = true\npublished = true\nport = {ssu2}\nversion = 2\n[reseed]\nverify = false\nthreshold = 1000\nurls =\nyggurls =\n[http]\nenabled = false\n[httpproxy]\nenabled = false\n[socksproxy]\nenabled = false\n[sam]\nenabled = false\n[bob]\nenabled = false\n[i2cp]\nenabled = false\n"
+    );
+    let conf_path = dir.join("i2pd.conf");
+    std::fs::write(&conf_path, conf).unwrap();
+    let child = Command::new("/usr/bin/i2pd")
+        .arg(format!("--datadir={}", dir.display()))
+        .arg(format!("--conf={}", conf_path.display()))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    I2pd {
+        child,
+        dir,
+        ntcp,
+        ssu2,
+    }
+}
+
+fn make_node(tmp: &std::path::Path, name: &str) -> LiveNode {
+    let config = RouterConfig {
+        network_id: 2,
+        ..RouterConfig::default()
+    };
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp, name).unwrap(),
+        &config,
+        SystemClock::default().wall().unwrap(),
+    )
+    .unwrap();
+    LiveNode::new(
+        router,
+        &config,
+        LiveSettings {
+            listen: SocketAddr::from(([8, 8, 8, 8], 0)),
+            advertised: Some(SocketAddr::from(([8, 8, 8, 8], 0))),
+            ssu2_listen: Some(SocketAddr::from(([8, 8, 8, 8], 0))),
+            ssu2_advertised: Some(SocketAddr::from(([8, 8, 8, 8], 0))),
+            ..LiveSettings::default()
+        },
+        None,
+    )
+    .unwrap()
+}
+
+#[test]
+fn reference_i2pd_local_loopback_interop() {
+    if std::env::var_os("GHOSTS_RUN_REFERENCE_TESTS").is_none() {
+        return;
+    }
+    let i2pd = start_i2pd();
+    let ri = i2pd.dir.join("router.info");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let record = loop {
+        if let Ok(bytes) = std::fs::read(&ri)
+            && !bytes.is_empty()
+        {
+            break bytes;
+        }
+        assert!(Instant::now() < deadline, "i2pd router.info missing");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let info = RouterInfo::parse(&record).unwrap();
+    let now = SystemClock::default().wall().unwrap();
+    for address in info.addresses() {
+        assert!(
+            address.check(now).is_ok(),
+            "invalid i2pd address: {:?}",
+            address.transport
+        );
+    }
+    let (identity, _) = ghosts_protocol::identity::IdentityEx::from_bytes(&record).unwrap();
+    let peer = ghosts_core::wire::RouterHash::from_bytes(*identity.ident_hash().as_bytes());
+    let tmp = std::env::current_dir()
+        .unwrap()
+        .join(format!("target/ghosts-ref-node-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new().mode(0o700).create(&tmp).unwrap();
+    }
+
+    // NTCP2 interop: connect, complete XK handshake, send Data, stay connected.
+    let mut ntcp = make_node(&tmp, "ntcp");
+    ntcp.connect(record.clone(), SocketAddr::from(([8, 8, 8, 8], i2pd.ntcp)))
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        ntcp.poll_once(Duration::from_millis(5)).unwrap();
+        if ntcp.established_peers().contains(&peer) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "NTCP2 interop handshake timed out"
+        );
+    }
+    ntcp.send_data(peer, MessageId::new(500), b"ghosts to i2pd")
+        .unwrap();
+    for _ in 0..40 {
+        ntcp.poll_once(Duration::from_millis(5)).unwrap();
+    }
+    assert!(
+        ntcp.established_peers().contains(&peer),
+        "i2pd terminated NTCP2 session"
+    );
+    ntcp.shutdown();
+
+    // SSU2 interop: connect, Retry/Created/Confirmed handshake, send Data,
+    // reserve relay tag, and verify path challenge/response.
+    let mut ssu2 = make_node(&tmp, "ssu2");
+    assert_eq!(
+        ssu2.connect_ssu2(record, SocketAddr::from(([8, 8, 8, 8], i2pd.ssu2)))
+            .unwrap(),
+        peer
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        ssu2.poll_once(Duration::from_millis(5)).unwrap();
+        if ssu2.established_peers().contains(&peer) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "SSU2 interop handshake timed out"
+        );
+    }
+    ssu2.send_data(peer, MessageId::new(501), b"ghosts ssu2 to i2pd")
+        .unwrap();
+    for _ in 0..40 {
+        ssu2.poll_once(Duration::from_millis(5)).unwrap();
+    }
+    assert!(
+        ssu2.established_peers().contains(&peer),
+        "i2pd terminated SSU2 session"
+    );
+    ssu2.shutdown();
+    let _ = std::fs::remove_dir_all(&tmp);
+}

@@ -1,0 +1,698 @@
+//! Offline SSU2 X25519 (version 2) handshake: SessionRequest, SessionCreated,
+//! SessionConfirmed and Retry on token mismatch. No sockets, token table,
+//! server dispatch, SessionConfirmed fragmentation or TokenRequest and no PQ
+//! version negotiation. Inputs are full datagrams from an explicit peer; the
+//! caller supplies signed RouterInfo records and never trusts implicit state.
+use super::{
+    blocks::{self, Block},
+    packet::{self, Endpoint, Error, Receiver, Role, Sender},
+};
+use ghosts_core::{time::Timestamp, wire::RouterHash};
+use ghosts_crypto::{
+    modern::{
+        rng::random_array,
+        x25519::{X25519Private, X25519Public},
+    },
+    noise::{SymmetricState, init_noise_xk_ssu2},
+    symmetric::{
+        chacha::{aead_decrypt, aead_encrypt, chacha20_xor_with_counter},
+        kdf::hkdf_sha256,
+        nonce::noise_nonce,
+    },
+};
+use ghosts_protocol::router_info::{RouterInfo, Transport, TransportKeys};
+use std::{net::SocketAddr, time::Duration};
+use zeroize::Zeroizing;
+
+pub const VERSION: u8 = 2;
+const REQUEST: u8 = 0;
+const CREATED: u8 = 1;
+const CONFIRMED: u8 = 2;
+const RETRY: u8 = 9;
+const CLOCK_SKEW_SECONDS: u64 = 60;
+const MAX_PACKET: usize = 1500;
+/// Reference `m_MaxPayloadSize` (1420) minus the 48-byte header/part budget.
+const BLOCK_BUDGET: usize = 1372;
+const RI_AGE: Duration = Duration::from_secs(27 * 3600);
+const CONFIRMED_RI_AGE: Duration = Duration::from_secs(90 * 60);
+const RI_SKEW: Duration = Duration::from_secs(120);
+
+struct PeerInfo {
+    id: RouterHash,
+    static_key: [u8; 32],
+    intro_key: [u8; 32],
+    record: Vec<u8>,
+}
+
+fn descriptor(
+    raw: &[u8],
+    network: u8,
+    now: Timestamp,
+    expected_static: Option<[u8; 32]>,
+    max_age: Duration,
+) -> Result<PeerInfo, Error> {
+    if network == 0 {
+        return Err(Error::Identity);
+    }
+    let info = RouterInfo::parse(raw).map_err(|_| Error::Identity)?;
+    info.verify_envelope(network, now, max_age, RI_SKEW)
+        .map_err(|_| Error::Identity)?;
+    let id = RouterHash::from_bytes(*info.identity().ident_hash().as_bytes());
+    for address in info.addresses() {
+        if address.transport != Transport::Ssu2 {
+            continue;
+        }
+        let checked = address.check(now).map_err(|_| Error::Identity)?;
+        if expected_static.is_some_and(|key| key != checked.static_key) {
+            continue;
+        }
+        let TransportKeys::Ssu2 { intro_key, .. } = checked.keys else {
+            continue;
+        };
+        return Ok(PeerInfo {
+            id,
+            static_key: checked.static_key,
+            intro_key,
+            record: raw.to_vec(),
+        });
+    }
+    Err(Error::Identity)
+}
+
+fn dh(noise: &mut SymmetricState, private: &X25519Private, public: [u8; 32]) -> Result<(), Error> {
+    if public[31] & 0x80 != 0 || public == [0; 32] {
+        return Err(Error::Agreement);
+    }
+    let secret = private
+        .diffie_hellman(&X25519Public::from_bytes(public))
+        .ok_or(Error::Agreement)?;
+    noise.mix_key(secret.as_bytes());
+    Ok(())
+}
+
+fn packet_header(connection: [u8; 8], number: [u8; 4], kind: u8, flags: [u8; 3]) -> [u8; 16] {
+    let mut out = [0u8; 16];
+    out[..8].copy_from_slice(&connection);
+    out[8..12].copy_from_slice(&number);
+    out[12] = kind;
+    out[13..].copy_from_slice(&flags);
+    out
+}
+
+fn mix_header_pair(state: &mut SymmetricState, header: &[u8; 16], header_x_first: &[u8]) {
+    let mut pair = [0u8; 32];
+    pair[..16].copy_from_slice(header);
+    pair[16..].copy_from_slice(header_x_first);
+    state.mix_hash(&pair);
+}
+
+fn mask_half(header: &mut [u8], key: &[u8; 32], nonce: &[u8]) {
+    let nonce: &[u8; 12] = nonce.try_into().expect("12-byte nonce");
+    chacha20_xor_with_counter(key, 1, nonce, header);
+}
+
+fn unmask_both(raw: &[u8; 16], key: &[u8; 32], ciphertext: &[u8]) -> [u8; 16] {
+    let tail: &[u8] = &ciphertext[ciphertext.len() - 24..];
+    let mut out = *raw;
+    mask_half(&mut out[..8], key, &tail[..12]);
+    mask_half(&mut out[8..], key, &tail[12..]);
+    out
+}
+
+fn unmask_split(
+    raw: &[u8; 16],
+    first: &[u8; 32],
+    second: &[u8; 32],
+    ciphertext: &[u8],
+) -> [u8; 16] {
+    let tail: &[u8] = &ciphertext[ciphertext.len() - 24..];
+    let mut out = *raw;
+    mask_half(&mut out[..8], first, &tail[..12]);
+    mask_half(&mut out[8..], second, &tail[12..]);
+    out
+}
+
+fn mask_header(header: &mut [u8; 16], first: &[u8; 32], second: &[u8; 32], ciphertext: &[u8]) {
+    let tail: &[u8] = &ciphertext[ciphertext.len() - 24..];
+    mask_half(&mut header[..8], first, &tail[..12]);
+    mask_half(&mut header[8..], second, &tail[12..]);
+}
+
+fn xor_header_x(bytes: &mut [u8], key: &[u8; 32]) {
+    let zero = [0u8; 12];
+    chacha20_xor_with_counter(key, 1, &zero, bytes);
+}
+
+fn datetime_block(now: Timestamp) -> Result<Vec<u8>, Error> {
+    let secs = u32::try_from(now.millis().saturating_add(500) / 1000).map_err(|_| Error::Clock)?;
+    Ok(blocks::datetime(secs))
+}
+
+fn padding_block(padding: usize) -> Result<Vec<u8>, Error> {
+    blocks::padding(padding).map_err(|_| Error::Length)
+}
+
+fn validate_datetime(secs: u32, now: Timestamp) -> Result<(), Error> {
+    if now.seconds().abs_diff(u64::from(secs)) > CLOCK_SKEW_SECONDS {
+        return Err(Error::Clock);
+    }
+    Ok(())
+}
+
+fn check_blocks<'a>(plain: &'a [u8], now: Timestamp) -> Result<Vec<Block<'a>>, Error> {
+    if plain.is_empty() || plain.len() > BLOCK_BUDGET {
+        return Err(Error::Length);
+    }
+    let blocks = blocks::decode(plain).map_err(|_| Error::Block)?;
+    for block in &blocks {
+        match block {
+            Block::DateTime(secs) => validate_datetime(*secs, now)?,
+            Block::Termination { .. } => return Err(Error::Block),
+            _ => {}
+        }
+    }
+    Ok(blocks)
+}
+
+fn derive_header_key(chain: &[u8; 32], label: &[u8]) -> [u8; 32] {
+    let mut out = [0u8; 32];
+    hkdf_sha256(chain, &[], label, &mut out).expect("fixed HKDF output");
+    out
+}
+
+/// Handshake output. The final chaining key feeds [`packet::data_phase`].
+pub struct Established {
+    pub role: Role,
+    pub local: Endpoint,
+    pub remote: Endpoint,
+    pub chain: Zeroizing<[u8; 32]>,
+    pub remote_id: RouterHash,
+}
+impl Established {
+    /// Create the authenticated directional data streams. The initiator starts
+    /// at packet number 1 after SessionConfirmed; the responder starts at 0.
+    pub fn data_phase(self) -> (Sender, Receiver) {
+        let first = match self.role {
+            Role::Initiator => 1,
+            Role::Responder => 0,
+        };
+        packet::data_phase(self.chain, self.role, self.local, self.remote, first)
+    }
+    pub fn remote_id(&self) -> RouterHash {
+        self.remote_id
+    }
+}
+
+/// What the initiator should send next after an incoming reply.
+pub enum InitiatorReply {
+    Retry(Vec<u8>),
+    Confirmed {
+        packet: Vec<u8>,
+        established: Established,
+    },
+}
+
+pub struct Initiator {
+    local_private: X25519Private,
+    local_record: Vec<u8>,
+    local_static_public: [u8; 32],
+    local_intro: [u8; 32],
+    local_connection: [u8; 8],
+    remote_connection: [u8; 8],
+    remote_id: RouterHash,
+    remote_static: [u8; 32],
+    remote_intro: [u8; 32],
+    network: u8,
+    noise: SymmetricState,
+    ephemeral: X25519Private,
+    padding: usize,
+}
+
+impl Initiator {
+    /// Build the first SessionRequest with the supplied opaque token (zero
+    /// when none is cached). The initiator starts with a fresh ephemeral and
+    /// random connection identifiers.
+    pub fn start(
+        local_private: &X25519Private,
+        local_record: &[u8],
+        remote_record: &[u8],
+        network: u8,
+        now: Timestamp,
+        token: [u8; 8],
+        padding: usize,
+    ) -> Result<(Self, Vec<u8>), Error> {
+        let local_public = *local_private.public_key().as_bytes();
+        let local = descriptor(local_record, network, now, Some(local_public), RI_AGE)?;
+        let remote = descriptor(remote_record, network, now, None, RI_AGE)?;
+        if local.id == remote.id || local.static_key == remote.static_key {
+            return Err(Error::Identity);
+        }
+        let mut source = [0u8; 8];
+        let mut dest = [0u8; 8];
+        for _ in 0..4 {
+            source = random_array().map_err(|_| Error::Entropy)?;
+            dest = random_array().map_err(|_| Error::Entropy)?;
+            if source != [0; 8] && dest != [0; 8] && source != dest {
+                break;
+            }
+        }
+        if source == [0; 8] || dest == [0; 8] || source == dest {
+            return Err(Error::Entropy);
+        }
+        let ephemeral = X25519Private::generate().map_err(|_| Error::Entropy)?;
+        let mut initiator = Self {
+            local_private: X25519Private::from_bytes(&local_private.to_bytes()),
+            local_record: local.record,
+            local_static_public: local_public,
+            local_intro: local.intro_key,
+            local_connection: source,
+            remote_connection: dest,
+            remote_id: remote.id,
+            remote_static: remote.static_key,
+            remote_intro: remote.intro_key,
+            network,
+            noise: init_noise_xk_ssu2(&remote.static_key),
+            ephemeral,
+            padding,
+        };
+        let packet = initiator.build_request(token, now)?;
+        Ok((initiator, packet))
+    }
+
+    fn build_request(&mut self, token: [u8; 8], now: Timestamp) -> Result<Vec<u8>, Error> {
+        self.noise = init_noise_xk_ssu2(&self.remote_static);
+        let x = *self.ephemeral.public_key().as_bytes();
+        let number: [u8; 4] = random_array().map_err(|_| Error::Entropy)?;
+        let header = packet_header(
+            self.remote_connection,
+            number,
+            REQUEST,
+            [VERSION, self.network, 0],
+        );
+        let mut header_x = [0u8; 48];
+        header_x[..8].copy_from_slice(&self.local_connection);
+        header_x[8..16].copy_from_slice(&token);
+        header_x[16..].copy_from_slice(&x);
+        mix_header_pair(&mut self.noise, &header, &header_x[..16]);
+        self.noise.mix_hash(&x);
+        dh(&mut self.noise, &self.ephemeral, self.remote_static)?;
+        let mut plain = datetime_block(now)?;
+        plain.extend_from_slice(&padding_block(self.padding)?);
+        if plain.len() > BLOCK_BUDGET {
+            return Err(Error::Length);
+        }
+        let ciphertext = self
+            .noise
+            .encrypt_and_hash(&plain)
+            .map_err(|_| Error::Authentication)?;
+        let mut masked = header;
+        mask_header(
+            &mut masked,
+            &self.remote_intro,
+            &self.remote_intro,
+            &ciphertext,
+        );
+        xor_header_x(&mut header_x, &self.remote_intro);
+        let mut out = Vec::with_capacity(16 + 48 + ciphertext.len());
+        out.extend_from_slice(&masked);
+        out.extend_from_slice(&header_x);
+        out.extend_from_slice(&ciphertext);
+        Ok(out)
+    }
+
+    fn accept_retry(
+        &mut self,
+        retry_header: [u8; 16],
+        packet: &[u8],
+        now: Timestamp,
+    ) -> Result<InitiatorReply, Error> {
+        let mut header_x: [u8; 16] = packet[16..32].try_into().expect("checked header");
+        xor_header_x(&mut header_x, &self.remote_intro);
+        if header_x[..8] != self.remote_connection {
+            return Err(Error::Header);
+        }
+        let token: [u8; 8] = header_x[8..16].try_into().expect("token");
+        if token == [0; 8] {
+            return Err(Error::Token);
+        }
+        let number = u32::from_be_bytes(retry_header[8..12].try_into().expect("number"));
+        let mut aad = [0u8; 32];
+        aad[..16].copy_from_slice(&retry_header);
+        aad[16..].copy_from_slice(&header_x);
+        let plain = aead_decrypt(
+            &self.remote_intro,
+            &noise_nonce(number.into()),
+            &aad,
+            &packet[32..],
+        )
+        .map_err(|_| Error::Authentication)?;
+        let _ = check_blocks(&plain, now)?;
+        self.ephemeral = X25519Private::generate().map_err(|_| Error::Entropy)?;
+        let request = self.build_request(token, now)?;
+        Ok(InitiatorReply::Retry(request))
+    }
+
+    /// Classify and process a reply: a token-mismatch Retry produces a new
+    /// SessionRequest; a valid SessionCreated produces SessionConfirmed and the
+    /// data-phase key material.
+    pub fn open_reply(&mut self, packet: &[u8], now: Timestamp) -> Result<InitiatorReply, Error> {
+        if packet.len() < 48 || packet.len() > MAX_PACKET {
+            return Err(Error::Length);
+        }
+        let raw: [u8; 16] = packet[..16].try_into().expect("checked header");
+        let kh2 = derive_header_key(&self.noise.chaining_key(), b"SessCreateHeader");
+        let created = unmask_split(&raw, &self.remote_intro, &kh2, &packet[16..]);
+        let created_candidate = created[12] == CREATED
+            && created[13] == VERSION
+            && created[14] == self.network
+            && created[..8] == self.local_connection;
+        if !created_candidate {
+            let retry = unmask_both(&raw, &self.remote_intro, &packet[16..]);
+            if retry[12] != RETRY
+                || retry[13] != VERSION
+                || retry[14] != self.network
+                || retry[..8] != self.local_connection
+            {
+                return Err(Error::Header);
+            }
+            return self.accept_retry(retry, packet, now);
+        }
+        if packet.len() < 80 {
+            return Err(Error::Length);
+        }
+        let mut header_x: [u8; 48] = packet[16..64].try_into().expect("checked header");
+        xor_header_x(&mut header_x, &kh2);
+        if created[..8] != self.local_connection
+            || header_x[..8] != self.remote_connection
+            || header_x[8..16] != [0; 8]
+        {
+            return Err(Error::Header);
+        }
+        let y: [u8; 32] = header_x[16..48].try_into().expect("ephemeral key");
+        mix_header_pair(&mut self.noise, &created, &header_x[..16]);
+        self.noise.mix_hash(&y);
+        dh(&mut self.noise, &self.ephemeral, y)?;
+        let plain = self
+            .noise
+            .decrypt_and_hash(&packet[64..])
+            .map_err(|_| Error::Authentication)?;
+        let _ = check_blocks(&plain, now)?;
+
+        let kh2c = derive_header_key(&self.noise.chaining_key(), b"SessionConfirmed");
+        let header = packet_header(self.remote_connection, [0; 4], CONFIRMED, [1, 0, 0]);
+        self.noise.mix_hash(&header);
+        let static_public = self.local_static_public;
+        let static_cipher = self
+            .noise
+            .encrypt_and_hash(&static_public)
+            .map_err(|_| Error::Authentication)?;
+        if static_cipher.len() != 48 {
+            return Err(Error::Authentication);
+        }
+        dh(&mut self.noise, &self.local_private, y)?;
+        let chain = Zeroizing::new(self.noise.chaining_key());
+        let padding = padding_block(self.padding)?;
+        let capacity = BLOCK_BUDGET
+            .checked_sub(padding.len())
+            .ok_or(Error::Length)?;
+        let ri = blocks::router_info(&self.local_record, capacity).map_err(|_| Error::Length)?;
+        let mut plain_conf = ri;
+        plain_conf.extend_from_slice(&padding);
+        if plain_conf.len() > BLOCK_BUDGET {
+            return Err(Error::Length);
+        }
+        let payload_cipher = self
+            .noise
+            .encrypt_and_hash(&plain_conf)
+            .map_err(|_| Error::Authentication)?;
+        let mut masked = header;
+        mask_header(&mut masked, &self.remote_intro, &kh2c, &payload_cipher);
+        let mut out = Vec::with_capacity(16 + 48 + payload_cipher.len());
+        out.extend_from_slice(&masked);
+        out.extend_from_slice(&static_cipher);
+        out.extend_from_slice(&payload_cipher);
+        let established = Established {
+            role: Role::Initiator,
+            local: Endpoint {
+                intro: self.local_intro,
+                connection: self.local_connection,
+            },
+            remote: Endpoint {
+                intro: self.remote_intro,
+                connection: self.remote_connection,
+            },
+            chain,
+            remote_id: self.remote_id,
+        };
+        Ok(InitiatorReply::Confirmed {
+            packet: out,
+            established,
+        })
+    }
+}
+
+pub struct ResponderOptions {
+    /// Correct token bytes for this peer; zero is rejected.
+    pub token: [u8; 8],
+    pub address: Option<SocketAddr>,
+    pub relay_tag: Option<u32>,
+    pub new_token: Option<(u32, [u8; 8])>,
+    pub padding: usize,
+}
+impl ResponderOptions {
+    pub fn new(token: [u8; 8]) -> Self {
+        Self {
+            token,
+            address: None,
+            relay_tag: None,
+            new_token: None,
+            padding: 0,
+        }
+    }
+}
+
+pub enum ResponderReply {
+    Retry(Vec<u8>),
+    Created(Box<Responder>, Vec<u8>),
+}
+
+pub struct Responder {
+    local_static_public: [u8; 32],
+    local_intro: [u8; 32],
+    local_connection: [u8; 8],
+    remote_connection: [u8; 8],
+    network: u8,
+    noise: SymmetricState,
+    ephemeral: X25519Private,
+}
+
+impl Responder {
+    /// Validate a SessionRequest. A wrong token returns a Retry packet and no
+    /// session state, mirroring the reference's token-mismatch path.
+    pub fn accept(
+        local_private: &X25519Private,
+        local_record: &[u8],
+        request: &[u8],
+        network: u8,
+        now: Timestamp,
+        options: &ResponderOptions,
+    ) -> Result<ResponderReply, Error> {
+        if options.token == [0; 8] {
+            return Err(Error::Token);
+        }
+        if request.len() < 90 || request.len() > MAX_PACKET {
+            return Err(Error::Length);
+        }
+        let local_public = *local_private.public_key().as_bytes();
+        let local = descriptor(local_record, network, now, Some(local_public), RI_AGE)?;
+        let raw: [u8; 16] = request[..16].try_into().expect("checked header");
+        let header = unmask_both(&raw, &local.intro_key, &request[16..]);
+        if header[12] != REQUEST {
+            return Err(Error::Header);
+        }
+        if header[13] != VERSION {
+            return Err(Error::Unsupported);
+        }
+        if header[14] != network {
+            return Err(Error::Identity);
+        }
+        let local_connection: [u8; 8] = header[..8].try_into().expect("connection id");
+        let mut header_x: [u8; 48] = request[16..64].try_into().expect("checked header");
+        xor_header_x(&mut header_x, &local.intro_key);
+        let remote_connection: [u8; 8] = header_x[..8].try_into().expect("connection id");
+        let token: [u8; 8] = header_x[8..16].try_into().expect("token");
+        if token != options.token {
+            let retry = retry_packet(
+                &local.intro_key,
+                network,
+                local_connection,
+                remote_connection,
+                options.address,
+                options.token,
+                now,
+                options.padding,
+            )?;
+            return Ok(ResponderReply::Retry(retry));
+        }
+        let x: [u8; 32] = header_x[16..48].try_into().expect("ephemeral key");
+        let mut noise = init_noise_xk_ssu2(&local.static_key);
+        mix_header_pair(&mut noise, &header, &header_x[..16]);
+        noise.mix_hash(&x);
+        dh(&mut noise, local_private, x)?;
+        let plain = noise
+            .decrypt_and_hash(&request[64..])
+            .map_err(|_| Error::Authentication)?;
+        let _ = check_blocks(&plain, now)?;
+
+        let ephemeral = X25519Private::generate().map_err(|_| Error::Entropy)?;
+        let y = *ephemeral.public_key().as_bytes();
+        let kh2 = derive_header_key(&noise.chaining_key(), b"SessCreateHeader");
+        let number: [u8; 4] = random_array().map_err(|_| Error::Entropy)?;
+        let header = packet_header(remote_connection, number, CREATED, [VERSION, network, 0]);
+        let mut header_x = [0u8; 48];
+        header_x[..8].copy_from_slice(&local_connection);
+        header_x[16..].copy_from_slice(&y);
+        mix_header_pair(&mut noise, &header, &header_x[..16]);
+        noise.mix_hash(&y);
+        dh(&mut noise, &ephemeral, x)?;
+        let mut plain = datetime_block(now)?;
+        if let Some(address) = options.address {
+            plain.extend_from_slice(&blocks::address(address));
+        }
+        if let Some(tag) = options.relay_tag {
+            plain.extend_from_slice(&blocks::relay_tag(tag));
+        }
+        if let Some((expires, token)) = options.new_token {
+            plain.extend_from_slice(&blocks::new_token(expires, token));
+        }
+        plain.extend_from_slice(&padding_block(options.padding)?);
+        if plain.len() > BLOCK_BUDGET {
+            return Err(Error::Length);
+        }
+        let ciphertext = noise
+            .encrypt_and_hash(&plain)
+            .map_err(|_| Error::Authentication)?;
+        let mut masked = header;
+        mask_header(&mut masked, &local.intro_key, &kh2, &ciphertext);
+        xor_header_x(&mut header_x, &kh2);
+        let mut out = Vec::with_capacity(16 + 48 + ciphertext.len());
+        out.extend_from_slice(&masked);
+        out.extend_from_slice(&header_x);
+        out.extend_from_slice(&ciphertext);
+        Ok(ResponderReply::Created(
+            Box::new(Self {
+                local_static_public: local_public,
+                local_intro: local.intro_key,
+                local_connection,
+                remote_connection,
+                network,
+                noise,
+                ephemeral,
+            }),
+            out,
+        ))
+    }
+
+    /// Authenticate SessionConfirmed, verifying the embedded signed RouterInfo
+    /// (90-minute maximum age, 120-second future skew) and binding its SSU2
+    /// static key to the decrypted part 1 key. Only single-fragment messages
+    /// are accepted in this implementation.
+    pub fn finish(self, confirmed: &[u8], now: Timestamp) -> Result<Established, Error> {
+        if confirmed.len() < 83 || confirmed.len() > MAX_PACKET {
+            return Err(Error::Length);
+        }
+        let raw: [u8; 16] = confirmed[..16].try_into().expect("checked header");
+        let kh2 = derive_header_key(&self.noise.chaining_key(), b"SessionConfirmed");
+        let header = unmask_split(&raw, &self.local_intro, &kh2, &confirmed[16..]);
+        if header[12] != CONFIRMED {
+            return Err(Error::Header);
+        }
+        if header[8..12] != [0; 4] {
+            return Err(Error::Header);
+        }
+        if header[13..] != [1, 0, 0] {
+            return Err(Error::Unsupported);
+        }
+        if header[..8] != self.local_connection {
+            return Err(Error::Header);
+        }
+        let mut noise = self.noise;
+        noise.mix_hash(&header);
+        let static_plain = noise
+            .decrypt_and_hash(&confirmed[16..64])
+            .map_err(|_| Error::Authentication)?;
+        let s: [u8; 32] = static_plain.try_into().map_err(|_| Error::Length)?;
+        if s == self.local_static_public {
+            return Err(Error::Identity);
+        }
+        dh(&mut noise, &self.ephemeral, s)?;
+        let chain = Zeroizing::new(noise.chaining_key());
+        let plain = noise
+            .decrypt_and_hash(&confirmed[64..])
+            .map_err(|_| Error::Authentication)?;
+        let decoded = check_blocks(&plain, now)?;
+        if decoded.first().map(Block::kind) != Some(blocks::ROUTER_INFO) {
+            return Err(Error::Block);
+        }
+        let info = match decoded.into_iter().next() {
+            Some(Block::RouterInfo(info)) => info,
+            _ => return Err(Error::Block),
+        };
+        let remote = descriptor(&info.record, self.network, now, Some(s), CONFIRMED_RI_AGE)?;
+        let established = Established {
+            role: Role::Responder,
+            local: Endpoint {
+                intro: self.local_intro,
+                connection: self.local_connection,
+            },
+            remote: Endpoint {
+                intro: remote.intro_key,
+                connection: self.remote_connection,
+            },
+            chain,
+            remote_id: remote.id,
+        };
+        Ok(established)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn retry_packet(
+    intro_key: &[u8; 32],
+    network: u8,
+    local_connection: [u8; 8],
+    remote_connection: [u8; 8],
+    address: Option<SocketAddr>,
+    token: [u8; 8],
+    now: Timestamp,
+    padding: usize,
+) -> Result<Vec<u8>, Error> {
+    let number: [u8; 4] = random_array().map_err(|_| Error::Entropy)?;
+    let header = packet_header(remote_connection, number, RETRY, [VERSION, network, 0]);
+    let mut header_x = [0u8; 16];
+    header_x[..8].copy_from_slice(&local_connection);
+    header_x[8..].copy_from_slice(&token);
+    let mut plain = datetime_block(now)?;
+    if let Some(address) = address {
+        plain.extend_from_slice(&blocks::address(address));
+    }
+    plain.extend_from_slice(&padding_block(padding)?);
+    if plain.len() > BLOCK_BUDGET {
+        return Err(Error::Length);
+    }
+    let mut aad = [0u8; 32];
+    aad[..16].copy_from_slice(&header);
+    aad[16..].copy_from_slice(&header_x);
+    let packet_number = u32::from_be_bytes(number);
+    let ciphertext = aead_encrypt(intro_key, &noise_nonce(packet_number.into()), &aad, &plain)
+        .map_err(|_| Error::Authentication)?;
+    let mut masked = header;
+    mask_header(&mut masked, intro_key, intro_key, &ciphertext);
+    let mut masked_x = header_x;
+    xor_header_x(&mut masked_x, intro_key);
+    let mut out = Vec::with_capacity(16 + 16 + ciphertext.len());
+    out.extend_from_slice(&masked);
+    out.extend_from_slice(&masked_x);
+    out.extend_from_slice(&ciphertext);
+    Ok(out)
+}

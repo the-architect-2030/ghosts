@@ -1,0 +1,3265 @@
+#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[path = "../crates/ghosts-core/tests/support/storage_fixture.rs"]
+mod support;
+use ghosts::live::{LiveNode, LiveSettings};
+use ghosts_core::{
+    config::RouterConfig,
+    storage::DataDir,
+    time::{Clock, SystemClock},
+    wire::{Hash32, MessageId},
+};
+use ghosts_protocol::i2np::{
+    Kind, Lookup, LookupKind, Message, Payload, StoreRecord, database_store,
+};
+use std::{
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    time::{Duration, Instant},
+};
+use support::Fixture;
+
+fn live_node(tmp: &Fixture, name: &str, network: u8) -> LiveNode {
+    let config = RouterConfig {
+        network_id: network,
+        ..RouterConfig::default()
+    };
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), name).unwrap(),
+        &config,
+        SystemClock::default().wall().unwrap(),
+    )
+    .unwrap();
+    let settings = LiveSettings {
+        listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+        // RouterInfo public address policy rejects loopback; tests dial the
+        // real loopback listener while advertising a synthetic public address.
+        advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+        ..LiveSettings::default()
+    };
+    LiveNode::new(router, &config, settings, None).unwrap()
+}
+
+fn drive(
+    a: &mut LiveNode,
+    b: &mut LiveNode,
+    timeout: Duration,
+    mut condition: impl FnMut(&mut LiveNode, &mut LiveNode) -> bool,
+) {
+    let deadline = Instant::now() + timeout;
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if condition(a, b) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "live poll condition timed out");
+    }
+}
+
+#[test]
+fn real_tcp_loopback_ntcp2_handshake_and_verified_i2np_exchange() {
+    let tmp = Fixture::new();
+    let mut a = live_node(&tmp, "a", 2);
+    let mut b = live_node(&tmp, "b", 2);
+    let a_id = a.identity();
+    let b_id = b.identity();
+    assert_ne!(a_id, b_id);
+    assert_ne!(a.listener_addr(), b.listener_addr());
+    // The descriptors advertise the synthetic public address, not loopback.
+    assert_ne!(a.descriptor(), b.descriptor());
+
+    // Real nonblocking TCP connection to B's listener, with NTCP2 identities
+    // and signed RouterInfos from the persistent router stores.
+    let mut bad_remote = b.descriptor().to_vec();
+    let last = bad_remote.len() - 1;
+    bad_remote[last] ^= 1;
+    assert!(a.connect(bad_remote, b.listener_addr()).is_err());
+    let remote = b.descriptor().to_vec();
+    let target = b.listener_addr();
+    assert_eq!(a.connect(remote, target).unwrap(), b_id);
+    drive(&mut a, &mut b, Duration::from_secs(5), |a, b| {
+        a.established_peers().contains(&b_id) && b.established_peers().contains(&a_id)
+    });
+    assert!(a.established_peers().contains(&b_id));
+    assert!(b.established_peers().contains(&a_id));
+    // The NTCP2 handshake's authenticated RouterInfo is admitted on both sides.
+    assert_eq!(a.get_router(b_id).unwrap(), Some(b.descriptor().to_vec()));
+    assert_eq!(b.get_router(a_id).unwrap(), Some(a.descriptor().to_vec()));
+    assert!(a.router_count() >= 1 && b.router_count() >= 1);
+
+    // Exchange a verified I2NP Data message through RouterEngine -> NTCP2
+    // session -> real TCP loopback -> NTCP2 receive -> I2NP parse/decode.
+    a.send_data(b_id, MessageId::new(42), b"hello ghosts")
+        .unwrap();
+    let mut got = Vec::new();
+    drive(&mut a, &mut b, Duration::from_secs(5), |_, b| {
+        got = b.take_received();
+        !got.is_empty()
+    });
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].peer, a_id);
+    assert_eq!(got[0].kind, Kind::Data);
+    assert_eq!(got[0].id, MessageId::new(42));
+    assert_eq!(&got[0].payload[..4], &12u32.to_be_bytes());
+    assert_eq!(&got[0].payload[4..], b"hello ghosts");
+
+    // Reverse direction too.
+    b.send_data(a_id, MessageId::new(43), b"reply").unwrap();
+    let mut got = Vec::new();
+    drive(&mut a, &mut b, Duration::from_secs(5), |a, _| {
+        got = a.take_received();
+        !got.is_empty()
+    });
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].peer, b_id);
+    assert_eq!(got[0].id, MessageId::new(43));
+    assert_eq!(&got[0].payload[4..], b"reply");
+    let _ = a.take_received();
+    let _ = b.take_received();
+
+    // NetDb DatabaseStore publication and direct DatabaseLookup response.
+    assert_eq!(a.publish_router_info(&[b_id]).unwrap(), 1);
+    let mut stored = Vec::new();
+    drive(&mut a, &mut b, Duration::from_secs(5), |_, b| {
+        stored = b
+            .take_received()
+            .into_iter()
+            .filter(|message| message.kind == Kind::DatabaseStore)
+            .collect();
+        !stored.is_empty()
+    });
+    assert_eq!(stored[0].peer, a_id);
+    let message = Message::new(
+        stored[0].kind,
+        stored[0].id,
+        stored[0].expires,
+        &stored[0].payload,
+    )
+    .unwrap();
+    let Payload::Store(store) = message.decode(stored[0].expires).unwrap() else {
+        panic!("expected DatabaseStore");
+    };
+    let StoreRecord::Router(raw) = store.record else {
+        panic!("expected RouterInfo record");
+    };
+    assert_eq!(raw, a.descriptor());
+    assert_eq!(store.key, Hash32::from_bytes(*a_id.as_bytes()));
+
+    // Direct RouterInfo lookup sent from A to B, answered by B's runtime.
+    let lookup = Lookup {
+        key: Hash32::from_bytes(*b_id.as_bytes()),
+        from: a_id,
+        kind: LookupKind::RouterInfo,
+        tunnel: None,
+        excluded: Vec::new(),
+        encryption: None,
+    };
+    let payload = lookup.encode().unwrap();
+    let wall = SystemClock::default().wall().unwrap();
+    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let lookup_message =
+        Message::new(Kind::DatabaseLookup, MessageId::new(77), expires, &payload).unwrap();
+    a.send_i2np(b_id, &lookup_message).unwrap();
+    let mut answers = Vec::new();
+    drive(&mut a, &mut b, Duration::from_secs(5), |a, _| {
+        answers = a
+            .take_received()
+            .into_iter()
+            .filter(|message| message.kind == Kind::DatabaseStore)
+            .collect();
+        !answers.is_empty()
+    });
+    assert_eq!(answers[0].peer, b_id);
+    let response_payload = Message::new(
+        Kind::DatabaseStore,
+        answers[0].id,
+        answers[0].expires,
+        &answers[0].payload,
+    )
+    .unwrap();
+    let Payload::Store(store) = response_payload.decode(answers[0].expires).unwrap() else {
+        panic!("expected DatabaseStore response");
+    };
+    let StoreRecord::Router(raw) = store.record else {
+        panic!("expected RouterInfo response");
+    };
+    assert_eq!(raw, b.descriptor());
+
+    a.shutdown();
+    b.shutdown();
+}
+
+#[test]
+fn live_node_serves_bounded_unix_control_requests_in_poll_loop() {
+    use std::io::{Read, Write};
+    use std::os::unix::net::{UnixListener, UnixStream};
+    let tmp = Fixture::new();
+    let mut node = live_node(&tmp, "ctl", 2);
+    let socket = tmp.path().join("live-control.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    node.attach_control_socket(listener).unwrap();
+    let mut client = UnixStream::connect(&socket).unwrap();
+    client.set_nonblocking(true).unwrap();
+    let request = concat!(
+        "{\"id\":1,\"method\":\"RouterInfo\",\"params\":{}}\n",
+        "{\"id\":2,\"method\":\"RouterManager\",\"params\":{\"Shutdown\":null}}\n"
+    );
+    client.write_all(request.as_bytes()).unwrap();
+    client.shutdown(std::net::Shutdown::Write).unwrap();
+    let mut response = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        node.poll_once(Duration::from_millis(5)).unwrap();
+        let mut chunk = [0u8; 4096];
+        match client.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => response.extend_from_slice(&chunk[..n]),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+            Err(error) => panic!("client read failed: {error}"),
+        }
+        if Instant::now() >= deadline {
+            panic!("control response timed out");
+        }
+    }
+    let text = String::from_utf8(response).unwrap();
+    assert_eq!(text.lines().count(), 2);
+    assert!(text.lines().next().unwrap().contains("\"error\":null"));
+    assert!(text.contains("\"Status\":\"live\""));
+    assert!(text.lines().nth(1).unwrap().contains("\"error\":null"));
+    assert!(node.shutdown_requested());
+    node.shutdown();
+}
+
+#[test]
+fn live_node_imports_and_rejects_router_info_records() {
+    let tmp = Fixture::new();
+    let mut node = live_node(&tmp, "seed", 2);
+    let before = node.router_count();
+    let keys = ghosts_protocol::identity::PrivateKeys::generate(
+        ghosts_protocol::identity::KeyRole::Router,
+    )
+    .unwrap();
+    let wall = SystemClock::default().wall().unwrap();
+    let record = ghosts_protocol::router_info::build_unpublished(
+        &keys,
+        wall,
+        2,
+        &ghosts_protocol::router_info::Options::new(),
+    )
+    .unwrap();
+    let id = ghosts_core::wire::RouterHash::from_bytes(*keys.identity().ident_hash().as_bytes());
+    node.import_router_info(&record).unwrap();
+    assert_eq!(node.router_count(), before + 1);
+    assert_eq!(node.get_router(id).unwrap(), Some(record.clone()));
+    // Wrong network record is rejected by the envelope gate.
+    let wrong = ghosts_protocol::router_info::build_unpublished(
+        &keys,
+        wall,
+        3,
+        &ghosts_protocol::router_info::Options::new(),
+    )
+    .unwrap();
+    assert!(node.import_router_info(&wrong).is_err());
+    // Storage of a malformed record fails closed.
+    assert!(node.import_router_info(b"not a router").is_err());
+    let _ = database_store;
+    node.shutdown();
+}
+
+#[test]
+fn live_router_info_refresh_preserves_ntcp2_address_and_advertises_update() {
+    let tmp = Fixture::new();
+    let mut a = live_node(&tmp, "refresh-a", 2);
+    let mut b = live_node(&tmp, "refresh-b", 2);
+    let a_id = a.identity();
+    let b_id = b.identity();
+    let before_desc = a.descriptor().to_vec();
+    let before = ghosts_protocol::router_info::RouterInfo::parse(&before_desc).unwrap();
+    let before_addresses: Vec<_> = before
+        .addresses()
+        .iter()
+        .map(|address| {
+            (
+                address.cost,
+                address.expires,
+                format!("{:?}", address.transport),
+                address
+                    .options
+                    .iter()
+                    .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                    .collect::<std::collections::BTreeMap<_, _>>(),
+            )
+        })
+        .collect();
+    assert_eq!(before_addresses.len(), 1);
+    assert!(before.addresses()[0].options.contains_key("host"));
+    a.connect(b.descriptor().to_vec(), b.listener_addr())
+        .unwrap();
+    drive(&mut a, &mut b, Duration::from_secs(5), |a, b| {
+        a.established_peers().contains(&b_id) && b.established_peers().contains(&a_id)
+    });
+    let _ = a.take_received();
+    let _ = b.take_received();
+    std::thread::sleep(Duration::from_millis(5));
+    assert!(a.refresh_local_info().unwrap());
+    let after_desc = a.descriptor().to_vec();
+    let after = ghosts_protocol::router_info::RouterInfo::parse(&after_desc).unwrap();
+    assert!(after.published() > before.published());
+    let after_addresses: Vec<_> = after
+        .addresses()
+        .iter()
+        .map(|address| {
+            (
+                address.cost,
+                address.expires,
+                format!("{:?}", address.transport),
+                address
+                    .options
+                    .iter()
+                    .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                    .collect::<std::collections::BTreeMap<_, _>>(),
+            )
+        })
+        .collect();
+    assert_eq!(before_addresses, after_addresses);
+    let mut updates = Vec::new();
+    drive(&mut a, &mut b, Duration::from_secs(5), |_, b| {
+        updates = b
+            .take_received()
+            .into_iter()
+            .filter(|message| message.kind == Kind::DatabaseStore)
+            .collect();
+        !updates.is_empty()
+    });
+    assert_eq!(updates[0].peer, a_id);
+    // Refresh again is a no-op at the same timestamp (or still preserves).
+    let refreshed = b.get_router(a_id).unwrap().unwrap();
+    assert_eq!(refreshed, a.descriptor().to_vec());
+    a.shutdown();
+    b.shutdown();
+}
+
+#[test]
+fn live_router_cache_persists_across_restart() {
+    let tmp = Fixture::new();
+    let mut node = live_node(&tmp, "persist", 2);
+    let keys = ghosts_protocol::identity::PrivateKeys::generate(
+        ghosts_protocol::identity::KeyRole::Router,
+    )
+    .unwrap();
+    let id = ghosts_core::wire::RouterHash::from_bytes(*keys.identity().ident_hash().as_bytes());
+    let wall = SystemClock::default().wall().unwrap();
+    let record = ghosts_protocol::router_info::build_unpublished(
+        &keys,
+        wall,
+        2,
+        &ghosts_protocol::router_info::Options::new(),
+    )
+    .unwrap();
+    node.import_router_info(&record).unwrap();
+    assert!(node.get_router(id).unwrap().is_some());
+    let destination = node.create_local_destination().unwrap();
+    assert_eq!(node.local_destination_count(), 1);
+    node.shutdown();
+    // Wait past the possible 1 ms forward publication timestamp.
+    std::thread::sleep(Duration::from_millis(5));
+    let config = RouterConfig {
+        network_id: 2,
+        ..RouterConfig::default()
+    };
+    let now = SystemClock::default().wall().unwrap();
+    let router = ghosts::router::Router::resume(
+        DataDir::open(&tmp.path().join("persist")).unwrap(),
+        &config,
+        now,
+    )
+    .unwrap();
+    let mut reopened = LiveNode::new(
+        router,
+        &config,
+        LiveSettings {
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+            advertised: None,
+            ..LiveSettings::default()
+        },
+        None,
+    )
+    .unwrap();
+    assert_eq!(reopened.get_router(id).unwrap(), Some(record));
+    assert!(reopened.router_count() >= 1);
+    assert_eq!(reopened.local_destination_count(), 1);
+    let body = reopened.build_local_leaseset(destination).unwrap();
+    let set =
+        ghosts_protocol::lease_set::LeaseSet::parse(ghosts_protocol::lease_set::STANDARD, &body)
+            .unwrap();
+    assert_eq!(
+        set.identity().ident_hash().as_bytes(),
+        destination.as_bytes()
+    );
+    reopened.shutdown();
+}
+
+fn connect_pair(
+    a: &mut LiveNode,
+    b: &mut LiveNode,
+    b_id: ghosts_core::wire::RouterHash,
+    a_id: ghosts_core::wire::RouterHash,
+) {
+    let _ = a_id;
+    a.connect(b.descriptor().to_vec(), b.listener_addr())
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if a.established_peers().contains(&b_id) {
+            break;
+        }
+        assert!(Instant::now() < deadline);
+    }
+}
+
+#[test]
+fn live_iterative_router_lookup_uses_search_reply_hints() {
+    let tmp = Fixture::new();
+    let mut a = live_node(&tmp, "lookup-a", 2);
+    let mut b = live_node(&tmp, "lookup-b", 2);
+    let mut c = live_node(&tmp, "lookup-c", 2);
+    let d = live_node(&tmp, "lookup-d", 2);
+    let a_id = a.identity();
+    let b_id = b.identity();
+    let c_id = c.identity();
+    let d_id = d.identity();
+    let d_desc = d.descriptor().to_vec();
+    d.shutdown();
+    connect_pair(&mut a, &mut b, b_id, a_id);
+    connect_pair(&mut a, &mut c, c_id, a_id);
+    // Let both handshakes finish on all sides.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        c.poll_once(Duration::from_millis(2)).unwrap();
+        if a.established_peers().contains(&b_id)
+            && a.established_peers().contains(&c_id)
+            && b.established_peers().contains(&a_id)
+            && c.established_peers().contains(&a_id)
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline);
+    }
+    // B knows C (but not D), C knows D. A queries B first; B answers with a
+    // DatabaseSearchReply hint pointing at C; A then learns D from C.
+    b.import_router_info(c.descriptor()).unwrap();
+    c.import_router_info(&d_desc).unwrap();
+    let _ = a.take_received();
+    let _ = b.take_received();
+    let _ = c.take_received();
+    a.lookup_router(d_id).unwrap();
+    assert!(a.lookup_pending(d_id));
+    let mut a_messages = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        c.poll_once(Duration::from_millis(2)).unwrap();
+        a_messages.extend(a.take_received());
+        if !a.lookup_pending(d_id) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "lookup did not finish");
+    }
+    assert_eq!(a.get_router(d_id).unwrap(), Some(d_desc));
+    assert_eq!(a.take_lookup_results(), vec![(d_id, true)]);
+    assert!(
+        a_messages
+            .iter()
+            .any(|message| message.peer == b_id && message.kind == Kind::DatabaseSearchReply)
+    );
+    assert!(
+        a_messages
+            .iter()
+            .any(|message| message.peer == c_id && message.kind == Kind::DatabaseStore)
+    );
+    a.shutdown();
+    b.shutdown();
+    c.shutdown();
+}
+
+fn live_node_with_settings(
+    tmp: &Fixture,
+    name: &str,
+    network: u8,
+    settings: LiveSettings,
+) -> LiveNode {
+    let config = RouterConfig {
+        network_id: network,
+        ..RouterConfig::default()
+    };
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), name).unwrap(),
+        &config,
+        SystemClock::default().wall().unwrap(),
+    )
+    .unwrap();
+    LiveNode::new(router, &config, settings, None).unwrap()
+}
+
+#[test]
+fn live_outbound_tunnel_build_transit_data_and_endpoint_delivery() {
+    use ghosts_protocol::i2np::{Format, Message};
+    let tmp = Fixture::new();
+    let base = LiveSettings {
+        listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+        advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+        ..LiveSettings::default()
+    };
+    let mut a = live_node_with_settings(
+        &tmp,
+        "tunnel-a",
+        2,
+        LiveSettings {
+            tunnel_quantity: 1,
+            tunnel_hops: 1,
+            accept_transit: true,
+            ..base.clone()
+        },
+    );
+    let mut b = live_node_with_settings(
+        &tmp,
+        "tunnel-b",
+        2,
+        LiveSettings {
+            accept_transit: true,
+            ..base.clone()
+        },
+    );
+    let mut c = live_node_with_settings(&tmp, "tunnel-c", 2, base);
+    let a_id = a.identity();
+    let b_id = b.identity();
+    let c_id = c.identity();
+    connect_pair(&mut a, &mut b, b_id, a_id);
+    connect_pair(&mut b, &mut c, c_id, b_id);
+
+    // Drive until all handshakes are done and A has built a 1-hop outbound tunnel
+    // through B. The endpoint admission lives on B; the reply returns directly.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        c.poll_once(Duration::from_millis(2)).unwrap();
+        if a.tunnel_active() == 1
+            && b.established_peers().contains(&a_id)
+            && c.established_peers().contains(&b_id)
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "tunnel build did not finish");
+    }
+    assert_eq!(a.tunnel_active(), 1);
+    let _ = a.take_received();
+    let _ = b.take_received();
+    let _ = c.take_received();
+
+    // Send an I2NP Data message through the outbound tunnel. B decrypts the
+    // endpoint layer and delivers Delivery::Router(C) over B's NTCP2 session;
+    // C receives the verified message without ever talking to A.
+    let wall = SystemClock::default().wall().unwrap();
+    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let mut data = Vec::new();
+    data.extend_from_slice(&12u32.to_be_bytes());
+    data.extend_from_slice(b"via !tunnel");
+    let message = Message::new(Kind::Data, MessageId::new(99), expires, &data).unwrap();
+    let cells = a.send_via_tunnel(c_id, &message).unwrap();
+    assert_eq!(cells, 1);
+
+    let mut received = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        c.poll_once(Duration::from_millis(2)).unwrap();
+        received.extend(c.take_received());
+        if received.iter().any(|message| message.kind == Kind::Data) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "tunnel delivery did not arrive");
+    }
+    let delivered = received
+        .into_iter()
+        .find(|message| message.kind == Kind::Data)
+        .unwrap();
+    assert_eq!(delivered.peer, b_id);
+    assert_eq!(delivered.id, MessageId::new(99));
+    assert_eq!(delivered.payload, data);
+    // The forwarded I2NP frame itself is still valid on the transport.
+    let encoded = Message::new(
+        delivered.kind,
+        delivered.id,
+        delivered.expires,
+        &delivered.payload,
+    )
+    .unwrap()
+    .encode(Format::Transport)
+    .unwrap();
+    assert_eq!(
+        Message::parse(Format::Transport, &encoded).unwrap().id(),
+        MessageId::new(99)
+    );
+
+    a.shutdown();
+    b.shutdown();
+    c.shutdown();
+}
+
+#[test]
+fn live_two_hop_outbound_tunnel_transits_and_delivers() {
+    use ghosts_protocol::i2np::{Format, Message};
+    let tmp = Fixture::new();
+    let base = LiveSettings {
+        listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+        advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+        ..LiveSettings::default()
+    };
+    let mut a = live_node_with_settings(
+        &tmp,
+        "hop-a",
+        2,
+        LiveSettings {
+            tunnel_quantity: 1,
+            tunnel_hops: 2,
+            accept_transit: true,
+            ..base.clone()
+        },
+    );
+    let mut b = live_node_with_settings(
+        &tmp,
+        "hop-b",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 9)), 0)),
+            accept_transit: true,
+            ..base.clone()
+        },
+    );
+    let mut c = live_node_with_settings(
+        &tmp,
+        "hop-c",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(9, 9, 9, 9)), 0)),
+            accept_transit: true,
+            ..base.clone()
+        },
+    );
+    let mut d = live_node_with_settings(
+        &tmp,
+        "hop-d",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(9, 9, 9, 10)), 0)),
+            ..base
+        },
+    );
+    let a_id = a.identity();
+    let b_id = b.identity();
+    let c_id = c.identity();
+    let d_id = d.identity();
+    connect_pair(&mut a, &mut b, b_id, a_id);
+    connect_pair(&mut a, &mut c, c_id, a_id);
+    connect_pair(&mut b, &mut c, c_id, b_id);
+    connect_pair(&mut b, &mut d, d_id, b_id);
+    connect_pair(&mut c, &mut d, d_id, c_id);
+
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        c.poll_once(Duration::from_millis(2)).unwrap();
+        d.poll_once(Duration::from_millis(2)).unwrap();
+        let ready = a.tunnel_active() == 1
+            && a.established_peers().contains(&b_id)
+            && a.established_peers().contains(&c_id)
+            && b.established_peers().contains(&c_id)
+            && b.established_peers().contains(&d_id)
+            && c.established_peers().contains(&d_id);
+        if ready {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "two-hop tunnel build did not finish"
+        );
+    }
+    let _ = a.take_received();
+    let _ = b.take_received();
+    let _ = c.take_received();
+    let _ = d.take_received();
+    let wall = SystemClock::default().wall().unwrap();
+    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let mut data = Vec::new();
+    data.extend_from_slice(&12u32.to_be_bytes());
+    data.extend_from_slice(b"two! hop! ok");
+    let message = Message::new(Kind::Data, MessageId::new(100), expires, &data).unwrap();
+    assert_eq!(a.send_via_tunnel(d_id, &message).unwrap(), 1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut got = Vec::new();
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        c.poll_once(Duration::from_millis(2)).unwrap();
+        d.poll_once(Duration::from_millis(2)).unwrap();
+        got.extend(d.take_received());
+        if got.iter().any(|message| message.kind == Kind::Data) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "two-hop delivery did not arrive");
+    }
+    let delivered = got
+        .into_iter()
+        .find(|message| message.kind == Kind::Data)
+        .unwrap();
+    assert!(delivered.peer == b_id || delivered.peer == c_id);
+    assert_eq!(delivered.id, MessageId::new(100));
+    assert_eq!(delivered.payload, data);
+    let encoded = Message::new(
+        delivered.kind,
+        delivered.id,
+        delivered.expires,
+        &delivered.payload,
+    )
+    .unwrap()
+    .encode(Format::Transport)
+    .unwrap();
+    assert_eq!(
+        Message::parse(Format::Transport, &encoded).unwrap().id(),
+        MessageId::new(100)
+    );
+    a.shutdown();
+    b.shutdown();
+    c.shutdown();
+    d.shutdown();
+}
+
+#[test]
+fn live_inbound_tunnel_build_gateway_pack_and_local_endpoint_delivery() {
+    use ghosts_protocol::i2np::{Message, tunnel_gateway};
+    let tmp = Fixture::new();
+    let base = LiveSettings {
+        listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+        advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+        ..LiveSettings::default()
+    };
+    let mut a = live_node_with_settings(
+        &tmp,
+        "in-a",
+        2,
+        LiveSettings {
+            tunnel_hops: 1,
+            inbound_quantity: 1,
+            accept_transit: true,
+            ..base.clone()
+        },
+    );
+    let mut b = live_node_with_settings(
+        &tmp,
+        "in-b",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 9)), 0)),
+            accept_transit: true,
+            ..base.clone()
+        },
+    );
+    let mut c = live_node_with_settings(
+        &tmp,
+        "in-c",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(9, 9, 9, 9)), 0)),
+            ..base
+        },
+    );
+    let a_id = a.identity();
+    let b_id = b.identity();
+    let c_id = c.identity();
+    connect_pair(&mut a, &mut b, b_id, a_id);
+    connect_pair(&mut b, &mut c, c_id, b_id);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        c.poll_once(Duration::from_millis(2)).unwrap();
+        if a.inbound_tunnel_count() == 1
+            && b.established_peers().contains(&a_id)
+            && c.established_peers().contains(&b_id)
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "inbound tunnel build did not finish"
+        );
+    }
+    let (gateway, lease_tunnel) = a.inbound_lease().unwrap();
+    assert_eq!(gateway, b_id);
+    let _ = a.take_received();
+    let _ = b.take_received();
+    let _ = c.take_received();
+    // C (a remote sender connected only to the gateway B) sends a TunnelGateway
+    // message addressed to the advertised inbound lease tunnel ID. B packs it
+    // into a tunnel cell, encrypts its gateway layer and sends TunnelData to A;
+    // A decrypts the inbound layers and delivers the inner I2NP message locally.
+    let wall = SystemClock::default().wall().unwrap();
+    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let mut data = Vec::new();
+    data.extend_from_slice(&5u32.to_be_bytes());
+    data.extend_from_slice(b"inbnd");
+    let inner = Message::new(Kind::Data, MessageId::new(123), expires, &data).unwrap();
+    let gateway_payload = tunnel_gateway(lease_tunnel, &inner).unwrap();
+    let outer = Message::new(
+        Kind::TunnelGateway,
+        MessageId::new(124),
+        expires,
+        &gateway_payload,
+    )
+    .unwrap();
+    c.send_i2np(b_id, &outer).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut got = Vec::new();
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        c.poll_once(Duration::from_millis(2)).unwrap();
+        got.extend(a.take_received());
+        if got.iter().any(|message| message.kind == Kind::Data) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "inbound tunnel delivery missing");
+    }
+    let delivered = got
+        .into_iter()
+        .find(|message| message.kind == Kind::Data)
+        .unwrap();
+    assert_eq!(delivered.id, MessageId::new(123));
+    assert_eq!(delivered.payload, data);
+    // Bind a local destination's standard LeaseSet to the inbound tunnel lease
+    // and publish it to B through DatabaseStore.
+    let destination = a.create_local_destination().unwrap();
+    assert_eq!(a.local_destination_count(), 1);
+    assert_eq!(a.publish_local_leaseset(destination, &[b_id]).unwrap(), 1);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let leaseset = loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if let Some(raw) = b.get_leaseset(destination).unwrap() {
+            break raw;
+        }
+        assert!(Instant::now() < deadline, "LeaseSet publication missing");
+    };
+    let parsed = ghosts_protocol::lease_set::LeaseSet::parse(
+        ghosts_protocol::lease_set::STANDARD,
+        &leaseset,
+    )
+    .unwrap();
+    assert_eq!(
+        parsed.identity().ident_hash().as_bytes(),
+        destination.as_bytes()
+    );
+    let ghosts_protocol::lease_set::Verified::Active(active) = parsed
+        .verify(SystemClock::default().wall().unwrap(), Duration::ZERO)
+        .unwrap()
+    else {
+        panic!("expected active LeaseSet");
+    };
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0].gateway, gateway);
+    assert_eq!(active[0].tunnel, lease_tunnel);
+    // A's own store does not auto-admit its published LeaseSet.
+    assert!(a.get_leaseset(destination).unwrap().is_none());
+    // C asks B for the destination LeaseSet over a direct DatabaseLookup.
+    c.lookup_leaseset(destination).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let fetched = loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        c.poll_once(Duration::from_millis(2)).unwrap();
+        if let Some(raw) = c.get_leaseset(destination).unwrap() {
+            break raw;
+        }
+        assert!(Instant::now() < deadline, "LeaseSet lookup missing");
+    };
+    assert_eq!(fetched, leaseset);
+    assert_eq!(
+        c.take_lookup_results(),
+        vec![(
+            ghosts_core::wire::RouterHash::from_bytes(*destination.as_bytes()),
+            true
+        )]
+    );
+    a.shutdown();
+    b.shutdown();
+    c.shutdown();
+}
+
+#[test]
+fn live_router_info_publication_gets_delivery_status_ack() {
+    let tmp = Fixture::new();
+    let mut a = live_node(&tmp, "pub-a", 2);
+    let mut b = live_node(&tmp, "pub-b", 2);
+    let a_id = a.identity();
+    let b_id = b.identity();
+    connect_pair(&mut a, &mut b, b_id, a_id);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if a.established_peers().contains(&b_id) && b.established_peers().contains(&a_id) {
+            break;
+        }
+        assert!(Instant::now() < deadline);
+    }
+    let _ = a.take_received();
+    let _ = b.take_received();
+    let token = a.publish_router_info_tracked(b_id).unwrap();
+    assert_ne!(token.value(), 0);
+    assert!(a.publication_pending());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut results = Vec::new();
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        results.extend(a.take_publish_results());
+        if !results.is_empty() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "DeliveryStatus ack missing");
+    }
+    assert_eq!(results, vec![(b_id, true)]);
+    assert!(!a.publication_pending());
+    assert_eq!(b.get_router(a_id).unwrap(), Some(a.descriptor().to_vec()));
+    a.shutdown();
+    b.shutdown();
+}
+
+#[test]
+fn live_nat_pmp_maps_listener_and_cleans_up_on_shutdown() {
+    use ghosts::nat::{NatError, PortProtocol, natpmp::NatPmpTransport};
+    use std::cell::RefCell;
+    use std::collections::VecDeque;
+    use std::net::Ipv4Addr;
+    use std::rc::Rc;
+    struct Shared {
+        responses: VecDeque<Vec<u8>>,
+        calls: Vec<(Ipv4Addr, Vec<u8>)>,
+    }
+    struct FakePmp(Rc<RefCell<Shared>>);
+    impl NatPmpTransport for FakePmp {
+        fn exchange(&mut self, gateway: Ipv4Addr, request: &[u8]) -> Result<Vec<u8>, NatError> {
+            let mut shared = self.0.borrow_mut();
+            shared.calls.push((gateway, request.to_vec()));
+            shared.responses.pop_front().ok_or(NatError::Transport)
+        }
+    }
+    let tmp = Fixture::new();
+    let base = LiveSettings {
+        listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+        advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+        ..LiveSettings::default()
+    };
+    let mut node = live_node_with_settings(&tmp, "natpmp", 2, base);
+    let port = node.listener_addr().port();
+    let shared = Rc::new(RefCell::new(Shared {
+        responses: VecDeque::from([
+            {
+                let mut v = vec![0, 128, 0, 0];
+                v.extend_from_slice(&1u32.to_be_bytes());
+                v.extend_from_slice(&[198, 51, 100, 7]);
+                v
+            },
+            {
+                let mut v = vec![0, 130, 0, 0];
+                v.extend_from_slice(&1u32.to_be_bytes());
+                v.extend_from_slice(&port.to_be_bytes());
+                v.extend_from_slice(&port.to_be_bytes());
+                v.extend_from_slice(&60u32.to_be_bytes());
+                v
+            },
+            {
+                let mut v = vec![0, 130, 0, 0];
+                v.extend_from_slice(&1u32.to_be_bytes());
+                v.extend_from_slice(&port.to_be_bytes());
+                v.extend_from_slice(&port.to_be_bytes());
+                v.extend_from_slice(&0u32.to_be_bytes());
+                v
+            },
+        ]),
+        calls: Vec::new(),
+    }));
+    let gateway = Ipv4Addr::new(192, 168, 1, 1);
+    node.enable_nat_pmp(gateway, 60, Box::new(FakePmp(shared.clone())))
+        .unwrap();
+    {
+        let shared = shared.borrow();
+        assert_eq!(shared.calls.len(), 2);
+        assert_eq!(shared.calls[0].1, vec![0, 0]);
+        assert_eq!(shared.calls[1].1[1], PortProtocol::Tcp.natpmp_opcode());
+        assert_eq!(&shared.calls[1].1[4..6], &port.to_be_bytes());
+    }
+    node.shutdown();
+    let shared = shared.borrow();
+    assert_eq!(shared.calls.len(), 3);
+    assert_eq!(shared.calls[2].1[1], PortProtocol::Tcp.natpmp_opcode());
+    assert_eq!(&shared.calls[2].1[8..12], &0u32.to_be_bytes());
+}
+
+#[test]
+fn live_upnp_probes_maps_listener_and_cleans_up_on_shutdown() {
+    use ghosts::nat::NatError;
+    use ghosts::nat::upnp::{HttpReply, UpnpLocation, UpnpTransport};
+    use std::cell::RefCell;
+    use std::collections::VecDeque;
+    use std::net::Ipv4Addr;
+    use std::rc::Rc;
+    struct Shared {
+        posts: VecDeque<HttpReply>,
+        actions: Vec<String>,
+    }
+    struct FakeUpnp(Rc<RefCell<Shared>>);
+    impl UpnpTransport for FakeUpnp {
+        fn get(&mut self, _url: &UpnpLocation, _max: usize) -> Result<HttpReply, NatError> {
+            Ok(HttpReply {
+                status: 200,
+                body: b"<root><device><serviceList><service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:2</serviceType><controlURL>/ctl</controlURL></service></serviceList></device></root>".to_vec(),
+            })
+        }
+        fn post(
+            &mut self,
+            _url: &UpnpLocation,
+            action: &str,
+            _body: &[u8],
+            _max: usize,
+        ) -> Result<HttpReply, NatError> {
+            let mut shared = self.0.borrow_mut();
+            shared.actions.push(action.to_owned());
+            shared.posts.pop_front().ok_or(NatError::Transport)
+        }
+    }
+    fn ok(body: Vec<u8>) -> HttpReply {
+        HttpReply { status: 200, body }
+    }
+    let tmp = Fixture::new();
+    let base = LiveSettings {
+        listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+        advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+        ..LiveSettings::default()
+    };
+    let mut node = live_node_with_settings(&tmp, "upnp", 2, base);
+    let port = node.listener_addr().port();
+    let external = b"<s:Envelope><s:Body><u:GetExternalIPAddressResponse><NewExternalIPAddress>203.0.113.9</NewExternalIPAddress></u:GetExternalIPAddressResponse></s:Body></s:Envelope>".to_vec();
+    let shared = Rc::new(RefCell::new(Shared {
+        posts: VecDeque::from([ok(external), ok(Vec::new()), ok(Vec::new())]),
+        actions: Vec::new(),
+    }));
+    let source = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 1));
+    let ssdp = b"HTTP/1.1 200 OK\r\nST: urn:schemas-upnp-org:device:InternetGatewayDevice:2\r\nUSN: uuid:x\r\nLOCATION: http://192.168.1.1:5000/rootDesc.xml\r\n\r\n";
+    node.enable_upnp(
+        source,
+        ssdp,
+        Box::new(FakeUpnp(shared.clone())),
+        Ipv4Addr::new(192, 168, 1, 20),
+        60,
+        "ghosts",
+    )
+    .unwrap();
+    {
+        let shared = shared.borrow();
+        assert_eq!(shared.actions.len(), 2);
+        assert!(shared.actions[0].ends_with("#GetExternalIPAddress"));
+        assert!(shared.actions[1].ends_with("#AddPortMapping"));
+    }
+    let _ = port;
+    node.shutdown();
+    let shared = shared.borrow();
+    assert_eq!(shared.actions.len(), 3);
+    assert!(shared.actions[2].ends_with("#DeletePortMapping"));
+}
+
+#[test]
+fn config_bandwidth_and_share_apply_to_live_policy() {
+    use ghosts_core::config::Bandwidth;
+    let tmp = Fixture::new();
+    let config = RouterConfig {
+        network_id: 2,
+        bandwidth: Bandwidth::Limited(8),
+        share: 0,
+        ..RouterConfig::default()
+    };
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), "cfg").unwrap(),
+        &config,
+        SystemClock::default().wall().unwrap(),
+    )
+    .unwrap();
+    let settings = LiveSettings {
+        listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+        advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+        accept_transit: true,
+        ..LiveSettings::default()
+    };
+    // Share=0 disables transit acceptance even if the caller requested it.
+    let node = LiveNode::new(router, &config, settings, None).unwrap();
+    // Verify transport policy through a direct engine instance in parallel.
+    let router2 = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), "cfg2").unwrap(),
+        &config,
+        SystemClock::default().wall().unwrap(),
+    )
+    .unwrap();
+    let mono = ghosts_core::time::SystemClock::default()
+        .monotonic()
+        .unwrap();
+    let engine = ghosts::engine::RouterEngine::new(router2, &config, mono).unwrap();
+    assert_eq!(engine.policy().global_bytes_per_second, 8 * 1024);
+    assert_eq!(engine.policy().peer_bytes_per_second, 1024);
+    assert_eq!(engine.policy().burst, 4096);
+    // A transit route request would be rejected when sharing is disabled; the
+    // node still starts and serves control/transport.
+    node.shutdown();
+}
+
+#[test]
+fn live_ssu2_udp_handshake_and_i2np_exchange() {
+    use ghosts::ssu2_live::{Ssu2Node, Ssu2Settings};
+    let tmp = Fixture::new();
+    let make = |name: &str, token: [u8; 8]| {
+        let config = RouterConfig {
+            network_id: 2,
+            ..RouterConfig::default()
+        };
+        let router = ghosts::router::Router::initialize(
+            DataDir::create(tmp.path(), name).unwrap(),
+            &config,
+            SystemClock::default().wall().unwrap(),
+        )
+        .unwrap();
+        Ssu2Node::new(
+            router,
+            &config,
+            Ssu2Settings {
+                listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+                advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+                token,
+                ..Ssu2Settings::default()
+            },
+        )
+        .unwrap()
+    };
+    let mut a = make("ssu2-a", [0x11; 8]);
+    let mut b = make("ssu2-b", [0x22; 8]);
+    let a_id = a.identity();
+    let b_id = b.identity();
+    assert_ne!(a.listener_addr(), b.listener_addr());
+    assert_eq!(
+        a.connect(b.descriptor().to_vec(), b.listener_addr())
+            .unwrap(),
+        b_id
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(5)).unwrap();
+        b.poll_once(Duration::from_millis(5)).unwrap();
+        if a.established_peers().contains(&b_id) && b.established_peers().contains(&a_id) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "SSU2 handshake timed out");
+    }
+    a.send_data(b_id, MessageId::new(77), b"ssu2 live").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut got = Vec::new();
+    loop {
+        a.poll_once(Duration::from_millis(5)).unwrap();
+        b.poll_once(Duration::from_millis(5)).unwrap();
+        got.extend(b.take_received());
+        if got.iter().any(|m| m.kind == Kind::Data) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "SSU2 data timed out");
+    }
+    let message = got.into_iter().find(|m| m.kind == Kind::Data).unwrap();
+    assert_eq!(message.peer, a_id);
+    assert_eq!(message.id, MessageId::new(77));
+    assert_eq!(&message.payload[..4], &9u32.to_be_bytes());
+    assert_eq!(&message.payload[4..], b"ssu2 live");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(5)).unwrap();
+        b.poll_once(Duration::from_millis(5)).unwrap();
+        if a.outstanding_packets(&b_id) == Some(0) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "SSU2 ACK window did not clear");
+    }
+    b.send_data(a_id, MessageId::new(78), b"reply ssu2")
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut got = Vec::new();
+    loop {
+        a.poll_once(Duration::from_millis(5)).unwrap();
+        b.poll_once(Duration::from_millis(5)).unwrap();
+        got.extend(a.take_received());
+        if got.iter().any(|m| m.kind == Kind::Data) && b.outstanding_packets(&a_id) == Some(0) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "SSU2 reply/ACK timed out");
+    }
+    let reply = got.into_iter().find(|m| m.kind == Kind::Data).unwrap();
+    assert_eq!(reply.peer, b_id);
+    assert_eq!(reply.id, MessageId::new(78));
+    assert_eq!(&reply.payload[4..], b"reply ssu2");
+    a.request_relay_tag(&b_id).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let tag = loop {
+        a.poll_once(Duration::from_millis(5)).unwrap();
+        b.poll_once(Duration::from_millis(5)).unwrap();
+        if let Some(tag) = a.relay_tag(&b_id) {
+            break tag;
+        }
+        assert!(Instant::now() < deadline, "SSU2 relay tag timed out");
+    };
+    assert_ne!(tag, 0);
+    assert_eq!(b.relay_reservations(), 1);
+    assert!(b.token_count() >= 1);
+    a.shutdown();
+    b.shutdown();
+}
+
+#[test]
+fn live_outbound_tunnel_delivers_to_remote_inbound_lease_tunnel() {
+    use ghosts_protocol::i2np::Message;
+    let tmp = Fixture::new();
+    let base = LiveSettings {
+        listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+        advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+        ..LiveSettings::default()
+    };
+    let mut a = live_node_with_settings(
+        &tmp,
+        "lease-a",
+        2,
+        LiveSettings {
+            tunnel_quantity: 1,
+            tunnel_hops: 1,
+            accept_transit: true,
+            ..base.clone()
+        },
+    );
+    let mut b = live_node_with_settings(
+        &tmp,
+        "lease-b",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 9)), 0)),
+            accept_transit: true,
+            ..base.clone()
+        },
+    );
+    let mut c = live_node_with_settings(
+        &tmp,
+        "lease-c",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(9, 9, 9, 9)), 0)),
+            tunnel_hops: 1,
+            inbound_quantity: 1,
+            accept_transit: true,
+            ..base
+        },
+    );
+    let a_id = a.identity();
+    let b_id = b.identity();
+    let c_id = c.identity();
+    connect_pair(&mut a, &mut b, b_id, a_id);
+    connect_pair(&mut b, &mut c, c_id, b_id);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        c.poll_once(Duration::from_millis(2)).unwrap();
+        if a.tunnel_active() == 1
+            && c.inbound_tunnel_count() == 1
+            && b.established_peers().contains(&a_id)
+            && b.established_peers().contains(&c_id)
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "cross tunnel build did not finish"
+        );
+    }
+    let (gateway, lease_tunnel) = c.inbound_lease().unwrap();
+    assert_eq!(gateway, b_id);
+    let _ = a.take_received();
+    let _ = b.take_received();
+    let _ = c.take_received();
+    let wall = SystemClock::default().wall().unwrap();
+    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let mut data = Vec::new();
+    data.extend_from_slice(&9u32.to_be_bytes());
+    data.extend_from_slice(b"lease!msg");
+    let inner = Message::new(Kind::Data, MessageId::new(201), expires, &data).unwrap();
+    assert_eq!(a.send_to_lease(gateway, lease_tunnel, &inner).unwrap(), 1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut got = Vec::new();
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        c.poll_once(Duration::from_millis(2)).unwrap();
+        got.extend(c.take_received());
+        if got.iter().any(|message| message.kind == Kind::Data) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "cross tunnel delivery missing");
+    }
+    let delivered = got.into_iter().find(|m| m.kind == Kind::Data).unwrap();
+    assert_eq!(delivered.peer, c_id);
+    assert_eq!(delivered.id, MessageId::new(201));
+    assert_eq!(delivered.payload, data);
+    a.shutdown();
+    b.shutdown();
+    c.shutdown();
+}
+
+#[test]
+fn live_garlic_ratchet_handshake_and_encrypted_destination_delivery() {
+    use ghosts_protocol::i2np::Message;
+    let tmp = Fixture::new();
+    let base = LiveSettings {
+        listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+        advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+        ..LiveSettings::default()
+    };
+    let mut a = live_node_with_settings(
+        &tmp,
+        "dest-a",
+        2,
+        LiveSettings {
+            tunnel_quantity: 1,
+            tunnel_hops: 1,
+            inbound_quantity: 1,
+            accept_transit: true,
+            ..base.clone()
+        },
+    );
+    let mut b = live_node_with_settings(
+        &tmp,
+        "dest-b",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 9)), 0)),
+            tunnel_quantity: 1,
+            tunnel_hops: 1,
+            inbound_quantity: 1,
+            accept_transit: true,
+            ..base.clone()
+        },
+    );
+    let mut x = live_node_with_settings(
+        &tmp,
+        "dest-x",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(9, 9, 9, 9)), 0)),
+            accept_transit: true,
+            ..base
+        },
+    );
+    let a_id = a.identity();
+    let b_id = b.identity();
+    let x_id = x.identity();
+    connect_pair(&mut a, &mut x, x_id, a_id);
+    connect_pair(&mut b, &mut x, x_id, b_id);
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if a.tunnel_active() == 1
+            && b.tunnel_active() == 1
+            && a.inbound_tunnel_count() == 1
+            && b.inbound_tunnel_count() == 1
+            && x.established_peers().contains(&a_id)
+            && x.established_peers().contains(&b_id)
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "destination tunnels did not build"
+        );
+    }
+    let da = a.create_local_destination().unwrap();
+    let db = b.create_local_destination().unwrap();
+    // Publish A's LeaseSet via X, then let B fetch it.
+    assert_eq!(a.publish_local_leaseset(da, &[x_id]).unwrap(), 1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if x.get_leaseset(da).unwrap().is_some() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "A LeaseSet not stored at X");
+    }
+    b.lookup_leaseset(da).unwrap();
+    loop {
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if b.get_leaseset(da).unwrap().is_some()
+            && !b.lookup_pending(ghosts_core::wire::RouterHash::from_bytes(*da.as_bytes()))
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "B could not fetch A LeaseSet");
+    }
+    // Publish B's LeaseSet via X, then let A fetch it.
+    assert_eq!(b.publish_local_leaseset(db, &[x_id]).unwrap(), 1);
+    loop {
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if x.get_leaseset(db).unwrap().is_some() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "B LeaseSet not stored at X");
+    }
+    a.lookup_leaseset(db).unwrap();
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if a.get_leaseset(db).unwrap().is_some()
+            && !a.lookup_pending(ghosts_core::wire::RouterHash::from_bytes(*db.as_bytes()))
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "A could not fetch B LeaseSet");
+    }
+    let wall = SystemClock::default().wall().unwrap();
+    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let mut body = Vec::new();
+    body.extend_from_slice(&5u32.to_be_bytes());
+    body.extend_from_slice(b"first");
+    let first = Message::new(Kind::Data, MessageId::new(301), expires, &body).unwrap();
+    a.start_destination_message(da, db, &first).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut b_events = Vec::new();
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        b_events.extend(b.take_destination_received());
+        if a.destination_session_ready(da, db)
+            && b_events.iter().any(|e| e.id == MessageId::new(301))
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "ratchet handshake/delivery failed"
+        );
+    }
+    let initial = b_events
+        .iter()
+        .find(|e| e.id == MessageId::new(301))
+        .unwrap();
+    assert_eq!(initial.destination, db);
+    assert_eq!(initial.remote, da);
+    assert_eq!(initial.payload, body);
+    // Subsequent message uses the established encrypted Existing session.
+    let mut body2 = Vec::new();
+    body2.extend_from_slice(&6u32.to_be_bytes());
+    body2.extend_from_slice(b"secret");
+    let second = Message::new(Kind::Data, MessageId::new(302), expires, &body2).unwrap();
+    a.send_destination_message(da, db, &second).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut got = Vec::new();
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        got.extend(b.take_destination_received());
+        if got.iter().any(|e| e.id == MessageId::new(302)) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "encrypted destination message missing"
+        );
+    }
+    let delivered = got
+        .into_iter()
+        .find(|e| e.id == MessageId::new(302))
+        .unwrap();
+    assert_eq!(delivered.remote, da);
+    assert_eq!(delivered.payload, body2);
+    a.shutdown();
+    b.shutdown();
+    x.shutdown();
+}
+
+#[test]
+fn live_streaming_over_encrypted_destination_session() {
+    use ghosts_destination::streaming::State as StreamState;
+    let tmp = Fixture::new();
+    let base = LiveSettings {
+        listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+        advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+        ..LiveSettings::default()
+    };
+    let mut a = live_node_with_settings(
+        &tmp,
+        "stream-a",
+        2,
+        LiveSettings {
+            tunnel_quantity: 1,
+            tunnel_hops: 1,
+            inbound_quantity: 1,
+            accept_transit: true,
+            ..base.clone()
+        },
+    );
+    let mut b = live_node_with_settings(
+        &tmp,
+        "stream-b",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 9)), 0)),
+            tunnel_quantity: 1,
+            tunnel_hops: 1,
+            inbound_quantity: 1,
+            accept_transit: true,
+            ..base.clone()
+        },
+    );
+    let mut x = live_node_with_settings(
+        &tmp,
+        "stream-x",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(9, 9, 9, 9)), 0)),
+            accept_transit: true,
+            ..base
+        },
+    );
+    let a_id = a.identity();
+    let b_id = b.identity();
+    let x_id = x.identity();
+    connect_pair(&mut a, &mut x, x_id, a_id);
+    connect_pair(&mut b, &mut x, x_id, b_id);
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if a.tunnel_active() == 1
+            && b.tunnel_active() == 1
+            && a.inbound_tunnel_count() == 1
+            && b.inbound_tunnel_count() == 1
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "tunnels did not build");
+    }
+    let da = a.create_local_destination().unwrap();
+    let db = b.create_local_destination().unwrap();
+    assert_eq!(a.publish_local_leaseset(da, &[x_id]).unwrap(), 1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if x.get_leaseset(da).unwrap().is_some() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "A LeaseSet not stored");
+    }
+    b.lookup_leaseset(da).unwrap();
+    loop {
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if b.get_leaseset(da).unwrap().is_some()
+            && !b.lookup_pending(ghosts_core::wire::RouterHash::from_bytes(*da.as_bytes()))
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "B could not fetch A LeaseSet");
+    }
+    assert_eq!(b.publish_local_leaseset(db, &[x_id]).unwrap(), 1);
+    loop {
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if x.get_leaseset(db).unwrap().is_some() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "B LeaseSet not stored");
+    }
+    a.lookup_leaseset(db).unwrap();
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if a.get_leaseset(db).unwrap().is_some()
+            && !a.lookup_pending(ghosts_core::wire::RouterHash::from_bytes(*db.as_bytes()))
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "A could not fetch B LeaseSet");
+    }
+    // stream_connect carries the streaming SYN as the initial ratchet clove,
+    // and the NSR reply carries the SYN-ACK.
+    let conn_a = a.stream_connect(da, db).unwrap();
+    let mut conn_b = None;
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if conn_b.is_none() {
+            conn_b = b.take_stream_accepted().into_iter().next();
+        }
+        if let Some(cb) = conn_b
+            && a.stream_state(conn_a) == Some(StreamState::Established)
+            && b.stream_state(cb) == Some(StreamState::Established)
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "streaming handshake did not finish"
+        );
+    }
+    let conn_b = conn_b.unwrap();
+    assert_eq!(a.stream_peer(conn_a), Some((da, db)));
+    assert_eq!(b.stream_peer(conn_b), Some((db, da)));
+    // A -> B streaming data, split across multiple MTU packets.
+    let payload_a: Vec<u8> = (0..5000u32).map(|i| (i % 251) as u8).collect();
+    assert_eq!(a.stream_write(conn_a, &payload_a).unwrap(), payload_a.len());
+    let mut got_b = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        got_b.extend(b.stream_read(conn_b).unwrap());
+        if got_b.len() == payload_a.len() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "stream A->B data missing");
+    }
+    assert_eq!(got_b, payload_a);
+    // B -> A streaming data on the same established connection.
+    let payload_b = b"echo over encrypted destination";
+    assert_eq!(b.stream_write(conn_b, payload_b).unwrap(), payload_b.len());
+    let mut got_a = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        got_a.extend(a.stream_read(conn_a).unwrap());
+        if got_a.len() == payload_b.len() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "stream B->A data missing");
+    }
+    assert_eq!(got_a, payload_b);
+    // Clean close propagation.
+    a.stream_close(conn_a).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if b.stream_state(conn_b) == Some(StreamState::Closed) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "stream close not received");
+    }
+    a.shutdown();
+    b.shutdown();
+    x.shutdown();
+}
+
+fn setup_destination_pair(prefix: &str) -> (Fixture, LiveNode, LiveNode, LiveNode, Hash32, Hash32) {
+    let tmp = Fixture::new();
+    let base = LiveSettings {
+        listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+        advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+        ..LiveSettings::default()
+    };
+    let mut a = live_node_with_settings(
+        &tmp,
+        &format!("{prefix}-a"),
+        2,
+        LiveSettings {
+            tunnel_quantity: 1,
+            tunnel_hops: 1,
+            inbound_quantity: 1,
+            accept_transit: true,
+            ..base.clone()
+        },
+    );
+    let mut b = live_node_with_settings(
+        &tmp,
+        &format!("{prefix}-b"),
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 9)), 0)),
+            tunnel_quantity: 1,
+            tunnel_hops: 1,
+            inbound_quantity: 1,
+            accept_transit: true,
+            ..base.clone()
+        },
+    );
+    let mut x = live_node_with_settings(
+        &tmp,
+        &format!("{prefix}-x"),
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(9, 9, 9, 9)), 0)),
+            accept_transit: true,
+            ..base
+        },
+    );
+    let a_id = a.identity();
+    let b_id = b.identity();
+    let x_id = x.identity();
+    connect_pair(&mut a, &mut x, x_id, a_id);
+    connect_pair(&mut b, &mut x, x_id, b_id);
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if a.tunnel_active() == 1
+            && b.tunnel_active() == 1
+            && a.inbound_tunnel_count() == 1
+            && b.inbound_tunnel_count() == 1
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "destination tunnels did not build"
+        );
+    }
+    let da = a.create_local_destination().unwrap();
+    let db = b.create_local_destination().unwrap();
+    assert_eq!(a.publish_local_leaseset(da, &[x_id]).unwrap(), 1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if x.get_leaseset(da).unwrap().is_some() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "A LeaseSet not stored");
+    }
+    b.lookup_leaseset(da).unwrap();
+    loop {
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if b.get_leaseset(da).unwrap().is_some()
+            && !b.lookup_pending(ghosts_core::wire::RouterHash::from_bytes(*da.as_bytes()))
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "B could not fetch A LeaseSet");
+    }
+    assert_eq!(b.publish_local_leaseset(db, &[x_id]).unwrap(), 1);
+    loop {
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if x.get_leaseset(db).unwrap().is_some() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "B LeaseSet not stored");
+    }
+    a.lookup_leaseset(db).unwrap();
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if a.get_leaseset(db).unwrap().is_some()
+            && !a.lookup_pending(ghosts_core::wire::RouterHash::from_bytes(*db.as_bytes()))
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "A could not fetch B LeaseSet");
+    }
+    (tmp, a, b, x, da, db)
+}
+
+fn b32_name(hash: Hash32) -> String {
+    use ghosts_core::{
+        encoding::{Limits, format_destination},
+        wire::DestinationHash,
+    };
+    let mut out = [0u8; 60];
+    format_destination(
+        &DestinationHash::from_bytes(*hash.as_bytes()),
+        &mut out,
+        Limits {
+            input: 32,
+            output: 60,
+        },
+    )
+    .unwrap();
+    String::from_utf8(out.to_vec()).unwrap()
+}
+
+#[test]
+fn live_socks5_proxy_relays_bytes_over_destination_stream() {
+    use std::{
+        io::{Read, Write},
+        net::TcpStream as StdTcpStream,
+        sync::mpsc,
+        thread,
+    };
+    let (_tmp, mut a, mut b, mut x, da, db) = setup_destination_pair("socks");
+    let socks_addr = a
+        .enable_socks_proxy(SocketAddr::from(([127, 0, 0, 1], 0)), da)
+        .unwrap();
+    let host = b32_name(db);
+    let (tx, rx) = mpsc::channel();
+    let client_host = host.clone();
+    thread::spawn(move || {
+        let result = (|| -> Result<Vec<u8>, String> {
+            let mut s = StdTcpStream::connect(socks_addr).map_err(|e| e.to_string())?;
+            s.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
+            s.set_write_timeout(Some(Duration::from_secs(15))).unwrap();
+            s.write_all(&[5, 1, 0]).map_err(|e| e.to_string())?;
+            let mut selected = [0u8; 2];
+            s.read_exact(&mut selected).map_err(|e| e.to_string())?;
+            if selected != [5, 0] {
+                return Err(format!("bad method selection {selected:?}"));
+            }
+            let mut request = vec![5, 1, 0, 3, client_host.len() as u8];
+            request.extend_from_slice(client_host.as_bytes());
+            request.extend_from_slice(&80u16.to_be_bytes());
+            s.write_all(&request).map_err(|e| e.to_string())?;
+            let mut reply = [0u8; 10];
+            s.read_exact(&mut reply).map_err(|e| e.to_string())?;
+            if reply[0] != 5 || reply[1] != 0 {
+                return Err(format!("SOCKS5 connect failed {reply:?}"));
+            }
+            s.write_all(b"ping over socks").map_err(|e| e.to_string())?;
+            let mut echoed = [0u8; 15];
+            s.read_exact(&mut echoed).map_err(|e| e.to_string())?;
+            Ok(echoed.to_vec())
+        })();
+        let _ = tx.send(result);
+    });
+    let mut accepted = None;
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let answer = loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if accepted.is_none() {
+            accepted = b.take_stream_accepted().into_iter().next();
+        }
+        if let Some(conn) = accepted {
+            let data = b.stream_read(conn).unwrap();
+            if !data.is_empty() {
+                b.stream_write(conn, &data).unwrap();
+            }
+        }
+        if let Ok(result) = rx.try_recv() {
+            break result;
+        }
+        assert!(Instant::now() < deadline, "SOCKS5 relay did not complete");
+    };
+    assert_eq!(answer.unwrap(), b"ping over socks");
+    let _ = &host;
+    a.shutdown();
+    b.shutdown();
+    x.shutdown();
+}
+
+#[test]
+fn live_http_proxy_connect_and_get_relay_bytes() {
+    use std::{
+        io::{Read, Write},
+        net::TcpStream as StdTcpStream,
+        sync::mpsc,
+        thread,
+    };
+    let (_tmp, mut a, mut b, mut x, da, db) = setup_destination_pair("http");
+    let http_addr = a
+        .enable_http_proxy(SocketAddr::from(([127, 0, 0, 1], 0)), da)
+        .unwrap();
+    let host = b32_name(db);
+    let (tx, rx) = mpsc::channel();
+    let client_host = host.clone();
+    thread::spawn(move || {
+        let result = (|| -> Result<(Vec<u8>, Vec<u8>), String> {
+            let mut s = StdTcpStream::connect(http_addr).map_err(|e| e.to_string())?;
+            s.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
+            let head =
+                format!("CONNECT {client_host}:80 HTTP/1.1\r\nHost: {client_host}:80\r\n\r\n");
+            s.write_all(head.as_bytes()).map_err(|e| e.to_string())?;
+            let mut buf = Vec::new();
+            let mut byte = [0u8; 1];
+            while !buf.ends_with(b"\r\n\r\n") {
+                s.read_exact(&mut byte).map_err(|e| e.to_string())?;
+                buf.push(byte[0]);
+            }
+            if !buf.starts_with(b"HTTP/1.1 200") {
+                return Err(format!("CONNECT failed: {}", String::from_utf8_lossy(&buf)));
+            }
+            s.write_all(b"http tunnel payload")
+                .map_err(|e| e.to_string())?;
+            let mut echoed = [0u8; 19];
+            s.read_exact(&mut echoed).map_err(|e| e.to_string())?;
+            drop(s);
+            let mut get = StdTcpStream::connect(http_addr).map_err(|e| e.to_string())?;
+            get.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
+            let request =
+                format!("GET http://{client_host}/hello HTTP/1.1\r\nHost: {client_host}\r\n\r\n");
+            get.write_all(request.as_bytes())
+                .map_err(|e| e.to_string())?;
+            let response = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
+            let mut got = vec![0u8; response.len()];
+            get.read_exact(&mut got).map_err(|e| e.to_string())?;
+            Ok((echoed.to_vec(), got))
+        })();
+        let _ = tx.send(result);
+    });
+    let mut accepted = None;
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let answer = loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if accepted.is_some_and(|conn| {
+            b.stream_state(conn) == Some(ghosts_destination::streaming::State::Closed)
+        }) {
+            accepted = None;
+        }
+        if accepted.is_none() {
+            accepted = b.take_stream_accepted().into_iter().next();
+        }
+        if let Some(conn) = accepted {
+            let data = b.stream_read(conn).unwrap();
+            if !data.is_empty() {
+                if data.starts_with(b"GET /hello") {
+                    b.stream_write(conn, b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                        .unwrap();
+                } else {
+                    b.stream_write(conn, &data).unwrap();
+                }
+            }
+        }
+        if let Ok(result) = rx.try_recv() {
+            break result;
+        }
+        assert!(Instant::now() < deadline, "HTTP relay did not complete");
+    };
+    let (echoed, response) = answer.unwrap();
+    assert_eq!(echoed, b"http tunnel payload");
+    assert_eq!(response, b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+    let _ = &host;
+    a.shutdown();
+    b.shutdown();
+    x.shutdown();
+}
+
+#[test]
+fn live_sam_v3_stream_connect_and_accept_relay_bytes() {
+    use ghosts_core::encoding::{Limits, base64_encode};
+    use std::{
+        io::{Read, Write},
+        net::TcpStream as StdTcpStream,
+        sync::mpsc,
+        thread,
+    };
+    let (_tmp, mut a, mut b, mut x, da, db) = setup_destination_pair("sam");
+    let a_sam = a
+        .enable_sam(SocketAddr::from(([127, 0, 0, 1], 0)), da)
+        .unwrap();
+    let b_sam = b
+        .enable_sam(SocketAddr::from(([127, 0, 0, 1], 0)), db)
+        .unwrap();
+    let b64 = |bytes: Vec<u8>| -> String {
+        let capacity = ghosts_core::encoding::base64_encoded_len(bytes.len()).unwrap();
+        let mut out = vec![0u8; capacity];
+        let n = base64_encode(
+            &bytes,
+            &mut out,
+            Limits {
+                input: bytes.len(),
+                output: capacity,
+            },
+        )
+        .unwrap();
+        out.truncate(n);
+        String::from_utf8(out).unwrap()
+    };
+    let da64 = b64(a.local_destination_public(da).unwrap());
+    let db64 = b64(b.local_destination_public(db).unwrap());
+    let db64_for_b = db64.clone();
+    fn send_line(s: &mut StdTcpStream, line: &str) -> Result<(), String> {
+        s.write_all(line.as_bytes()).map_err(|e| e.to_string())?;
+        s.write_all(b"\n").map_err(|e| e.to_string())
+    }
+    fn read_line(s: &mut StdTcpStream) -> Result<String, String> {
+        let mut out = Vec::new();
+        let mut byte = [0u8; 1];
+        loop {
+            s.read_exact(&mut byte).map_err(|e| e.to_string())?;
+            if byte[0] == b'\n' {
+                break;
+            }
+            out.push(byte[0]);
+            if out.len() > 1024 {
+                return Err("SAM line too long".into());
+            }
+        }
+        if out.last() == Some(&b'\r') {
+            out.pop();
+        }
+        Ok(String::from_utf8_lossy(&out).into_owned())
+    }
+    let b_join = thread::spawn(move || -> Result<(), String> {
+        let mut s = StdTcpStream::connect(b_sam).map_err(|e| e.to_string())?;
+        s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        s.set_write_timeout(Some(Duration::from_secs(20))).unwrap();
+        send_line(&mut s, "HELLO VERSION MIN=3.0 MAX=3.3")?;
+        if !read_line(&mut s)?.starts_with("HELLO REPLY RESULT=OK") {
+            return Err("B HELLO failed".into());
+        }
+        send_line(
+            &mut s,
+            &format!("SESSION CREATE STYLE=STREAM ID=sb DESTINATION={db64_for_b}"),
+        )?;
+        if !read_line(&mut s)?.starts_with("SESSION STATUS RESULT=OK") {
+            return Err("B SESSION failed".into());
+        }
+        send_line(&mut s, "STREAM ACCEPT ID=sb")?;
+        if !read_line(&mut s)?.starts_with("STREAM STATUS RESULT=OK") {
+            return Err("B ACCEPT failed".into());
+        }
+        let mut buf = [0u8; 1024];
+        loop {
+            match s.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if s.write_all(&buf[..n]).is_err() {
+                        break;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        Ok(())
+    });
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let result = (|| -> Result<Vec<u8>, String> {
+            let mut s = StdTcpStream::connect(a_sam).map_err(|e| e.to_string())?;
+            s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            s.set_write_timeout(Some(Duration::from_secs(20))).unwrap();
+            send_line(&mut s, "HELLO VERSION MIN=3.0 MAX=3.3")?;
+            if !read_line(&mut s)?.starts_with("HELLO REPLY RESULT=OK") {
+                return Err("A HELLO failed".into());
+            }
+            send_line(
+                &mut s,
+                &format!("SESSION CREATE STYLE=STREAM ID=sa DESTINATION={da64}"),
+            )?;
+            if !read_line(&mut s)?.starts_with("SESSION STATUS RESULT=OK") {
+                return Err("A SESSION failed".into());
+            }
+            send_line(&mut s, &format!("STREAM CONNECT ID=sa DESTINATION={db64}"))?;
+            if !read_line(&mut s)?.starts_with("STREAM STATUS RESULT=OK") {
+                return Err("A CONNECT failed".into());
+            }
+            s.write_all(b"sam stream data").map_err(|e| e.to_string())?;
+            let mut echoed = [0u8; 15];
+            s.read_exact(&mut echoed).map_err(|e| e.to_string())?;
+            Ok(echoed.to_vec())
+        })();
+        let _ = tx.send(result);
+    });
+    let deadline = Instant::now() + Duration::from_secs(25);
+    let answer = loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if let Ok(result) = rx.try_recv() {
+            break result;
+        }
+        assert!(Instant::now() < deadline, "SAM relay did not complete");
+    };
+    assert_eq!(answer.unwrap(), b"sam stream data");
+    // Keep polling briefly so teardown reaches both nodes before joining.
+    for _ in 0..100 {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+    }
+    assert!(b_join.join().unwrap().is_ok());
+    a.shutdown();
+    b.shutdown();
+    x.shutdown();
+}
+
+#[test]
+fn live_socks4a_proxy_relays_bytes_over_destination_stream() {
+    use std::{
+        io::{Read, Write},
+        net::TcpStream as StdTcpStream,
+        sync::mpsc,
+        thread,
+    };
+    let (_tmp, mut a, mut b, mut x, da, db) = setup_destination_pair("socks4");
+    let socks_addr = a
+        .enable_socks_proxy(SocketAddr::from(([127, 0, 0, 1], 0)), da)
+        .unwrap();
+    let host = b32_name(db);
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let result = (|| -> Result<Vec<u8>, String> {
+            let mut s = StdTcpStream::connect(socks_addr).map_err(|e| e.to_string())?;
+            s.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
+            let mut request = vec![4, 1, 0, 80, 0, 0, 0, 1, 0];
+            request.extend_from_slice(host.as_bytes());
+            request.push(0);
+            s.write_all(&request).map_err(|e| e.to_string())?;
+            let mut reply = [0u8; 8];
+            s.read_exact(&mut reply).map_err(|e| e.to_string())?;
+            if reply[1] != 90 {
+                return Err(format!("SOCKS4a connect failed {reply:?}"));
+            }
+            s.write_all(b"ping4").map_err(|e| e.to_string())?;
+            let mut echoed = [0u8; 5];
+            s.read_exact(&mut echoed).map_err(|e| e.to_string())?;
+            Ok(echoed.to_vec())
+        })();
+        let _ = tx.send(result);
+    });
+    let mut accepted = None;
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let answer = loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if accepted.is_none() {
+            accepted = b.take_stream_accepted().into_iter().next();
+        }
+        if let Some(conn) = accepted {
+            let data = b.stream_read(conn).unwrap();
+            if !data.is_empty() {
+                b.stream_write(conn, &data).unwrap();
+            }
+        }
+        if let Ok(result) = rx.try_recv() {
+            break result;
+        }
+        assert!(Instant::now() < deadline, "SOCKS4a relay did not complete");
+    };
+    assert_eq!(answer.unwrap(), b"ping4");
+    a.shutdown();
+    b.shutdown();
+    x.shutdown();
+}
+
+#[test]
+fn live_i2cp_listener_creates_session_and_sends_destination_message() {
+    use ghosts_client::i2cp::{
+        CREATE_SESSION, GET_DATE, MESSAGE_PAYLOAD, MESSAGE_STATUS, MSG_ACCEPTED, PROTOCOL_BYTE,
+        SEND_MESSAGE, SESSION_STATUS, SET_DATE, STATUS_CREATED, encode_frame,
+    };
+    use ghosts_protocol::identity::{KeyRole, PrivateKeys};
+    use std::{
+        io::{Read, Write},
+        net::TcpStream as StdTcpStream,
+        sync::mpsc,
+        thread,
+    };
+    let (_tmp, mut a, mut b, mut x, _da, db) = setup_destination_pair("i2cp");
+    let alice = PrivateKeys::generate(KeyRole::Destination).unwrap();
+    let mut signed = alice.identity().to_bytes();
+    signed.extend_from_slice(&0u16.to_be_bytes());
+    signed.extend_from_slice(&1000u64.to_be_bytes());
+    let signature = alice.sign(&signed);
+    signed.extend_from_slice(&signature);
+    let ia = a.import_local_destination(alice).unwrap();
+    let x_id = x.identity();
+    assert_eq!(a.publish_local_leaseset(ia, &[x_id]).unwrap(), 1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if x.get_leaseset(ia).unwrap().is_some() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "I2CP dest LeaseSet not stored");
+    }
+    b.lookup_leaseset(ia).unwrap();
+    loop {
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if b.get_leaseset(ia).unwrap().is_some()
+            && !b.lookup_pending(ghosts_core::wire::RouterHash::from_bytes(*ia.as_bytes()))
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "B could not fetch I2CP dest LeaseSet"
+        );
+    }
+    let i2cp_addr = a
+        .enable_i2cp(SocketAddr::from(([127, 0, 0, 1], 0)), ia)
+        .unwrap();
+    let bob_identity = b.local_destination_public(db).unwrap();
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let result = (|| -> Result<Vec<u8>, String> {
+            let mut s = StdTcpStream::connect(i2cp_addr).map_err(|e| e.to_string())?;
+            s.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
+            s.write_all(&[PROTOCOL_BYTE]).map_err(|e| e.to_string())?;
+            let send_frame =
+                |s: &mut StdTcpStream, kind: u8, payload: &[u8]| -> Result<(), String> {
+                    let frame = encode_frame(kind, payload).map_err(|e| e.to_string())?;
+                    s.write_all(&frame).map_err(|e| e.to_string())
+                };
+            let read_frame = |s: &mut StdTcpStream| -> Result<(u8, Vec<u8>), String> {
+                let mut len = [0u8; 4];
+                s.read_exact(&mut len).map_err(|e| e.to_string())?;
+                let n = u32::from_be_bytes(len) as usize;
+                let mut frame = vec![0u8; 1 + n];
+                s.read_exact(&mut frame).map_err(|e| e.to_string())?;
+                Ok((frame[0], frame[1..].to_vec()))
+            };
+            send_frame(&mut s, GET_DATE, &[])?;
+            let (kind, payload) = read_frame(&mut s)?;
+            if kind != SET_DATE || payload.len() < 9 {
+                return Err(format!("bad SET_DATE {kind}"));
+            }
+            send_frame(&mut s, CREATE_SESSION, &signed)?;
+            let (kind, payload) = read_frame(&mut s)?;
+            if kind != SESSION_STATUS || payload.len() != 3 || payload[2] != STATUS_CREATED {
+                return Err(format!("bad SESSION_STATUS {kind} {payload:?}"));
+            }
+            let session = u16::from_be_bytes([payload[0], payload[1]]);
+            let mut send = session.to_be_bytes().to_vec();
+            send.extend_from_slice(&bob_identity);
+            send.extend_from_slice(&14u32.to_be_bytes());
+            send.extend_from_slice(b"i2cp payload!!");
+            send.extend_from_slice(&7u32.to_be_bytes());
+            send_frame(&mut s, SEND_MESSAGE, &send)?;
+            let (kind, payload) = read_frame(&mut s)?;
+            if kind != MESSAGE_STATUS || payload.len() != 15 || payload[6] != MSG_ACCEPTED {
+                return Err(format!("bad MESSAGE_STATUS {kind} {payload:?}"));
+            }
+            let (kind, payload) = read_frame(&mut s)?;
+            if kind != MESSAGE_PAYLOAD || payload.len() < 10 {
+                return Err(format!("bad MESSAGE_PAYLOAD {kind} {payload:?}"));
+            }
+            if u16::from_be_bytes([payload[0], payload[1]]) != session {
+                return Err("MessagePayload session mismatch".into());
+            }
+            let len = u32::from_be_bytes(payload[6..10].try_into().unwrap()) as usize;
+            if len != payload.len() - 10 || &payload[10..] != b"i2cp inbound" {
+                return Err(format!(
+                    "MessagePayload body mismatch len={len} body={:?}",
+                    &payload[10..]
+                ));
+            }
+            Ok(payload[10..].to_vec())
+        })();
+        let _ = tx.send(result);
+    });
+    let mut got_b = false;
+    let mut sent_back = false;
+    let mut thread_result = None;
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        let events = b.take_destination_received();
+        if !got_b
+            && events
+                .iter()
+                .any(|event| event.remote == ia && event.payload == b"i2cp payload!!")
+        {
+            got_b = true;
+        }
+        if got_b && !sent_back {
+            let wall = SystemClock::default().wall().unwrap();
+            let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+            let reply =
+                Message::new(Kind::Data, MessageId::new(9001), expires, b"i2cp inbound").unwrap();
+            b.start_destination_message(db, ia, &reply).unwrap();
+            sent_back = true;
+        }
+        if thread_result.is_none()
+            && let Ok(result) = rx.try_recv()
+        {
+            thread_result = Some(result);
+        }
+        if got_b && thread_result.is_some() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "I2CP destination send timed out");
+    }
+    assert_eq!(thread_result.unwrap().unwrap(), b"i2cp inbound");
+    assert!(got_b);
+    a.shutdown();
+    b.shutdown();
+    x.shutdown();
+}
+
+#[test]
+fn live_tcp_forwarder_relays_through_client_and_server_forwarders() {
+    use std::{
+        io::{Read, Write},
+        net::{TcpListener as StdTcpListener, TcpStream as StdTcpStream},
+        sync::mpsc,
+        thread,
+    };
+    let (_tmp, mut a, mut b, mut x, da, db) = setup_destination_pair("tcpfwd");
+    let echo_listener = StdTcpListener::bind("127.0.0.1:0").unwrap();
+    let echo_addr = echo_listener.local_addr().unwrap();
+    let echo_thread = thread::spawn(move || {
+        let (mut stream, _) = echo_listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let mut buf = [0u8; 1024];
+        let n = stream.read(&mut buf).unwrap();
+        stream.write_all(&buf[..n]).unwrap();
+    });
+    b.enable_tcp_server_forwarder(
+        "server",
+        SocketAddr::from(([127, 0, 0, 1], 9001)),
+        db,
+        echo_addr,
+    )
+    .unwrap();
+    let client_addr = a
+        .enable_tcp_client_forwarder("client", SocketAddr::from(([127, 0, 0, 1], 0)), da, db, 80)
+        .unwrap();
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let result = (|| -> Result<Vec<u8>, String> {
+            let mut s = StdTcpStream::connect(client_addr).map_err(|e| e.to_string())?;
+            s.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
+            s.write_all(b"tcp forwarder data")
+                .map_err(|e| e.to_string())?;
+            let mut echoed = [0u8; 18];
+            s.read_exact(&mut echoed).map_err(|e| e.to_string())?;
+            Ok(echoed.to_vec())
+        })();
+        let _ = tx.send(result);
+    });
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let answer = loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if let Ok(result) = rx.try_recv() {
+            break result;
+        }
+        assert!(Instant::now() < deadline, "TCP forwarder relay timed out");
+    };
+    assert_eq!(answer.unwrap(), b"tcp forwarder data");
+    echo_thread.join().unwrap();
+    a.shutdown();
+    b.shutdown();
+    x.shutdown();
+}
+
+#[test]
+fn live_udp_forwarder_relays_signed_datagrams_and_replies() {
+    use std::net::UdpSocket as StdUdpSocket;
+    let (_tmp, mut a, mut b, mut x, da, db) = setup_destination_pair("udpfwd");
+    let forward_addr = a
+        .enable_udp_forwarder(SocketAddr::from(([127, 0, 0, 1], 0)), da, db, 5353)
+        .unwrap();
+    let client = StdUdpSocket::bind("127.0.0.1:0").unwrap();
+    client.set_nonblocking(true).unwrap();
+    client.send_to(b"ping udp", forward_addr).unwrap();
+    let mut sent_reply = false;
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let reply = loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if !sent_reply {
+            let events = b.take_destination_received();
+            if !events.is_empty() {
+                assert!(events.iter().any(|event| event.remote == da));
+                b.send_destination_datagram(db, da, 5353, forward_addr.port(), b"pong udp")
+                    .unwrap();
+                sent_reply = true;
+            }
+        }
+        let mut buf = [0u8; 1024];
+        if let Ok((n, _)) = client.recv_from(&mut buf) {
+            break buf[..n].to_vec();
+        }
+        assert!(Instant::now() < deadline, "UDP forwarder relay timed out");
+    };
+    assert_eq!(reply, b"pong udp");
+    a.shutdown();
+    b.shutdown();
+    x.shutdown();
+}
+
+#[test]
+fn live_node_combined_ntcp2_ssu2_addresses_and_ssu2_session() {
+    use ghosts_protocol::router_info::{RouterInfo, Transport};
+    let tmp = Fixture::new();
+    let make = |name: &str, ntcp_public: [u8; 4], ssu2_public: [u8; 4]| -> LiveNode {
+        let config = RouterConfig {
+            network_id: 2,
+            ..RouterConfig::default()
+        };
+        let router = ghosts::router::Router::initialize(
+            DataDir::create(tmp.path(), name).unwrap(),
+            &config,
+            SystemClock::default().wall().unwrap(),
+        )
+        .unwrap();
+        LiveNode::new(
+            router,
+            &config,
+            LiveSettings {
+                listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+                advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::from(ntcp_public)), 0)),
+                ssu2_listen: Some(SocketAddr::from(([127, 0, 0, 1], 0))),
+                ssu2_advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::from(ssu2_public)), 0)),
+                ..LiveSettings::default()
+            },
+            None,
+        )
+        .unwrap()
+    };
+    let mut a = make("dual-a", [8, 8, 8, 8], [8, 8, 8, 9]);
+    let mut b = make("dual-b", [8, 8, 4, 4], [8, 8, 4, 5]);
+    let now = SystemClock::default().wall().unwrap();
+    for node in [&a, &b] {
+        let info = RouterInfo::parse(node.descriptor()).unwrap();
+        let mut ntcp2 = false;
+        let mut ssu2 = false;
+        for address in info.addresses() {
+            match address.transport {
+                Transport::Ntcp2 => ntcp2 = address.check(now).is_ok(),
+                Transport::Ssu2 => ssu2 = address.check(now).is_ok(),
+                Transport::Unknown(_) => {}
+            }
+        }
+        assert!(ntcp2, "missing valid NTCP2 address");
+        assert!(ssu2, "missing valid SSU2 address");
+    }
+    let a_id = a.identity();
+    let b_id = b.identity();
+    let b_ssu2 = b.ssu2_listener_addr().unwrap();
+    assert_eq!(
+        a.connect_ssu2(b.descriptor().to_vec(), b_ssu2).unwrap(),
+        b_id
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if a.established_peers().contains(&b_id) && b.established_peers().contains(&a_id) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "LiveNode SSU2 handshake timed out"
+        );
+    }
+    a.send_data(b_id, MessageId::new(88), b"dual transport")
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut got = Vec::new();
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        got.extend(b.take_received());
+        if got.iter().any(|message| message.kind == Kind::Data) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "LiveNode SSU2 data timed out");
+    }
+    let message = got.into_iter().find(|m| m.kind == Kind::Data).unwrap();
+    assert_eq!(message.peer, a_id);
+    assert_eq!(message.id, MessageId::new(88));
+    assert_eq!(&message.payload[4..], b"dual transport");
+    b.send_data(a_id, MessageId::new(89), b"dual reply")
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut got = Vec::new();
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        got.extend(a.take_received());
+        if got.iter().any(|message| message.kind == Kind::Data) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "LiveNode SSU2 reply timed out");
+    }
+    let reply = got.into_iter().find(|m| m.kind == Kind::Data).unwrap();
+    assert_eq!(reply.peer, b_id);
+    assert_eq!(reply.id, MessageId::new(89));
+    assert_eq!(&reply.payload[4..], b"dual reply");
+    a.send_ssu2_path_challenge(&b_id).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if a.ssu2_reachability(false)
+            == Some(ghosts_transport::ssu2::reachability::ReachStatus::Reachable)
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "SSU2 path challenge timed out");
+    }
+    assert_eq!(a.ssu2_active_peer_tests(), Some(0));
+    a.shutdown();
+    b.shutdown();
+}
+
+#[test]
+fn live_outbound_build_reply_uses_inbound_reply_tunnel() {
+    let tmp = Fixture::new();
+    let base = LiveSettings {
+        listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+        advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+        ..LiveSettings::default()
+    };
+    let mut a = live_node_with_settings(
+        &tmp,
+        "reply-a",
+        2,
+        LiveSettings {
+            tunnel_quantity: 0,
+            tunnel_hops: 1,
+            inbound_quantity: 1,
+            accept_transit: true,
+            ..base.clone()
+        },
+    );
+    let mut x = live_node_with_settings(
+        &tmp,
+        "reply-x",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 9)), 0)),
+            accept_transit: true,
+            ..base.clone()
+        },
+    );
+    let mut y = live_node_with_settings(
+        &tmp,
+        "reply-y",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 10)), 0)),
+            accept_transit: true,
+            ..base
+        },
+    );
+    let a_id = a.identity();
+    let x_id = x.identity();
+    let y_id = y.identity();
+    connect_pair(&mut a, &mut x, x_id, a_id);
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if a.inbound_tunnel_count() == 1 && a.established_peers().contains(&x_id) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "inbound reply tunnel not ready");
+    }
+    // Add a separate outbound hop and connect it to the inbound gateway so the
+    // build endpoint can deliver its reply TunnelGateway to X.
+    connect_pair(&mut a, &mut y, y_id, a_id);
+    connect_pair(&mut y, &mut x, x_id, y_id);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        y.poll_once(Duration::from_millis(2)).unwrap();
+        if a.established_peers().contains(&y_id)
+            && y.established_peers().contains(&x_id)
+            && x.established_peers().contains(&y_id)
+            && a.established_peers().contains(&x_id)
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "reply tunnel peers not ready");
+    }
+    a.enable_outbound_tunnels(1, 1).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        y.poll_once(Duration::from_millis(2)).unwrap();
+        if a.tunnel_active() == 1 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "outbound build reply via inbound tunnel timed out"
+        );
+    }
+    a.shutdown();
+    x.shutdown();
+    y.shutdown();
+}
+
+fn sam_b64(bytes: Vec<u8>) -> String {
+    use ghosts_core::encoding::{Limits, base64_encode};
+    let capacity = ghosts_core::encoding::base64_encoded_len(bytes.len()).unwrap();
+    let mut out = vec![0u8; capacity];
+    let n = base64_encode(
+        &bytes,
+        &mut out,
+        Limits {
+            input: bytes.len(),
+            output: capacity,
+        },
+    )
+    .unwrap();
+    out.truncate(n);
+    String::from_utf8(out).unwrap()
+}
+
+fn sam_send_line(s: &mut std::net::TcpStream, line: &str) -> Result<(), String> {
+    use std::io::Write;
+    s.write_all(line.as_bytes()).map_err(|e| e.to_string())?;
+    s.write_all(b"\n").map_err(|e| e.to_string())
+}
+
+fn sam_read_line(s: &mut std::net::TcpStream) -> Result<String, String> {
+    use std::io::Read;
+    let mut out = Vec::new();
+    let mut byte = [0u8; 1];
+    loop {
+        s.read_exact(&mut byte).map_err(|e| e.to_string())?;
+        if byte[0] == b'\n' {
+            break;
+        }
+        out.push(byte[0]);
+        if out.len() > 2048 {
+            return Err("SAM line too long".into());
+        }
+    }
+    if out.last() == Some(&b'\r') {
+        out.pop();
+    }
+    Ok(String::from_utf8_lossy(&out).into_owned())
+}
+
+#[test]
+fn live_sam_v3_datagram_session_sends_and_receives_repliable_datagrams() {
+    use std::{
+        io::{Read, Write},
+        net::TcpStream as StdTcpStream,
+        sync::mpsc,
+        thread,
+    };
+    let (_tmp, mut a, mut b, mut x, da, db) = setup_destination_pair("sam-dg");
+    let a_sam = a
+        .enable_sam(SocketAddr::from(([127, 0, 0, 1], 0)), da)
+        .unwrap();
+    let b_sam = b
+        .enable_sam(SocketAddr::from(([127, 0, 0, 1], 0)), db)
+        .unwrap();
+    let da64 = sam_b64(a.local_destination_public(da).unwrap());
+    let db64 = sam_b64(b.local_destination_public(db).unwrap());
+    let (ready_tx, ready_rx) = mpsc::channel();
+    let (b_tx, b_rx) = mpsc::channel();
+    let b_db64 = db64.clone();
+    let b_da64 = da64.clone();
+    let b_join = thread::spawn(move || -> Result<(String, Vec<u8>), String> {
+        let mut s = StdTcpStream::connect(b_sam).map_err(|e| e.to_string())?;
+        s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        s.set_write_timeout(Some(Duration::from_secs(20))).unwrap();
+        sam_send_line(&mut s, "HELLO VERSION MIN=3.0 MAX=3.3")?;
+        if !sam_read_line(&mut s)?.starts_with("HELLO REPLY RESULT=OK") {
+            return Err("B HELLO failed".into());
+        }
+        sam_send_line(
+            &mut s,
+            &format!("SESSION CREATE STYLE=DATAGRAM ID=sb DESTINATION={b_db64}"),
+        )?;
+        if !sam_read_line(&mut s)?.starts_with("SESSION STATUS RESULT=OK") {
+            return Err("B SESSION failed".into());
+        }
+        let _ = ready_tx.send(());
+        let line = sam_read_line(&mut s)?;
+        let size = line
+            .split_whitespace()
+            .find_map(|token| token.strip_prefix("SIZE="))
+            .and_then(|v| v.parse::<usize>().ok())
+            .ok_or_else(|| format!("missing SIZE in {line}"))?;
+        if !line.starts_with("DATAGRAM RECEIVED ") || !line.contains(&b_da64) {
+            return Err(format!("bad DATAGRAM RECEIVED line {line}"));
+        }
+        let mut payload = vec![0u8; size];
+        s.read_exact(&mut payload).map_err(|e| e.to_string())?;
+        let reply = b"reply-dg!";
+        sam_send_line(
+            &mut s,
+            &format!(
+                "DATAGRAM SEND ID=sb DESTINATION={b_da64} SIZE={}",
+                reply.len()
+            ),
+        )?;
+        s.write_all(reply).map_err(|e| e.to_string())?;
+        let _ = b_tx.send(());
+        Ok((line, payload))
+    });
+    let (a_tx, a_rx) = mpsc::channel();
+    let a_da64 = da64.clone();
+    let a_db64 = db64.clone();
+    thread::spawn(move || {
+        let result = (|| -> Result<Vec<u8>, String> {
+            let _ = ready_rx.recv_timeout(Duration::from_secs(10));
+            let mut s = StdTcpStream::connect(a_sam).map_err(|e| e.to_string())?;
+            s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            s.set_write_timeout(Some(Duration::from_secs(20))).unwrap();
+            sam_send_line(&mut s, "HELLO VERSION MIN=3.0 MAX=3.3")?;
+            if !sam_read_line(&mut s)?.starts_with("HELLO REPLY RESULT=OK") {
+                return Err("A HELLO failed".into());
+            }
+            sam_send_line(
+                &mut s,
+                &format!("SESSION CREATE STYLE=DATAGRAM ID=sa DESTINATION={a_da64}"),
+            )?;
+            if !sam_read_line(&mut s)?.starts_with("SESSION STATUS RESULT=OK") {
+                return Err("A SESSION failed".into());
+            }
+            let payload = b"hello sam dg";
+            sam_send_line(
+                &mut s,
+                &format!(
+                    "DATAGRAM SEND ID=sa DESTINATION={a_db64} SIZE={}",
+                    payload.len()
+                ),
+            )?;
+            s.write_all(payload).map_err(|e| e.to_string())?;
+            let line = sam_read_line(&mut s)?;
+            let size = line
+                .split_whitespace()
+                .find_map(|token| token.strip_prefix("SIZE="))
+                .and_then(|v| v.parse::<usize>().ok())
+                .ok_or_else(|| format!("missing SIZE in {line}"))?;
+            if !line.starts_with("DATAGRAM RECEIVED ") || !line.contains(&db64) {
+                return Err(format!("bad A DATAGRAM RECEIVED line {line}"));
+            }
+            let mut reply = vec![0u8; size];
+            s.read_exact(&mut reply).map_err(|e| e.to_string())?;
+            Ok(reply)
+        })();
+        let _ = a_tx.send(result);
+    });
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let answer = loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if let Ok(result) = a_rx.try_recv() {
+            break result;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "SAM datagram relay did not complete"
+        );
+    };
+    assert_eq!(answer.unwrap(), b"reply-dg!");
+    let (line, payload) = b_join.join().unwrap().unwrap();
+    assert!(line.contains("FROM_PORT=0"));
+    assert_eq!(payload, b"hello sam dg");
+    let _ = b_rx.try_recv();
+    for _ in 0..50 {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+    }
+    a.shutdown();
+    b.shutdown();
+    x.shutdown();
+}
+
+#[test]
+fn live_sam_v3_raw_session_sends_and_receives_raw_datagrams() {
+    use std::{
+        io::{Read, Write},
+        net::TcpStream as StdTcpStream,
+        sync::mpsc,
+        thread,
+    };
+    let (_tmp, mut a, mut b, mut x, da, db) = setup_destination_pair("sam-raw");
+    let a_sam = a
+        .enable_sam(SocketAddr::from(([127, 0, 0, 1], 0)), da)
+        .unwrap();
+    let b_sam = b
+        .enable_sam(SocketAddr::from(([127, 0, 0, 1], 0)), db)
+        .unwrap();
+    let da64 = sam_b64(a.local_destination_public(da).unwrap());
+    let db64 = sam_b64(b.local_destination_public(db).unwrap());
+    let (ready_tx, ready_rx) = mpsc::channel();
+    let b_db64 = db64.clone();
+    let b_da64 = da64.clone();
+    let b_join = thread::spawn(move || -> Result<Vec<u8>, String> {
+        let mut s = StdTcpStream::connect(b_sam).map_err(|e| e.to_string())?;
+        s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        s.set_write_timeout(Some(Duration::from_secs(20))).unwrap();
+        sam_send_line(&mut s, "HELLO VERSION MIN=3.0 MAX=3.3")?;
+        if !sam_read_line(&mut s)?.starts_with("HELLO REPLY RESULT=OK") {
+            return Err("B HELLO failed".into());
+        }
+        sam_send_line(
+            &mut s,
+            &format!("SESSION CREATE STYLE=RAW ID=rb DESTINATION={b_db64}"),
+        )?;
+        if !sam_read_line(&mut s)?.starts_with("SESSION STATUS RESULT=OK") {
+            return Err("B raw SESSION failed".into());
+        }
+        let _ = ready_tx.send(());
+        let line = sam_read_line(&mut s)?;
+        let size = line
+            .split_whitespace()
+            .find_map(|token| token.strip_prefix("SIZE="))
+            .and_then(|v| v.parse::<usize>().ok())
+            .ok_or_else(|| format!("missing SIZE in {line}"))?;
+        if !line.starts_with("RAW RECEIVED ") {
+            return Err(format!("bad RAW RECEIVED line {line}"));
+        }
+        let mut payload = vec![0u8; size];
+        s.read_exact(&mut payload).map_err(|e| e.to_string())?;
+        let reply = b"raw-reply";
+        sam_send_line(
+            &mut s,
+            &format!("RAW SEND ID=rb DESTINATION={b_da64} SIZE={}", reply.len()),
+        )?;
+        s.write_all(reply).map_err(|e| e.to_string())?;
+        Ok(payload)
+    });
+    let (a_tx, a_rx) = mpsc::channel();
+    let a_da64 = da64.clone();
+    let a_db64 = db64.clone();
+    thread::spawn(move || {
+        let result = (|| -> Result<Vec<u8>, String> {
+            let _ = ready_rx.recv_timeout(Duration::from_secs(10));
+            let mut s = StdTcpStream::connect(a_sam).map_err(|e| e.to_string())?;
+            s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            s.set_write_timeout(Some(Duration::from_secs(20))).unwrap();
+            sam_send_line(&mut s, "HELLO VERSION MIN=3.0 MAX=3.3")?;
+            if !sam_read_line(&mut s)?.starts_with("HELLO REPLY RESULT=OK") {
+                return Err("A HELLO failed".into());
+            }
+            sam_send_line(
+                &mut s,
+                &format!("SESSION CREATE STYLE=RAW ID=ra DESTINATION={a_da64}"),
+            )?;
+            if !sam_read_line(&mut s)?.starts_with("SESSION STATUS RESULT=OK") {
+                return Err("A raw SESSION failed".into());
+            }
+            let payload = b"raw request";
+            sam_send_line(
+                &mut s,
+                &format!("RAW SEND ID=ra DESTINATION={a_db64} SIZE={}", payload.len()),
+            )?;
+            s.write_all(payload).map_err(|e| e.to_string())?;
+            let line = sam_read_line(&mut s)?;
+            let size = line
+                .split_whitespace()
+                .find_map(|token| token.strip_prefix("SIZE="))
+                .and_then(|v| v.parse::<usize>().ok())
+                .ok_or_else(|| format!("missing SIZE in {line}"))?;
+            if !line.starts_with("RAW RECEIVED ") {
+                return Err(format!("bad A RAW RECEIVED line {line}"));
+            }
+            let mut reply = vec![0u8; size];
+            s.read_exact(&mut reply).map_err(|e| e.to_string())?;
+            Ok(reply)
+        })();
+        let _ = a_tx.send(result);
+    });
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let answer = loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if let Ok(result) = a_rx.try_recv() {
+            break result;
+        }
+        assert!(Instant::now() < deadline, "SAM raw relay did not complete");
+    };
+    assert_eq!(answer.unwrap(), b"raw-reply");
+    assert_eq!(b_join.join().unwrap().unwrap(), b"raw request");
+    for _ in 0..50 {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+    }
+    a.shutdown();
+    b.shutdown();
+    x.shutdown();
+}
+
+#[test]
+fn live_node_sntp_consensus_adjusts_protocol_time() {
+    use std::net::UdpSocket as StdUdpSocket;
+    let tmp = Fixture::new();
+    let mut ports = Vec::new();
+    let mut servers = Vec::new();
+    for octet in 2u8..=4u8 {
+        let socket = StdUdpSocket::bind((std::net::Ipv4Addr::new(127, 0, 0, octet), 0)).unwrap();
+        let addr = socket.local_addr().unwrap();
+        ports.push(addr);
+        let handle = std::thread::spawn(move || {
+            socket
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            let mut request = [0u8; 48];
+            let (n, from) = socket.recv_from(&mut request).unwrap();
+            assert_eq!(n, 48);
+            let now = SystemClock::default().wall().unwrap();
+            let server_ms = now.millis() + 700;
+            let ntp_seconds = (server_ms / 1000 + 2_208_988_800) as u32;
+            let ntp_fraction = (((server_ms % 1000) << 32) / 1000) as u32;
+            let mut stamp = [0u8; 8];
+            stamp[..4].copy_from_slice(&ntp_seconds.to_be_bytes());
+            stamp[4..].copy_from_slice(&ntp_fraction.to_be_bytes());
+            let mut response = [0u8; 48];
+            response[0] = 0x24;
+            response[1] = 1;
+            response[24..32].copy_from_slice(&request[40..48]);
+            response[16..24].copy_from_slice(&stamp);
+            response[32..40].copy_from_slice(&stamp);
+            response[40..48].copy_from_slice(&stamp);
+            socket.send_to(&response, from).unwrap();
+        });
+        servers.push(handle);
+    }
+    let config = RouterConfig {
+        network_id: 2,
+        ntp_enabled: true,
+        ntp_servers: ports.iter().map(|addr| addr.to_string()).collect(),
+        ntp_interval_hours: 1,
+        ..RouterConfig::default()
+    };
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), "ntp").unwrap(),
+        &config,
+        SystemClock::default().wall().unwrap(),
+    )
+    .unwrap();
+    let mut node = LiveNode::new(
+        router,
+        &config,
+        LiveSettings {
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+            ..LiveSettings::default()
+        },
+        None,
+    )
+    .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        node.poll_once(Duration::from_millis(20)).unwrap();
+        if node.ntp_offset_ms() != 0 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "SNTP consensus timed out");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let offset = node.ntp_offset_ms();
+    assert!(
+        (300..=1100).contains(&offset),
+        "unexpected SNTP offset {offset}"
+    );
+    for server in servers {
+        server.join().unwrap();
+    }
+    node.shutdown();
+}
+
+#[test]
+fn live_tunnel_config_activates_client_and_server_forwarders() {
+    use ghosts_core::config::{ParseLimits, parse_tunnels};
+    use std::{
+        io::{Read, Write},
+        net::{TcpListener as StdTcpListener, TcpStream as StdTcpStream},
+        sync::mpsc,
+        thread,
+    };
+    let (tmp, mut a, mut b, mut x, _da, db) = setup_destination_pair("cfg-fwd");
+    let echo_listener = StdTcpListener::bind("127.0.0.1:0").unwrap();
+    let echo_addr = echo_listener.local_addr().unwrap();
+    let echo_thread = thread::spawn(move || {
+        let (mut stream, _) = echo_listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let mut buf = [0u8; 1024];
+        let n = stream.read(&mut buf).unwrap();
+        stream.write_all(&buf[..n]).unwrap();
+    });
+    let hosts_path = tmp.path().join("hosts.txt");
+    std::fs::write(
+        &hosts_path,
+        format!(
+            "bob.i2p={}\n",
+            sam_b64(b.local_destination_public(db).unwrap())
+        ),
+    )
+    .unwrap();
+    assert_eq!(a.load_hosts_file(&hosts_path).unwrap(), 1);
+    assert_eq!(
+        a.address_book_mut().resolve("bob.i2p").unwrap(),
+        Some(ghosts_core::wire::DestinationHash::from_bytes(
+            *db.as_bytes()
+        ))
+    );
+    let free = StdTcpListener::bind("127.0.0.1:0").unwrap();
+    let listen_port = free.local_addr().unwrap().port();
+    drop(free);
+    let text = format!(
+        "[server]\ntype=server\nhost=127.0.0.1\nport={}\nkeys=transient\ninport=9001\n[client]\ntype=client\naddress=127.0.0.1\nport={listen_port}\ndestination=bob.i2p\ndestinationport=80\n",
+        echo_addr.port()
+    );
+    let specs = parse_tunnels(&text, ParseLimits::default()).unwrap();
+    let server = specs.iter().find(|spec| spec.server).unwrap();
+    let client = specs.iter().find(|spec| !spec.server).unwrap();
+    assert_eq!(
+        b.apply_tunnel_specs(std::slice::from_ref(server)).unwrap(),
+        1
+    );
+    assert_eq!(
+        a.apply_tunnel_specs(std::slice::from_ref(client)).unwrap(),
+        1
+    );
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let result = (|| -> Result<Vec<u8>, String> {
+            let mut s =
+                StdTcpStream::connect(("127.0.0.1", listen_port)).map_err(|e| e.to_string())?;
+            s.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
+            s.write_all(b"configured forwarder")
+                .map_err(|e| e.to_string())?;
+            let mut echoed = [0u8; 20];
+            s.read_exact(&mut echoed).map_err(|e| e.to_string())?;
+            Ok(echoed.to_vec())
+        })();
+        let _ = tx.send(result);
+    });
+    let deadline = Instant::now() + Duration::from_secs(25);
+    let answer = loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if let Ok(result) = rx.try_recv() {
+            break result;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "configured TCP forwarder relay timed out"
+        );
+    };
+    assert_eq!(answer.unwrap(), b"configured forwarder");
+    echo_thread.join().unwrap();
+    a.shutdown();
+    b.shutdown();
+    x.shutdown();
+}
+
+#[test]
+fn live_sam_v3_udp_forwarding_and_master_subsession() {
+    use std::{
+        net::{TcpStream as StdTcpStream, UdpSocket as StdUdpSocket},
+        sync::mpsc,
+        thread,
+    };
+    let (_tmp, mut a, mut b, mut x, da, db) = setup_destination_pair("sam-udp");
+    let a_sam = a
+        .enable_sam(SocketAddr::from(([127, 0, 0, 1], 0)), da)
+        .unwrap();
+    let b_sam = b
+        .enable_sam(SocketAddr::from(([127, 0, 0, 1], 0)), db)
+        .unwrap();
+    let a_sam_udp = a
+        .enable_sam_udp(SocketAddr::from(([127, 0, 0, 1], 0)), da)
+        .unwrap();
+    let b_sam_udp = b
+        .enable_sam_udp(SocketAddr::from(([127, 0, 0, 1], 0)), db)
+        .unwrap();
+    let a_client = StdUdpSocket::bind("127.0.0.1:0").unwrap();
+    let b_client = StdUdpSocket::bind("127.0.0.1:0").unwrap();
+    a_client.set_nonblocking(true).unwrap();
+    b_client.set_nonblocking(true).unwrap();
+    let a_port = a_client.local_addr().unwrap().port();
+    let b_port = b_client.local_addr().unwrap().port();
+    let da64 = sam_b64(a.local_destination_public(da).unwrap());
+    let db64 = sam_b64(b.local_destination_public(db).unwrap());
+    let (ready_tx, ready_rx) = mpsc::channel();
+    let (done_tx, done_rx) = mpsc::channel();
+    let spawn_session = |addr: SocketAddr,
+                         master: String,
+                         sub: String,
+                         dest: String,
+                         forward_port: u16,
+                         ready: mpsc::Sender<()>,
+                         done: mpsc::Receiver<()>|
+     -> thread::JoinHandle<Result<(), String>> {
+        let done = std::sync::Mutex::new(done);
+        thread::spawn(move || -> Result<(), String> {
+            let mut s = StdTcpStream::connect(addr).map_err(|e| e.to_string())?;
+            s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            s.set_write_timeout(Some(Duration::from_secs(20))).unwrap();
+            sam_send_line(&mut s, "HELLO VERSION MIN=3.3 MAX=3.3")?;
+            if !sam_read_line(&mut s)?.starts_with("HELLO REPLY RESULT=OK") {
+                return Err("SAM UDP HELLO failed".into());
+            }
+            sam_send_line(
+                &mut s,
+                &format!("SESSION CREATE STYLE=MASTER ID={master} DESTINATION={dest}"),
+            )?;
+            if !sam_read_line(&mut s)?.starts_with("SESSION STATUS RESULT=OK") {
+                return Err("SAM MASTER CREATE failed".into());
+            }
+            sam_send_line(
+                &mut s,
+                &format!("SESSION ADD STYLE=DATAGRAM ID={sub} HOST=127.0.0.1 PORT={forward_port}"),
+            )?;
+            if !sam_read_line(&mut s)?.starts_with("SESSION STATUS RESULT=OK") {
+                return Err("SAM ADD failed".into());
+            }
+            let _ = ready.send(());
+            let _ = done.lock().unwrap().recv_timeout(Duration::from_secs(20));
+            Ok(())
+        })
+    };
+    let a_join = spawn_session(
+        a_sam,
+        "ma".into(),
+        "sa".into(),
+        da64.clone(),
+        a_port,
+        ready_tx.clone(),
+        done_rx,
+    );
+    // Second receiver must share the same done broadcast; use a separate
+    // channel pair via a small helper clone.
+    let (done_tx_b, done_rx_b) = mpsc::channel();
+    let b_join = {
+        let addr = b_sam;
+        let master = "mb".to_owned();
+        let sub = "sb".to_owned();
+        let dest = db64.clone();
+        let ready = ready_tx.clone();
+        thread::spawn(move || -> Result<(), String> {
+            let mut s = StdTcpStream::connect(addr).map_err(|e| e.to_string())?;
+            s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            s.set_write_timeout(Some(Duration::from_secs(20))).unwrap();
+            sam_send_line(&mut s, "HELLO VERSION MIN=3.3 MAX=3.3")?;
+            if !sam_read_line(&mut s)?.starts_with("HELLO REPLY RESULT=OK") {
+                return Err("SAM UDP HELLO failed".into());
+            }
+            sam_send_line(
+                &mut s,
+                &format!("SESSION CREATE STYLE=MASTER ID={master} DESTINATION={dest}"),
+            )?;
+            if !sam_read_line(&mut s)?.starts_with("SESSION STATUS RESULT=OK") {
+                return Err("SAM MASTER CREATE failed".into());
+            }
+            sam_send_line(
+                &mut s,
+                &format!("SESSION ADD STYLE=DATAGRAM ID={sub} HOST=127.0.0.1 PORT={b_port}"),
+            )?;
+            if !sam_read_line(&mut s)?.starts_with("SESSION STATUS RESULT=OK") {
+                return Err("SAM ADD failed".into());
+            }
+            let _ = ready.send(());
+            let _ = done_rx_b.recv_timeout(Duration::from_secs(20));
+            Ok(())
+        })
+    };
+    let mut ready_count = 0usize;
+    let mut sent_udp = false;
+    let mut got_b = false;
+    let mut sent_reply = false;
+    let deadline = Instant::now() + Duration::from_secs(25);
+    let reply_payload = loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        while ready_rx.try_recv().is_ok() {
+            ready_count += 1;
+        }
+        if ready_count == 2 && !sent_udp {
+            a_client
+                .send_to(
+                    format!("sa {db64}\nhello-udp-forward").as_bytes(),
+                    a_sam_udp,
+                )
+                .unwrap();
+            sent_udp = true;
+        }
+        if !got_b {
+            let mut buf = [0u8; 4096];
+            if let Ok((n, _)) = b_client.recv_from(&mut buf) {
+                let packet = &buf[..n];
+                let expected = format!("{da64}\n");
+                assert!(
+                    packet.starts_with(expected.as_bytes()),
+                    "unexpected SAM UDP packet: {:?}",
+                    String::from_utf8_lossy(packet)
+                );
+                assert_eq!(&packet[expected.len()..], b"hello-udp-forward");
+                got_b = true;
+            }
+        }
+        if got_b && !sent_reply {
+            b_client
+                .send_to(format!("sb {da64}\nudp-reply").as_bytes(), b_sam_udp)
+                .unwrap();
+            sent_reply = true;
+        }
+        if sent_reply {
+            let mut buf = [0u8; 4096];
+            if let Ok((n, _)) = a_client.recv_from(&mut buf) {
+                let packet = &buf[..n];
+                let expected = format!("{db64}\n");
+                assert!(
+                    packet.starts_with(expected.as_bytes()),
+                    "unexpected SAM UDP reply: {:?}",
+                    String::from_utf8_lossy(packet)
+                );
+                break packet[expected.len()..].to_vec();
+            }
+        }
+        assert!(Instant::now() < deadline, "SAM UDP forwarding timed out");
+    };
+    assert_eq!(reply_payload, b"udp-reply");
+    let _ = done_tx.send(());
+    let _ = done_tx_b.send(());
+    let _ = done_rx; // keep channel imported/owned
+    a_join.join().unwrap().unwrap();
+    b_join.join().unwrap().unwrap();
+    a.shutdown();
+    b.shutdown();
+    x.shutdown();
+}

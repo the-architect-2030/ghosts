@@ -1,0 +1,1245 @@
+//! Explicit offline commands only. No automatic startup or path discovery.
+
+use std::ffi::OsString;
+use std::io::{self, Write};
+use std::process::ExitCode;
+
+const STATUS: &str = "ghosts is not yet a working I2P router.\nLive NTCP2 TCP handshake and verified peer message exchange are available with --daemon-live,\nalong with SSU2, NetDb, tunnel pools, destinations, streaming and local client listeners.\nNo anonymity protection is active. Use --help for commands.\n";
+const HELP: &str = "ghosts — pure-Rust I2P router rewrite\n\nUsage: ghosts [--help | --version | --status | --stop]\n       ghosts --check-config < FILE (validate main INI on stdin)\n       ghosts --init-offline DIR\n       ghosts --snapshot-offline DIR (redacted viewer JSON)\n       ghosts --check-offline DIR\n       ghosts --refresh-offline DIR\n       ghosts --daemon-offline DIR\n       ghosts --daemon-init-offline DIR\n       ghosts --daemon-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] --certs DIR [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n       ghosts --daemon-init-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] --certs DIR [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n\nWith no arguments, show status. Offline commands require Linux x86_64,\nan absolute path and the default network (2). Live commands run the mio router\nloop with a Unix control socket and nonblocking NTCP2 TCP / optional SSU2 UDP\nlisteners; --listen defaults to 0.0.0.0:4567 (or config port), and --advertise\nis required on first init to publish a public NTCP2 address. Local signed SU3\nreseed files or HTTPS URLs are verified with trusted SU3 signer certs (--certs);\nHTTPS chains use pure-Rust rustls with webpki roots. Stored peers are dialed\n(up to --dial-peers). No anonymity protection is active.\n";
+
+#[derive(Debug, PartialEq, Eq)]
+enum Action {
+    Init,
+    Check,
+    Refresh,
+    Snapshot,
+    Daemon { init: bool },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct UdpForwardSpec {
+    listen: std::net::SocketAddr,
+    destination: String,
+    port: u16,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct LiveServices {
+    socks: Option<std::net::SocketAddr>,
+    http: Option<std::net::SocketAddr>,
+    sam: Option<std::net::SocketAddr>,
+    sam_udp: Option<std::net::SocketAddr>,
+    i2cp: Option<std::net::SocketAddr>,
+    ssu2_listen: Option<std::net::SocketAddr>,
+    ssu2_advertise: Option<std::net::SocketAddr>,
+    reseed_url: Option<String>,
+    clients_config: Option<std::path::PathBuf>,
+    hosts: Option<std::path::PathBuf>,
+    udp_forwarders: Vec<UdpForwardSpec>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Command {
+    Help,
+    Version,
+    Status,
+    Stop,
+    CheckConfig,
+    Offline(Action, std::path::PathBuf),
+    Live {
+        init: bool,
+        path: std::path::PathBuf,
+        listen: Option<std::net::SocketAddr>,
+        advertise: Option<std::net::SocketAddr>,
+        config: Option<std::path::PathBuf>,
+        reseed: Option<std::path::PathBuf>,
+        certs: Option<std::path::PathBuf>,
+        dial_peers: usize,
+        nat_pmp: Option<std::net::Ipv4Addr>,
+        services: Box<LiveServices>,
+    },
+}
+
+fn parse_command(mut args: impl Iterator<Item = OsString>) -> Result<Command, &'static str> {
+    let command = match args.next().as_deref() {
+        None => Command::Status,
+        Some(arg) if arg == "--help" || arg == "-h" => Command::Help,
+        Some(arg) if arg == "--version" || arg == "-V" => Command::Version,
+        Some(arg) if arg == "--status" => Command::Status,
+        Some(arg) if arg == "--stop" => Command::Stop,
+        Some(arg) if arg == "--check-config" => Command::CheckConfig,
+        Some(flag) if flag == "--daemon-live" || flag == "--daemon-init-live" => {
+            let init = flag == "--daemon-init-live";
+            let path =
+                std::path::PathBuf::from(args.next().ok_or("expected an absolute directory path")?);
+            if !path.is_absolute()
+                || path.file_name().is_none()
+                || path
+                    .components()
+                    .any(|c| c == std::path::Component::ParentDir)
+            {
+                return Err("expected an absolute directory path without parent traversal");
+            }
+            let mut listen = None;
+            let mut advertise = None;
+            let mut config = None;
+            let mut reseed = None;
+            let mut certs = None;
+            let mut dial_peers = 8usize;
+            let mut nat_pmp = None;
+            let mut socks = None;
+            let mut http = None;
+            let mut sam = None;
+            let mut sam_udp = None;
+            let mut i2cp = None;
+            let mut ssu2_listen = None;
+            let mut ssu2_advertise = None;
+            let mut reseed_url = None;
+            let mut clients_config = None;
+            let mut hosts = None;
+            let mut udp_forwarders = Vec::new();
+            while let Some(option) = args.next() {
+                let value = args.next().ok_or("expected an option value")?;
+                match option.to_str() {
+                    Some("--listen") => {
+                        if listen.is_some() {
+                            return Err("duplicate --listen");
+                        }
+                        listen = Some(
+                            value
+                                .to_str()
+                                .ok_or("invalid --listen address")?
+                                .parse()
+                                .map_err(|_| "invalid --listen address")?,
+                        );
+                    }
+                    Some("--advertise") => {
+                        if advertise.is_some() {
+                            return Err("duplicate --advertise");
+                        }
+                        advertise = Some(
+                            value
+                                .to_str()
+                                .ok_or("invalid --advertise address")?
+                                .parse()
+                                .map_err(|_| "invalid --advertise address")?,
+                        );
+                    }
+                    Some("--config") => {
+                        if config.is_some() {
+                            return Err("duplicate --config");
+                        }
+                        let path = std::path::PathBuf::from(value);
+                        if path.file_name().is_none() {
+                            return Err("--config must be a file path");
+                        }
+                        config = Some(path);
+                    }
+                    Some("--reseed") => {
+                        if reseed.is_some() {
+                            return Err("duplicate --reseed");
+                        }
+                        let path = std::path::PathBuf::from(value);
+                        if path.file_name().is_none() {
+                            return Err("--reseed must be a file path");
+                        }
+                        reseed = Some(path);
+                    }
+                    Some("--reseed-url") => {
+                        if reseed_url.is_some() {
+                            return Err("duplicate --reseed-url");
+                        }
+                        let url = value.to_str().ok_or("invalid --reseed-url")?;
+                        if !url.starts_with("https://") || url.len() > 2048 {
+                            return Err("--reseed-url must be an https URL");
+                        }
+                        reseed_url = Some(url.to_owned());
+                    }
+                    Some("--certs") => {
+                        if certs.is_some() {
+                            return Err("duplicate --certs");
+                        }
+                        let path = std::path::PathBuf::from(value);
+                        if path.file_name().is_none() {
+                            return Err("--certs must be a directory path");
+                        }
+                        certs = Some(path);
+                    }
+                    Some("--dial-peers") => {
+                        let count = value
+                            .to_str()
+                            .ok_or("invalid --dial-peers count")?
+                            .parse::<usize>()
+                            .map_err(|_| "invalid --dial-peers count")?;
+                        if count > 64 {
+                            return Err("--dial-peers must be at most 64");
+                        }
+                        dial_peers = count;
+                    }
+                    Some("--nat-pmp") => {
+                        if nat_pmp.is_some() {
+                            return Err("duplicate --nat-pmp");
+                        }
+                        nat_pmp = Some(
+                            value
+                                .to_str()
+                                .ok_or("invalid --nat-pmp gateway")?
+                                .parse()
+                                .map_err(|_| "invalid --nat-pmp gateway")?,
+                        );
+                    }
+                    Some("--socks") => {
+                        if socks.is_some() {
+                            return Err("duplicate --socks");
+                        }
+                        socks = Some(
+                            value
+                                .to_str()
+                                .ok_or("invalid --socks address")?
+                                .parse()
+                                .map_err(|_| "invalid --socks address")?,
+                        );
+                    }
+                    Some("--http") => {
+                        if http.is_some() {
+                            return Err("duplicate --http");
+                        }
+                        http = Some(
+                            value
+                                .to_str()
+                                .ok_or("invalid --http address")?
+                                .parse()
+                                .map_err(|_| "invalid --http address")?,
+                        );
+                    }
+                    Some("--sam") => {
+                        if sam.is_some() {
+                            return Err("duplicate --sam");
+                        }
+                        sam = Some(
+                            value
+                                .to_str()
+                                .ok_or("invalid --sam address")?
+                                .parse()
+                                .map_err(|_| "invalid --sam address")?,
+                        );
+                    }
+                    Some("--sam-udp") => {
+                        if sam_udp.is_some() {
+                            return Err("duplicate --sam-udp");
+                        }
+                        sam_udp = Some(
+                            value
+                                .to_str()
+                                .ok_or("invalid --sam-udp address")?
+                                .parse()
+                                .map_err(|_| "invalid --sam-udp address")?,
+                        );
+                    }
+                    Some("--i2cp") => {
+                        if i2cp.is_some() {
+                            return Err("duplicate --i2cp");
+                        }
+                        i2cp = Some(
+                            value
+                                .to_str()
+                                .ok_or("invalid --i2cp address")?
+                                .parse()
+                                .map_err(|_| "invalid --i2cp address")?,
+                        );
+                    }
+                    Some("--ssu2-listen") => {
+                        if ssu2_listen.is_some() {
+                            return Err("duplicate --ssu2-listen");
+                        }
+                        ssu2_listen = Some(
+                            value
+                                .to_str()
+                                .ok_or("invalid --ssu2-listen address")?
+                                .parse()
+                                .map_err(|_| "invalid --ssu2-listen address")?,
+                        );
+                    }
+                    Some("--ssu2-advertise") => {
+                        if ssu2_advertise.is_some() {
+                            return Err("duplicate --ssu2-advertise");
+                        }
+                        ssu2_advertise = Some(
+                            value
+                                .to_str()
+                                .ok_or("invalid --ssu2-advertise address")?
+                                .parse()
+                                .map_err(|_| "invalid --ssu2-advertise address")?,
+                        );
+                    }
+                    Some("--clients-config") => {
+                        if clients_config.is_some() {
+                            return Err("duplicate --clients-config");
+                        }
+                        let path = std::path::PathBuf::from(value);
+                        if path.file_name().is_none() {
+                            return Err("--clients-config must be a file path");
+                        }
+                        clients_config = Some(path);
+                    }
+                    Some("--hosts") => {
+                        if hosts.is_some() {
+                            return Err("duplicate --hosts");
+                        }
+                        let path = std::path::PathBuf::from(value);
+                        if path.file_name().is_none() {
+                            return Err("--hosts must be a file path");
+                        }
+                        hosts = Some(path);
+                    }
+                    Some("--udp-forwarder") => {
+                        if udp_forwarders.len() >= 16 {
+                            return Err("too many --udp-forwarder entries");
+                        }
+                        let text = value.to_str().ok_or("invalid --udp-forwarder")?;
+                        let mut parts = text.split(',');
+                        let listen = parts
+                            .next()
+                            .ok_or("invalid --udp-forwarder")?
+                            .parse::<std::net::SocketAddr>()
+                            .map_err(|_| "invalid --udp-forwarder listen address")?;
+                        let destination = parts.next().ok_or("invalid --udp-forwarder")?;
+                        if destination.is_empty()
+                            || destination.len() > 1024
+                            || destination
+                                .bytes()
+                                .any(|b| b.is_ascii_control() || b == b' ')
+                        {
+                            return Err("invalid --udp-forwarder destination");
+                        }
+                        let port = parts
+                            .next()
+                            .ok_or("invalid --udp-forwarder")?
+                            .parse::<u16>()
+                            .map_err(|_| "invalid --udp-forwarder port")?;
+                        if port == 0 || parts.next().is_some() {
+                            return Err("invalid --udp-forwarder");
+                        }
+                        udp_forwarders.push(UdpForwardSpec {
+                            listen,
+                            destination: destination.to_owned(),
+                            port,
+                        });
+                    }
+                    _ => return Err("unknown live daemon option; use --help"),
+                }
+            }
+            if (reseed.is_some() || reseed_url.is_some()) != certs.is_some() {
+                return Err("--reseed/--reseed-url and --certs must be used together");
+            }
+            if reseed.is_some() && reseed_url.is_some() {
+                return Err("--reseed and --reseed-url are mutually exclusive");
+            }
+            if ssu2_advertise.is_some() && ssu2_listen.is_none() {
+                return Err("--ssu2-advertise requires --ssu2-listen");
+            }
+            return Ok(Command::Live {
+                init,
+                path,
+                listen,
+                advertise,
+                config,
+                reseed,
+                certs,
+                dial_peers,
+                nat_pmp,
+                services: Box::new(LiveServices {
+                    socks,
+                    http,
+                    sam,
+                    sam_udp,
+                    i2cp,
+                    ssu2_listen,
+                    ssu2_advertise,
+                    reseed_url,
+                    clients_config,
+                    hosts,
+                    udp_forwarders,
+                }),
+            });
+        }
+        Some(flag)
+            if flag == "--init-offline"
+                || flag == "--check-offline"
+                || flag == "--snapshot-offline"
+                || flag == "--refresh-offline"
+                || flag == "--daemon-offline"
+                || flag == "--daemon-init-offline" =>
+        {
+            let action = if flag == "--init-offline" || flag == "--daemon-init-offline" {
+                Action::Init
+            } else if flag == "--daemon-offline" {
+                Action::Daemon { init: false }
+            } else if flag == "--check-offline" {
+                Action::Check
+            } else if flag == "--snapshot-offline" {
+                Action::Snapshot
+            } else {
+                Action::Refresh
+            };
+            let path =
+                std::path::PathBuf::from(args.next().ok_or("expected an absolute directory path")?);
+            if !path.is_absolute()
+                || path.file_name().is_none()
+                || path
+                    .components()
+                    .any(|c| c == std::path::Component::ParentDir)
+            {
+                return Err("expected an absolute directory path without parent traversal");
+            }
+            Command::Offline(action, path)
+        }
+        Some(_) => return Err("unknown argument; use --help"),
+    };
+
+    if args.next().is_some() {
+        return Err("unexpected extra argument; use --help");
+    }
+
+    Ok(command)
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn offline(action: Action, path: &std::path::Path) -> Result<String, &'static str> {
+    use ghosts::router::{Error, Router};
+    use ghosts_core::{
+        config::RouterConfig,
+        storage::{DataDir, StorageError},
+        time::{Clock, SystemClock},
+    };
+    let now = SystemClock::default()
+        .wall()
+        .map_err(|_| "wall clock unavailable")?;
+    let config = RouterConfig::default();
+    let storage = |error| match error {
+        StorageError::AlreadyExists => "directory already exists",
+        StorageError::Locked => "directory is in use",
+        StorageError::InsecurePermissions => "insecure directory permissions",
+        StorageError::InvalidPath => "invalid storage path or directory name",
+        _ => "cannot access a valid private store",
+    };
+    let failure = |error| match error {
+        Error::ClockRegression => "saved descriptor is ahead of the clock",
+        Error::RecoveryRequired | Error::Storage(StorageError::DurabilityUnknown) => {
+            "write outcome uncertain; verify the store before retrying"
+        }
+        Error::Storage(e) => storage(e),
+        _ => "identity operation failed; verify the saved state and network",
+    };
+    let (router, result) = match action {
+        Action::Init => {
+            let parent = path.parent().ok_or("missing parent directory")?;
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .ok_or("invalid directory name")?;
+            let dir = DataDir::create(parent, name).map_err(storage)?;
+            (
+                Router::initialize(dir, &config, now).map_err(failure)?,
+                "Offline identity initialized.\n",
+            )
+        }
+        Action::Snapshot => {
+            let dir = DataDir::open(path).map_err(storage)?;
+            let router = Router::resume(dir, &config, now).map_err(failure)?;
+            let snapshot = router.snapshot().map_err(failure)?;
+            router.shutdown();
+            let date = snapshot
+                .published
+                .date()
+                .map_err(|_| "invalid descriptor date")?;
+            // Only validated numeric fields and a fixed-width ASCII date.
+            return Ok(format!(
+                "{{\"loaded\":true,\"network\":{},\"bytes\":{},\"published\":\"{}-{}-{}\"}}\n",
+                snapshot.network,
+                snapshot.bytes,
+                &date[..4],
+                &date[4..6],
+                &date[6..]
+            ));
+        }
+        Action::Daemon { .. } => {
+            return Err("use the daemon runner");
+        }
+        Action::Check | Action::Refresh => {
+            let dir = DataDir::open(path).map_err(storage)?;
+            let mut router = Router::resume(dir, &config, now).map_err(failure)?;
+            let status = if action == Action::Check {
+                "Offline identity verified.\n"
+            } else if router.refresh(now).map_err(failure)? {
+                "Offline descriptor refreshed.\n"
+            } else {
+                "Offline descriptor already current.\n"
+            };
+            (router, status)
+        }
+    };
+    router.shutdown();
+    Ok(result.to_owned())
+}
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+fn offline(_: Action, _: &std::path::Path) -> Result<String, &'static str> {
+    Err("offline storage requires Linux x86_64")
+}
+
+fn main() -> ExitCode {
+    let command = match parse_command(std::env::args_os().skip(1)) {
+        Ok(command) => command,
+        Err(message) => {
+            let _ = writeln!(io::stderr().lock(), "ghosts: {message}");
+            return ExitCode::from(2);
+        }
+    };
+
+    let output = match command {
+        Command::Help => HELP.to_owned(),
+        Command::Version => format!("ghosts {} (planning scaffold)\n", env!("CARGO_PKG_VERSION")),
+        Command::Status => STATUS.to_owned(),
+        Command::Stop => {
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            {
+                let result = ghosts_client::daemon_client::DaemonClient::default_socket()
+                    .and_then(|client| client.shutdown());
+                if result.is_err() {
+                    let _ = writeln!(io::stderr().lock(), "ghosts: cannot send shutdown request");
+                    return ExitCode::FAILURE;
+                }
+                "Shutdown requested.\n".to_owned()
+            }
+            #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+            {
+                let _ = writeln!(io::stderr().lock(), "ghosts: unsupported platform");
+                return ExitCode::FAILURE;
+            }
+        }
+        Command::CheckConfig => {
+            use ghosts_core::config::{ParseLimits, RouterConfig};
+            if let Err(e) = RouterConfig::from_reader(io::stdin().lock(), ParseLimits::default()) {
+                let _ = writeln!(io::stderr().lock(), "ghosts: {e}");
+                return ExitCode::FAILURE;
+            }
+            "Main configuration validated offline.\n".to_owned()
+        }
+        Command::Offline(Action::Daemon { init }, path) => {
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            {
+                use ghosts::daemon::{Daemon, bind_control_socket, remove_control_socket};
+                use ghosts_core::{config::RouterConfig, storage::DataDir};
+                let config = RouterConfig::default();
+                let parent = match path.parent() {
+                    Some(parent) => parent,
+                    None => {
+                        let _ = writeln!(io::stderr().lock(), "ghosts: missing parent directory");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let name = match path.file_name().and_then(|n| n.to_str()) {
+                    Some(name) => name,
+                    None => {
+                        let _ = writeln!(io::stderr().lock(), "ghosts: invalid directory name");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let daemon = if init {
+                    Daemon::initialize(
+                        parent,
+                        name,
+                        &config,
+                        std::env::var("GHOSTS_CONTROL_PASSWORD").ok().as_deref(),
+                    )
+                } else {
+                    match DataDir::open(&path) {
+                        Ok(dir) => Daemon::resume(
+                            dir,
+                            &config,
+                            std::env::var("GHOSTS_CONTROL_PASSWORD").ok().as_deref(),
+                        ),
+                        Err(error) => {
+                            let _ = writeln!(io::stderr().lock(), "ghosts: daemon: {error:?}");
+                            return ExitCode::FAILURE;
+                        }
+                    }
+                };
+                let daemon = match daemon {
+                    Ok(daemon) => daemon,
+                    Err(error) => {
+                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let socket_base = match std::env::var_os("GHOSTS_CONTROL_SOCKET")
+                    .map(std::path::PathBuf::from)
+                    .or_else(|| std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from))
+                {
+                    Some(base) => base,
+                    None => {
+                        let _ = writeln!(
+                            io::stderr().lock(),
+                            "ghosts: XDG_RUNTIME_DIR or GHOSTS_CONTROL_SOCKET required"
+                        );
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let listener = match bind_control_socket(&socket_base) {
+                    Ok(listener) => listener,
+                    Err(error) => {
+                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let result = daemon.serve(listener, None);
+                remove_control_socket(&socket_base);
+                match result {
+                    Ok(report) => format!(
+                        "Daemon stopped: {} connections, {} requests, shutdown_requested={}.
+",
+                        report.connections, report.requests, report.shutdown_requested
+                    ),
+                    Err(error) => {
+                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                }
+            }
+            #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+            {
+                let _ = (init, path);
+                let _ = writeln!(io::stderr().lock(), "ghosts: daemon requires Linux x86_64");
+                return ExitCode::FAILURE;
+            }
+        }
+        Command::Live {
+            init,
+            path,
+            listen,
+            advertise,
+            config,
+            reseed,
+            certs,
+            dial_peers,
+            nat_pmp,
+            services,
+        } => {
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            {
+                let LiveServices {
+                    socks,
+                    http,
+                    sam,
+                    sam_udp,
+                    i2cp,
+                    ssu2_listen,
+                    ssu2_advertise,
+                    reseed_url,
+                    clients_config,
+                    hosts,
+                    udp_forwarders,
+                } = *services;
+                use ghosts::{
+                    control::Control,
+                    daemon::{bind_control_socket, remove_control_socket},
+                    live::{LiveNode, LiveSettings},
+                    router::Router,
+                };
+                use ghosts_core::{
+                    config::{ParseLimits, RouterConfig},
+                    storage::DataDir,
+                    time::{Clock, SystemClock},
+                };
+                use std::time::Duration;
+                if init && advertise.is_none() {
+                    let _ = writeln!(
+                        io::stderr().lock(),
+                        "ghosts: --advertise HOST:PORT is required with --daemon-init-live"
+                    );
+                    return ExitCode::FAILURE;
+                }
+                let config = match config {
+                    Some(config_path) => {
+                        let metadata = match std::fs::metadata(&config_path) {
+                            Ok(metadata) if metadata.len() <= 65_536 => metadata,
+                            _ => {
+                                let _ = writeln!(
+                                    io::stderr().lock(),
+                                    "ghosts: unusable live config file"
+                                );
+                                return ExitCode::FAILURE;
+                            }
+                        };
+                        let _ = metadata;
+                        let text = match std::fs::read_to_string(&config_path) {
+                            Ok(text) => text,
+                            Err(_) => {
+                                let _ = writeln!(
+                                    io::stderr().lock(),
+                                    "ghosts: cannot read live config file"
+                                );
+                                return ExitCode::FAILURE;
+                            }
+                        };
+                        match RouterConfig::load(&text, &[], ParseLimits::default()) {
+                            Ok(config) => config,
+                            Err(error) => {
+                                let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                                return ExitCode::FAILURE;
+                            }
+                        }
+                    }
+                    None => RouterConfig::default(),
+                };
+                let now = match SystemClock::default().wall() {
+                    Ok(now) => now,
+                    Err(_) => {
+                        let _ = writeln!(io::stderr().lock(), "ghosts: wall clock unavailable");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let router = if init {
+                    let parent = match path.parent() {
+                        Some(parent) => parent,
+                        None => {
+                            let _ =
+                                writeln!(io::stderr().lock(), "ghosts: missing parent directory");
+                            return ExitCode::FAILURE;
+                        }
+                    };
+                    let name = match path.file_name().and_then(|n| n.to_str()) {
+                        Some(name) => name,
+                        None => {
+                            let _ = writeln!(io::stderr().lock(), "ghosts: invalid directory name");
+                            return ExitCode::FAILURE;
+                        }
+                    };
+                    match DataDir::create(parent, name) {
+                        Ok(dir) => match Router::initialize(dir, &config, now) {
+                            Ok(router) => router,
+                            Err(error) => {
+                                let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                                return ExitCode::FAILURE;
+                            }
+                        },
+                        Err(error) => {
+                            let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                            return ExitCode::FAILURE;
+                        }
+                    }
+                } else {
+                    match DataDir::open(&path) {
+                        Ok(dir) => match Router::resume(dir, &config, now) {
+                            Ok(router) => router,
+                            Err(error) => {
+                                let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                                return ExitCode::FAILURE;
+                            }
+                        },
+                        Err(error) => {
+                            let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                            return ExitCode::FAILURE;
+                        }
+                    }
+                };
+                let port = if config.port != 0 { config.port } else { 4567 };
+                let listen = listen.unwrap_or_else(|| {
+                    if config.ipv4 {
+                        std::net::SocketAddr::from(([0, 0, 0, 0], port))
+                    } else {
+                        std::net::SocketAddr::from(([0u16; 8], port))
+                    }
+                });
+                let control = match std::env::var("GHOSTS_CONTROL_PASSWORD").ok().as_deref() {
+                    Some(password) => Control::new(password),
+                    None => Control::local(),
+                };
+                let settings = LiveSettings {
+                    listen,
+                    advertised: advertise,
+                    ssu2_listen,
+                    ssu2_advertised: ssu2_advertise,
+                    tunnel_quantity: 2,
+                    tunnel_hops: 2,
+                    accept_transit: true,
+                    inbound_quantity: 2,
+                    ..LiveSettings::default()
+                };
+                let mut node = match LiveNode::new(router, &config, settings, Some(control)) {
+                    Ok(node) => node,
+                    Err(error) => {
+                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                if socks.is_some()
+                    || http.is_some()
+                    || sam.is_some()
+                    || sam_udp.is_some()
+                    || i2cp.is_some()
+                {
+                    let enabled = (|| -> Result<(), ghosts::live::LiveError> {
+                        let destination = node.ensure_local_destination()?;
+                        if let Some(addr) = socks {
+                            node.enable_socks_proxy(addr, destination)?;
+                        }
+                        if let Some(addr) = http {
+                            node.enable_http_proxy(addr, destination)?;
+                        }
+                        if let Some(addr) = sam {
+                            node.enable_sam(addr, destination)?;
+                        }
+                        if let Some(addr) = sam_udp {
+                            node.enable_sam_udp(addr, destination)?;
+                        }
+                        if let Some(addr) = i2cp {
+                            node.enable_i2cp(addr, destination)?;
+                        }
+                        Ok(())
+                    })();
+                    if let Err(error) = enabled {
+                        node.shutdown();
+                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                }
+                if let Some(hosts_path) = hosts
+                    && let Err(error) = node.load_hosts_file(&hosts_path)
+                {
+                    node.shutdown();
+                    let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                    return ExitCode::FAILURE;
+                }
+                if let Some(clients_path) = clients_config {
+                    let loaded = (|| -> Result<usize, ghosts::live::LiveError> {
+                        let metadata = std::fs::metadata(&clients_path)
+                            .map_err(|_| ghosts::live::LiveError::Config)?;
+                        if metadata.len() > 512 * 1024 {
+                            return Err(ghosts::live::LiveError::Oversized);
+                        }
+                        let text = std::fs::read_to_string(&clients_path)
+                            .map_err(|_| ghosts::live::LiveError::Config)?;
+                        let specs = ghosts_core::config::parse_tunnels(
+                            &text,
+                            ghosts_core::config::ParseLimits::default(),
+                        )
+                        .map_err(|_| ghosts::live::LiveError::Config)?;
+                        node.apply_tunnel_specs(&specs)
+                    })();
+                    if let Err(error) = loaded {
+                        node.shutdown();
+                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                }
+                for spec in udp_forwarders {
+                    if let Err(error) =
+                        node.enable_udp_forwarder_spec(spec.listen, &spec.destination, spec.port)
+                    {
+                        node.shutdown();
+                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                }
+                if let Some(gateway) = nat_pmp
+                    && let Err(error) = node.enable_nat_pmp_udp(gateway, 3600)
+                {
+                    node.shutdown();
+                    let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                    return ExitCode::FAILURE;
+                }
+                if let Some(url) = reseed_url {
+                    let Some(certs_path) = certs else {
+                        node.shutdown();
+                        let _ = writeln!(
+                            io::stderr().lock(),
+                            "ghosts: --certs required with --reseed-url"
+                        );
+                        return ExitCode::FAILURE;
+                    };
+                    let trust = match ghosts_netdb::reseed::TrustStore::load_directory(&certs_path)
+                    {
+                        Ok(trust) => trust,
+                        Err(error) => {
+                            node.shutdown();
+                            let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                            return ExitCode::FAILURE;
+                        }
+                    };
+                    if let Err(error) = node.import_reseed_url(
+                        &url,
+                        &trust,
+                        &ghosts_netdb::reseed::ReseedLimits::default(),
+                        &ghosts_netdb::reseed::FetchPolicy::default(),
+                    ) {
+                        node.shutdown();
+                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                    if let Err(error) = node.connect_known_peers(dial_peers) {
+                        node.shutdown();
+                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                } else if let (Some(reseed_path), Some(certs_path)) = (reseed, certs) {
+                    let metadata = match std::fs::metadata(&reseed_path) {
+                        Ok(metadata) if metadata.len() <= 129 * 1024 * 1024 => metadata,
+                        _ => {
+                            node.shutdown();
+                            let _ =
+                                writeln!(io::stderr().lock(), "ghosts: unusable reseed SU3 file");
+                            return ExitCode::FAILURE;
+                        }
+                    };
+                    let _ = metadata;
+                    let bytes = match std::fs::read(&reseed_path) {
+                        Ok(bytes) => bytes,
+                        Err(_) => {
+                            node.shutdown();
+                            let _ = writeln!(
+                                io::stderr().lock(),
+                                "ghosts: cannot read reseed SU3 file"
+                            );
+                            return ExitCode::FAILURE;
+                        }
+                    };
+                    let trust = match ghosts_netdb::reseed::TrustStore::load_directory(&certs_path)
+                    {
+                        Ok(trust) => trust,
+                        Err(error) => {
+                            node.shutdown();
+                            let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                            return ExitCode::FAILURE;
+                        }
+                    };
+                    if let Err(error) = node.import_su3(
+                        &bytes,
+                        &trust,
+                        &ghosts_netdb::reseed::ReseedLimits::default(),
+                    ) {
+                        node.shutdown();
+                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                    if let Err(error) = node.connect_known_peers(dial_peers) {
+                        node.shutdown();
+                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                } else if dial_peers > 0 {
+                    let _ = node.connect_known_peers(dial_peers);
+                }
+                let socket_base = match std::env::var_os("GHOSTS_CONTROL_SOCKET")
+                    .map(std::path::PathBuf::from)
+                    .or_else(|| std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from))
+                {
+                    Some(base) => base,
+                    None => {
+                        node.shutdown();
+                        let _ = writeln!(
+                            io::stderr().lock(),
+                            "ghosts: XDG_RUNTIME_DIR or GHOSTS_CONTROL_SOCKET required"
+                        );
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let listener = match bind_control_socket(&socket_base) {
+                    Ok(listener) => listener,
+                    Err(error) => {
+                        node.shutdown();
+                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                if let Err(error) = node.attach_control_socket(listener) {
+                    remove_control_socket(&socket_base);
+                    node.shutdown();
+                    let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                    return ExitCode::FAILURE;
+                }
+                let result = node.serve_until_shutdown(Duration::from_secs(2));
+                remove_control_socket(&socket_base);
+                node.shutdown();
+                match result {
+                    Ok(()) => "Live daemon stopped.\n".to_owned(),
+                    Err(error) => {
+                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                }
+            }
+            #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+            {
+                let _ = (
+                    init, path, listen, advertise, config, socks, http, sam, i2cp,
+                );
+                let _ = writeln!(
+                    io::stderr().lock(),
+                    "ghosts: live daemon requires Linux x86_64"
+                );
+                return ExitCode::FAILURE;
+            }
+        }
+        Command::Offline(action, path) => match offline(action, &path) {
+            Ok(message) => message,
+            Err(message) => {
+                let _ = writeln!(io::stderr().lock(), "ghosts: {message}");
+                return ExitCode::FAILURE;
+            }
+        },
+    };
+
+    match io::stdout().lock().write_all(output.as_bytes()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Command, LiveServices, parse_command};
+    use std::ffi::OsString;
+
+    fn parse(args: &[&str]) -> Result<Command, &'static str> {
+        parse_command(args.iter().map(OsString::from))
+    }
+
+    #[test]
+    fn defaults_to_honest_status() {
+        assert_eq!(parse(&[]), Ok(Command::Status));
+    }
+
+    #[test]
+    fn accepts_documented_commands() {
+        for flag in ["--help", "-h"] {
+            assert_eq!(parse(&[flag]), Ok(Command::Help));
+        }
+        for flag in ["--version", "-V"] {
+            assert_eq!(parse(&[flag]), Ok(Command::Version));
+        }
+        assert_eq!(parse(&["--status"]), Ok(Command::Status));
+        assert_eq!(parse(&["--stop"]), Ok(Command::Stop));
+    }
+
+    #[test]
+    fn rejects_unknown_arguments() {
+        assert!(parse(&["--start"]).is_err());
+    }
+
+    #[test]
+    fn rejects_extra_arguments() {
+        assert!(parse(&["--status", "--start"]).is_err());
+    }
+
+    #[test]
+    fn parses_live_daemon_options() {
+        assert_eq!(
+            parse(&[
+                "--daemon-live",
+                "/tmp/ghosts-test",
+                "--listen",
+                "127.0.0.1:0",
+                "--advertise",
+                "8.8.8.8:4567",
+                "--config",
+                "/tmp/ghosts.conf"
+            ]),
+            Ok(Command::Live {
+                init: false,
+                path: std::path::PathBuf::from("/tmp/ghosts-test"),
+                listen: Some("127.0.0.1:0".parse().unwrap()),
+                advertise: Some("8.8.8.8:4567".parse().unwrap()),
+                config: Some(std::path::PathBuf::from("/tmp/ghosts.conf")),
+                reseed: None,
+                certs: None,
+                dial_peers: 8,
+                nat_pmp: None,
+                services: Box::new(LiveServices {
+                    socks: None,
+                    http: None,
+                    sam: None,
+                    sam_udp: None,
+                    i2cp: None,
+                    ssu2_listen: None,
+                    ssu2_advertise: None,
+                    reseed_url: None,
+                    clients_config: None,
+                    hosts: None,
+                    udp_forwarders: Vec::new(),
+                }),
+            })
+        );
+        assert!(parse(&["--daemon-live"]).is_err());
+        assert!(parse(&["--daemon-live", "relative"]).is_err());
+        assert!(parse(&["--daemon-init-live", "/tmp/a", "--listen", "bad"]).is_err());
+        assert!(parse(&["--daemon-live", "/tmp/a", "--nope", "x"]).is_err());
+        assert!(parse(&["--daemon-live", "/tmp/a", "--reseed", "/tmp/x"]).is_err());
+        assert!(
+            parse(&[
+                "--daemon-live",
+                "/tmp/a",
+                "--reseed",
+                "/tmp/x.su3",
+                "--certs",
+                "/tmp/certs",
+                "--dial-peers",
+                "4"
+            ])
+            .unwrap()
+            .ne(&parse(&["--daemon-live", "/tmp/a"]).unwrap())
+        );
+        let services = parse(&[
+            "--daemon-live",
+            "/tmp/a",
+            "--socks",
+            "127.0.0.1:4447",
+            "--http",
+            "127.0.0.1:4444",
+            "--sam",
+            "127.0.0.1:7656",
+            "--sam-udp",
+            "127.0.0.1:7655",
+            "--i2cp",
+            "127.0.0.1:7654",
+        ])
+        .unwrap();
+        match services {
+            Command::Live { services, .. } => {
+                assert_eq!(services.socks, Some("127.0.0.1:4447".parse().unwrap()));
+                assert_eq!(services.http, Some("127.0.0.1:4444".parse().unwrap()));
+                assert_eq!(services.sam, Some("127.0.0.1:7656".parse().unwrap()));
+                assert_eq!(services.sam_udp, Some("127.0.0.1:7655".parse().unwrap()));
+                assert_eq!(services.i2cp, Some("127.0.0.1:7654".parse().unwrap()));
+            }
+            _ => panic!("expected live command"),
+        }
+        assert!(parse(&["--daemon-live", "/tmp/a", "--socks", "bad"]).is_err());
+        assert!(
+            parse(&[
+                "--daemon-live",
+                "/tmp/a",
+                "--socks",
+                "127.0.0.1:1",
+                "--socks",
+                "127.0.0.1:2"
+            ])
+            .is_err()
+        );
+        let ssu2 = parse(&[
+            "--daemon-live",
+            "/tmp/a",
+            "--ssu2-listen",
+            "0.0.0.0:4568",
+            "--ssu2-advertise",
+            "8.8.8.8:4568",
+        ])
+        .unwrap();
+        match ssu2 {
+            Command::Live { services, .. } => {
+                assert_eq!(services.ssu2_listen, Some("0.0.0.0:4568".parse().unwrap()));
+                assert_eq!(
+                    services.ssu2_advertise,
+                    Some("8.8.8.8:4568".parse().unwrap())
+                );
+            }
+            _ => panic!("expected live command"),
+        }
+        assert!(
+            parse(&[
+                "--daemon-live",
+                "/tmp/a",
+                "--ssu2-advertise",
+                "8.8.8.8:4568"
+            ])
+            .is_err()
+        );
+        assert!(
+            parse(&[
+                "--daemon-live",
+                "/tmp/a",
+                "--reseed-url",
+                "http://example.org/x.su3",
+                "--certs",
+                "/tmp/certs"
+            ])
+            .is_err()
+        );
+        assert!(
+            parse(&[
+                "--daemon-live",
+                "/tmp/a",
+                "--reseed-url",
+                "https://example.org/x.su3"
+            ])
+            .is_err()
+        );
+        assert!(
+            parse(&[
+                "--daemon-live",
+                "/tmp/a",
+                "--reseed-url",
+                "https://example.org/x.su3",
+                "--reseed",
+                "/tmp/x.su3",
+                "--certs",
+                "/tmp/certs"
+            ])
+            .is_err()
+        );
+        let reseed_url = parse(&[
+            "--daemon-live",
+            "/tmp/a",
+            "--reseed-url",
+            "https://example.org/i2pseeds.su3",
+            "--certs",
+            "/tmp/certs",
+        ])
+        .unwrap();
+        match reseed_url {
+            Command::Live { services, .. } => {
+                assert_eq!(
+                    services.reseed_url.as_deref(),
+                    Some("https://example.org/i2pseeds.su3")
+                );
+            }
+            _ => panic!("expected live command"),
+        }
+        let forwarders = parse(&[
+            "--daemon-live",
+            "/tmp/a",
+            "--clients-config",
+            "/tmp/tunnels.conf",
+            "--hosts",
+            "/tmp/hosts.txt",
+            "--udp-forwarder",
+            "127.0.0.1:5353,bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,53",
+        ])
+        .unwrap();
+        match forwarders {
+            Command::Live { services, .. } => {
+                assert_eq!(
+                    services.clients_config,
+                    Some(std::path::PathBuf::from("/tmp/tunnels.conf"))
+                );
+                assert_eq!(
+                    services.hosts,
+                    Some(std::path::PathBuf::from("/tmp/hosts.txt"))
+                );
+                assert_eq!(services.udp_forwarders.len(), 1);
+                assert_eq!(services.udp_forwarders[0].port, 53);
+            }
+            _ => panic!("expected live command"),
+        }
+        assert!(parse(&["--daemon-live", "/tmp/a", "--udp-forwarder", "bad,host,53"]).is_err());
+        assert!(
+            parse(&[
+                "--daemon-live",
+                "/tmp/a",
+                "--udp-forwarder",
+                "127.0.0.1:5353,host,0"
+            ])
+            .is_err()
+        );
+    }
+}
