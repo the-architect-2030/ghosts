@@ -1,98 +1,146 @@
-# CachyOS / Arch packaging
+# Linux distribution packaging
 
-Ghosts targets CachyOS (Arch-based) with one user-facing Arch package that
-installs the daemon, Slint UI, user service, desktop integration and docs. The
-package is intentionally thin: all router logic stays in the daemon, and the
-UI talks only to the local Unix socket. Packaging automation is a Rust `xtask`
-(no shell scripts), per `AGENTS.md`.
+Ghosts packages the headless daemon, separate Slint desktop client, user systemd
+unit, desktop launcher, icon and docs. The package is intentionally thin: all
+router logic stays in the daemon, and the UI talks only to the local Unix
+socket. Packaging automation is a Rust `xtask` (no shell scripts), per
+`AGENTS.md`.
 
-## Build a package
+## Supported package formats
 
-Requirements on the build host: Rust 1.89+ (Linux x86_64), `bsdtar` (libarchive),
-`gzip`, and `zstd`; all Cargo dependencies are already vendored/locked offline.
+| Target | Command | Output | Install / remove |
+| --- | --- | --- | --- |
+| Arch / CachyOS | `package-arch` | `ghosts-<ver>_<rel>-x86_64.pkg.tar.zst` | `sudo pacman -U FILE` / `sudo pacman -Rns ghosts` |
+| Debian / Ubuntu | `package-deb` | `ghosts_<rawver>-<rel>_amd64.deb` | `sudo apt install ./FILE` / `sudo apt remove ghosts` |
+| Fedora / RHEL / openSUSE | `package-rpm` | `ghosts-<normver>-<rel>.x86_64.rpm` | `sudo dnf install ./FILE` (or `zypper install ./FILE`) / remove `ghosts` |
+| Distribution-neutral Linux x86_64 | `package-tar` | `ghosts-<rawver>-linux-x86_64.tar.gz` | extract to a stable directory, run `bin/ghosts --install-user` |
+| All of the above | `package-all` | all four files | one release build, then format-specific packaging |
+
+Example workspace version `0.1.0-dev` with `--pkgrel 1`:
 
 ```text
-cargo run --locked --offline -p xtask -- package-arch
+target/package/ghosts-0.1.0_dev-1-x86_64.pkg.tar.zst
+target/package/ghosts_0.1.0-dev-1_amd64.deb
+target/package/ghosts-0.1.0_dev-1.x86_64.rpm
+target/package/ghosts-0.1.0-dev-linux-x86_64.tar.gz
 ```
 
-The command runs `cargo build --locked --offline --release --workspace` unless
-`--skip-build` is passed, stages payload under `target/package/ghosts-root`, and
-writes:
+## Build packages
 
 ```text
-target/package/ghosts-<pkgver>-<pkgrel>-x86_64.pkg.tar.zst
+cargo run --locked --offline -p xtask -- package-all
 ```
 
-Options:
+Every command accepts:
 
 - `--skip-build` — package existing `target/release/{ghosts,ghosts-ui}` binaries.
-- `--pkgrel N` — Arch package release number (default `1`).
+- `--pkgrel N` — package release number (default `1`).
 - `--out DIR` — output directory (default `target/package`).
 - `SOURCE_DATE_EPOCH=<unix-seconds>` — normalized timestamps for reproducible
-  package hashes (directory metadata is fixed to the build epoch).
+  package hashes across all formats.
 
-The package creates standard `.PKGINFO`, gzip-compressed `.MTREE` (root-owned
-numeric metadata) and a zstd-compressed tar with root-owned entries. Package
-version comes from the workspace `Cargo.toml` (`0.1.0-dev` becomes the Arch
-version `0.1.0_dev`).
+Host tools (all standard on Linux packaging systems; Cargo dependencies remain
+locked/offline):
 
-## Package contents
+- Arch: `bsdtar` (libarchive), `gzip`, `zstd`.
+- Debian: GNU `tar`, `gzip`, `xz`, `md5sum`; the `.deb` ar archive is written in
+  Rust.
+- RPM: none beyond Cargo; the `.rpm` is built with the pure-Rust `rpm` crate
+  (`xtask`-only dependency, `gzip-compression` feature) and self-validated by
+  reopening the generated package and reading its payload.
+- Generic tarball: GNU `tar`, `gzip`.
+
+`package-all` builds the release workspace once, then runs the four format
+packagers. Each format's staging directory is kept separate under
+`target/package/`.
+
+### glibc portability
+
+Binaries link the build host's glibc. `xtask` scans both release binaries for
+the highest `GLIBC_*` symbol version and writes a matching dependency:
+`libc6 (>= X.Y)` in the `.deb` control file and `glibc >= X.Y` in the `.rpm`
+(when a glibc symbol is present). Build on the oldest distribution you intend
+to support (or a matching container/chroot) for the widest compatibility; a
+package built on CachyOS with newer glibc will correctly refuse to install on
+older glibc releases rather than failing at symbol lookup time.
+
+Packages are unsigned local artifacts. Sign them with distro/repository tooling
+(`dpkg-sig`/repo signing, `rpm --addsign`, pacman keyring) before publishing.
+
+## Common payload
+
+All native packages install the same payload under `/usr`:
 
 - `/usr/bin/ghosts` — daemon/CLI binary (live router, control API, reseed,
   `--prepare-live`, `--install-user`).
 - `/usr/bin/ghosts-ui` — Slint desktop client (`--minimized`, tray aware).
-- `/usr/lib/systemd/user/ghosts.service` — packaged user unit:
+- `/usr/lib/systemd/user/ghosts.service`:
   - `ExecStartPre=/usr/bin/ghosts --prepare-live %h/.local/share/ghosts/router --config %h/.config/ghosts/ghosts.conf`
-    creates the config template (0600) and identity store on first use and is
-    idempotent afterwards;
+    creates the 0600 config template and private identity store on first use;
   - `ExecStart=/usr/bin/ghosts --daemon-live ... --config ...` runs the router;
   - `ExecStop=/usr/bin/ghosts --stop` requests graceful shutdown;
   - `Restart=on-failure`, `RestartSec=2`.
 - `/usr/share/applications/ghosts-ui.desktop` — menu launcher (`Icon=ghosts`,
   `Exec=ghosts-ui --minimized`).
-- `/usr/share/icons/hicolor/128x128/apps/ghosts.png` — installed from
-  `ui/tray-icon.png`.
-- `/usr/share/doc/ghosts/` — `README.md`, `LICENSE`, `NOTICE.md` and this file.
-- Runtime/UI dependencies declared in `.PKGINFO`: `glibc`, `gcc-libs`,
-  `fontconfig`, `freetype2`, `libpng`, `zlib`, `bzip2`, `brotli`, `expat`,
-  `libx11`, `libxcb`, `libxkbcommon`, `libxkbcommon-x11`, `libxcursor`, `libxi`,
-  `libxrender`, `wayland`, `libglvnd`. Slint's winit backend loads X11 or
-  Wayland at runtime.
+- `/usr/share/icons/hicolor/128x128/apps/ghosts.png` — from `ui/tray-icon.png`.
+- `/usr/share/doc/ghosts/` — `README.md`, `LICENSE`, `NOTICE.md`, this file.
+
+Debian metadata also includes `md5sums` for every payload file and `Installed-Size`;
+RPM metadata uses root-owned entries and requires the common glibc/fontconfig/
+X11/Wayland/GL sonames so missing desktop runtime libraries are reported at
+install time. Arch metadata lists the equivalent Arch package names.
 
 No GeoIP database is bundled or downloaded; operator-supplied MaxMind GeoLite2
 Country CSV files belong in `~/.local/share/ghosts/geoip/` (or any chosen
 daemon-local directory passed with `--geoip`).
 
-## Install, update and uninstall
+## Service and user files
+
+After installing a system package, enable the user unit (not a system-wide
+root daemon):
 
 ```text
-sudo pacman -U target/package/ghosts-0.1.0_dev-1-x86_64.pkg.tar.zst
 systemctl --user enable --now ghosts.service
 ghosts-ui
 ```
 
-- **First start:** the user unit's `--prepare-live` creates
-  `~/.config/ghosts/ghosts.conf` (0600) and initializes
-  `~/.local/share/ghosts/router`. No identity is created at package-install time.
-- **Default mode:** the packaged unit starts unpublished/local-UI mode. The
-  router is reachable by the local UI/control socket over
-  `$XDG_RUNTIME_DIR/ghosts/control.sock`, with no public address advertised.
+- **First start:** `--prepare-live` creates `~/.config/ghosts/ghosts.conf`
+  (0600) and initializes `~/.local/share/ghosts/router`. No identity is created
+  at package-install time.
+- **Default mode:** unpublished/local-UI mode; the router is reachable by the
+  local UI over `$XDG_RUNTIME_DIR/ghosts/control.sock`, with no public address
+  advertised.
 - **Public reachability or GeoIP:** use `systemctl --user edit ghosts.service`
   and override `ExecStart` (an empty `ExecStart=` first):
   `ExecStart=/usr/bin/ghosts --daemon-live %h/.local/share/ghosts/router --config %h/.config/ghosts/ghosts.conf --advertise PUBLIC_IP:4567 --geoip %h/.local/share/ghosts/geoip`
   then `systemctl --user daemon-reload && systemctl --user restart ghosts.service`.
-- **Update:** install the newer package with `sudo pacman -U ...`; user config
-  and identity are preserved. Rebuilds use the same package name/version; for
-  dependency/layout upgrades `pacman -U` handles replacement.
-- **Uninstall:** `sudo pacman -Rns ghosts` removes packaged files. User config,
-  identity store and optional GeoIP data are intentionally not owned by pacman
-  and must be deleted manually if desired.
-- **Desktop autostart:** the package installs the menu launcher. For login
-  autostart use KDE Startup settings for `ghosts-ui --minimized` or copy
-  `/usr/share/applications/ghosts-ui.desktop` to
+- **Updates** keep user config and identity. **Uninstall** removes packaged
+  files only; user config, identity and optional GeoIP data are intentionally
+  not owned by the package manager.
+- **Desktop autostart:** use KDE Startup settings for `ghosts-ui --minimized`
+  or copy `/usr/share/applications/ghosts-ui.desktop` to
   `~/.config/autostart/ghosts-ui.desktop`.
 
-## Per-user installer (alternative to package)
+## Distribution-neutral tarball
+
+Extract to a stable directory before installing the service, because the
+generated user unit points at the executable path:
+
+```text
+tar -xzf ghosts-0.1.0-dev-linux-x86_64.tar.gz
+mkdir -p ~/.local/opt
+mv ghosts-0.1.0-dev-linux-x86_64 ~/.local/opt/ghosts
+~/.local/opt/ghosts/bin/ghosts --install-user --no-enable
+systemctl --user daemon-reload
+systemctl --user enable --now ghosts.service
+```
+
+The tarball layout is `bin/`, `share/` and top-level README/LICENSE; it works on
+any glibc x86_64 Linux with the desktop runtime libraries (fontconfig/X11/
+Wayland/GL family) installed, independent of package manager. Without
+`--advertise`, the router starts in unpublished/local-UI mode.
+
+## Per-user installer (alternative to packages)
 
 `ghosts --install-user` remains supported for unpackaged/tarball use:
 
@@ -104,7 +152,7 @@ It writes per-user XDG files from the running binary and initializes the store
 if missing:
 
 - `~/.config/ghosts/ghosts.conf` (kept if present, 0600),
-- `~/.local/share/ghosts/router` locked router identity store (kept if present),
+- `~/.local/share/ghosts/router` locked identity store (kept if present),
 - `~/.config/systemd/user/ghosts.service` with absolute ExecStart/ExecStop paths
   and `Restart=on-failure`,
 - `~/.local/share/applications/ghosts-ui.desktop` and
@@ -114,27 +162,33 @@ if missing:
 - optionally runs `systemctl --user daemon-reload` and
   `enable --now ghosts.service` (use `--no-enable` to skip).
 
-Re-running keeps the existing config and identity store. Without
-`--advertise`, the installed router starts in unpublished/local-UI mode (the
-daemon accepts a valid unpublished RouterInfo with no addresses).
+Re-running keeps the existing config and identity store.
 
-## Local validation performed
+## Validation performed
 
-- `cargo test --locked --offline -p xtask` — version/option normalization tests.
-- `cargo test --locked --offline --test deployment` — unit/desktop contract,
-  `--prepare-live` idempotent config/store initialization, and live
-  prepare -> daemon start -> `--stop` lifecycle.
-- `pacman -Qip` / `pacman -Qpl` — metadata, version, dependency list and file
-  manifest validated.
-- `pacman --root <tmp-root> -Udd` + `-Rdd` — package install and uninstall in a
-  clean temporary root; installed binaries run and all files are removed.
-- `systemd-analyze verify --root=<tmp-root> /etc/systemd/system/ghosts.service`
-  (copied installed unit) — zero errors.
-- `desktop-file-validate` — launcher valid.
-- Two builds with the same `SOURCE_DATE_EPOCH` produce identical SHA-256
-  package hashes.
+- `cargo test --locked --offline -p xtask` — version/option normalization,
+  numeric glibc symbol scanning, and ar member header/padding tests.
+- `package-all --skip-build` with fixed `SOURCE_DATE_EPOCH` built all four
+  formats; repeating the build produced identical SHA-256 hashes for every
+  format.
+- Debian: `file` identifies a format-2.0 `.deb`; `ar t` shows
+  `debian-binary`, `control.tar.gz`, `data.tar.xz`; control metadata and
+  `libc6 (>= X.Y)` requirement inspected; extracted `md5sum -c` verified every
+  payload file; extracted binary reports `ghosts 0.1.0-dev`.
+- RPM: the `rpm` crate reopens the generated package and reads metadata plus the
+  compressed payload during build; `file` identifies RPM and `bsdtar -tf` lists
+  the expected files, modes and root ownership.
+- Generic tarball: `tar -tzvf` verified layout, permissions, root ownership and
+  deterministic timestamps.
+- Arch (previous validation): `pacman -Qip/-Qpl`, clean temporary-root
+  `pacman -Udd` install and `-Rdd` uninstall, installed prepare/live/`--stop`
+  lifecycle, `systemd-analyze verify` (zero errors), `desktop-file-validate`,
+  and reproducible package hash.
+- `cargo test --locked --offline --test deployment` covers unit/desktop
+  contract, `--prepare-live` idempotent config/store initialization and live
+  start/stop lifecycle.
 
-Not performed in this environment: clean CachyOS chroot/AUR signing, publishing
-a binary repository, or a real logged-in KDE Plasma user-session service
-enable/start. Those remain external deployment steps; the unit/package contract
-and local lifecycle are tested.
+Not performed in this environment: actual `dpkg`/`apt`, `rpm`/`dnf`, or
+`zypper` installs on Debian/Ubuntu/Fedora/openSUSE VMs, clean distro chroot
+builds, package signing, repository publishing, or a real logged-in KDE Plasma
+service enable/start. Those remain external deployment steps.

@@ -111,8 +111,10 @@ docs. The packaged unit uses a new idempotent `ghosts --prepare-live` pre-start
 step to create the user config/identity, and the daemon now accepts a valid
 empty unpublished RouterInfo so packaged and `--install-user` routers start in
 local/UI mode without `--advertise`. Package install/uninstall, unit verify,
-desktop validation and reproducibility were exercised locally. Remaining UI-07:
-repeatable frame/CPU/memory benchmark.
+desktop validation and reproducibility were exercised locally. Packaging was
+then extended to Debian/Ubuntu `.deb`, Fedora/RHEL/openSUSE `.rpm` and a generic
+Linux `.tar.gz` via `package-all`. Remaining UI-07: repeatable frame/CPU/memory
+benchmark.
 
 **UI-06 accessibility/diagnostics progress (2026-12-17):** every custom input
 now exposes a labelled `text-input` accessibility role with its current value

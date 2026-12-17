@@ -12,15 +12,24 @@ control API, and a separate Slint desktop client. See
 [docs/PROGRESS.md](docs/PROGRESS.md) for the canonical ledger and
 [docs/UI-ARCHITECTURE.md](docs/UI-ARCHITECTURE.md) for the desktop workstream.
 
-## Install and run (CachyOS / Arch)
+## Install and run (Linux packages)
 
-The Rust `xtask` builds a native Arch `.pkg.tar.zst` package with the daemon,
-Slint UI, user systemd unit, desktop launcher, icon and docs:
+The Rust `xtask` builds native packages with the daemon, Slint UI, user
+systemd unit, desktop launcher, icon and docs:
 
 ```text
 rustup target list --installed  # linux x86_64, Rust 1.89+
-cargo run --locked --offline -p xtask -- package-arch
-sudo pacman -U target/package/ghosts-0.1.0_dev-1-x86_64.pkg.tar.zst
+cargo run --locked --offline -p xtask -- package-all
+```
+
+Formats produced under `target/package/`:
+
+- CachyOS / Arch: `package-arch` -> `.pkg.tar.zst` (`sudo pacman -U FILE`)
+- Debian / Ubuntu: `package-deb` -> `.deb` (`sudo apt install ./FILE`)
+- Fedora / RHEL / openSUSE: `package-rpm` -> `.rpm` (`sudo dnf install ./FILE` or `zypper install ./FILE`)
+- Any glibc x86_64 Linux: `package-tar` -> portable `.tar.gz`
+
+```text
 systemctl --user enable --now ghosts.service
 ghosts-ui
 ```
@@ -30,7 +39,9 @@ On first start the packaged user service creates
 identity store). The default service is unpublished/local-UI mode. Add
 `--advertise PUBLIC_IP:4567` or `--geoip DIR` through
 `systemctl --user edit ghosts.service` for public reachability or offline
-country attribution. See [docs/PACKAGING.md](docs/PACKAGING.md).
+country attribution. Packages are built against the host glibc; build on the
+oldest supported distro/container for portability. See
+[docs/PACKAGING.md](docs/PACKAGING.md).
 
 A per-user XDG installation is also available without a package manager:
 

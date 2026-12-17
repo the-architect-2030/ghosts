@@ -316,3 +316,23 @@ introduced by those direct edges.
   timing/review posture as RSA padding, no secret exponents). HTTPS I2PControl
   server tests cover Ed25519 and RSA chains with authenticated requests and
   wrong-password rejection.
+
+## xtask packaging-only dependency review — 2026-12-17
+
+`rpm` 0.20.0 (`Apache-2.0 OR MIT`) is adopted **only by the Rust `xtask` build
+tool** to emit `.rpm` packages without shell scripts or `rpmbuild`. It is not a
+dependency of the daemon, UI or any production crate. Selected feature:
+`default-features = false, features = ["gzip-compression"]` (no PGP signature
+stack, no chrono, no liblzma/zstd/bzip2 native bindings). `flate2` 1.1.11 uses
+the pure-Rust `zlib-rs` backend.
+
+The offline lock update added 15 packages to `Cargo.lock` (not to the
+production graph): `rpm`, `base64` 0.22.1, `enum-display-derive` 0.1.1,
+`enum-primitive-derive` 0.3.0, `itertools` 0.14.0, `keccak` 0.1.6, `md-5`
+0.10.6, `nom` 8.0.0, `num` 0.4.3 and its `num-complex`/`num-derive`/`num-iter`/
+`num-rational` support crates, `sha3` 0.10.9, and `syn` 1.0.109. All are MIT or
+Apache-2.0/MIT; none declares a `links` key or native build script requirement,
+and `rpm` source contains no `unsafe` or subprocess execution. Existing locked
+crates (`flate2`, `zlib-rs`, `digest`, `sha1`, `sha2`, `zeroize`, proc-macro
+helpers) are reused unchanged. Packaging output is validated by reopening it
+with the same pure-Rust parser and by independent `bsdtar -tf` listing.

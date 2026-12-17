@@ -73,7 +73,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **580 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **582 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -136,10 +136,11 @@ and the Slint Destinations page are implemented. Service stop/start/update lifec
 services appear disabled and can be restarted; updates roll back on failure).
 Tunnel details and rebuild action are exposed in the Snapshot/API/UI Tunnels
 page; Logs filtering, destination import and LeaseSet withdrawal are also
-implemented. Rust `xtask` packaging now builds a validated reproducible
-CachyOS/Arch `.pkg.tar.zst` package (`docs/PACKAGING.md`), including an
-idempotent packaged-unit `--prepare-live` pre-start and unpublished/local-UI
-daemon startup. Remaining UI-01 actions/deltas, remaining config schemas,
+implemented. Rust `xtask` packaging now builds validated reproducible Arch
+`.pkg.tar.zst`, Debian/Ubuntu `.deb`, Fedora/RHEL/openSUSE `.rpm` and generic
+Linux `.tar.gz` packages (`docs/PACKAGING.md`), including an idempotent
+packaged-unit `--prepare-live` pre-start and unpublished/local-UI daemon
+startup. Remaining UI-01 actions/deltas, remaining config schemas,
 accessibility/tray polish polish and the UI-07 repeatable performance benchmark
 remain active; labelled/focus-visible fields and redacted diagnostics export
 are implemented.
@@ -2283,6 +2284,29 @@ Java I2P comparison remain external gates pending explicit network authorization
   and end-to-end daemon-query export over a loopback Unix-socket fixture.
   Workspace **580 passed, 3 ignored, 0 failed**; 6 doctests; strict Clippy, fmt
   and release build pass.
+
+## 2026-12-17 — Debian, RPM and generic Linux packaging
+
+- Extended Rust `xtask` with `package-deb`, `package-rpm`, `package-tar` and
+  `package-all` alongside `package-arch`; common staging and release-build
+  helpers, fixed `SOURCE_DATE_EPOCH` timestamps and reproducible outputs.
+- Debian/Ubuntu `.deb`: in-process ar writer (`debian-binary`, `control.tar.gz`,
+  `data.tar.xz`), control metadata, installed-size, depends with auto-detected
+  `libc6 (>= X.Y)`, per-file `md5sums` verified by `md5sum -c`; extracted
+  binary smoke-tested.
+- Fedora/RHEL/openSUSE `.rpm`: xtask-only pure-Rust `rpm` crate builder with
+  gzip payload, root-owned files, deterministic build host/timestamp, soname
+  Requires plus detected `glibc >= X.Y`; generated package self-validated by
+  reopening metadata/payload and with `bsdtar -tf` listing.
+- Generic `ghosts-<ver>-linux-x86_64.tar.gz` with top-level `bin/`, `share/`,
+  README/LICENSE for use with `ghosts --install-user`.
+- Added `rpm` 0.20.0 (`default-features=false`, `gzip-compression`) and its
+  cached pure-Rust transitive graph to `Cargo.lock`; recorded the xtask-only
+  dependency review in `docs/DEPENDENCIES.md`.
+- Validation: all four formats built identically twice under fixed
+  `SOURCE_DATE_EPOCH`; `file`/`ar`/GNU tar/xz/gzip/md5sum checks and RPM
+  round-trip parser validation; workspace tests **582 passed, 3 ignored, 0
+  failed**; 6 doctests; strict Clippy, fmt and release build pass.
 
 ## Future session template
 
