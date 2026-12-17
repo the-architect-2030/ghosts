@@ -213,6 +213,29 @@ pub struct RuntimeStats {
     pub ssu2_enabled: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LeaseSetStatus {
+    pub address: String,
+    pub store_type: u8,
+    pub enc_type: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct StreamStatus {
+    pub id: u32,
+    pub destination: String,
+    pub sent: u64,
+    pub received: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LocalDestinationStatus {
+    pub address: String,
+    pub aliases: Vec<String>,
+    pub leasesets: Vec<LeaseSetStatus>,
+    pub streams: Vec<StreamStatus>,
+}
+
 pub struct Control {
     password: String,
     tokens: BTreeMap<String, u64>,
@@ -225,6 +248,7 @@ pub struct Control {
     stats: RuntimeStats,
     bandwidth_kbps: u64,
     pending_bandwidth: Option<u64>,
+    destinations: Vec<LocalDestinationStatus>,
 }
 impl Control {
     pub fn new(password: impl Into<String>) -> Self {
@@ -240,6 +264,7 @@ impl Control {
             stats: RuntimeStats::default(),
             bandwidth_kbps: 0,
             pending_bandwidth: None,
+            destinations: Vec::new(),
         }
     }
     /// Same-user local transport mode: the caller has already enforced
@@ -269,6 +294,9 @@ impl Control {
     }
     pub fn take_bandwidth_update(&mut self) -> Option<u64> {
         self.pending_bandwidth.take()
+    }
+    pub fn set_local_destinations(&mut self, destinations: Vec<LocalDestinationStatus>) {
+        self.destinations = destinations;
     }
     fn valid_token(&mut self, token: &str, now: u64) -> bool {
         self.tokens.retain(|_, expiry| *expiry > now);
@@ -380,7 +408,7 @@ impl Control {
             "RuntimeStatus" => result_response(
                 id,
                 &format!(
-                    "{{\"Version\":{},\"Status\":{},\"Uptime\":{},\"Network\":{},\"DescriptorBytes\":{},\"Peers\":{},\"NtcpConnections\":{},\"OutboundTunnels\":{},\"InboundTunnels\":{},\"NetDbRouters\":{},\"Streams\":{},\"ClientConnections\":{},\"ClientListeners\":{},\"Socks\":{},\"HttpProxy\":{},\"Sam\":{},\"I2cp\":{},\"TcpClientForwards\":{},\"TcpServerForwards\":{},\"UdpForwarders\":{},\"AddressBookEntries\":{},\"Ssu2\":{}}}",
+                    "{{\"Version\":{},\"Status\":{},\"Uptime\":{},\"Network\":{},\"DescriptorBytes\":{},\"Peers\":{},\"NtcpConnections\":{},\"OutboundTunnels\":{},\"InboundTunnels\":{},\"NetDbRouters\":{},\"Streams\":{},\"ClientConnections\":{},\"ClientListeners\":{},\"Socks\":{},\"HttpProxy\":{},\"Sam\":{},\"I2cp\":{},\"TcpClientForwards\":{},\"TcpServerForwards\":{},\"UdpForwarders\":{},\"AddressBookEntries\":{},\"Ssu2\":{},\"BandwidthKbps\":{}}}",
                     string_json(&self.version),
                     string_json(&self.status),
                     self.uptime_seconds,
@@ -402,7 +430,8 @@ impl Control {
                     self.stats.tcp_server_forwards,
                     self.stats.udp_forwarders,
                     self.stats.address_book_entries,
-                    self.stats.ssu2_enabled
+                    self.stats.ssu2_enabled,
+                    self.bandwidth_kbps
                 ),
             ),
             "I2PControl" => {
@@ -459,7 +488,47 @@ impl Control {
                 ));
                 result_response(id, &body)
             }
-            "LocalDestinationInfo" => result_response(id, "{\"error\":\"destination not found\"}"),
+            "LocalDestinationInfo" => {
+                let requested = match params.get("destination") {
+                    Some(Value::String(value)) => value.as_str(),
+                    _ => "",
+                };
+                let Some(destination) = self.destinations.iter().find(|d| {
+                    d.address == requested || d.aliases.iter().any(|alias| alias == requested)
+                }) else {
+                    return result_response(id, "{\"error\":\"destination not found\"}");
+                };
+                let mut body = format!(
+                    "{{\"destination\":{},\"leasesets\":[",
+                    string_json(&destination.address)
+                );
+                for (index, lease) in destination.leasesets.iter().enumerate() {
+                    if index > 0 {
+                        body.push(',');
+                    }
+                    body.push_str(&format!(
+                        "{{\"address\":{},\"type\":{},\"encType\":{}}}",
+                        string_json(&lease.address),
+                        lease.store_type,
+                        lease.enc_type
+                    ));
+                }
+                body.push_str("],\"streams\":[");
+                for (index, stream) in destination.streams.iter().enumerate() {
+                    if index > 0 {
+                        body.push(',');
+                    }
+                    body.push_str(&format!(
+                        "{{\"id\":{},\"destination\":{},\"sent\":{},\"received\":{}}}",
+                        stream.id,
+                        string_json(&stream.destination),
+                        stream.sent,
+                        stream.received
+                    ));
+                }
+                body.push_str("]}");
+                result_response(id, &body)
+            }
             "RouterManager" => {
                 if params.contains_key("Shutdown") || params.contains_key("ShutdownGraceful") {
                     if params

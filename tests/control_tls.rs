@@ -6,8 +6,10 @@ use ghosts::live::{LiveNode, LiveSettings};
 use ghosts::reseed_tls::{crypto_provider, server_config_from_pem};
 use ghosts_core::{
     config::RouterConfig,
+    encoding::{Limits, format_destination},
     storage::DataDir,
     time::{Clock, SystemClock},
+    wire::DestinationHash,
 };
 use ghosts_netdb::reseed::pem_der_blocks;
 use rustls::pki_types::{CertificateDer, ServerName};
@@ -90,14 +92,27 @@ fn exercise_tls_control(kind: &str, cert: &str, ca: &str, key: &str) {
         Some(Control::new("secret")),
     )
     .unwrap();
+    let local_destination = node.create_local_destination().unwrap();
+    let mut b32 = [0u8; 60];
+    let n = format_destination(
+        &DestinationHash::from_bytes(*local_destination.as_bytes()),
+        &mut b32,
+        Limits {
+            input: 32,
+            output: 60,
+        },
+    )
+    .unwrap();
+    let destination_address = String::from_utf8(b32[..n].to_vec()).unwrap();
     let addr = node
         .enable_control_tls(SocketAddr::from(([127, 0, 0, 1], 0)), cert, key)
         .unwrap();
     assert_eq!(node.control_tls_addr(), Some(addr));
     let (tx, rx) = mpsc::channel();
     let cert_owned = ca.to_owned();
+    let destination_for_client = destination_address.clone();
     thread::spawn(move || {
-        let result = (|| -> Result<(String, String), String> {
+        let result = (|| -> Result<(String, String, String), String> {
             let auth = tls_post(
                 addr,
                 client_config(&cert_owned),
@@ -112,7 +127,11 @@ fn exercise_tls_control(kind: &str, cert: &str, ca: &str, key: &str) {
             let request =
                 format!(r#"{{"id":2,"method":"RouterInfo","params":{{"Token":"{token}"}}}}"#);
             let info = tls_post(addr, client_config(&cert_owned), &request)?;
-            Ok((auth, info))
+            let dest_request = format!(
+                r#"{{"id":3,"method":"LocalDestinationInfo","params":{{"Token":"{token}","destination":"{destination_for_client}"}}}}"#
+            );
+            let dest = tls_post(addr, client_config(&cert_owned), &dest_request)?;
+            Ok((auth, info, dest))
         })();
         let _ = tx.send(result);
     });
@@ -124,9 +143,15 @@ fn exercise_tls_control(kind: &str, cert: &str, ca: &str, key: &str) {
         }
         assert!(Instant::now() < deadline, "TLS control timed out");
     };
-    let (auth, info) = answer.unwrap();
+    let (auth, info, dest) = answer.unwrap();
     assert!(auth.contains(r#""Token":""#), "{auth}");
     assert!(info.contains(r#""Version":"0.1.0-dev""#), "{info}");
+    assert!(
+        dest.contains(&format!(r#""destination":"{destination_address}""#)),
+        "{dest}"
+    );
+    assert!(dest.contains(r#""leasesets":[]"#), "{dest}");
+    assert!(dest.contains(r#""streams":[]"#), "{dest}");
     // Wrong password is rejected over the same network auth path.
     let (tx, rx) = mpsc::channel();
     let cert_owned = ca.to_owned();

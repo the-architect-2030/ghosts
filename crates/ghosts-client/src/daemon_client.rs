@@ -52,6 +52,13 @@ pub struct RuntimeStatus {
     pub udp_forwarders: u64,
     pub address_book_entries: u64,
     pub ssu2_enabled: bool,
+    pub bandwidth_kbps: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NetworkSetting {
+    pub inbound_kbps: u64,
+    pub outbound_kbps: u64,
 }
 pub struct DaemonClient {
     path: PathBuf,
@@ -140,6 +147,22 @@ impl DaemonClient {
             udp_forwarders: extract_number(&response, "\"UdpForwarders\":").unwrap_or(0),
             address_book_entries: extract_number(&response, "\"AddressBookEntries\":").unwrap_or(0),
             ssu2_enabled: extract_bool(&response, "\"Ssu2\":"),
+            bandwidth_kbps: extract_number(&response, "\"BandwidthKbps\":").unwrap_or(0),
+        })
+    }
+    pub fn network_setting(&self, kbps: u64) -> Result<NetworkSetting, Error> {
+        let request = format!(
+            r#"{{"id":4,"method":"NetworkSetting","params":{{"i2p.router.net.bw.in":{kbps}}}}}"#
+        );
+        let response = self.call(&request)?;
+        if !response.contains("\"error\":null") {
+            return Err(Error::Malformed);
+        }
+        Ok(NetworkSetting {
+            inbound_kbps: extract_number(&response, "\"i2p.router.net.bw.in\":")
+                .ok_or(Error::Malformed)?,
+            outbound_kbps: extract_number(&response, "\"i2p.router.net.bw.out\":")
+                .ok_or(Error::Malformed)?,
         })
     }
     pub fn shutdown(&self) -> Result<(), Error> {

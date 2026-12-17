@@ -38,8 +38,8 @@ component Box inherits Rectangle {
 }
 export component Dashboard inherits Window {
     title: "Ghosts";
-    preferred-width: 880px; preferred-height: 620px;
-    min-width: 750px; min-height: 600px;
+    preferred-width: 880px; preferred-height: 684px;
+    min-width: 750px; min-height: 664px;
     background: #121219;
     in property <bool> loaded: false;
     in property <int> network: 0;
@@ -57,7 +57,11 @@ export component Dashboard inherits Window {
     in property <string> ssu2-text: "Disabled";
     in property <string> hosts-text: "0";
     in property <string> control-note: "";
+    in-out property <string> bandwidth-input: "32";
+    in property <string> bandwidth-current: "32 KiB/s";
+    in property <string> bandwidth-note: "";
     callback shutdown-requested();
+    callback apply-bandwidth();
     private property <bool> commands: false;
     Spirit { x: 32px; y: 26px; width: 32px; height: 32px; }
     Text { x: 72px; y: 28px; text: "Ghosts"; color: #faf8ff; font-size: 22px; font-weight: 800; }
@@ -97,18 +101,36 @@ export component Dashboard inherits Window {
         }
     }
     if root.commands && root.live: Box {
-        x: 32px; y: 290px; width: parent.width - 64px; height: 250px; heading: "Daemon controls";
-        Item { y: 66px; width: 100%; label: "Control socket"; value: root.socket-text; }
-        Item { y: 104px; width: 100%; label: "Client services"; value: root.services-text; }
-        Item { y: 142px; width: 100%; label: "Forwarders"; value: root.forwarders-text; }
-        Item { y: 180px; width: 100%; label: "SSU2 / address book"; value: "\{root.ssu2-text} · \{root.hosts-text} hosts"; }
+        x: 32px; y: 290px; width: parent.width - 64px; height: 318px; heading: "Daemon controls";
+        Item { y: 64px; width: 100%; label: "Control socket"; value: root.socket-text; }
+        Item { y: 100px; width: 100%; label: "Client services"; value: root.services-text; }
+        Item { y: 136px; width: 100%; label: "Forwarders"; value: root.forwarders-text; }
+        Item { y: 172px; width: 100%; label: "SSU2 / address book"; value: "\{root.ssu2-text} · \{root.hosts-text} hosts"; }
+        Text { x: 20px; y: 216px; text: "Bandwidth limit (KiB/s)"; color: #aaa9ba; font-size: 13px; vertical-alignment: center; }
         Rectangle {
-            x: 20px; y: 214px; width: 150px; height: 26px; background: #3b2340; border-radius: 8px;
+            x: 190px; y: 211px; width: 70px; height: 28px;
+            background: #262633; border-radius: 6px; border-width: 1px; border-color: #444455;
+            TextInput {
+                x: 4px; y: 3px; width: 62px; height: 22px;
+                text <=> root.bandwidth-input;
+                color: #f1eff8; font-size: 13px; horizontal-alignment: right;
+            }
+        }
+        Text { x: 272px; y: 216px; text: root.bandwidth-current; color: #d5c7ff; font-size: 13px; vertical-alignment: center; }
+        Rectangle {
+            x: 390px; y: 212px; width: 68px; height: 26px; background: #2b3448; border-radius: 7px;
+            border-width: 1px; border-color: #465575;
+            Text { text: "Apply"; color: #d9e7ff; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+            area := TouchArea { mouse-cursor: pointer; clicked => { root.apply-bandwidth(); } }
+        }
+        Text { x: 472px; y: 216px; text: root.bandwidth-note; color: #d5c7ff; font-size: 13px; vertical-alignment: center; }
+        Rectangle {
+            x: 20px; y: 274px; width: 150px; height: 28px; background: #3b2340; border-radius: 8px;
             border-width: 1px; border-color: #653b6d;
             Text { text: "Shut down router"; color: #ffd9e2; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
-            area := TouchArea { mouse-cursor: pointer; clicked => { root.shutdown-requested(); } }
+            area2 := TouchArea { mouse-cursor: pointer; clicked => { root.shutdown-requested(); } }
         }
-        Text { x: 190px; y: 216px; text: root.control-note; color: #d5c7ff; font-size: 13px; vertical-alignment: center; }
+        Text { x: 190px; y: 278px; text: root.control-note; color: #d5c7ff; font-size: 13px; vertical-alignment: center; }
     }
     if root.commands && !root.live: Box {
         x: 32px; y: 290px; width: parent.width - 64px; height: 219px; heading: "Inspect a saved identity";
@@ -117,7 +139,7 @@ export component Dashboard inherits Window {
         Text { x: 20px; y: 138px; text: "  slint-viewer -p ui --load-data - ui/dashboard.slint"; color: #d5c7ff; font-size: 15px; font-family: "monospace"; }
         Text { x: 20px; y: 180px; text: "Run the command again to load a fresh snapshot."; color: #bbb8cc; font-size: 14px; }
     }
-    Text { x: 34px; y: 570px; text: root.live ? "Live router   /   NetDb \{root.netdb-text} routers   /   Uptime \{root.uptime-text}" : "Offline inspector   /   No live routing"; color: #a09db2; font-size: 13px; }
+    Text { x: 34px; y: 636px; text: root.live ? "Live router   /   NetDb \{root.netdb-text} routers   /   Uptime \{root.uptime-text}" : "Offline inspector   /   No live routing"; color: #a09db2; font-size: 13px; }
 }
 
 export component Tray inherits SystemTrayIcon {

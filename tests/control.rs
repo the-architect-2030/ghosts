@@ -210,6 +210,37 @@ fn control_reference_method_matrix_and_live_bandwidth_update() {
     ))
     .unwrap();
     assert!(dest.contains("destination not found"), "{dest}");
+    control.set_local_destinations(vec![ghosts::control::LocalDestinationStatus {
+        address: "abcd.b32.i2p".into(),
+        aliases: vec!["abcd.b32.i2p".into(), "site.i2p".into()],
+        leasesets: vec![ghosts::control::LeaseSetStatus {
+            address: "abcd.b32.i2p".into(),
+            store_type: 3,
+            enc_type: 4,
+        }],
+        streams: vec![ghosts::control::StreamStatus {
+            id: 7,
+            destination: "remote.b32.i2p".into(),
+            sent: 10,
+            received: 20,
+        }],
+    }]);
+    let dest = String::from_utf8(control.handle(
+        br#"{"id":4,"method":"LocalDestinationInfo","params":{"destination":"site.i2p"}}"#,
+        13,
+    ))
+    .unwrap();
+    assert!(dest.contains(r#""destination":"abcd.b32.i2p""#), "{dest}");
+    assert!(
+        dest.contains(r#""leasesets":[{"address":"abcd.b32.i2p","type":3,"encType":4}]"#),
+        "{dest}"
+    );
+    assert!(
+        dest.contains(
+            r#""streams":[{"id":7,"destination":"remote.b32.i2p","sent":10,"received":20}]"#
+        ),
+        "{dest}"
+    );
     let graceful = String::from_utf8(control.handle(
         br#"{"id":5,"method":"RouterManager","params":{"ShutdownGraceful":null}}"#,
         14,

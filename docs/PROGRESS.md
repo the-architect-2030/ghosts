@@ -70,7 +70,7 @@
   destinations, ratchet delivery, streaming and local client listeners are
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop when explicitly enabled.
-- **Tests:** **538 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **539 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -78,10 +78,10 @@
   offline identity operations, a snapshot projection, client-service flags,
   tunnel/hosts config, and UDP forwarders for the Slint viewer.
 - **Not implemented:** public-network interoperability and Java I2P comparison,
-  full SSU2 third-party peer-test/relay live forwarding, full destination/
-  service detail matrix,
+  full SSU2 third-party peer-test/relay live forwarding, full service
+  listener-address/option detail matrix,
   TLS 1.2, automatic peer-derived time (`nettime.frompeers`), legacy I2P
-  cryptography beyond restored subsets, full config compatibility/live reload,
+  cryptography beyond restored subsets, config-file live reload,
   non-Linux-x86_64 filesystem backends, actual power-loss testing, legacy
   identity offline signing, or anonymity protection.
 - **Dependencies:** external crates adopted for M07/M09/M10 (OS selector `mio`,
@@ -1925,6 +1925,21 @@ explicit network authorization.
   `Authenticate` + `RouterInfo` over HTTPS with both Ed25519 and RSA certificate
   chains and rejects an invalid password; `cargo fmt`, strict Clippy and the
   full workspace test suite pass at **538 passed, 3 ignored, 0 failed**.
+
+## 2026-12-17 — live destination details and UI bandwidth editing
+
+- `RuntimeStatus` now reports `BandwidthKbps`; `DaemonClient::network_setting`
+  sends validated `NetworkSetting` updates.
+- `LocalDestinationInfo` now returns live local destination b32/alias addresses,
+  LeaseSet metadata from active inbound leases and per-stream sent/received
+  byte counters (stream counters added to `LiveStream`).
+- Slint Commands tab displays the current bandwidth limit, provides a bounded
+  KiB/s input with Apply action through the daemon client, and preserves the
+  shutdown control. `cargo check -p ghosts-ui` compiles the updated UI.
+- Tests update: `daemon_client_parses_network_setting_update`, destination
+  status handler assertions, and HTTPS control LocalDestinationInfo lookup with
+  Ed25519/RSA certs; workspace **539 passed, 3 ignored, 0 failed**; strict
+  Clippy and fmt pass.
 
 ## Future session template
 

@@ -6,7 +6,9 @@ mod client;
 mod control_tls;
 mod ssu2;
 use crate::{
-    control::{Control, MAX_REQUEST, RuntimeStats},
+    control::{
+        Control, LeaseSetStatus, LocalDestinationStatus, MAX_REQUEST, RuntimeStats, StreamStatus,
+    },
     engine::{Error as EngineError, RouterEngine},
     nat::{
         NatError, PortProtocol,
@@ -20,7 +22,7 @@ use ghosts_client::{
 };
 use ghosts_core::{
     config::RouterConfig,
-    encoding::{Limits, base64_encode, base64_encoded_len},
+    encoding::{Limits, base64_encode, base64_encoded_len, format_destination},
     time::{
         AdjustmentPolicy, Clock, Monotonic, SystemClock, Timestamp,
         sync::{
@@ -28,7 +30,7 @@ use ghosts_core::{
             Supervisor as NtpSupervisor,
         },
     },
-    wire::{ByteCursor, Hash32, MessageId, RouterHash, TunnelId},
+    wire::{ByteCursor, DestinationHash, Hash32, MessageId, RouterHash, TunnelId},
 };
 use ghosts_crypto::modern::x25519::{X25519Private, X25519Public};
 use ghosts_destination::{
@@ -312,6 +314,29 @@ fn encode_b64(bytes: &[u8]) -> Result<String, LiveError> {
     )
     .map_err(|_| LiveError::Address)?;
     String::from_utf8(out[..written].to_vec()).map_err(|_| LiveError::Address)
+}
+
+fn b32_destination(hash: Hash32) -> Result<String, LiveError> {
+    let mut out = [0u8; 60];
+    let written = format_destination(
+        &DestinationHash::from_bytes(*hash.as_bytes()),
+        &mut out,
+        Limits {
+            input: 32,
+            output: 60,
+        },
+    )
+    .map_err(|_| LiveError::Address)?;
+    String::from_utf8(out[..written].to_vec()).map_err(|_| LiveError::Address)
+}
+
+fn hex_bytes(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        use std::fmt::Write as _;
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
 }
 
 fn router_has_valid_ntcp2_address(
@@ -670,6 +695,8 @@ struct LiveStream {
     connection: StreamConnection,
     inbound: Vec<u8>,
     pending_write: Vec<u8>,
+    sent_bytes: u64,
+    received_bytes: u64,
     last_activity: Instant,
     last_send: Instant,
 }
@@ -1631,6 +1658,58 @@ impl LiveNode {
             .ok_or(LiveError::NotConfigured)
     }
 
+    fn collect_local_destination_statuses(&self) -> Vec<LocalDestinationStatus> {
+        let local_entries: Vec<String> = self
+            .address_book
+            .local()
+            .iter()
+            .map(|(name, hash)| format!("{name}\t{}", hex_bytes(hash.as_bytes())))
+            .collect();
+        self.local_destinations
+            .keys()
+            .map(|hash| {
+                let b32 = b32_destination(*hash).unwrap_or_default();
+                let mut aliases: Vec<String> = local_entries
+                    .iter()
+                    .filter_map(|entry| {
+                        let (name, encoded) = entry.split_once('\t')?;
+                        (encoded == hex_bytes(hash.as_bytes())).then(|| name.to_owned())
+                    })
+                    .collect();
+                if !aliases.iter().any(|alias| alias == &b32) {
+                    aliases.push(b32.clone());
+                }
+                let address = aliases.first().cloned().unwrap_or_else(|| b32.clone());
+                let leasesets = if self.inbound_ready.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![LeaseSetStatus {
+                        address: b32.clone(),
+                        store_type: STANDARD,
+                        enc_type: 4,
+                    }]
+                };
+                let streams = self
+                    .streams
+                    .values()
+                    .filter(|stream| stream.destination == *hash)
+                    .map(|stream| StreamStatus {
+                        id: stream.connection.local_id,
+                        destination: b32_destination(stream.remote).unwrap_or_default(),
+                        sent: stream.sent_bytes,
+                        received: stream.received_bytes,
+                    })
+                    .collect();
+                LocalDestinationStatus {
+                    address,
+                    aliases,
+                    leasesets,
+                    streams,
+                }
+            })
+            .collect()
+    }
+
     pub fn address_book_mut(&mut self) -> &mut AddressBook {
         &mut self.address_book
     }
@@ -1756,7 +1835,9 @@ impl LiveNode {
 
     pub fn stream_read(&mut self, id: u32) -> Result<Vec<u8>, LiveError> {
         let stream = self.streams.get_mut(&id).ok_or(LiveError::NotConfigured)?;
-        Ok(std::mem::take(&mut stream.inbound))
+        let data = std::mem::take(&mut stream.inbound);
+        stream.received_bytes = stream.received_bytes.saturating_add(data.len() as u64);
+        Ok(data)
     }
 
     /// Open a streaming connection through an established encrypted destination
@@ -1782,6 +1863,8 @@ impl LiveNode {
             connection,
             inbound: Vec::new(),
             pending_write: Vec::new(),
+            sent_bytes: 0,
+            received_bytes: 0,
             last_activity: now,
             last_send: now,
         };
@@ -1819,6 +1902,7 @@ impl LiveNode {
                 return Err(LiveError::Capacity);
             }
             stream.pending_write.extend_from_slice(data);
+            stream.sent_bytes = stream.sent_bytes.saturating_add(data.len() as u64);
             stream.last_activity = Instant::now();
         }
         self.flush_stream_write(id)?;
@@ -1922,6 +2006,8 @@ impl LiveNode {
             connection,
             inbound: data,
             pending_write: Vec::new(),
+            sent_bytes: 0,
+            received_bytes: 0,
             last_activity: now,
             last_send: now,
         };
@@ -4046,7 +4132,9 @@ impl LiveNode {
             // Keep the previous transport policy if the update is rejected.
         }
         let network = self.network();
+        let destinations = self.collect_local_destination_statuses();
         if let Some(control) = self.control.as_mut() {
+            control.set_local_destinations(destinations);
             let tcp_client_forwards = self
                 .tcp_forwards
                 .values()

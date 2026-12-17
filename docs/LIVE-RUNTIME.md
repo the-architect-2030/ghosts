@@ -380,6 +380,10 @@ and serves bounded Unix control requests inside the poll loop.
   Ed25519 or RSA PEM chains; RSA-PSS signing is implemented with `num-bigint`.
   Local loopback tests verify Ed25519 and RSA chains with authenticated
   `Authenticate` + `RouterInfo` requests and wrong-password rejection.
+- I2PControl `LocalDestinationInfo` now returns live local-destination b32/
+  alias addresses, LeaseSet type/encryption metadata and stream sent/received
+  counters; the Slint Commands tab displays the live bandwidth limit and applies
+  new KiB/s settings through `NetworkSetting`/`DaemonClient::network_setting`.
 - Remaining: live SSU2 Relay/PeerTest NAT probing/relay forwarding, full
-  config reload/UI editing, complete destination/service detail matrix, and
-  public deployment/interop validation.
+  config-file reload, complete service listener detail matrix, and public
+  deployment/interop validation.

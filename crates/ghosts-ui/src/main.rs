@@ -81,6 +81,46 @@ fn main() {
             });
         });
     });
+    let bandwidth_socket = socket.clone();
+    let bandwidth_weak = dashboard.as_weak();
+    dashboard.on_apply_bandwidth(move || {
+        let weak_for_value = bandwidth_weak.clone();
+        let value = weak_for_value
+            .upgrade()
+            .map(|dashboard| dashboard.get_bandwidth_input().to_string())
+            .unwrap_or_default();
+        let kbps = match value.trim().parse::<u64>() {
+            Ok(kbps) if (1..=1_000_000).contains(&kbps) => kbps,
+            _ => {
+                if let Some(dashboard) = bandwidth_weak.upgrade() {
+                    dashboard.set_bandwidth_note("Enter 1..1000000 KiB/s".into());
+                }
+                return;
+            }
+        };
+        let weak = bandwidth_weak.clone();
+        let path = bandwidth_socket.clone();
+        thread::spawn(move || {
+            let (note, current) = match path {
+                Some(path) => match DaemonClient::new(path).network_setting(kbps) {
+                    Ok(setting) => (
+                        "Applied".to_owned(),
+                        format!("{} KiB/s", setting.inbound_kbps),
+                    ),
+                    Err(error) => (format!("Failed: {error}"), String::new()),
+                },
+                None => ("No runtime socket".to_owned(), String::new()),
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(dashboard) = weak.upgrade() {
+                    dashboard.set_bandwidth_note(note.into());
+                    if !current.is_empty() {
+                        dashboard.set_bandwidth_current(current.into());
+                    }
+                }
+            });
+        });
+    });
     let weak = dashboard.as_weak();
     let stop_worker = stop.clone();
     let client = socket.map(DaemonClient::new);
@@ -138,6 +178,7 @@ fn main() {
                 }
                 .to_owned();
                 let hosts = status.address_book_entries.to_string();
+                let bandwidth = format!("{} KiB/s", status.bandwidth_kbps);
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(dashboard) = weak.upgrade() {
                         dashboard.set_loaded(true);
@@ -154,6 +195,7 @@ fn main() {
                         dashboard.set_forwarders_text(forwarders.into());
                         dashboard.set_ssu2_text(ssu2.into());
                         dashboard.set_hosts_text(hosts.into());
+                        dashboard.set_bandwidth_current(bandwidth.into());
                     }
                 });
             } else {
@@ -180,6 +222,7 @@ fn main() {
                         dashboard.set_forwarders_text("None".into());
                         dashboard.set_ssu2_text("Disabled".into());
                         dashboard.set_hosts_text("0".into());
+                        dashboard.set_bandwidth_current("—".into());
                     }
                 });
             }

@@ -56,7 +56,7 @@ fn daemon_client_parses_runtime_status() {
         assert!(input.contains("RuntimeStatus"));
         stream
             .write_all(
-                br#"{"id":3,"result":{"Version":"0.1.0","Status":"live","Uptime":12,"Network":2,"DescriptorBytes":900,"Peers":1,"NtcpConnections":1,"OutboundTunnels":2,"InboundTunnels":2,"NetDbRouters":7,"Streams":3,"ClientConnections":4,"ClientListeners":2,"Socks":true,"HttpProxy":true,"Sam":true,"I2cp":false,"TcpClientForwards":1,"TcpServerForwards":2,"UdpForwarders":3,"AddressBookEntries":4,"Ssu2":true},"error":null}"#,
+                br#"{"id":3,"result":{"Version":"0.1.0","Status":"live","Uptime":12,"Network":2,"DescriptorBytes":900,"Peers":1,"NtcpConnections":1,"OutboundTunnels":2,"InboundTunnels":2,"NetDbRouters":7,"Streams":3,"ClientConnections":4,"ClientListeners":2,"Socks":true,"HttpProxy":true,"Sam":true,"I2cp":false,"TcpClientForwards":1,"TcpServerForwards":2,"UdpForwarders":3,"AddressBookEntries":4,"Ssu2":true,"BandwidthKbps":256},"error":null}"#,
             )
             .unwrap();
     });
@@ -84,6 +84,33 @@ fn daemon_client_parses_runtime_status() {
     assert_eq!(status.udp_forwarders, 3);
     assert_eq!(status.address_book_entries, 4);
     assert!(status.ssu2_enabled);
+    assert_eq!(status.bandwidth_kbps, 256);
+    server.join().unwrap();
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn daemon_client_parses_network_setting_update() {
+    let dir = std::env::temp_dir();
+    let path = dir.join(format!("ghosts-ui-net-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut input = String::new();
+        stream.read_to_string(&mut input).unwrap();
+        assert!(input.contains("NetworkSetting"));
+        assert!(input.contains("i2p.router.net.bw.in"));
+        stream
+            .write_all(
+                br#"{"id":4,"result":{"i2p.router.net.bw.in":256,"i2p.router.net.bw.out":256},"error":null}"#,
+            )
+            .unwrap();
+    });
+    let client = DaemonClient::new(&path);
+    let setting = client.network_setting(256).unwrap();
+    assert_eq!(setting.inbound_kbps, 256);
+    assert_eq!(setting.outbound_kbps, 256);
     server.join().unwrap();
     let _ = std::fs::remove_file(&path);
 }
