@@ -144,7 +144,8 @@ restart. A
 repeatable headless `ghosts-ui --benchmark` reports model/format/filter CPU and
 RSS metrics. Keyboard shortcuts (`Ctrl+1..7`, `Ctrl+R`, `Escape`), country
 summary bars, explicit GeoIP dataset status, Logs pause/resume, bounded Lookup
-and Reseed actions, and scrollable list panes are implemented. Rust `xtask` packaging now builds validated reproducible Arch
+and Reseed actions, scrollable list panes, tray page navigation and UI CLI
+help/version are implemented. Rust `xtask` packaging now builds validated reproducible Arch
 `.pkg.tar.zst`, Debian/Ubuntu `.deb`, Fedora/RHEL/openSUSE `.rpm` and generic
 Linux `.tar.gz` packages (`docs/PACKAGING.md`), including an idempotent
 packaged-unit `--prepare-live` pre-start and unpublished/local-UI daemon
@@ -2447,6 +2448,17 @@ Java I2P comparison remain external gates pending explicit network authorization
   live missing-certs warning via control socket. Workspace **594 passed, 3
   ignored, 0 failed**; 6 doctests; strict Clippy, fmt, release build and
   headless Slint check pass. Packages were not rebuilt.
+
+## 2026-12-17 — tray page navigation and UI CLI help/version
+
+- Tray menu now exposes Dashboard, Network & peers, Tunnels, Logs &
+  diagnostics, Settings plus Open/Quit; selecting an entry shows the window and
+  switches the public Dashboard `page` property.
+- `ghosts-ui --help/-h` and `--version/-V` document/version the UI CLI
+  alongside `--minimized`, `--socket` and `--benchmark`.
+- Verified workspace **594 passed, 3 ignored, 0 failed**; 6 doctests; strict
+  Clippy, fmt, release build and headless Slint check. Packages were not
+  rebuilt.
 
 ## Future session template
 

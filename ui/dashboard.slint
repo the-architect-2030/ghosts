@@ -279,7 +279,7 @@ export component Dashboard inherits Window {
     callback remove-destination();
     callback import-destination();
 
-    private property <int> page: 0;
+    in-out property <int> page: 0;
     private property <bool> confirm-show: false;
     private property <string> confirm-title: "";
     private property <string> confirm-message: "";
@@ -665,9 +665,15 @@ export component Tray inherits SystemTrayIcon {
     icon: @image-url("tray-icon.png");
     tooltip: "Ghosts";
     callback open();
+    callback show-page(int);
     callback quit();
     Menu {
         MenuItem { title: "Open Ghosts"; activated => { root.open(); } }
+        MenuItem { title: "Dashboard"; activated => { root.show-page(0); } }
+        MenuItem { title: "Network & peers"; activated => { root.show-page(1); } }
+        MenuItem { title: "Tunnels"; activated => { root.show-page(2); } }
+        MenuItem { title: "Logs & diagnostics"; activated => { root.show-page(5); } }
+        MenuItem { title: "Settings"; activated => { root.show-page(6); } }
         MenuItem { title: "Quit"; activated => { root.quit(); } }
     }
 }

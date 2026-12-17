@@ -130,6 +130,12 @@ controls adds a confirmed **Import SU3** path field; `DaemonClient::reseed_impor
 is covered by request/validation tests. The window minimum height is 700 px to
 fit the added control cleanly.
 
+**UI-06 tray/CLI progress (2026-12-17):** tray menu now includes direct
+Dashboard, Network & peers, Tunnels, Logs & diagnostics and Settings entries in
+addition to Open/Quit; selecting a page shows the window and sets the public
+`page` property. `ghosts-ui --help` and `--version` document available launch
+options.
+
 **UI-06 logs pause progress (2026-12-17):** Logs page adds Pause/Resume
 control that stops daemon `LogsTail` polling while keeping cached filtered
 entries visible; resuming triggers an immediate log refresh. Diagnostics and

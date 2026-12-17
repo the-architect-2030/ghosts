@@ -427,6 +427,16 @@ fn main() {
     while index < args.len() {
         match args[index].as_str() {
             "--minimized" => minimized = true,
+            "--help" | "-h" => {
+                println!(
+                    "Usage: ghosts-ui [--minimized] [--socket PATH]\n       ghosts-ui --benchmark [ITERATIONS]\n       ghosts-ui --version"
+                );
+                return;
+            }
+            "--version" | "-V" => {
+                println!("ghosts-ui {}", env!("CARGO_PKG_VERSION"));
+                return;
+            }
             "--benchmark" => {
                 let iterations = if let Some(next) = args.get(index + 1)
                     && !next.starts_with('-')
@@ -470,13 +480,22 @@ fn main() {
     let stop = Arc::new(AtomicBool::new(false));
     let visible = Arc::new(AtomicBool::new(!minimized));
     {
-        let dashboard = dashboard.as_weak();
+        let open_dashboard = dashboard.as_weak();
+        let page_dashboard = dashboard.as_weak();
         let stop = stop.clone();
-        let visible = visible.clone();
+        let open_visible = visible.clone();
+        let page_visible = visible.clone();
         tray.on_open(move || {
-            if let Some(dashboard) = dashboard.upgrade() {
+            if let Some(dashboard) = open_dashboard.upgrade() {
                 let _ = dashboard.show();
-                visible.store(true, Ordering::Relaxed);
+                open_visible.store(true, Ordering::Relaxed);
+            }
+        });
+        tray.on_show_page(move |page| {
+            if let Some(dashboard) = page_dashboard.upgrade() {
+                dashboard.set_page(page);
+                let _ = dashboard.show();
+                page_visible.store(true, Ordering::Relaxed);
             }
         });
         tray.on_quit(move || {

@@ -70,7 +70,9 @@ made, and private/loopback/reserved destinations remain `Unknown`. A repeatable
 headless UI data-path benchmark is available with
 `ghosts-ui --benchmark [ITERATIONS]` (model/snapshot/filter timings and RSS).
 Keyboard shortcuts: `Ctrl+1`–`Ctrl+7` switch pages, `Ctrl+R` reloads config
-when live, and `Escape` closes confirmation dialogs. Start the daemon with
+when live, and `Escape` closes confirmation dialogs. The tray menu can open
+Dashboard, Network, Tunnels, Logs or Settings directly; `ghosts-ui --help`
+lists launch options. Start the daemon with
 `--certs DIR` to enable the Settings page's confirmed signed-SU3 reseed import.
 
 ## Build and test from source
