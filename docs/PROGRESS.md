@@ -71,7 +71,7 @@
   destinations, ratchet delivery, streaming and local client listeners are
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop when explicitly enabled.
-- **Tests:** **548 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **550 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -80,9 +80,11 @@
   tunnel/hosts config, and UDP forwarders for the Slint viewer.
 - **Not implemented:** public-network interoperability and Java I2P comparison,
   full SSU2 third-party peer-test/relay live forwarding, UI-02..07 desktop
-  slices, and public deployment/network validation,
+  slices, actual systemd/KDE user-session installation, and public-network
+  validation,
   TLS 1.2, automatic peer-derived time (`nettime.frompeers`), legacy I2P
-  cryptography beyond restored subsets, and public deployment/network validation,
+  cryptography beyond restored subsets, actual systemd/KDE user-session
+  installation, and public-network validation,
   non-Linux-x86_64 filesystem backends, actual power-loss testing, legacy
   identity offline signing, or anonymity protection.
 - **Dependencies:** external crates adopted for M07/M09/M10 (OS selector `mio`,
@@ -2011,6 +2013,17 @@ explicit network authorization.
   rejection; live restart control request; live full service detail snapshot;
   daemon client restart. Workspace **548 passed, 3 ignored, 0 failed**; strict
   Clippy and fmt pass.
+
+## 2026-12-17 — local deployment lifecycle validation
+
+- Added `tests/deployment.rs`: validates required fields/actions in
+  `contrib/ghosts.service` and `contrib/ghosts-ui.desktop`, and runs the real
+  `ghosts` binary through a clean `--daemon-init-live` -> `--restart` (exit 75
+  with control cleanup) -> `--daemon-live` resume -> `--stop` (exit 0 with
+  cleanup) lifecycle using a temporary `XDG_RUNTIME_DIR`/store.
+- Workspace tests now **550 passed, 3 ignored, 0 failed**; strict Clippy and fmt
+  pass. Actual installation into a live systemd/KDE user session and public
+  network validation remain external environment gates.
 
 ## Future session template
 

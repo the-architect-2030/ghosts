@@ -401,7 +401,10 @@ and serves bounded Unix control requests inside the poll loop.
 - Service status snapshots now include full listener address, local destination,
   target, ACL summary and connection cap for SOCKS/HTTP/SAM/SAM-UDP/I2CP and
   TCP client/server/UDP forwarders.
+- Local deployment validation now checks the systemd unit/desktop contract and
+  runs the binary lifecycle across init-live, restart (exit 75), resume and stop
+  with control-socket cleanup; actual systemd/KDE user-session installation
+  remains environment-specific.
 - Remaining: live SSU2 Relay/PeerTest NAT probing/relay forwarding, UI-02..07
   full-control/rich-presentation desktop slices (config editor, service/
-  destination actions, country GeoIP, logs UI), and public deployment/interop
-  validation.
+  destination actions, country GeoIP, logs UI), and public-network validation.
