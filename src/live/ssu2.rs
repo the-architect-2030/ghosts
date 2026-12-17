@@ -1034,6 +1034,7 @@ impl LiveNode {
                         established,
                     } => {
                         runtime.socket.send_to(&confirmed, addr)?;
+                        let remote_datetime = established.remote_datetime;
                         let result = (|| -> Result<Ssu2PeerState, LiveError> {
                             self.engine.establish_session(handle, remote_id, mono)?;
                             let (sender, receiver) = established.data_phase();
@@ -1050,6 +1051,9 @@ impl LiveNode {
                                 handle,
                             })
                         })();
+                        if result.is_ok() {
+                            self.record_peer_time(remote_id, remote_datetime, wall, mono);
+                        }
                         match result {
                             Ok(state) => (Some(state), Ok(())),
                             Err(error) => (None, Err(error)),
@@ -1059,8 +1063,9 @@ impl LiveNode {
                 Ssu2PeerState::ResponderWaitConfirmed { responder } => {
                     match responder.finish(packet, wall) {
                         Ok(established) => {
+                            let remote_id = established.remote_id();
+                            let remote_datetime = established.remote_datetime;
                             let result = (|| -> Result<Ssu2PeerState, LiveError> {
-                                let remote_id = established.remote_id();
                                 let handle =
                                     self.engine.reserve_session(remote_id, Mode::Ssu2, mono)?;
                                 self.engine.establish_session(handle, remote_id, mono)?;
@@ -1078,6 +1083,9 @@ impl LiveNode {
                                     handle,
                                 })
                             })();
+                            if result.is_ok() {
+                                self.record_peer_time(remote_id, remote_datetime, wall, mono);
+                            }
                             match result {
                                 Ok(state) => (Some(state), Ok(())),
                                 Err(error) => (None, Err(error)),

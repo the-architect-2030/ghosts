@@ -27,7 +27,7 @@ use ghosts_core::{
     config::RouterConfig,
     encoding::{Limits, base64_decode, base64_encode, base64_encoded_len, format_destination},
     time::{
-        AdjustmentPolicy, Clock, Monotonic, SystemClock, Timestamp,
+        AdjustmentPolicy, Clock, Monotonic, SystemClock, TimeAdjuster, Timestamp,
         sync::{
             Datagram as NtpDatagram, Progress as NtpProgress, Server as NtpServer,
             Supervisor as NtpSupervisor,
@@ -511,6 +511,7 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     ));
     out.push_str("reseed.verify=true\n");
     out.push_str(&format!("nettime.enabled={}\n", config.ntp_enabled));
+    out.push_str(&format!("nettime.frompeers={}\n", config.ntp_from_peers));
     if !config.ntp_servers.is_empty() {
         out.push_str(&format!(
             "nettime.ntpservers={}\n",
@@ -533,6 +534,7 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.bandwidth == config.bandwidth
                 && parsed.share == config.share
                 && parsed.ntp_enabled == config.ntp_enabled
+                && parsed.ntp_from_peers == config.ntp_from_peers
                 && parsed.ntp_servers == config.ntp_servers
                 && parsed.ntp_interval_hours == config.ntp_interval_hours
                 && parsed.outbound_length == config.outbound_length
@@ -1075,6 +1077,7 @@ pub struct LiveNode {
     next_client_id: usize,
     ntp: Option<NtpRuntime>,
     ntp_offset_ms: i64,
+    peer_time: Option<TimeAdjuster>,
     ssu2: Option<ssu2::Ssu2Runtime>,
     geoip: Option<crate::geoip::GeoIpDb>,
     geoip_view: GeoIpView,
@@ -1289,6 +1292,21 @@ impl LiveNode {
                 .register(&mut runtime.socket, TOKEN_NTP_UDP, Interest::READABLE)?;
         }
         let replay = ReplayCache::new(4096)?;
+        let peer_time = if config_state.ntp_from_peers {
+            Some(
+                TimeAdjuster::new(AdjustmentPolicy {
+                    max_offset_ms: 60_000,
+                    max_rtt: Duration::from_secs(5),
+                    freshness: Duration::from_secs(24 * 3600),
+                    quorum: 3,
+                    capacity: 64,
+                    max_spread_ms: 60_000,
+                })
+                .map_err(|_| LiveError::Config)?,
+            )
+        } else {
+            None
+        };
         Ok(Self {
             engine,
             clock,
@@ -1357,6 +1375,7 @@ impl LiveNode {
             next_client_id: 1,
             ntp,
             ntp_offset_ms: 0,
+            peer_time,
             ssu2,
             geoip,
             geoip_view,
@@ -3763,6 +3782,24 @@ impl LiveNode {
     pub fn ntp_offset_ms(&self) -> i64 {
         self.ntp_offset_ms
     }
+    pub fn peer_time_offset_ms(&self) -> i64 {
+        let Ok(wall) = self.clock.wall() else {
+            return 0;
+        };
+        let Ok(mono) = self.clock.monotonic() else {
+            return 0;
+        };
+        self.peer_time
+            .as_ref()
+            .and_then(|adjuster| adjuster.adjusted(wall, mono).ok())
+            .and_then(|adjusted| {
+                i64::try_from(adjusted.millis())
+                    .ok()
+                    .zip(i64::try_from(wall.millis()).ok())
+                    .map(|(adjusted, wall)| adjusted - wall)
+            })
+            .unwrap_or(0)
+    }
     fn update_ntp_offset(&mut self, runtime: &mut NtpRuntime) {
         if let (Ok(wall), Ok(adjusted)) =
             (self.clock.wall(), runtime.supervisor.adjusted(&self.clock))
@@ -4810,11 +4847,52 @@ impl LiveNode {
 
     fn wall(&self) -> Result<Timestamp, LiveError> {
         let wall = self.clock.wall().map_err(|_| LiveError::Config)?;
-        if self.ntp_offset_ms == 0 {
-            Ok(wall)
-        } else {
-            wall.adjusted(self.ntp_offset_ms)
-                .map_err(|_| LiveError::Config)
+        if self.ntp_offset_ms != 0 {
+            return wall
+                .adjusted(self.ntp_offset_ms)
+                .map_err(|_| LiveError::Config);
+        }
+        if let Some(adjuster) = &self.peer_time {
+            let mono = self.clock.monotonic().map_err(|_| LiveError::Config)?;
+            return adjuster.adjusted(wall, mono).map_err(|_| LiveError::Config);
+        }
+        Ok(wall)
+    }
+
+    fn record_peer_time(
+        &mut self,
+        peer: RouterHash,
+        remote_seconds: Option<u32>,
+        wall: Timestamp,
+        mono: Monotonic,
+    ) {
+        let Some(remote_seconds) = remote_seconds else {
+            return;
+        };
+        let Some(adjuster) = self.peer_time.as_mut() else {
+            return;
+        };
+        let local_seconds = i64::try_from(wall.seconds()).unwrap_or(i64::MAX / 1000);
+        let offset_seconds = i64::from(remote_seconds) - local_seconds;
+        if offset_seconds.abs() <= 15 {
+            return;
+        }
+        let offset_ms = offset_seconds.saturating_mul(1000);
+        let source = u64::from_be_bytes(peer.as_bytes()[..8].try_into().expect("eight bytes"));
+        if !matches!(
+            adjuster.submit(source, offset_ms, Duration::from_millis(1), mono),
+            Ok(true)
+        ) {
+            return;
+        }
+        if let Ok(adjusted) = adjuster.adjusted(wall, mono) {
+            let applied = i64::try_from(adjusted.millis()).unwrap_or(i64::MAX)
+                - i64::try_from(wall.millis()).unwrap_or(i64::MAX);
+            self.note_log(
+                "info",
+                "time",
+                format!("peer-derived clock consensus: offset {applied} ms"),
+            );
         }
     }
     fn mono(&self) -> Result<Monotonic, LiveError> {

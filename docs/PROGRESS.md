@@ -73,7 +73,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **595 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **596 default tests + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 active main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
@@ -81,8 +81,7 @@
   offline identity operations, a snapshot projection, client-service flags,
   tunnel/hosts config, and UDP forwarders for the Slint viewer.
 - **Not implemented:** public-network interoperability and Java I2P comparison,
-  UI-02..07 desktop slices, actual systemd/KDE user-session installation, TLS
-  1.2, automatic peer-derived time (`nettime.frompeers`), legacy I2P
+  actual systemd/KDE user-session installation, TLS 1.2, legacy I2P
   cryptography beyond restored subsets, non-Linux-x86_64 filesystem backends,
   actual power-loss testing, legacy identity offline signing, or anonymity
   protection.
@@ -146,8 +145,8 @@ RSS metrics. Keyboard shortcuts (`Ctrl+1..7`, `Ctrl+R`, `Escape`), country
 summary bars, explicit GeoIP dataset status, Logs pause/resume, bounded Lookup
 and Reseed actions, scrollable selectable/copyable list panes with scrollbars,
 focusable keyboard buttons/nav, tray page navigation, inline info buttons/hover
-tooltips, command feedback toasts, exploratory pool config wiring and UI CLI
-help/version are implemented. Rust `xtask` packaging now builds validated reproducible Arch
+tooltips, command feedback toasts, exploratory pool config wiring, bounded
+SSU2 peer-derived time consensus and UI CLI help/version are implemented. Rust `xtask` packaging now builds validated reproducible Arch
 `.pkg.tar.zst`, Debian/Ubuntu `.deb`, Fedora/RHEL/openSUSE `.rpm` and generic
 Linux `.tar.gz` packages (`docs/PACKAGING.md`), including an idempotent
 packaged-unit `--prepare-live` pre-start and unpublished/local-UI daemon
@@ -2523,6 +2522,19 @@ Java I2P comparison remain external gates pending explicit network authorization
   restart classification.
 - Verified workspace **595 passed, 3 ignored, 0 failed**; 6 doctests; strict
   Clippy, fmt and release build pass. Packages were not rebuilt.
+
+## 2026-12-17 — bounded SSU2 peer-derived time consensus
+
+- `ssu2::handshake::Established` now carries authenticated `remote_datetime`
+  from SessionCreated (initiator) / SessionConfirmed (responder) DateTime
+  blocks; handshake test verifies extraction.
+- RouterConfig `nettime.frompeers` is accepted (default true, explicit false)
+  and remains restart-required. LiveNode builds a bounded TimeAdjuster (quorum
+  3, capacity 64, 24h freshness, 60s spread, max 60s offset) when enabled;
+  SSU2 handshakes record offsets >15s by distinct RouterHash and wall() applies
+  fresh consensus when NTP offset is zero. Handshake >60s skew remains rejected.
+- Verified workspace **596 passed, 3 ignored, 0 failed**; 6 doctests; strict
+  Clippy, fmt and release build pass (packages not rebuilt).
 
 ## Future session template
 

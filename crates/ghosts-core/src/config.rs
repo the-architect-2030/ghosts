@@ -288,7 +288,7 @@ impl Default for RouterConfig {
             ntp_interval_hours: 72,
             ntp_servers: Vec::new(),
             ntp_enabled: false,
-            ntp_from_peers: false,
+            ntp_from_peers: true,
             outbound_length: 2,
             outbound_quantity: 3,
             inbound_length: 2,
@@ -439,12 +439,7 @@ impl RouterConfig {
                     }
                 }
                 "nettime.enabled" => config.ntp_enabled = boolean(value)?,
-                "nettime.frompeers" => {
-                    if boolean(value)? {
-                        return Err(ConfigError::UnsupportedOption);
-                    }
-                    config.ntp_from_peers = false;
-                }
+                "nettime.frompeers" => config.ntp_from_peers = boolean(value)?,
                 "exploratory.outbound.length" => config.outbound_length = number(value)?,
                 "exploratory.inbound.length" => config.inbound_length = number(value)?,
                 "exploratory.outbound.quantity" => config.outbound_quantity = number(value)?,

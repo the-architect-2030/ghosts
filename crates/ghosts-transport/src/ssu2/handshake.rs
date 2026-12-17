@@ -187,6 +187,8 @@ pub struct Established {
     pub remote: Endpoint,
     pub chain: Zeroizing<[u8; 32]>,
     pub remote_id: RouterHash,
+    /// Advertised peer wall-clock seconds from the authenticated handshake.
+    pub remote_datetime: Option<u32>,
 }
 impl Established {
     /// Create the authenticated directional data streams. The initiator starts
@@ -396,7 +398,11 @@ impl Initiator {
             .noise
             .decrypt_and_hash(&packet[64..])
             .map_err(|_| Error::Authentication)?;
-        let _ = check_blocks(&plain, now)?;
+        let blocks = check_blocks(&plain, now)?;
+        let remote_datetime = blocks.iter().find_map(|block| match block {
+            Block::DateTime(seconds) => Some(*seconds),
+            _ => None,
+        });
 
         let kh2c = derive_header_key(&self.noise.chaining_key(), b"SessionConfirmed");
         let header = packet_header(self.remote_connection, [0; 4], CONFIRMED, [1, 0, 0]);
@@ -443,6 +449,7 @@ impl Initiator {
             },
             chain,
             remote_id: self.remote_id,
+            remote_datetime,
         };
         Ok(InitiatorReply::Confirmed {
             packet: out,
@@ -634,6 +641,10 @@ impl Responder {
         if decoded.first().map(Block::kind) != Some(blocks::ROUTER_INFO) {
             return Err(Error::Block);
         }
+        let remote_datetime = decoded.iter().find_map(|block| match block {
+            Block::DateTime(seconds) => Some(*seconds),
+            _ => None,
+        });
         let info = match decoded.into_iter().next() {
             Some(Block::RouterInfo(info)) => info,
             _ => return Err(Error::Block),
@@ -651,6 +662,7 @@ impl Responder {
             },
             chain,
             remote_id: remote.id,
+            remote_datetime,
         };
         Ok(established)
     }

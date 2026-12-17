@@ -91,10 +91,8 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         load("nettime.enabled=true", &[]).unwrap_err(),
         ConfigError::InvalidValue
     );
-    assert_eq!(
-        load("nettime.frompeers=true", &[]).unwrap_err(),
-        ConfigError::UnsupportedOption
-    );
+    assert!(load("nettime.frompeers=true", &[]).unwrap().ntp_from_peers);
+    assert!(!load("nettime.frompeers=false", &[]).unwrap().ntp_from_peers);
     assert!(load("[nettime]\nenabled=false\nfrompeers=false\nntpservers=ntp.example,127.0.0.1,[::1]\n[reseed]\nverify=true", &[]).is_ok());
     let sync = load(
         "nettime.enabled=true\nnettime.ntpservers=127.0.0.2:123,127.0.0.3:123,127.0.0.4:123",
@@ -133,6 +131,7 @@ fn bandwidth_values_and_reload_classification_are_typed() {
         "datadir=separate",
         "netid=3",
         "ipv6=true",
+        "nettime.frompeers=false",
         "exploratory.outbound.length=3",
         "exploratory.outbound.quantity=4",
         "exploratory.inbound.length=1",

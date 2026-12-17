@@ -451,6 +451,10 @@ and serves bounded Unix control requests inside the poll loop.
   daemon-local bounded key file (455-byte binary record or I2P Base64) and logs
   only the public address; withdraw publishes a zero-lease immediate-expiry
   standard LeaseSet2.
+- Peer-derived time: SSU2 handshakes expose authenticated remote DateTime
+  seconds; with `nettime.frompeers` enabled (default true), offsets >15s from
+  distinct peers feed a bounded quorum-3 `TimeAdjuster` (handshake skew limit
+  remains 60s) and apply when no NTP offset is active.
 - Exploratory tunnel pool config: the daemon reads
   `exploratory.inbound.length`, `exploratory.outbound.length`,
   `exploratory.inbound.quantity` and `exploratory.outbound.quantity` (defaults

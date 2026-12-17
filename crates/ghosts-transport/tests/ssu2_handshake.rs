@@ -299,3 +299,30 @@ fn tampering_created_and_confirmed_fails_authentication() {
         );
     }
 }
+
+#[test]
+fn handshake_reports_authenticated_remote_datetime() {
+    let (a, b) = peers();
+    let remote_now = Timestamp::from_millis(NOW.millis() + 20_000);
+    let (mut initiator, request) =
+        Initiator::start(&a.key, &a.raw, &b.raw, NETWORK, NOW, [0x11; 8], 0).unwrap();
+    let options = ResponderOptions::new([0x11; 8]);
+    let (responder, created) =
+        match Responder::accept(&b.key, &b.raw, &request, NETWORK, remote_now, &options).unwrap() {
+            ResponderReply::Created(responder, packet) => (*responder, packet),
+            ResponderReply::Retry(_) => panic!("unexpected retry"),
+        };
+    let (confirmed, established) = match initiator.open_reply(&created, NOW).unwrap() {
+        InitiatorReply::Confirmed {
+            packet,
+            established,
+        } => (packet, established),
+        InitiatorReply::Retry(_) => panic!("unexpected retry"),
+    };
+    assert_eq!(
+        established.remote_datetime,
+        Some(u32::try_from(remote_now.seconds()).unwrap())
+    );
+    let responder_established = responder.finish(&confirmed, remote_now).unwrap();
+    assert_eq!(responder_established.remote_datetime, None);
+}
