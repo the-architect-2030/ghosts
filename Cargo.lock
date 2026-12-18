@@ -1740,6 +1740,7 @@ dependencies = [
  "ghosts-tunnel",
  "hmac",
  "mio",
+ "nix",
  "num-bigint",
  "rustls",
  "sha2",

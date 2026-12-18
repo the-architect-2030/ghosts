@@ -2964,6 +2964,19 @@ Java I2P comparison remain external gates pending explicit network authorization
   coverage. Workspace tests: 614 passed, 3 ignored; 6 doctests; strict Clippy,
   fmt and release build pass. Packages not rebuilt.
 
+## 2026-12-18 — process limit configuration
+
+- Added supported `limits.coresize` and `limits.openfiles` (74 supported / 100
+  deferred / 16 rejected). Live startup applies nonzero requests to the daemon
+  process using reviewed `nix` resource wrappers (`getrlimit`/`setrlimit`);
+  requests above the existing hard limit fail startup rather than clamping.
+  Config serialization/restart classification updated; `limits.zombies` remains
+  deferred.
+- Added root `nix` 0.31.4 dependency with resource-only feature and adoption
+  record. Added config range/default/restart/serialization coverage and a
+  process-limit boundary test. Workspace tests: 615 passed, 3 ignored; 6
+  doctests; strict Clippy, fmt and release build pass. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

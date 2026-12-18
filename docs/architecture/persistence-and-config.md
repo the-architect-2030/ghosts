@@ -21,7 +21,7 @@ Router configuration and private state are both safety-critical:
 `RouterConfig` in `ghosts-core::config` parses INI-like sections and typed
 values with explicit bounds. The option inventory classifies every baseline key:
 
-- **72 supported keys** currently cover identity/network, tunnel config
+- **74 supported keys** currently cover identity/network, process limits, tunnel config
   files/directories, NTCP2/SSU2 transport
   publication/listening/MTU/reachability settings, log/level/file/format, PID
   file, UPnP, address book, SAM/I2CP listener endpoints and I2CP limit/thread
@@ -30,7 +30,7 @@ values with explicit bounds. The option inventory classifies every baseline key:
   `notransit`, `limits.transittunnels`, reseed verification/path/URLs/certs
   directory/redirect policy, SNTP, persistence, trust and exploratory tunnel
   pool settings.
-- **102 deferred keys** fail with `UnsupportedOption` rather than being ignored.
+- **100 deferred keys** fail with `UnsupportedOption` rather than being ignored.
 - **16 rejected/aliases keys** are explicitly rejected, including retired web
   console, out-of-scope platforms/mesh, legacy crypto precomputation and
   CLI-only names.
@@ -54,7 +54,7 @@ returns `Valid`, changed field names, `RestartRequired` and a bounded message.
 - SNTP schedule/servers/from-peer flag where safe,
 - `persist.profiles`, `persist.addressbook`, `persist.netdbinterval`.
 
-Data directory, tunnel config paths, network id, address-family/listen endpoints, `nettime.frompeers`,
+Data directory, process limits, tunnel config paths, network id, address-family/listen endpoints, `nettime.frompeers`,
 `certsdir`, `reseed.file`, `reseed.zipfile`, `reseed.proxy`, `reseed.urls`, `reseed.threshold`,
 `reseed.followredirect`, `log`, `logfile`,
 `logclftime`, `pidfile`, `upnp.enabled`, `upnp.name`, `addressbook.enabled`,

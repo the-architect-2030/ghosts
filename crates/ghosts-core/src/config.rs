@@ -258,6 +258,8 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "ssu2.firewalled6"
             | "ssu2.version"
             | "notransit"
+            | "limits.coresize"
+            | "limits.openfiles"
             | "limits.transittunnels"
             | "exploratory.inbound.length"
             | "exploratory.outbound.length"
@@ -387,6 +389,8 @@ pub struct RouterConfig {
     pub trust_hidden: bool,
     pub trust_routers: Vec<RouterHash>,
     pub notransit: bool,
+    pub limits_coresize: u32,
+    pub limits_openfiles: u16,
     pub max_transit_tunnels: u32,
     pub outbound_length: u8,
     pub outbound_quantity: u8,
@@ -467,6 +471,8 @@ impl Default for RouterConfig {
             trust_hidden: false,
             trust_routers: Vec::new(),
             notransit: false,
+            limits_coresize: 0,
+            limits_openfiles: 0,
             max_transit_tunnels: 25_000,
             outbound_length: 2,
             outbound_quantity: 3,
@@ -850,6 +856,8 @@ impl RouterConfig {
                 "trust.enabled" => config.trust_enabled = boolean(value)?,
                 "trust.hidden" => config.trust_hidden = boolean(value)?,
                 "notransit" => config.notransit = boolean(value)?,
+                "limits.coresize" => config.limits_coresize = number(value)?,
+                "limits.openfiles" => config.limits_openfiles = number(value)?,
                 "limits.transittunnels" => config.max_transit_tunnels = number(value)?,
                 "trust.routers" => {
                     config.trust_routers.clear();
@@ -994,5 +1002,7 @@ impl RouterConfig {
             || self.trust_enabled != replacement.trust_enabled
             || self.trust_hidden != replacement.trust_hidden
             || self.trust_routers != replacement.trust_routers
+            || self.limits_coresize != replacement.limits_coresize
+            || self.limits_openfiles != replacement.limits_openfiles
     }
 }

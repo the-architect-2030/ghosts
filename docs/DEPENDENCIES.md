@@ -217,6 +217,19 @@ Use only canonical generated public keys for outbound mapping. Enforce the
 reference's inclusive representative bound after masking; reject low-order
 DH in the existing M10 adapter. No native fallback.
 
+## Linux process-limit OS binding (2026-12-18)
+
+`nix` 0.31.4 (MIT) is adopted by the root daemon with
+`default-features = false, features = ["resource"]` to apply
+`limits.coresize`/`limits.openfiles` via Linux `getrlimit`/`setrlimit`.
+The selected feature uses only reviewed Rust `libc` syscall bindings at the OS
+boundary; it adds no native library, `links` key, compiler subprocess or crypto
+implementation. `nix`'s build script only emits cfg flags and was already
+present in the offline lock via the workspace dependency graph; the lockfile
+change adds only the root crate edge. Project code remains `unsafe_code = "forbid"`.
+Apply failures (for example requests above the inherited hard limit) fail daemon
+startup rather than clamping silently.
+
 ## Linux Slint UI dependency (2026-12-16)
 
 `ghosts-ui` adopts `slint` 1.19.1 and build-only `slint-build` 1.19.1 from the

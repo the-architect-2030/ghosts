@@ -69,6 +69,10 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(!defaults.ssu2_firewalled4 && !defaults.ssu2_firewalled6);
     assert_eq!(defaults.ssu2_version, 2);
     assert!(!defaults.notransit);
+    assert_eq!(
+        (defaults.limits_coresize, defaults.limits_openfiles),
+        (0, 0)
+    );
     assert_eq!(defaults.max_transit_tunnels, 25_000);
     assert_eq!(
         (
@@ -163,6 +167,11 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "trust.enabled=true\ntrust.routers=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=,AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
         "trust.enabled=true\ntrust.routers=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=,AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
         "trust.routers=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=,",
+        "limits.coresize=-1",
+        "limits.coresize=4294967296",
+        "limits.openfiles=-1",
+        "limits.openfiles=65536",
+        "limits.openfiles=abc",
         "limits.transittunnels=0",
         "limits.transittunnels=1",
         "limits.transittunnels=25001",
@@ -492,6 +501,25 @@ fn bandwidth_values_and_reload_classification_are_typed() {
     )
     .unwrap();
     assert!(!old.reload_requires_restart(&reload));
+    let process_limits = load("limits.coresize=1024\nlimits.openfiles=4096", &[]).unwrap();
+    assert_eq!(
+        (
+            process_limits.limits_coresize,
+            process_limits.limits_openfiles
+        ),
+        (1024, 4096)
+    );
+    assert!(
+        load("", &[])
+            .unwrap()
+            .reload_requires_restart(&process_limits)
+    );
+    assert_eq!(
+        load("limits.coresize=4294967295", &[])
+            .unwrap()
+            .limits_coresize,
+        u32::MAX
+    );
     let transit = load("notransit=true\nlimits.transittunnels=2", &[]).unwrap();
     assert!(transit.notransit);
     assert_eq!(transit.max_transit_tunnels, 2);

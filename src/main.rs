@@ -695,6 +695,38 @@ impl Drop for PidFile {
     }
 }
 
+fn bounded_process_limit(requested: u64, hard: u64) -> Result<u64, &'static str> {
+    if requested <= hard {
+        Ok(requested)
+    } else {
+        Err("requested process limit exceeds hard limit")
+    }
+}
+
+fn apply_process_limits(config: &ghosts_core::config::RouterConfig) -> Result<(), &'static str> {
+    use nix::sys::resource::{Resource, getrlimit, setrlimit};
+    if config.limits_coresize != 0 {
+        let requested = u64::from(config.limits_coresize)
+            .checked_mul(1024)
+            .ok_or("invalid coresize limit")?;
+        let (soft, hard) = getrlimit(Resource::RLIMIT_CORE).map_err(|_| "cannot read coresize")?;
+        let target = bounded_process_limit(requested, hard)?;
+        if target != soft {
+            setrlimit(Resource::RLIMIT_CORE, target, hard).map_err(|_| "cannot set coresize")?;
+        }
+    }
+    if config.limits_openfiles != 0 {
+        let requested = u64::from(config.limits_openfiles);
+        let (soft, hard) =
+            getrlimit(Resource::RLIMIT_NOFILE).map_err(|_| "cannot read openfiles")?;
+        let target = bounded_process_limit(requested, hard)?;
+        if target != soft {
+            setrlimit(Resource::RLIMIT_NOFILE, target, hard).map_err(|_| "cannot set openfiles")?;
+        }
+    }
+    Ok(())
+}
+
 fn load_tunnel_configuration(
     file: Option<&std::path::Path>,
     dir: Option<&std::path::Path>,
@@ -1164,6 +1196,10 @@ fn main() -> ExitCode {
                     }
                     None => RouterConfig::default(),
                 };
+                if let Err(error) = apply_process_limits(&config) {
+                    let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                    return ExitCode::FAILURE;
+                }
                 let now = match SystemClock::default().wall() {
                     Ok(now) => now,
                     Err(_) => {
@@ -1785,8 +1821,8 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{
-        Command, LiveServices, PidFile, load_tunnel_configuration, parse_command,
-        reseed_fetch_policy,
+        Command, LiveServices, PidFile, apply_process_limits, bounded_process_limit,
+        load_tunnel_configuration, parse_command, reseed_fetch_policy,
     };
     use std::ffi::OsString;
 
@@ -1817,6 +1853,16 @@ mod tests {
         drop(guard);
         assert!(!path.exists());
         assert!(PidFile::create(std::env::temp_dir().as_path()).is_err());
+    }
+
+    #[test]
+    fn process_limit_requests_respect_existing_hard_limits() {
+        use ghosts_core::config::{ParseLimits, RouterConfig};
+        assert_eq!(bounded_process_limit(1024, 2048), Ok(1024));
+        assert_eq!(bounded_process_limit(2048, 2048), Ok(2048));
+        assert!(bounded_process_limit(2049, 2048).is_err());
+        let zero = RouterConfig::load("", &[], ParseLimits::default()).unwrap();
+        assert!(apply_process_limits(&zero).is_ok());
     }
 
     #[test]

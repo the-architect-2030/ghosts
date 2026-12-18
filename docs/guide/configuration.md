@@ -20,7 +20,7 @@ Validate a config file before starting:
 
 ## Supported main options
 
-The current supported set (72 keys) is grouped by purpose:
+The current supported set (74 keys) is grouped by purpose:
 
 | Group | Keys |
 | --- | --- |
@@ -32,7 +32,7 @@ The current supported set (72 keys) is grouped by purpose:
 | Address book | `addressbook.enabled`, `addressbook.hostsfile` |
 | Client listeners | `sam.enabled`, `sam.address`, `sam.port`, `sam.portudp`, `sam.singlethread`, `i2cp.enabled`, `i2cp.address`, `i2cp.port`, `i2cp.singlethread`, `i2cp.inboundlimit`, `i2cp.outboundlimit` |
 | I2PControl | `i2pcontrol.enabled`, `i2pcontrol.address`, `i2pcontrol.port`, `i2pcontrol.password`, `i2pcontrol.cert`, `i2pcontrol.key` |
-| Operation | `bandwidth`, `share`, `notransit`, `limits.transittunnels` |
+| Operation | `bandwidth`, `share`, `notransit`, `limits.coresize`, `limits.openfiles`, `limits.transittunnels` |
 | Reseed | `reseed.verify`, `reseed.threshold`, `certsdir`, `reseed.file`, `reseed.zipfile`, `reseed.proxy`, `reseed.urls`, `reseed.followredirect` |
 | Time/SNTP | `nettime.enabled`, `nettime.frompeers`, `nettime.ntpsyncinterval`, `nettime.ntpservers` |
 | Persistence | `persist.profiles`, `persist.addressbook`, `persist.netdbinterval` |
@@ -82,6 +82,9 @@ Key behavior:
 - `upnp.enabled=true` runs bounded SSDP discovery and maps the TCP listener
   through a validated private UPnP gateway; `upnp.name` sets the mapping
   description (default `I2Pd`).
+- `limits.coresize` (KB) and `limits.openfiles` set daemon process soft
+  limits when nonzero; values above the existing hard limit fail startup instead
+  of being silently clamped. `limits.zombies` remains deferred.
 - `share` controls transit participation; `share=0` or `notransit=true`
   disables transit. `limits.transittunnels` bounds active transit tunnels
   (default 25000, range `2..=25000`).
@@ -133,7 +136,8 @@ The running daemon can reload live-editable settings through
 Changing the data directory, network id, listen ports/address families, trust
 policy, `nettime.frompeers`, `certsdir`, `reseed.file`, `reseed.urls`,
 `reseed.threshold`, `reseed.zipfile`, `reseed.proxy`, `reseed.followredirect`,
-`tunconf`, `tunnelsdir`, `log`, `logfile`, `logclftime`, `pidfile`, `upnp.enabled`,
+`tunconf`, `tunnelsdir`, `limits.coresize`, `limits.openfiles`, `log`, `logfile`,
+`logclftime`, `pidfile`, `upnp.enabled`,
 `upnp.name`, `addressbook.enabled`, `addressbook.hostsfile`, `sam.*`,
 `i2cp.*`, `i2pcontrol.*`, `ntcp2.*` or `ssu2.*` requires a restart. Validation reports
 `RestartRequired` and changed field names before applying; invalid proposals
