@@ -1,7 +1,8 @@
 use ghosts_core::{compression::ArchiveError, time::Timestamp};
 use ghosts_netdb::reseed::{
     FetchPolicy, HttpResponse, ReseedError, ReseedLimits, ReseedTransport, Su3, TrustStore,
-    UnavailableTlsTransport, fetch_https_su3, ingest_su3, parse_reseed_url, pem_certificate_der,
+    UnavailableTlsTransport, fetch_https_su3, ingest_su3, ingest_zip, parse_reseed_url,
+    pem_certificate_der,
 };
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -155,6 +156,45 @@ fn unsafe_archives_and_bad_entries_are_rejected_after_signature_check() {
         ..limits
     };
     assert!(ingest_su3(VALID, &store, &size_limit, 2, NOW, Duration::ZERO).is_err());
+}
+
+#[test]
+fn local_zip_ingests_only_valid_signed_router_infos() {
+    let limits = ReseedLimits::default();
+    let zip = Su3::parse(VALID, limits.max_su3_content).unwrap().content;
+    let batch = ingest_zip(zip, &limits, 2, NOW, Duration::ZERO).unwrap();
+    assert_eq!(batch.signer_id, "local-zip");
+    assert_eq!(batch.routers.len(), 2);
+    assert_eq!(
+        batch.hashes[0].as_bytes(),
+        &hex32("a4db1ba7445aa7b58ea470f23d42744fc09e1109695679256c223b8a253ef112")
+    );
+    assert_eq!(
+        ingest_zip(zip, &limits, 1, NOW, Duration::ZERO).unwrap_err(),
+        ReseedError::RouterNetwork
+    );
+    let stale = Timestamp::from_millis(NOW.millis() + 40 * 3600 * 1000);
+    assert_eq!(
+        ingest_zip(zip, &limits, 2, stale, Duration::ZERO).unwrap_err(),
+        ReseedError::RouterAge
+    );
+    let bad_router_zip = Su3::parse(BAD_ROUTER, limits.max_su3_content)
+        .unwrap()
+        .content;
+    assert_eq!(
+        ingest_zip(bad_router_zip, &limits, 2, NOW, Duration::ZERO).unwrap_err(),
+        ReseedError::InvalidRouter
+    );
+    let unsafe_zip = Su3::parse(UNSAFE, limits.max_su3_content).unwrap().content;
+    assert_eq!(
+        ingest_zip(unsafe_zip, &limits, 2, NOW, Duration::ZERO).unwrap_err(),
+        ReseedError::Archive(ArchiveError::UnsafeName)
+    );
+    let size_limit = ReseedLimits {
+        max_entry_size: 32,
+        ..limits
+    };
+    assert!(ingest_zip(zip, &size_limit, 2, NOW, Duration::ZERO).is_err());
 }
 
 #[test]

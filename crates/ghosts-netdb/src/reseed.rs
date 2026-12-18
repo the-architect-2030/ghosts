@@ -392,12 +392,46 @@ pub fn ingest_su3(
 ) -> Result<ReseedBatch, ReseedError> {
     let container = Su3::parse(input, limits.max_su3_content)?;
     container.verify(trust)?;
+    ingest_zip_content(
+        container.content,
+        container.signer_id,
+        limits,
+        network,
+        now,
+        future_skew,
+    )
+}
+
+/// Reads a local operator-supplied ZIP archive and validates every contained
+/// self-signed RouterInfo for `network`, age and resource limits. ZIP support
+/// does not bypass RouterInfo signature verification.
+pub fn ingest_zip(
+    input: &[u8],
+    limits: &ReseedLimits,
+    network: u8,
+    now: Timestamp,
+    future_skew: Duration,
+) -> Result<ReseedBatch, ReseedError> {
+    if input.len() > limits.max_su3_content {
+        return Err(ReseedError::Oversized);
+    }
+    ingest_zip_content(input, "local-zip", limits, network, now, future_skew)
+}
+
+fn ingest_zip_content(
+    content: &[u8],
+    signer_id: &str,
+    limits: &ReseedLimits,
+    network: u8,
+    now: Timestamp,
+    future_skew: Duration,
+) -> Result<ReseedBatch, ReseedError> {
     let zip_limits = ZipLimits {
         max_entries: limits.max_entries,
         max_name_len: 255,
         max_output: limits.max_entry_size,
     };
-    let entries = list_entries(container.content, &zip_limits)?;
+    let entries = list_entries(content, &zip_limits)?;
     if entries.len() > limits.max_entries {
         return Err(ReseedError::Oversized);
     }
@@ -413,7 +447,7 @@ pub fn ingest_su3(
         {
             return Err(ReseedError::Oversized);
         }
-        let bytes = extract_entry(container.content, entry, limits.max_entry_size)?;
+        let bytes = extract_entry(content, entry, limits.max_entry_size)?;
         total = total
             .checked_add(bytes.len())
             .ok_or(ReseedError::Oversized)?;
@@ -443,7 +477,7 @@ pub fn ingest_su3(
     }
     let _ = RI_SKEW;
     Ok(ReseedBatch {
-        signer_id: container.signer_id.to_owned(),
+        signer_id: signer_id.to_owned(),
         routers,
         hashes,
     })

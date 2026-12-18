@@ -63,7 +63,7 @@ use ghosts_destination::{
 use ghosts_netdb::{
     publication::{Error as PublicationError, Publication},
     requests::{Attempt, Step, Ticket},
-    reseed::{ReseedError, ReseedLimits, TrustStore, ingest_su3},
+    reseed::{ReseedError, ReseedLimits, TrustStore, ingest_su3, ingest_zip},
     selection::{Candidate, select_path},
     store::Key,
 };
@@ -639,6 +639,9 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     if let Some(file) = &config.reseed_file {
         out.push_str(&format!("reseed.file={}\n", file));
     }
+    if let Some(file) = &config.reseed_zipfile {
+        out.push_str(&format!("reseed.zipfile={}\n", file.to_str()?));
+    }
     out.push_str(&format!("reseed.threshold={}\n", config.reseed_threshold));
     out.push_str(&format!(
         "reseed.followredirect={}\n",
@@ -683,6 +686,7 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
             parsed.data_dir == config.data_dir
                 && parsed.certs_dir == config.certs_dir
                 && parsed.reseed_file == config.reseed_file
+                && parsed.reseed_zipfile == config.reseed_zipfile
                 && parsed.reseed_threshold == config.reseed_threshold
                 && parsed.reseed_urls == config.reseed_urls
                 && parsed.reseed_follow_redirects == config.reseed_follow_redirects
@@ -4209,6 +4213,25 @@ impl LiveNode {
         Ok(batch.routers.len())
     }
 
+    /// Import a local operator-supplied ZIP of self-signed RouterInfos after
+    /// per-record network, age, signature and size validation.
+    pub fn import_zip(&mut self, input: &[u8], limits: &ReseedLimits) -> Result<usize, LiveError> {
+        let wall = self.wall()?;
+        let mono = self.mono()?;
+        let batch = ingest_zip(
+            input,
+            limits,
+            self.network(),
+            wall,
+            Duration::from_secs(120),
+        )?;
+        let observed = IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED);
+        for bytes in &batch.routers {
+            let _ = self.engine.admit_router(bytes, observed, wall, mono)?;
+        }
+        Ok(batch.routers.len())
+    }
+
     /// Verify and admit a single RouterInfo record (e.g. operator-provided seed).
     pub fn import_router_info(&mut self, bytes: &[u8]) -> Result<(), LiveError> {
         let wall = self.wall()?;
@@ -6957,7 +6980,7 @@ mod config_format_tests {
     #[test]
     fn config_serialization_preserves_reseed_settings() {
         let config = RouterConfig::load(
-            "certsdir=/tmp/ghosts-certs\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\npidfile=/tmp/ghosts.pid\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
+            "certsdir=/tmp/ghosts-certs\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\npidfile=/tmp/ghosts.pid\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
             &[],
             ParseLimits::default(),
         )
@@ -6965,6 +6988,7 @@ mod config_format_tests {
         let text = format_config_file(&config).unwrap();
         assert!(text.contains("certsdir=/tmp/ghosts-certs\n"));
         assert!(text.contains("reseed.file=https://reseed.example/i2pseeds.su3\n"));
+        assert!(text.contains("reseed.zipfile=/tmp/reseed.zip\n"));
         assert!(text.contains("reseed.threshold=17\n"));
         assert!(text.contains("reseed.followredirect=true\n"));
         assert!(text.contains("reseed.urls=https://a.example/x.su3,https://b.example/y.su3\n"));
@@ -6991,6 +7015,7 @@ mod config_format_tests {
         let parsed = RouterConfig::load(&text, &[], ParseLimits::default()).unwrap();
         assert_eq!(parsed.certs_dir, config.certs_dir);
         assert_eq!(parsed.reseed_file, config.reseed_file);
+        assert_eq!(parsed.reseed_zipfile, config.reseed_zipfile);
         assert_eq!(parsed.reseed_threshold, config.reseed_threshold);
         assert_eq!(parsed.reseed_urls, config.reseed_urls);
         assert_eq!(parsed.log_file, config.log_file);

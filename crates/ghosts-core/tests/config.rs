@@ -20,6 +20,7 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(defaults.trust_routers.is_empty());
     assert!(defaults.certs_dir.is_none());
     assert!(defaults.reseed_file.is_none());
+    assert!(defaults.reseed_zipfile.is_none());
     assert_eq!(defaults.reseed_threshold, 25);
     assert!(defaults.reseed_urls.is_empty());
     assert!(!defaults.reseed_follow_redirects);
@@ -155,6 +156,9 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "reseed.file=ftp://example.org/i2pseeds.su3",
         "reseed.file=https://",
         "reseed.file=https://example.org/a b.su3",
+        "reseed.zipfile=https://example.org/a.zip",
+        "reseed.zipfile=file:///tmp/a.zip",
+        "reseed.zipfile=http://example.org/a.zip",
         "reseed.threshold=65536",
         "reseed.threshold=-1",
         "reseed.threshold=abc",
@@ -281,6 +285,18 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
             .unwrap()
             .reseed_threshold,
         65535
+    );
+    let zip = load("reseed.zipfile=/tmp/seeds.zip", &[]).unwrap();
+    assert_eq!(
+        zip.reseed_zipfile,
+        Some(std::path::PathBuf::from("/tmp/seeds.zip"))
+    );
+    assert!(load("", &[]).unwrap().reload_requires_restart(&zip));
+    assert!(
+        load("reseed.zipfile=", &[])
+            .unwrap()
+            .reseed_zipfile
+            .is_none()
     );
     let cleared = load("reseed.urls=\nreseed.followredirect=false", &[]).unwrap();
     assert!(cleared.reseed_urls.is_empty());

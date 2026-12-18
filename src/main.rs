@@ -1567,6 +1567,31 @@ fn main() -> ExitCode {
                             let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
                             return ExitCode::FAILURE;
                         }
+                    } else if let Some(zip_path) = config.reseed_zipfile.clone() {
+                        let loaded = (|| -> Result<usize, ghosts::live::LiveError> {
+                            let metadata = std::fs::metadata(&zip_path)
+                                .map_err(|_| ghosts::live::LiveError::Config)?;
+                            if metadata.len() > 129 * 1024 * 1024 {
+                                return Err(ghosts::live::LiveError::Oversized);
+                            }
+                            let bytes = std::fs::read(&zip_path)
+                                .map_err(|_| ghosts::live::LiveError::Config)?;
+                            node.import_zip(&bytes, &ghosts_netdb::reseed::ReseedLimits::default())
+                        })();
+                        match loaded {
+                            Ok(_) => {
+                                if let Err(error) = node.connect_known_peers(dial_peers) {
+                                    node.shutdown();
+                                    let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                                    return ExitCode::FAILURE;
+                                }
+                            }
+                            Err(error) => {
+                                node.shutdown();
+                                let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                                return ExitCode::FAILURE;
+                            }
+                        }
                     } else if !config.reseed_urls.is_empty() {
                         let Some(certs_path) = effective_certs.clone() else {
                             node.shutdown();

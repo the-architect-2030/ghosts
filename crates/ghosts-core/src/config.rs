@@ -194,6 +194,7 @@ pub fn option_status(key: &str) -> OptionStatus {
         "datadir"
             | "certsdir"
             | "reseed.file"
+            | "reseed.zipfile"
             | "reseed.urls"
             | "reseed.threshold"
             | "reseed.followredirect"
@@ -310,6 +311,7 @@ pub struct RouterConfig {
     pub data_dir: PathBuf,
     pub certs_dir: Option<PathBuf>,
     pub reseed_file: Option<String>,
+    pub reseed_zipfile: Option<PathBuf>,
     pub reseed_threshold: u16,
     pub reseed_urls: Vec<String>,
     pub reseed_follow_redirects: bool,
@@ -385,6 +387,7 @@ impl Default for RouterConfig {
             data_dir: PathBuf::from("ghosts-data"),
             certs_dir: None,
             reseed_file: None,
+            reseed_zipfile: None,
             reseed_threshold: 25,
             reseed_urls: Vec::new(),
             reseed_follow_redirects: false,
@@ -600,6 +603,15 @@ impl RouterConfig {
                             return Err(ConfigError::InvalidValue);
                         }
                         config.reseed_file = Some(value.clone());
+                    }
+                }
+                "reseed.zipfile" => {
+                    if value.is_empty() {
+                        config.reseed_zipfile = None;
+                    } else if value.contains("://") {
+                        return Err(ConfigError::InvalidValue);
+                    } else {
+                        config.reseed_zipfile = Some(PathBuf::from(value));
                     }
                 }
                 "reseed.threshold" => config.reseed_threshold = number(value)?,
@@ -861,6 +873,7 @@ impl RouterConfig {
         self.data_dir != replacement.data_dir
             || self.certs_dir != replacement.certs_dir
             || self.reseed_file != replacement.reseed_file
+            || self.reseed_zipfile != replacement.reseed_zipfile
             || self.reseed_threshold != replacement.reseed_threshold
             || self.reseed_urls != replacement.reseed_urls
             || self.reseed_follow_redirects != replacement.reseed_follow_redirects

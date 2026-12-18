@@ -2911,6 +2911,20 @@ Java I2P comparison remain external gates pending explicit network authorization
   passed, 3 ignored; 6 doctests; strict Clippy, fmt and release build pass.
   Packages not rebuilt.
 
+## 2026-12-18 — local ZIP reseed configuration
+
+- Added supported `reseed.zipfile` (68 supported / 106 deferred / 16 rejected)
+  and `ghosts_netdb::reseed::ingest_zip`, refactored alongside SU3 ZIP-content
+  validation. Live startup loads bounded local ZIP files when `reseed.file` is
+  absent (upstream precedence), rejecting URL schemes and validating every
+  self-signed RouterInfo for signature, network, age, entry and resource
+  limits; no SU3 bundle signature is claimed. Exposed `LiveNode::import_zip`.
+- Added default/parse/invalid-URL/precedence/restart/serialization config tests
+  and netdb ZIP tests covering valid records, network/age gates, malformed
+  router records, unsafe paths and size limits. Workspace tests: 612 passed, 3
+  ignored; 6 doctests; strict Clippy, fmt and release build pass. Packages not
+  rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:
