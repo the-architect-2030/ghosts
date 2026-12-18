@@ -25,6 +25,7 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert_eq!(defaults.reseed_threshold, 25);
     assert!(defaults.reseed_urls.is_empty());
     assert!(!defaults.reseed_follow_redirects);
+    assert_eq!(defaults.log_destination, LogDestination::Default);
     assert!(defaults.log_file.is_none());
     assert!(!defaults.log_clftime);
     assert!(defaults.pid_file.is_none());
@@ -175,6 +176,11 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "reseed.urls=https://a.example/x,https://a.example/x",
         "reseed.urls=https://a.example/x,,https://b.example/y",
         "reseed.urls=https://",
+        "log=console",
+        "log=FILE",
+        "log=file",
+        "log=stdout\nlogfile=/tmp/ghosts.log",
+        "log=syslog\nlogfile=/tmp/ghosts.log",
         "logclftime=yes",
         "upnp.enabled=yes",
         "upnp.name=",
@@ -332,6 +338,17 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     );
     assert!(logging.log_clftime);
     assert!(load("", &[]).unwrap().reload_requires_restart(&logging));
+    let stdout_log = load("log=stdout", &[]).unwrap();
+    assert_eq!(stdout_log.log_destination, LogDestination::Stdout);
+    assert!(load("", &[]).unwrap().reload_requires_restart(&stdout_log));
+    let file_log = load("log=file\nlogfile=/tmp/ghosts.log", &[]).unwrap();
+    assert_eq!(file_log.log_destination, LogDestination::File);
+    let syslog_log = load("log=syslog", &[]).unwrap();
+    assert_eq!(syslog_log.log_destination, LogDestination::Syslog);
+    assert_eq!(
+        load("log=", &[]).unwrap().log_destination,
+        LogDestination::Default
+    );
     let no_logfile = load("logfile=\npidfile=", &[]).unwrap();
     assert!(no_logfile.log_file.is_none());
     assert!(no_logfile.pid_file.is_none());

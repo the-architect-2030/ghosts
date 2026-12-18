@@ -418,9 +418,33 @@ pub struct ConfigView {
     pub ipv6: bool,
 }
 
+enum LogSinkKind {
+    File(File),
+    Stdout,
+    Syslog(std::os::unix::net::UnixDatagram),
+}
+
 struct LogSink {
-    file: File,
+    kind: LogSinkKind,
     clftime: bool,
+}
+
+fn syslog_line(time: u64, level: &str, source: &str, message: &str) -> String {
+    let severity = match level {
+        "debug" => 7,
+        "info" => 6,
+        "warn" => 4,
+        "error" | "critical" => 3,
+        _ => 6,
+    };
+    format!(
+        "<{}>ghosts[{}]: {} {} {}",
+        (1 << 3) + severity,
+        std::process::id(),
+        log_timestamp(time, false),
+        source.replace(['\n', '\r'], " "),
+        message.replace(['\n', '\r'], " ")
+    )
 }
 
 fn log_timestamp(time: u64, clftime: bool) -> String {
@@ -566,7 +590,30 @@ impl Control {
             return Err("invalid logfile path");
         }
         let _ = std::fs::set_permissions(path, Permissions::from_mode(0o600));
-        self.log_sink = Some(LogSink { file, clftime });
+        self.log_sink = Some(LogSink {
+            kind: LogSinkKind::File(file),
+            clftime,
+        });
+        Ok(())
+    }
+    /// Select stdout for redacted daemon log lines (`log=stdout`).
+    pub fn set_log_stdout(&mut self, clftime: bool) {
+        self.log_sink = Some(LogSink {
+            kind: LogSinkKind::Stdout,
+            clftime,
+        });
+    }
+    /// Send redacted daemon logs to the local Linux syslog datagram socket.
+    pub fn set_log_syslog(&mut self, clftime: bool) -> Result<(), &'static str> {
+        let socket = std::os::unix::net::UnixDatagram::unbound()
+            .map_err(|_| "cannot create syslog socket")?;
+        socket
+            .connect("/dev/log")
+            .map_err(|_| "cannot connect syslog socket")?;
+        self.log_sink = Some(LogSink {
+            kind: LogSinkKind::Syslog(socket),
+            clftime,
+        });
         Ok(())
     }
     pub fn shutdown_requested(&self) -> bool {
@@ -746,14 +793,33 @@ impl Control {
         }
         let mut sink_failed = false;
         if let Some(sink) = self.log_sink.as_mut() {
-            let line = format!(
-                "{} {} {} {}\n",
-                log_timestamp(time, sink.clftime),
-                level,
-                source.replace(['\n', '\r'], " "),
-                message.replace(['\n', '\r'], " ")
-            );
-            if sink.file.write_all(line.as_bytes()).is_err() {
+            let write_result = match &mut sink.kind {
+                LogSinkKind::File(file) => {
+                    let line = format!(
+                        "{} {} {} {}\n",
+                        log_timestamp(time, sink.clftime),
+                        level,
+                        source.replace(['\n', '\r'], " "),
+                        message.replace(['\n', '\r'], " ")
+                    );
+                    file.write_all(line.as_bytes())
+                }
+                LogSinkKind::Stdout => {
+                    let line = format!(
+                        "{} {} {} {}\n",
+                        log_timestamp(time, sink.clftime),
+                        level,
+                        source.replace(['\n', '\r'], " "),
+                        message.replace(['\n', '\r'], " ")
+                    );
+                    std::io::stdout().lock().write_all(line.as_bytes())
+                }
+                LogSinkKind::Syslog(socket) => {
+                    let line = syslog_line(time, level, &source, &message);
+                    socket.send(line.as_bytes()).map(|_| ())
+                }
+            };
+            if write_result.is_err() {
                 sink_failed = true;
             }
         }

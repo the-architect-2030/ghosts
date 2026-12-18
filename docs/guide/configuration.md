@@ -20,13 +20,13 @@ Validate a config file before starting:
 
 ## Supported main options
 
-The current supported set (69 keys) is grouped by purpose:
+The current supported set (70 keys) is grouped by purpose:
 
 | Group | Keys |
 | --- | --- |
 | Router identity/network | `datadir`, `netid`, `ipv4`, `ipv6`, `port` |
 | Transports | `ntcp2.enabled`, `ntcp2.published`, `ntcp2.port`, `ntcp2.addressv6`, `ntcp2.version`, `ssu2.enabled`, `ssu2.published`, `ssu2.port`, `ssu2.mtu4`, `ssu2.mtu6`, `ssu2.firewalled4`, `ssu2.firewalled6`, `ssu2.version` |
-| Logging/process | `loglevel`, `logfile`, `logclftime`, `pidfile` |
+| Logging/process | `loglevel`, `log`, `logfile`, `logclftime`, `pidfile` |
 | NAT | `upnp.enabled`, `upnp.name` |
 | Address book | `addressbook.enabled`, `addressbook.hostsfile` |
 | Client listeners | `sam.enabled`, `sam.address`, `sam.port`, `sam.portudp`, `sam.singlethread`, `i2cp.enabled`, `i2cp.address`, `i2cp.port`, `i2cp.singlethread`, `i2cp.inboundlimit`, `i2cp.outboundlimit` |
@@ -40,6 +40,9 @@ The current supported set (69 keys) is grouped by purpose:
 
 Key behavior:
 
+- `log` selects `stdout`, `file` (requires `logfile`) or `syslog` (`/dev/log`);
+  default/empty keeps the existing `logfile` behavior. `stdout`/`syslog` with
+  `logfile` are rejected instead of silently ignoring one setting.
 - `logfile` appends redacted daemon logs to a private regular file (0600);
   symlink/non-regular targets are rejected. `logclftime` selects UTC CLF-style
   full date/time lines instead of `HH:MM:SS`. `pidfile` writes the live daemon
@@ -124,7 +127,7 @@ The running daemon can reload live-editable settings through
 
 Changing the data directory, network id, listen ports/address families, trust
 policy, `nettime.frompeers`, `certsdir`, `reseed.file`, `reseed.urls`,
-`reseed.threshold`, `reseed.zipfile`, `reseed.proxy`, `reseed.followredirect`, `logfile`, `logclftime`, `pidfile`, `upnp.enabled`,
+`reseed.threshold`, `reseed.zipfile`, `reseed.proxy`, `reseed.followredirect`, `log`, `logfile`, `logclftime`, `pidfile`, `upnp.enabled`,
 `upnp.name`, `addressbook.enabled`, `addressbook.hostsfile`, `sam.*`,
 `i2cp.*`, `i2pcontrol.*`, `ntcp2.*` or `ssu2.*` requires a restart. Validation reports
 `RestartRequired` and changed field names before applying; invalid proposals

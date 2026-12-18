@@ -217,6 +217,7 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "trust.enabled"
             | "trust.hidden"
             | "trust.routers"
+            | "log"
             | "logfile"
             | "logclftime"
             | "pidfile"
@@ -289,6 +290,15 @@ pub fn option_status(key: &str) -> OptionStatus {
     }
 }
 
+/// External logging destination selected by compatibility `log`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogDestination {
+    Default,
+    Stdout,
+    File,
+    Syslog,
+}
+
 /// Log verbosity, parsed but not installed as a global logger.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogLevel {
@@ -322,6 +332,7 @@ pub struct RouterConfig {
     pub ipv6: bool,
     pub port: u16,
     pub log_level: LogLevel,
+    pub log_destination: LogDestination,
     pub log_file: Option<PathBuf>,
     pub log_clftime: bool,
     pub pid_file: Option<PathBuf>,
@@ -399,6 +410,7 @@ impl Default for RouterConfig {
             ipv6: false,
             port: 0,
             log_level: LogLevel::Warn,
+            log_destination: LogDestination::Default,
             log_file: None,
             log_clftime: false,
             pid_file: None,
@@ -677,6 +689,15 @@ impl RouterConfig {
                         _ => return Err(ConfigError::InvalidValue),
                     }
                 }
+                "log" => {
+                    config.log_destination = match value.as_str() {
+                        "" => LogDestination::Default,
+                        "stdout" => LogDestination::Stdout,
+                        "file" => LogDestination::File,
+                        "syslog" => LogDestination::Syslog,
+                        _ => return Err(ConfigError::InvalidValue),
+                    }
+                }
                 "logfile" => {
                     config.log_file = (!value.is_empty()).then(|| PathBuf::from(value));
                 }
@@ -877,6 +898,11 @@ impl RouterConfig {
             || config.ntp_interval_hours > 8760
             || (config.ntp_enabled && config.ntp_servers.len() < 3)
             || !(15..=1800).contains(&config.persist_netdb_interval_seconds)
+            || (config.log_destination == LogDestination::File && config.log_file.is_none())
+            || (matches!(
+                config.log_destination,
+                LogDestination::Stdout | LogDestination::Syslog
+            ) && config.log_file.is_some())
             || (config.trust_enabled && config.trust_routers.is_empty())
             || (config.trust_hidden && !config.trust_enabled)
             || !(2..=25_000).contains(&config.max_transit_tunnels)
@@ -904,6 +930,7 @@ impl RouterConfig {
             || self.reseed_threshold != replacement.reseed_threshold
             || self.reseed_urls != replacement.reseed_urls
             || self.reseed_follow_redirects != replacement.reseed_follow_redirects
+            || self.log_destination != replacement.log_destination
             || self.log_file != replacement.log_file
             || self.log_clftime != replacement.log_clftime
             || self.pid_file != replacement.pid_file

@@ -21,15 +21,15 @@ Router configuration and private state are both safety-critical:
 `RouterConfig` in `ghosts-core::config` parses INI-like sections and typed
 values with explicit bounds. The option inventory classifies every baseline key:
 
-- **69 supported keys** currently cover identity/network, NTCP2/SSU2 transport
+- **70 supported keys** currently cover identity/network, NTCP2/SSU2 transport
   publication/listening/MTU/reachability settings, log/level/file/format, PID
   file, UPnP, address book, SAM/I2CP listener endpoints and I2CP limit/thread
   compatibility settings, I2PControl HTTPS settings, local ZIP and HTTPS-proxy
-  reseed, bandwidth, share,
+  reseed, log sink selection, bandwidth, share,
   `notransit`, `limits.transittunnels`, reseed verification/path/URLs/certs
   directory/redirect policy, SNTP, persistence, trust and exploratory tunnel
   pool settings.
-- **105 deferred keys** fail with `UnsupportedOption` rather than being ignored.
+- **104 deferred keys** fail with `UnsupportedOption` rather than being ignored.
 - **16 rejected/aliases keys** are explicitly rejected, including retired web
   console, out-of-scope platforms/mesh, legacy crypto precomputation and
   CLI-only names.
@@ -55,7 +55,7 @@ returns `Valid`, changed field names, `RestartRequired` and a bounded message.
 
 Data directory, network id, address-family/listen endpoints, `nettime.frompeers`,
 `certsdir`, `reseed.file`, `reseed.zipfile`, `reseed.proxy`, `reseed.urls`, `reseed.threshold`,
-`reseed.followredirect`, `logfile`,
+`reseed.followredirect`, `log`, `logfile`,
 `logclftime`, `pidfile`, `upnp.enabled`, `upnp.name`, `addressbook.enabled`,
 `addressbook.hostsfile`, `sam.*`, `i2cp.*`, `i2pcontrol.*`, `ntcp2.*`,
 `ssu2.*` and trust policy require a restart. Restart-required config can be stored for

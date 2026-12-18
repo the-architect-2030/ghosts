@@ -559,6 +559,12 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
         out.push_str(&format!("logfile={}\n", path.to_str()?));
     }
     out.push_str(&format!("logclftime={}\n", config.log_clftime));
+    match config.log_destination {
+        ghosts_core::config::LogDestination::Default => {}
+        ghosts_core::config::LogDestination::Stdout => out.push_str("log=stdout\n"),
+        ghosts_core::config::LogDestination::File => out.push_str("log=file\n"),
+        ghosts_core::config::LogDestination::Syslog => out.push_str("log=syslog\n"),
+    }
     if let Some(path) = &config.pid_file {
         out.push_str(&format!("pidfile={}\n", path.to_str()?));
     }
@@ -713,6 +719,7 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.ssu2_version == config.ssu2_version
                 && parsed.log_level == config.log_level
                 && parsed.log_file == config.log_file
+                && parsed.log_destination == config.log_destination
                 && parsed.log_clftime == config.log_clftime
                 && parsed.pid_file == config.pid_file
                 && parsed.upnp_enabled == config.upnp_enabled
@@ -6985,7 +6992,7 @@ mod config_format_tests {
     #[test]
     fn config_serialization_preserves_reseed_settings() {
         let config = RouterConfig::load(
-            "certsdir=/tmp/ghosts-certs\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\npidfile=/tmp/ghosts.pid\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
+            "certsdir=/tmp/ghosts-certs\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
             &[],
             ParseLimits::default(),
         )
@@ -7000,6 +7007,7 @@ mod config_format_tests {
         assert!(text.contains("reseed.urls=https://a.example/x.su3,https://b.example/y.su3\n"));
         assert!(text.contains("logfile=/tmp/ghosts.log\n"));
         assert!(text.contains("logclftime=true\n"));
+        assert!(text.contains("log=file\n"));
         assert!(text.contains("pidfile=/tmp/ghosts.pid\n"));
         assert!(text.contains("upnp.enabled=true\n"));
         assert!(text.contains("upnp.name=Ghosts UPnP\n"));
@@ -7027,6 +7035,7 @@ mod config_format_tests {
         assert_eq!(parsed.reseed_urls, config.reseed_urls);
         assert_eq!(parsed.log_file, config.log_file);
         assert_eq!(parsed.log_clftime, config.log_clftime);
+        assert_eq!(parsed.log_destination, config.log_destination);
         assert_eq!(parsed.pid_file, config.pid_file);
         assert_eq!(parsed.upnp_enabled, config.upnp_enabled);
         assert_eq!(parsed.upnp_name, config.upnp_name);

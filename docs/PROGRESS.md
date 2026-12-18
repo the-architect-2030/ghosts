@@ -2939,6 +2939,18 @@ Java I2P comparison remain external gates pending explicit network authorization
   servers plus invalid proxy rejection. Workspace tests: 613 passed, 3 ignored;
   6 doctests; strict Clippy, fmt and release build pass. Packages not rebuilt.
 
+## 2026-12-18 — logging destination compatibility
+
+- Added supported `log` (70 supported / 104 deferred / 16 rejected) with
+  empty/default, `stdout`, `file` and `syslog` destinations. Live startup wires
+  redacted log output to stdout/file or local `/dev/log` syslog datagrams;
+  `file` requires `logfile`, while `stdout`/`syslog` reject a simultaneous
+  `logfile` instead of silently ignoring it. Config serialization/restart
+  classification updated; no new test count change.
+- Added config default/invalid/value/conflict/restart coverage and updated the
+  existing serialization round-trip. Workspace tests: 613 passed, 3 ignored; 6
+  doctests; strict Clippy, fmt and release build pass. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

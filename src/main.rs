@@ -1210,9 +1210,24 @@ fn main() -> ExitCode {
                     }
                     None => Control::local(),
                 };
-                if let Some(logfile) = config.log_file.clone()
-                    && let Err(error) = control.set_log_file(&logfile, config.log_clftime)
-                {
+                let log_result = match config.log_destination {
+                    ghosts_core::config::LogDestination::Default => match config.log_file.clone() {
+                        Some(logfile) => control.set_log_file(&logfile, config.log_clftime),
+                        None => Ok(()),
+                    },
+                    ghosts_core::config::LogDestination::Stdout => {
+                        control.set_log_stdout(config.log_clftime);
+                        Ok(())
+                    }
+                    ghosts_core::config::LogDestination::File => match config.log_file.clone() {
+                        Some(logfile) => control.set_log_file(&logfile, config.log_clftime),
+                        None => Err("log=file requires logfile"),
+                    },
+                    ghosts_core::config::LogDestination::Syslog => {
+                        control.set_log_syslog(config.log_clftime)
+                    }
+                };
+                if let Err(error) = log_result {
                     let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
                     return ExitCode::FAILURE;
                 }
