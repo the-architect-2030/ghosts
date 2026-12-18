@@ -1380,7 +1380,7 @@ impl LiveNode {
                 };
                 let parsed =
                     parse_proxy_request(&conn.read_buf[..header_end], &HttpLimits::default());
-                let request = match parsed {
+                let mut request = match parsed {
                     Ok(Some(request)) => request,
                     Ok(None) => {
                         conn.mode = ClientMode::Http { local_destination };
@@ -1400,6 +1400,47 @@ impl LiveNode {
                         return Ok(());
                     }
                 };
+                if self.config.httpproxy_addresshelper && !request.connect {
+                    let mut target_url = ghosts_core::http::Url::default();
+                    if target_url.parse(&request.target) {
+                        let params = target_url.parse_query();
+                        if let Some(helper) = params.get("i2paddresshelper") {
+                            let line = format!("{}={}", request.host, helper);
+                            if self.address_book.load_text(&line, false).is_err() {
+                                let _ = conn.queue(&http_proxy::error_response(
+                                    400,
+                                    "invalid address helper",
+                                ));
+                                conn.close_after_write = true;
+                                conn.mode = ClientMode::Closing;
+                                return Ok(());
+                            }
+                            if self.config.persist_addressbook && self.save_address_book().is_err()
+                            {
+                                let _ = conn.queue(&http_proxy::error_response(
+                                    500,
+                                    "cannot persist address helper",
+                                ));
+                                conn.close_after_write = true;
+                                conn.mode = ClientMode::Closing;
+                                return Ok(());
+                            }
+                            let kept: Vec<&str> = target_url
+                                .query
+                                .split('&')
+                                .filter(|token| {
+                                    !token.is_empty()
+                                        && !token.split('=').next().is_some_and(|key| {
+                                            key.eq_ignore_ascii_case("i2paddresshelper")
+                                        })
+                                })
+                                .collect();
+                            target_url.has_query = !kept.is_empty();
+                            target_url.query = kept.join("&");
+                            request.target = target_url.to_request_target();
+                        }
+                    }
+                }
                 let Some(target) = self.resolve_i2p_host(&request.host) else {
                     conn.queue(&http_proxy::error_response(
                         502,
@@ -1423,6 +1464,11 @@ impl LiveNode {
                     let mut bytes =
                         format!("{} {} HTTP/1.1\r\n", request.method, request.target).into_bytes();
                     for (name, value) in &request.headers {
+                        if !self.config.httpproxy_senduseragent
+                            && name.eq_ignore_ascii_case("user-agent")
+                        {
+                            continue;
+                        }
                         bytes.extend_from_slice(name.as_bytes());
                         bytes.extend_from_slice(b": ");
                         bytes.extend_from_slice(value.as_bytes());

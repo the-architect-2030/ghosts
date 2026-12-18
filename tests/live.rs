@@ -2709,6 +2709,7 @@ fn live_socks5_proxy_relays_bytes_over_destination_stream() {
 
 #[test]
 fn live_http_proxy_connect_and_get_relay_bytes() {
+    type RelayResult = (Vec<u8>, Vec<u8>, Vec<u8>);
     use std::{
         io::{Read, Write},
         net::TcpStream as StdTcpStream,
@@ -2720,10 +2721,27 @@ fn live_http_proxy_connect_and_get_relay_bytes() {
         .enable_http_proxy(SocketAddr::from(([127, 0, 0, 1], 0)), da)
         .unwrap();
     let host = b32_name(db);
+    let db_public = b.local_destination_public(db).unwrap();
+    let db_b64 = {
+        use ghosts_core::encoding::{Limits, base64_encode, base64_encoded_len};
+        let cap = base64_encoded_len(db_public.len()).unwrap();
+        let mut out = vec![0u8; cap];
+        let n = base64_encode(
+            &db_public,
+            &mut out,
+            Limits {
+                input: db_public.len(),
+                output: cap,
+            },
+        )
+        .unwrap();
+        out.truncate(n);
+        String::from_utf8(out).unwrap()
+    };
     let (tx, rx) = mpsc::channel();
     let client_host = host.clone();
     thread::spawn(move || {
-        let result = (|| -> Result<(Vec<u8>, Vec<u8>), String> {
+        let result = (|| -> Result<RelayResult, String> {
             let mut s = StdTcpStream::connect(http_addr).map_err(|e| e.to_string())?;
             s.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
             let head =
@@ -2752,7 +2770,23 @@ fn live_http_proxy_connect_and_get_relay_bytes() {
             let response = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
             let mut got = vec![0u8; response.len()];
             get.read_exact(&mut got).map_err(|e| e.to_string())?;
-            Ok((echoed.to_vec(), got))
+            drop(get);
+            let mut helper_request = format!(
+                "GET http://helper.i2p/hello?i2paddresshelper={db_b64} HTTP/1.1\r\nHost: helper.i2p\r\nUser-Agent: SecretUA\r\n\r\n"
+            );
+            let mut helper = StdTcpStream::connect(http_addr).map_err(|e| e.to_string())?;
+            helper
+                .set_read_timeout(Some(Duration::from_secs(15)))
+                .unwrap();
+            helper
+                .write_all(helper_request.as_bytes())
+                .map_err(|e| e.to_string())?;
+            let mut got_helper = vec![0u8; response.len()];
+            helper
+                .read_exact(&mut got_helper)
+                .map_err(|e| e.to_string())?;
+            helper_request.clear();
+            Ok((echoed.to_vec(), got, got_helper))
         })();
         let _ = tx.send(result);
     });
@@ -2774,8 +2808,15 @@ fn live_http_proxy_connect_and_get_relay_bytes() {
             let data = b.stream_read(conn).unwrap();
             if !data.is_empty() {
                 if data.starts_with(b"GET /hello") {
-                    b.stream_write(conn, b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
-                        .unwrap();
+                    let response: &[u8] = if data
+                        .windows(b"SecretUA".len())
+                        .any(|window| window == b"SecretUA")
+                    {
+                        b"HTTP/1.1 403 Forbidden\r\nContent-Length: 3\r\n\r\nbad"
+                    } else {
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
+                    };
+                    b.stream_write(conn, response).unwrap();
                 } else {
                     b.stream_write(conn, &data).unwrap();
                 }
@@ -2786,9 +2827,13 @@ fn live_http_proxy_connect_and_get_relay_bytes() {
         }
         assert!(Instant::now() < deadline, "HTTP relay did not complete");
     };
-    let (echoed, response) = answer.unwrap();
+    let (echoed, response, helper_response) = answer.unwrap();
     assert_eq!(echoed, b"http tunnel payload");
     assert_eq!(response, b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+    assert_eq!(
+        helper_response,
+        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
+    );
     let _ = &host;
     a.shutdown();
     b.shutdown();

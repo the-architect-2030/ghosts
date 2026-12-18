@@ -83,6 +83,8 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert_eq!(defaults.httpproxy_lease_set_enc_type, "4,0");
     assert_eq!(defaults.socksproxy_lease_set_enc_type, "4,0");
     assert!(defaults.httpproxy_lease_set_priv_key.is_empty());
+    assert!(defaults.httpproxy_addresshelper);
+    assert!(!defaults.httpproxy_senduseragent);
     assert!(defaults.socksproxy_lease_set_priv_key.is_empty());
     assert!(!defaults.httpproxy_enabled && !defaults.socksproxy_enabled);
     assert_eq!(defaults.httpproxy_address.to_string(), "127.0.0.1");
@@ -590,6 +592,26 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     assert_eq!(
         load("socksproxy.i2cp.leaseSetPrivKey=opaque", &[]).unwrap_err(),
         ConfigError::UnsupportedOption
+    );
+    let proxy_features = load(
+        "httpproxy.addresshelper=false\nhttpproxy.senduseragent=true",
+        &[],
+    )
+    .unwrap();
+    assert!(!proxy_features.httpproxy_addresshelper);
+    assert!(proxy_features.httpproxy_senduseragent);
+    assert!(
+        load("", &[])
+            .unwrap()
+            .reload_requires_restart(&proxy_features)
+    );
+    assert_eq!(
+        load("httpproxy.addresshelper=yes", &[]).unwrap_err(),
+        ConfigError::InvalidValue
+    );
+    assert_eq!(
+        load("httpproxy.senduseragent=1", &[]).unwrap_err(),
+        ConfigError::InvalidValue
     );
     let proxy_crypto = load(
         "httpproxy.signaturetype=7\nhttpproxy.i2cp.leaseSetType=3\nhttpproxy.i2cp.leaseSetEncType=4\nsocksproxy.i2cp.leaseSetEncType=4,0",

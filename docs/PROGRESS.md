@@ -3111,6 +3111,19 @@ Java I2P comparison remain external gates pending explicit network authorization
   tests remain 617 passed, 3 ignored; 6 doctests; strict Clippy, fmt and release
   build pass. Packages not rebuilt.
 
+## 2026-12-18 — HTTP proxy address helper and user-agent controls
+
+- Added supported `httpproxy.addresshelper` (default true) and
+  `httpproxy.senduseragent` (default false) (108 supported / 66 deferred / 16
+  rejected). Address-helper requests resolve untrusted `.i2p` hostnames from
+  `?i2paddresshelper=`, persist the entry when addressed persistence is enabled,
+  strip the helper parameter before forwarding and reject invalid helpers with
+  400. Client User-Agent is stripped unless `senduseragent=true`.
+- Extended the live HTTP proxy loopback test for helper registration, stripped
+  query and User-Agent behavior plus config default/validation/restart/
+  serialization coverage. Workspace tests: 617 passed, 3 ignored; 6 doctests;
+  strict Clippy, fmt and release build pass. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

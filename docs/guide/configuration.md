@@ -20,7 +20,7 @@ Validate a config file before starting:
 
 ## Supported main options
 
-The current supported set (106 keys) is grouped by purpose:
+The current supported set (108 keys) is grouped by purpose:
 
 | Group | Keys |
 | --- | --- |
@@ -51,6 +51,10 @@ Key behavior:
   `http.lang` accepts `english` only (other languages fail closed pending i18n),
   `http.showTotalTCSR=true` adds outbound tunnel-build success totals to the
   status page, and `http.theme` accepts `light`/`dark`. Only GET/HEAD are served.
+- `httpproxy.addresshelper` (default true) supports `?i2paddresshelper=` host
+  registration for `.i2p` requests (the helper parameter is removed before
+  forwarding); `httpproxy.senduseragent` (default false) strips client
+  User-Agent headers unless enabled.
 - Proxy crypto compatibility keys validate the fixed Ed25519/LS2/ECIES model:
   `signaturetype=7`, `i2cp.leaseSetType=3`, `i2cp.leaseSetEncType` containing
   only `0`/`4` and at least `4`, and empty `i2cp.leaseSetPrivKey`; other values

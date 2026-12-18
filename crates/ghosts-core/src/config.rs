@@ -271,6 +271,8 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "httpproxy.i2cp.leaseSetType"
             | "httpproxy.i2cp.leaseSetEncType"
             | "httpproxy.i2cp.leaseSetPrivKey"
+            | "httpproxy.addresshelper"
+            | "httpproxy.senduseragent"
             | "socksproxy.signaturetype"
             | "socksproxy.i2cp.leaseSetType"
             | "socksproxy.i2cp.leaseSetEncType"
@@ -422,6 +424,8 @@ pub struct RouterConfig {
     pub httpproxy_lease_set_type: u8,
     pub httpproxy_lease_set_enc_type: String,
     pub httpproxy_lease_set_priv_key: String,
+    pub httpproxy_addresshelper: bool,
+    pub httpproxy_senduseragent: bool,
     pub socksproxy_signaturetype: u16,
     pub socksproxy_lease_set_type: u8,
     pub socksproxy_lease_set_enc_type: String,
@@ -536,6 +540,8 @@ impl Default for RouterConfig {
             httpproxy_lease_set_type: 3,
             httpproxy_lease_set_enc_type: "4,0".to_owned(),
             httpproxy_lease_set_priv_key: String::new(),
+            httpproxy_addresshelper: true,
+            httpproxy_senduseragent: false,
             socksproxy_signaturetype: 7,
             socksproxy_lease_set_type: 3,
             socksproxy_lease_set_enc_type: "4,0".to_owned(),
@@ -696,6 +702,8 @@ impl RouterConfig {
                     | "i2cp.enabled"
                     | "i2pcontrol.enabled"
                     | "httpproxy.enabled"
+                    | "httpproxy.addresshelper"
+                    | "httpproxy.senduseragent"
                     | "socksproxy.enabled"
                     | "http.enabled"
                     | "http.auth"
@@ -1016,6 +1024,8 @@ impl RouterConfig {
                         config.socksproxy_lease_set_enc_type = value.clone();
                     }
                 }
+                "httpproxy.addresshelper" => config.httpproxy_addresshelper = boolean(value)?,
+                "httpproxy.senduseragent" => config.httpproxy_senduseragent = boolean(value)?,
                 "httpproxy.i2cp.leaseSetPrivKey" | "socksproxy.i2cp.leaseSetPrivKey" => {
                     if !value.is_empty() {
                         return Err(ConfigError::UnsupportedOption);
@@ -1293,6 +1303,8 @@ impl RouterConfig {
             || self.httpproxy_lease_set_type != replacement.httpproxy_lease_set_type
             || self.httpproxy_lease_set_enc_type != replacement.httpproxy_lease_set_enc_type
             || self.httpproxy_lease_set_priv_key != replacement.httpproxy_lease_set_priv_key
+            || self.httpproxy_addresshelper != replacement.httpproxy_addresshelper
+            || self.httpproxy_senduseragent != replacement.httpproxy_senduseragent
             || self.socksproxy_signaturetype != replacement.socksproxy_signaturetype
             || self.socksproxy_lease_set_type != replacement.socksproxy_lease_set_type
             || self.socksproxy_lease_set_enc_type != replacement.socksproxy_lease_set_enc_type
