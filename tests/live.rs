@@ -909,26 +909,29 @@ fn live_tunneled_router_lookup_uses_inbound_reply_tunnel() {
     }
     assert_eq!(a.get_router(d_id).unwrap(), Some(d_desc));
     assert_eq!(a.take_lookup_results(), vec![(d_id, true)]);
+    assert!(
+        !c_received
+            .iter()
+            .any(|message| message.kind == Kind::DatabaseLookup)
+    );
     let request = c_received
         .into_iter()
-        .find(|message| message.kind == Kind::DatabaseLookup)
-        .expect("C did not receive tunneled lookup");
+        .find(|message| message.kind == Kind::Garlic)
+        .expect("C did not receive encrypted tunneled lookup");
     assert_eq!(request.peer, b_id);
     let wall = SystemClock::default().wall().unwrap();
-    let lookup_message = Message::new(
-        Kind::DatabaseLookup,
-        request.id,
-        request.expires,
-        &request.payload,
-    )
-    .unwrap();
-    let Payload::Lookup(lookup) = lookup_message.decode(wall).unwrap() else {
-        panic!("expected DatabaseLookup payload");
+    let outer = Message::new(Kind::Garlic, request.id, request.expires, &request.payload).unwrap();
+    let Payload::Garlic(body) = outer.decode(wall).unwrap() else {
+        panic!("expected outer Garlic payload");
     };
-    assert_eq!(lookup.kind, LookupKind::RouterInfo);
-    assert_eq!(lookup.from, b_id);
-    assert!(lookup.tunnel.is_some());
-    assert!(lookup.encryption.is_none());
+    assert!(body.len() >= 48, "encrypted lookup envelope too short");
+    let local = a.take_received();
+    assert!(
+        local
+            .iter()
+            .any(|message| message.kind == Kind::Garlic && message.peer == a_id),
+        "A did not process encrypted lookup reply through its inbound tunnel"
+    );
     a.shutdown();
     b.shutdown();
     c.shutdown();

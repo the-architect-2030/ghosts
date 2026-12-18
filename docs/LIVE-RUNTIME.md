@@ -122,14 +122,18 @@ and serves bounded Unix control requests inside the poll loop.
 - Added `Requests::direct_lease_set_query` and `LiveNode::lookup_leaseset`:
   direct DatabaseLookup LeaseSet queries are answered from the live store or a
   bounded SearchReply, and DatabaseStore LeaseSet replies complete the lookup.
-- Added `LiveNode::lookup_router_tunneled`: RouterInfo queries are sent through
-  an active outbound tunnel using `Requests::router_query` with the local
-  inbound lease as the reply gateway/tunnel. Replies to tunneled lookups use
-  `TunnelGateway` directly when the gateway is connected or through an active
-  outbound tunnel otherwise; signed DatabaseStore replies delivered through an
-  inbound tunnel are validated and admitted to the store. Untrusted reply
-  gateways are ignored, and unauthenticated tunneled SearchReply hints are not
-  accepted into the request correlator.
+- Added `LiveNode::lookup_router_tunneled`: each RouterInfo query is sealed
+  with `ratchet::oneway::lookup::Query` (fresh ECIES session key/tag in the
+  lookup plus a router-addressed one-way Noise N Garlic envelope) and sent
+  through an active outbound tunnel using `Requests::router_query` with the
+  local inbound lease as reply gateway/tunnel. Incoming router Garlic queries
+  open through `RouterReceiver`; responders wrap signed DatabaseStore or
+  SearchReply replies in `ReplyKey` Garlic and route them through `TunnelGateway`
+  (directly if connected, otherwise through an active outbound tunnel).
+  Replies correlate through the bounded one-way lookup `Registry`, authenticating
+  SearchReply hints and validating signed RouterInfo stores before NetDb
+  admission; untrusted reply gateways and unauthenticated tunnel hints are
+  dropped.
 - Local destination key records (PrivateKeys + LeaseSet X25519 encryption key)
   are persisted in the router's bounded M05 private `destinations` record on
   creation and shutdown, and restored/validated on startup. The local LeaseSet

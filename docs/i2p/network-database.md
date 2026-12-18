@@ -71,12 +71,14 @@ an unsigned or bad archive is useless.
   HTTPS URL/SSRF/redirect/retry policy, and performs online fetch through a
   pure-Rust TLS 1.3 adapter (`rustls` custom provider with certificate
   verification). TLS 1.2 fails closed.
-- **Live direct and tunneled lookups/publication** send DatabaseLookup/
-  DatabaseStore messages to connected peers, answer direct and tunneled queries
-  from the local store or a bounded SearchReply (reply delivery through a
-  supplied gateway/tunnel or active outbound tunnel), and persist cache/profiles/
-  address books on configured checkpoints. Tunneled RouterInfo lookups accept
-  signed DatabaseStore replies through the local inbound lease.
+- **Live direct and encrypted tunneled lookups/publication** send
+  DatabaseLookup/DatabaseStore messages to connected peers, answer direct and
+  tunneled queries from the local store or a bounded SearchReply (reply delivery
+  through a supplied gateway/tunnel or active outbound tunnel), and persist
+  cache/profiles/address books on configured checkpoints. Tunneled RouterInfo
+  lookups seal a fresh ECIES reply key/tag inside a one-way Garlic query, route
+  replies through the inbound lease and accept only authenticated reply hints or
+  validated signed store records.
 - **Trust policy** restricts which RouterHashes may connect, receive direct
   sends or be selected for tunnels when `trust.enabled` is set. Hidden mode
   withholds the local RouterInfo from publication and lookup replies.
@@ -92,10 +94,10 @@ an unsigned or bad archive is useless.
 - Public-network reseed validation and interoperability with Java I2P/i2pd are
   external gates. Local signed archives and offline validation are tested; no
   default verification bypass exists.
-- Encrypted lookup-reply wrapping and unauthenticated tunneled SearchReply
-  hints remain open; the live path accepts signed stores and authenticated
-  direct replies without relaxing source correlation. Reference-peers remain an
-  external gate in [M23](../M23.md) and the [parity review](../PARITY-REVIEW.md).
+- Unencrypted tunneled SearchReply hints are not accepted; the live path uses
+  authenticated encrypted replies and signed stores without relaxing source
+  correlation. Reference peers remain an external gate in [M23](../M23.md) and
+  the [parity review](../PARITY-REVIEW.md).
 
 See [M21](../M21.md), [M22](../M22.md), [M23](../M23.md), [M24](../M24.md)
 and [M25](../M25.md). Next: [Transports](transports.md).

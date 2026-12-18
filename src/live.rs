@@ -41,6 +41,13 @@ use ghosts_destination::{
     ratchet::{
         existing::handshake::{self, Initiation, Listener, Reply, Waiting},
         existing::table::Table,
+        oneway::{
+            ReplyKey as OneWayReplyKey, RouterReceiver,
+            lookup::{
+                Answer as OneWayAnswer, Attempt as OneWayAttempt, Query as OneWayQuery,
+                Registry as OneWayLookupRegistry,
+            },
+        },
     },
     receipts::SessionId,
     streaming::{
@@ -58,8 +65,9 @@ use ghosts_netdb::{
 };
 use ghosts_protocol::{
     i2np::{
-        Error as I2npError, Format, Kind, LookupKind, Message, Payload, SearchReply, StoreRecord,
-        StoreReply, database_store, delivery_status, tunnel_gateway,
+        Error as I2npError, Format, Kind, Lookup, LookupKind, MAX_PAYLOAD, Message, Payload,
+        ReplyEncryption, SearchReply, StoreRecord, StoreReply, database_store, delivery_status,
+        tunnel_gateway,
     },
     identity::{CryptoKeyType, KeyRole, PrivateKeys},
     lease_set::{
@@ -1005,6 +1013,7 @@ pub struct DestinationReceived {
 struct LookupJob {
     ticket: Ticket,
     current_attempt: Option<Attempt>,
+    encrypted: Option<OneWayAttempt>,
     lease_set: bool,
     tunneled: bool,
 }
@@ -1063,6 +1072,8 @@ struct SamUdpListener {
 
 pub struct LiveNode {
     engine: RouterEngine,
+    router_receiver: RouterReceiver,
+    lookup_replies: OneWayLookupRegistry,
     clock: SystemClock,
     poll: Poll,
     events: Events,
@@ -1377,8 +1388,14 @@ impl LiveNode {
         } else {
             None
         };
+        let router_receiver = RouterReceiver::new(X25519Private::from_bytes(
+            &engine.encryption_key().to_bytes(),
+        ));
+        let lookup_replies = OneWayLookupRegistry::new(256).map_err(|_| LiveError::Config)?;
         Ok(Self {
             engine,
+            router_receiver,
+            lookup_replies,
             clock,
             poll,
             events,
@@ -1569,6 +1586,44 @@ impl LiveNode {
         Ok(())
     }
 
+    fn queue_tunnelled_message(
+        &mut self,
+        from: RouterHash,
+        tunnel: TunnelId,
+        inner: &Message<'_>,
+        wall: Timestamp,
+    ) -> Result<(), LiveError> {
+        if !self.is_trusted_router(&from) {
+            return Ok(());
+        }
+        if from == self.identity() {
+            let mono = self.mono()?;
+            if let Some(registry) = self.transit.as_mut()
+                && let Ok(frames) = registry.gateway_message(tunnel, inner, wall, mono)
+            {
+                for (router, frame) in frames {
+                    let forwarded = Message::parse(Format::Full, &frame)?;
+                    self.pending_outbound.push(PendingOutbound {
+                        peer: router,
+                        kind: forwarded.kind(),
+                        id: forwarded.id(),
+                        expires: forwarded.expires(),
+                        payload: forwarded.payload().to_vec(),
+                    });
+                }
+            }
+            return Ok(());
+        }
+        if self.by_peer.contains_key(&from) || self.ssu2_handle(&from).is_some() {
+            let wrapped = tunnel_gateway(tunnel, inner)?;
+            return self.queue_i2np(from, Kind::TunnelGateway, &wrapped, wall);
+        }
+        match self.send_to_lease(from, tunnel, inner) {
+            Ok(_) | Err(LiveError::NoTunnel) => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
     fn queue_lookup_reply(
         &mut self,
         from: RouterHash,
@@ -1585,31 +1640,256 @@ impl LiveNode {
         };
         let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
         let inner = Message::new(kind, Self::random_message_id()?, expires, payload)?;
-        if from == self.identity() {
-            let mono = self.mono()?;
-            if let Some(registry) = self.transit.as_mut()
-                && let Ok(frames) = registry.gateway_message(tunnel, &inner, wall, mono)
-            {
-                for (router, frame) in frames {
-                    let forwarded = Message::parse(Format::Full, &frame)?;
-                    self.pending_outbound.push(PendingOutbound {
-                        peer: router,
-                        kind: forwarded.kind(),
-                        id: forwarded.id(),
-                        expires: forwarded.expires(),
-                        payload: forwarded.payload().to_vec(),
-                    });
+        self.queue_tunnelled_message(from, tunnel, &inner, wall)
+    }
+
+    fn lookup_answer_payload(
+        &mut self,
+        lookup: &Lookup<'_>,
+        wall: Timestamp,
+    ) -> Result<Option<(Kind, Vec<u8>)>, LiveError> {
+        match lookup.kind {
+            LookupKind::LeaseSet => {
+                if let Some(raw) = self.engine.get_lease_set(lookup.key, wall)? {
+                    let payload = database_store(STANDARD, &raw, None)?;
+                    Ok(Some((Kind::DatabaseStore, payload)))
+                } else {
+                    let local_id = self.identity();
+                    let reply = SearchReply {
+                        key: lookup.key,
+                        routers: Vec::new(),
+                        from: local_id,
+                    };
+                    Ok(Some((Kind::DatabaseSearchReply, reply.encode()?)))
                 }
             }
+            LookupKind::Normal | LookupKind::RouterInfo | LookupKind::Exploratory => {
+                let local_hash = Hash32::from_bytes(*self.identity().as_bytes());
+                let local_id = self.identity();
+                let record = if lookup.key == local_hash {
+                    (!self.config.trust_hidden).then(|| self.local_record.clone())
+                } else {
+                    self.engine
+                        .get_router(RouterHash::from_bytes(*lookup.key.as_bytes()), wall)
+                        .ok()
+                        .flatten()
+                };
+                if let Some(record) = record {
+                    let payload = database_store(0, &record, None)?;
+                    Ok(Some((Kind::DatabaseStore, payload)))
+                } else {
+                    let mut routers: Vec<RouterHash> = self
+                        .engine
+                        .stored_routers(wall)?
+                        .into_iter()
+                        .map(|(id, _)| id)
+                        .filter(|id| {
+                            *id != local_id
+                                && *id != lookup.from
+                                && !lookup.excluded.contains(id)
+                                && id.as_bytes() != lookup.key.as_bytes()
+                        })
+                        .collect();
+                    routers.truncate(3);
+                    let reply = SearchReply {
+                        key: lookup.key,
+                        routers,
+                        from: local_id,
+                    };
+                    Ok(Some((Kind::DatabaseSearchReply, reply.encode()?)))
+                }
+            }
+        }
+    }
+
+    fn handle_lookup_request(
+        &mut self,
+        lookup: &Lookup<'_>,
+        wall: Timestamp,
+    ) -> Result<(), LiveError> {
+        if !self.is_trusted_router(&lookup.from) {
             return Ok(());
         }
-        if self.by_peer.contains_key(&from) || self.ssu2_handle(&from).is_some() {
-            let wrapped = tunnel_gateway(tunnel, &inner)?;
-            return self.queue_i2np(from, Kind::TunnelGateway, &wrapped, wall);
+        match &lookup.encryption {
+            None => {
+                if let Some((kind, payload)) = self.lookup_answer_payload(lookup, wall)? {
+                    self.queue_lookup_reply(lookup.from, lookup.tunnel, kind, &payload, wall)?;
+                }
+            }
+            Some(ReplyEncryption::Ecies { session, tags }) => {
+                if lookup.kind != LookupKind::RouterInfo {
+                    return Ok(());
+                }
+                let Some(tunnel) = lookup.tunnel else {
+                    return Ok(());
+                };
+                let Some(&tag) = tags.first() else {
+                    return Ok(());
+                };
+                let Some((kind, payload)) = self.lookup_answer_payload(lookup, wall)? else {
+                    return Ok(());
+                };
+                let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
+                let reply = Message::new(kind, Self::random_message_id()?, expires, &payload)?;
+                let key = OneWayReplyKey::new(Zeroizing::new(**session), tag)
+                    .map_err(|_| LiveError::Encrypted)?;
+                let wire = key
+                    .seal(reply, wall, MAX_PAYLOAD)
+                    .map_err(|_| LiveError::Encrypted)?;
+                let outer = Message::new(Kind::Garlic, Self::random_message_id()?, expires, &wire)?;
+                self.queue_tunnelled_message(lookup.from, tunnel, &outer, wall)?;
+            }
+            Some(ReplyEncryption::Legacy { .. }) => {}
         }
-        match self.send_to_lease(from, tunnel, &inner) {
-            Ok(_) | Err(LiveError::NoTunnel) => Ok(()),
-            Err(error) => Err(error),
+        Ok(())
+    }
+
+    fn process_router_garlic(
+        &mut self,
+        message: &Message<'_>,
+        wall: Timestamp,
+    ) -> Result<(), LiveError> {
+        let opened = self.router_receiver.open(message, wall, |inner| {
+            (
+                inner.kind(),
+                inner.id(),
+                inner.expires(),
+                inner.payload().to_vec(),
+            )
+        });
+        let Ok((kind, id, expires, payload)) = opened else {
+            return Ok(());
+        };
+        if kind != Kind::DatabaseLookup {
+            return Ok(());
+        }
+        let inner = Message::new(kind, id, expires, &payload)?;
+        if let Payload::Lookup(lookup) = inner.decode(wall)? {
+            self.handle_lookup_request(&lookup, wall)?;
+        }
+        Ok(())
+    }
+
+    fn process_encrypted_lookup_reply(
+        &mut self,
+        message: &Message<'_>,
+        wall: Timestamp,
+    ) -> Result<(), LiveError> {
+        let mono = self.mono()?;
+        let Ok(completion) = self.lookup_replies.open(message, wall, mono) else {
+            return Ok(());
+        };
+        let Some(key) = self
+            .lookups
+            .iter()
+            .find_map(|(key, job)| (job.encrypted == Some(completion.attempt)).then_some(*key))
+        else {
+            return Ok(());
+        };
+        let Some(mut job) = self.lookups.remove(&key) else {
+            return Ok(());
+        };
+        job.encrypted = None;
+        let Some(attempt) = job.current_attempt.take() else {
+            self.lookups.insert(key, job);
+            return Ok(());
+        };
+        match completion.answer {
+            Ok(OneWayAnswer::Hints(hints)) => {
+                let stored: Vec<RouterHash> = self
+                    .engine
+                    .stored_routers(wall)?
+                    .into_iter()
+                    .map(|(id, _)| id)
+                    .collect();
+                let restricted = self.trust_restricted();
+                let trust = self.config.trust_routers.clone();
+                let accepted = self.engine.requests.search_reply(
+                    attempt,
+                    attempt.peer(),
+                    &hints,
+                    mono,
+                    |candidate| {
+                        stored.contains(&candidate) && (!restricted || trust.contains(&candidate))
+                    },
+                );
+                if accepted.is_err() {
+                    let _ = self.engine.requests.failed(attempt, mono);
+                }
+            }
+            Ok(OneWayAnswer::Router(raw)) => {
+                let observed = IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED);
+                if self
+                    .admit_router_record_observed(observed, &raw, wall)
+                    .is_err()
+                {
+                    let _ = self.engine.requests.failed(attempt, mono);
+                }
+            }
+            Err(_) => {
+                let _ = self.engine.requests.failed(attempt, mono);
+            }
+        }
+        self.lookups.insert(key, job);
+        Ok(())
+    }
+
+    fn peer_static_key(&mut self, peer: RouterHash, wall: Timestamp) -> Option<X25519Public> {
+        let raw = self.engine.get_router(peer, wall).ok().flatten()?;
+        let info = RouterInfo::parse(&raw).ok()?;
+        info.verify_envelope(
+            self.network(),
+            wall,
+            Duration::from_secs(27 * 3600),
+            Duration::from_secs(120),
+        )
+        .ok()?;
+        info.addresses()
+            .iter()
+            .filter(|address| matches!(address.transport, Transport::Ntcp2 | Transport::Ssu2))
+            .find_map(|address| {
+                address
+                    .check(wall)
+                    .ok()
+                    .map(|checked| X25519Public::from_bytes(checked.static_key))
+            })
+    }
+
+    fn send_encrypted_lookup_query(
+        &mut self,
+        attempt: Attempt,
+        lookup: Lookup<'_>,
+        wall: Timestamp,
+        mono: Monotonic,
+    ) -> Result<Option<OneWayAttempt>, LiveError> {
+        let Some(public) = self.peer_static_key(attempt.peer(), wall) else {
+            return Ok(None);
+        };
+        let expires = Timestamp::from_millis(wall.millis().saturating_add(10_000));
+        let query = OneWayQuery {
+            peer: attempt.peer(),
+            id: Self::random_message_id()?,
+            expires,
+            until: Monotonic::from_micros(mono.micros().saturating_add(10_000_000)),
+            network: self.network(),
+            max_age: Duration::from_secs(27 * 3600),
+            future_skew: Duration::from_secs(120),
+        };
+        let Ok(offer) =
+            self.lookup_replies
+                .prepare(query, lookup, &public, wall, mono, MAX_PAYLOAD)
+        else {
+            return Ok(None);
+        };
+        let wire = offer.bytes().to_vec();
+        let reply_attempt = offer.commit();
+        let outer = Message::new(Kind::Garlic, Self::random_message_id()?, expires, &wire)?;
+        match self.send_via_tunnel(attempt.peer(), &outer) {
+            Ok(sent) if sent > 0 => Ok(Some(reply_attempt)),
+            _ => {
+                self.lookup_replies.cancel(reply_attempt);
+                Ok(None)
+            }
         }
     }
 
@@ -1840,94 +2120,8 @@ impl LiveNode {
                             self.queue_i2np(reply.gateway, Kind::DeliveryStatus, &status, wall)?;
                         }
                     }
-                    Payload::Lookup(lookup) if lookup.encryption.is_none() => {
-                        if self.is_trusted_router(&lookup.from) {
-                            match lookup.kind {
-                                LookupKind::LeaseSet => {
-                                    if let Some(raw) =
-                                        self.engine.get_lease_set(lookup.key, wall)?
-                                    {
-                                        let payload = database_store(STANDARD, &raw, None)?;
-                                        self.queue_lookup_reply(
-                                            lookup.from,
-                                            lookup.tunnel,
-                                            Kind::DatabaseStore,
-                                            &payload,
-                                            wall,
-                                        )?;
-                                    } else {
-                                        let local_id = self.identity();
-                                        let reply = SearchReply {
-                                            key: lookup.key,
-                                            routers: Vec::new(),
-                                            from: local_id,
-                                        };
-                                        self.queue_lookup_reply(
-                                            lookup.from,
-                                            lookup.tunnel,
-                                            Kind::DatabaseSearchReply,
-                                            &reply.encode()?,
-                                            wall,
-                                        )?;
-                                    }
-                                }
-                                LookupKind::Normal
-                                | LookupKind::RouterInfo
-                                | LookupKind::Exploratory => {
-                                    let local_hash =
-                                        Hash32::from_bytes(*self.identity().as_bytes());
-                                    let local_id = self.identity();
-                                    let record = if lookup.key == local_hash {
-                                        (!self.config.trust_hidden)
-                                            .then(|| self.local_record.clone())
-                                    } else {
-                                        self.engine
-                                            .get_router(
-                                                RouterHash::from_bytes(*lookup.key.as_bytes()),
-                                                wall,
-                                            )
-                                            .ok()
-                                            .flatten()
-                                    };
-                                    if let Some(record) = record {
-                                        let payload = database_store(0, &record, None)?;
-                                        self.queue_lookup_reply(
-                                            lookup.from,
-                                            lookup.tunnel,
-                                            Kind::DatabaseStore,
-                                            &payload,
-                                            wall,
-                                        )?;
-                                    } else {
-                                        let mut routers: Vec<RouterHash> = self
-                                            .engine
-                                            .stored_routers(wall)?
-                                            .into_iter()
-                                            .map(|(id, _)| id)
-                                            .filter(|id| {
-                                                *id != local_id
-                                                    && *id != lookup.from
-                                                    && !lookup.excluded.contains(id)
-                                                    && id.as_bytes() != lookup.key.as_bytes()
-                                            })
-                                            .collect();
-                                        routers.truncate(3);
-                                        let reply = SearchReply {
-                                            key: lookup.key,
-                                            routers,
-                                            from: local_id,
-                                        };
-                                        self.queue_lookup_reply(
-                                            lookup.from,
-                                            lookup.tunnel,
-                                            Kind::DatabaseSearchReply,
-                                            &reply.encode()?,
-                                            wall,
-                                        )?;
-                                    }
-                                }
-                            }
-                        }
+                    Payload::Lookup(lookup) => {
+                        self.handle_lookup_request(&lookup, wall)?;
                     }
                     Payload::SearchReply(reply) => {
                         if let Some(mut job) = self.lookups.remove(&reply.key) {
@@ -1971,8 +2165,13 @@ impl LiveNode {
                     self.publish_results.push((peer, true));
                 }
             }
-            Kind::Data | Kind::Garlic => {
+            Kind::Data => {
                 let _ = message.decode(wall)?;
+            }
+            Kind::Garlic => {
+                let _ = message.decode(wall)?;
+                self.process_router_garlic(&message, wall)?;
+                self.process_encrypted_lookup_reply(&message, wall)?;
             }
             _ => {}
         }
@@ -3184,6 +3383,7 @@ impl LiveNode {
             LookupJob {
                 ticket,
                 current_attempt: None,
+                encrypted: None,
                 lease_set: false,
                 tunneled: false,
             },
@@ -3242,6 +3442,7 @@ impl LiveNode {
             LookupJob {
                 ticket,
                 current_attempt: None,
+                encrypted: None,
                 lease_set: false,
                 tunneled: true,
             },
@@ -3275,6 +3476,7 @@ impl LiveNode {
             LookupJob {
                 ticket,
                 current_attempt: None,
+                encrypted: None,
                 lease_set: true,
                 tunneled: false,
             },
@@ -3297,6 +3499,10 @@ impl LiveNode {
     }
 
     fn drive_lookups(&mut self) -> Result<(), LiveError> {
+        let mono = self.mono()?;
+        self.lookup_replies
+            .expire(mono)
+            .map_err(|_| LiveError::Config)?;
         let keys: Vec<Hash32> = self.lookups.keys().copied().collect();
         for key in keys {
             let Some(mut job) = self.lookups.remove(&key) else {
@@ -3311,49 +3517,65 @@ impl LiveNode {
                 self.engine.get_router(target, wall)?.is_some()
             };
             if found {
+                if let Some(old) = job.encrypted.take() {
+                    self.lookup_replies.cancel(old);
+                }
                 let _ = self.engine.complete_lookup(job.ticket, wall, mono);
                 self.lookup_results.push((target, true));
                 continue;
             }
             match self.engine.requests.step(job.ticket, mono) {
                 Ok(Step::Send(attempt)) => {
-                    let query = if job.lease_set {
-                        self.engine.requests.direct_lease_set_query(attempt, mono)
-                    } else if job.tunneled {
-                        match self.inbound_lease() {
+                    if let Some(old) = job.encrypted.take() {
+                        self.lookup_replies.cancel(old);
+                    }
+                    let sent = if job.tunneled {
+                        let query = match self.inbound_lease() {
                             Some((gateway, tunnel)) => self
                                 .engine
                                 .requests
                                 .router_query(attempt, gateway, tunnel, mono),
                             None => Err(ghosts_netdb::requests::Error::InvalidRoute),
-                        }
-                    } else {
-                        self.engine.requests.direct_router_query(attempt, mono)
-                    };
-                    let sent = match query {
-                        Ok(query) => match query.encode() {
-                            Ok(payload) => {
-                                let expires =
-                                    Timestamp::from_millis(wall.millis().saturating_add(10_000));
-                                Message::new(
-                                    Kind::DatabaseLookup,
-                                    Self::random_message_id()?,
-                                    expires,
-                                    &payload,
-                                )
-                                .ok()
-                                .is_some_and(|message| {
-                                    if job.tunneled {
-                                        self.send_via_tunnel(attempt.peer(), &message)
-                                            .is_ok_and(|sent| sent > 0)
-                                    } else {
-                                        self.send_i2np(attempt.peer(), &message).is_ok()
+                        };
+                        match query {
+                            Ok(query) => {
+                                match self.send_encrypted_lookup_query(attempt, query, wall, mono) {
+                                    Ok(Some(reply_attempt)) => {
+                                        job.encrypted = Some(reply_attempt);
+                                        true
                                     }
-                                })
+                                    Ok(None) | Err(_) => false,
+                                }
                             }
                             Err(_) => false,
-                        },
-                        Err(_) => false,
+                        }
+                    } else {
+                        let query = if job.lease_set {
+                            self.engine.requests.direct_lease_set_query(attempt, mono)
+                        } else {
+                            self.engine.requests.direct_router_query(attempt, mono)
+                        };
+                        match query {
+                            Ok(query) => match query.encode() {
+                                Ok(payload) => {
+                                    let expires = Timestamp::from_millis(
+                                        wall.millis().saturating_add(10_000),
+                                    );
+                                    Message::new(
+                                        Kind::DatabaseLookup,
+                                        Self::random_message_id()?,
+                                        expires,
+                                        &payload,
+                                    )
+                                    .ok()
+                                    .is_some_and(|message| {
+                                        self.send_i2np(attempt.peer(), &message).is_ok()
+                                    })
+                                }
+                                Err(_) => false,
+                            },
+                            Err(_) => false,
+                        }
                     };
                     if sent {
                         job.current_attempt = Some(attempt);
@@ -3366,9 +3588,15 @@ impl LiveNode {
                     self.lookups.insert(key, job);
                 }
                 Ok(Step::Exhausted) | Ok(Step::TimedOut) => {
+                    if let Some(old) = job.encrypted.take() {
+                        self.lookup_replies.cancel(old);
+                    }
                     self.lookup_results.push((target, false));
                 }
                 Err(_) => {
+                    if let Some(old) = job.encrypted.take() {
+                        self.lookup_replies.cancel(old);
+                    }
                     self.lookup_results.push((target, false));
                 }
             }
@@ -5578,6 +5806,10 @@ impl LiveNode {
                     let _ = message.decode(wall)?;
                     self.process_local_destination_message(&message, wall)?;
                     self.process_local_database_message(&message, wall)?;
+                    if message.kind() == Kind::Garlic {
+                        self.process_router_garlic(&message, wall)?;
+                        self.process_encrypted_lookup_reply(&message, wall)?;
+                    }
                 }
                 self.received.push(ReceivedMessage {
                     peer: self.identity(),

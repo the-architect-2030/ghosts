@@ -2670,6 +2670,26 @@ Java I2P comparison remain external gates pending explicit network authorization
 - Workspace tests: 601 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
   release build pass. Packages not rebuilt.
 
+## 2026-12-18 — live encrypted tunneled lookup replies
+
+- Wired the existing `ghosts-destination::ratchet::oneway` lookup primitives
+  into the live daemon: `LiveNode` now owns a router `RouterReceiver` and a
+  bounded one-way lookup reply `Registry`. `lookup_router_tunneled` seals each
+  query with a fresh ECIES session key/tag inside a router-addressed Garlic
+  envelope and sends it through the active outbound tunnel.
+- Responders open router Garlic with `RouterReceiver`, build signed
+  DatabaseStore/SearchReply payloads, wrap them with `ReplyKey` and route the
+  outer Garlic reply through the supplied gateway/lease (direct or outbound
+  tunnel). Requesters open authenticated replies, validate SearchReply hint
+  source/target/eligibility and validate/admit signed RouterInfo stores.
+  Untrusted gateways and unauthenticated tunnel hints are dropped; unsupported
+  Legacy reply encryption fails closed.
+- Extended tunneled lookup loopback tests to assert encrypted Garlic query and
+  reply delivery, trusted direct lookup behavior, untrusted candidate/gateway
+  rejection and lookup completion from the decrypted signed store.
+- Workspace tests: 601 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
+  release build pass. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

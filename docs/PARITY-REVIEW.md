@@ -11,8 +11,9 @@
 > `trust.hidden` suppresses local RouterInfo publication (RouterContext.cpp:1478)
 > and withholds it from lookup replies. Trusted/untrusted NTCP2 and SSU2
 > loopback admission tests pass, as do direct-vs-tunneled lookup trust checks
-> and tunneled RouterInfo reply delivery; `trust.family` remains deferred pending
-> family certificate/ECDSA verification.
+> and encrypted tunneled RouterInfo query/reply delivery with authenticated
+> hints; `trust.family` remains deferred pending family certificate/ECDSA
+> verification.
 
 
 Every active main C++ implementation unit has a planned owner. This is not

@@ -51,13 +51,15 @@ attempts produce a bounded false lookup result.
 
 `lookup_router_tunneled` requires an active outbound tunnel and inbound lease,
 seeds the ticket from trusted stored routers excluding the reply gateway, and
-sends the query with `Requests::router_query` through `send_via_tunnel`. Incoming
-tunneled lookups reply through `TunnelGateway` to the supplied gateway/tunnel
-(directly if connected or via the sender's outbound tunnel otherwise). Signed
-DatabaseStore replies arriving through the local inbound tunnel are admitted to
-the NetDb store and complete the lookup; unauthenticated SearchReply hints from
-a tunnel path are ignored, and lookup replies whose gateway is not trusted are
-dropped.
+seals each query through the one-way lookup `Registry` with a fresh ECIES reply
+key/tag before sending it as a router-addressed Garlic message over the
+outbound tunnel. Incoming router Garlic queries open through `RouterReceiver`;
+responders wrap DatabaseStore/SearchReply messages with `ReplyKey` and route
+them through `TunnelGateway` to the supplied gateway/tunnel (directly if
+connected or via the sender's outbound tunnel otherwise). Replies open through
+the bounded Registry, authenticate SearchReply hints and validate signed
+DatabaseStore records before admission; lookups whose reply gateway is not
+trusted or whose hints are unauthenticated are dropped.
 
 ### Profiles and address book
 
@@ -84,10 +86,9 @@ archives fail closed.
 - Reseed fetch enforces HTTPS, certificate verification, URL/SSRF restrictions,
   redirect/retry bounds and TLS 1.3 only. TLS 1.2 and no-verify modes are
   rejected.
-- Encrypted lookup-reply wrapping and unauthenticated tunneled SearchReply
-  hints, plus public-network reseed validation, remain tracked gaps; live
-  tunneled RouterInfo lookups with signed DatabaseStore replies are implemented
-  and loopback-tested.
+- Unauthenticated tunneled SearchReply hints and public-network reseed
+  validation remain tracked gaps; encrypted live tunneled RouterInfo lookups
+  with authenticated reply hints/stores are implemented and loopback-tested.
 - Hidden mode (`trust.hidden`) withholds local RouterInfo publication and
   self-lookup answers; trusted handshakes still authenticate peers.
 
