@@ -1271,7 +1271,13 @@ fn main() -> ExitCode {
                         return ExitCode::FAILURE;
                     }
                 }
-                if let Some(hosts_path) = hosts
+                let hosts_path = hosts.or_else(|| {
+                    config
+                        .addressbook_enabled
+                        .then(|| config.addressbook_hostsfile.clone())
+                        .flatten()
+                });
+                if let Some(hosts_path) = hosts_path
                     && let Err(error) = node.load_hosts_file(&hosts_path)
                 {
                     node.shutdown();

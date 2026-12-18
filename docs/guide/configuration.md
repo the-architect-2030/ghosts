@@ -20,13 +20,14 @@ Validate a config file before starting:
 
 ## Supported main options
 
-The current supported set (34 keys) is grouped by purpose:
+The current supported set (36 keys) is grouped by purpose:
 
 | Group | Keys |
 | --- | --- |
 | Router identity/network | `datadir`, `netid`, `ipv4`, `ipv6`, `port` |
 | Logging/process | `loglevel`, `logfile`, `logclftime`, `pidfile` |
 | NAT | `upnp.enabled`, `upnp.name` |
+| Address book | `addressbook.enabled`, `addressbook.hostsfile` |
 | Operation | `bandwidth`, `share`, `notransit`, `limits.transittunnels` |
 | Reseed | `reseed.verify`, `certsdir`, `reseed.file`, `reseed.urls`, `reseed.followredirect` |
 | Time/SNTP | `nettime.enabled`, `nettime.frompeers`, `nettime.ntpsyncinterval`, `nettime.ntpservers` |
@@ -41,6 +42,9 @@ Key behavior:
   full date/time lines instead of `HH:MM:SS`. `pidfile` writes the live daemon
   PID to a private 0600 regular file and cleans it up on exit (symlink/non-
   regular targets rejected).
+- `addressbook.enabled=false` keeps the local address book empty (b32/literal
+  destinations still work); `addressbook.hostsfile` loads a bounded local hosts
+  file at live startup unless `--hosts` is given.
 - `upnp.enabled=true` runs bounded SSDP discovery and maps the TCP listener
   through a validated private UPnP gateway; `upnp.name` sets the mapping
   description (default `I2Pd`).
@@ -82,8 +86,8 @@ The running daemon can reload live-editable settings through
 
 Changing the data directory, network id, listen ports/address families, trust
 policy, `nettime.frompeers`, `certsdir`, `reseed.file`, `reseed.urls`,
-`reseed.followredirect`, `logfile`, `logclftime`, `pidfile`, `upnp.enabled` or
-`upnp.name` requires a restart. Validation reports
+`reseed.followredirect`, `logfile`, `logclftime`, `pidfile`, `upnp.enabled`,
+`upnp.name`, `addressbook.enabled` or `addressbook.hostsfile` requires a restart. Validation reports
 `RestartRequired` and changed field names before applying; invalid proposals
 never mutate runtime state.
 

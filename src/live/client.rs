@@ -251,6 +251,9 @@ impl LiveNode {
     /// Load a bounded hosts file (`name=base64destination`) into the live
     /// destination address book. No OS DNS or automatic discovery is used.
     pub fn load_hosts_file(&mut self, path: &std::path::Path) -> Result<usize, LiveError> {
+        if !self.config.addressbook_enabled {
+            return Err(LiveError::Config);
+        }
         let metadata = std::fs::metadata(path).map_err(|_| LiveError::Config)?;
         if metadata.len() > 1024 * 1024 {
             return Err(LiveError::Oversized);

@@ -2802,6 +2802,18 @@ Java I2P comparison remain external gates pending explicit network authorization
   green (607 passed, 3 ignored); strict Clippy, fmt and release build pass.
   Packages not rebuilt.
 
+## 2026-12-18 — address book enable and hosts-file configuration
+
+- Added supported `addressbook.enabled` (default true) and
+  `addressbook.hostsfile` options (36 supported / 117 deferred / 37 rejected).
+  Disabling the address book keeps restore/saves and hosts-file loads off;
+  `addressbook.hostsfile` loads a bounded local hosts file at live startup when
+  CLI `--hosts` is absent. Both changes require restart and serialize through
+  configuration saves.
+- Added parser/validation/restart/roundtrip test coverage. Workspace tests:
+  607 passed, 3 ignored; 6 doctests; strict Clippy, fmt and release build pass.
+  Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

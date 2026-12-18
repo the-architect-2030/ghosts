@@ -27,6 +27,8 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(defaults.pid_file.is_none());
     assert!(!defaults.upnp_enabled);
     assert_eq!(defaults.upnp_name, "I2Pd");
+    assert!(defaults.addressbook_enabled);
+    assert!(defaults.addressbook_hostsfile.is_none());
     assert!(!defaults.notransit);
     assert_eq!(defaults.max_transit_tunnels, 25_000);
     assert_eq!(
@@ -127,6 +129,7 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "logclftime=yes",
         "upnp.enabled=yes",
         "upnp.name=",
+        "addressbook.enabled=yes",
     ] {
         assert_eq!(load(text, &[]).unwrap_err(), ConfigError::InvalidValue);
     }
@@ -218,6 +221,20 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     assert!(upnp.upnp_enabled);
     assert_eq!(upnp.upnp_name, "Ghosts Router");
     assert!(load("", &[]).unwrap().reload_requires_restart(&upnp));
+    let ab = load(
+        "addressbook.enabled=false\naddressbook.hostsfile=/tmp/ghosts-hosts.txt",
+        &[],
+    )
+    .unwrap();
+    assert!(!ab.addressbook_enabled);
+    assert_eq!(
+        ab.addressbook_hostsfile,
+        Some(std::path::PathBuf::from("/tmp/ghosts-hosts.txt"))
+    );
+    assert!(load("", &[]).unwrap().reload_requires_restart(&ab));
+    let empty_ab = load("addressbook.hostsfile=", &[]).unwrap();
+    assert!(empty_ab.addressbook_hostsfile.is_none());
+    assert!(empty_ab.addressbook_enabled);
 }
 
 #[test]

@@ -532,6 +532,13 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     }
     out.push_str(&format!("upnp.enabled={}\n", config.upnp_enabled));
     out.push_str(&format!("upnp.name={}\n", config.upnp_name));
+    out.push_str(&format!(
+        "addressbook.enabled={}\n",
+        config.addressbook_enabled
+    ));
+    if let Some(path) = &config.addressbook_hostsfile {
+        out.push_str(&format!("addressbook.hostsfile={}\n", path.to_str()?));
+    }
     out.push_str(&format!("bandwidth={}\n", bandwidth_kbps(config)));
     out.push_str(&format!("share={}\n", config.share));
     out.push_str(&format!("notransit={}\n", config.notransit));
@@ -617,6 +624,8 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.pid_file == config.pid_file
                 && parsed.upnp_enabled == config.upnp_enabled
                 && parsed.upnp_name == config.upnp_name
+                && parsed.addressbook_enabled == config.addressbook_enabled
+                && parsed.addressbook_hostsfile == config.addressbook_hostsfile
                 && parsed.bandwidth == config.bandwidth
                 && parsed.share == config.share
                 && parsed.notransit == config.notransit
@@ -1303,7 +1312,9 @@ impl LiveNode {
         if config_state.persist_profiles {
             engine.restore_profiles(mono)?;
         }
-        let address_book = if config_state.persist_addressbook {
+        let address_book = if !config_state.addressbook_enabled {
+            AddressBook::new()
+        } else if config_state.persist_addressbook {
             match AddressBook::restore(engine.data_dir()) {
                 Ok(book) => book,
                 Err(ghosts_client::address_book::Error::Storage(
@@ -2584,6 +2595,9 @@ impl LiveNode {
 
     /// Persist the bounded local/subscription address book record.
     pub fn save_address_book(&mut self) -> Result<(), LiveError> {
+        if !self.config.addressbook_enabled {
+            return Ok(());
+        }
         self.address_book
             .save(self.engine.data_dir_mut())
             .map_err(|_| LiveError::Config)
@@ -6766,7 +6780,7 @@ mod config_format_tests {
     #[test]
     fn config_serialization_preserves_reseed_settings() {
         let config = RouterConfig::load(
-            "certsdir=/tmp/ghosts-certs\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\npidfile=/tmp/ghosts.pid\nupnp.enabled=true\nupnp.name=Ghosts UPnP",
+            "certsdir=/tmp/ghosts-certs\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\npidfile=/tmp/ghosts.pid\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt",
             &[],
             ParseLimits::default(),
         )
@@ -6781,6 +6795,8 @@ mod config_format_tests {
         assert!(text.contains("pidfile=/tmp/ghosts.pid\n"));
         assert!(text.contains("upnp.enabled=true\n"));
         assert!(text.contains("upnp.name=Ghosts UPnP\n"));
+        assert!(text.contains("addressbook.enabled=false\n"));
+        assert!(text.contains("addressbook.hostsfile=/tmp/hosts.txt\n"));
         let parsed = RouterConfig::load(&text, &[], ParseLimits::default()).unwrap();
         assert_eq!(parsed.certs_dir, config.certs_dir);
         assert_eq!(parsed.reseed_file, config.reseed_file);
@@ -6790,6 +6806,8 @@ mod config_format_tests {
         assert_eq!(parsed.pid_file, config.pid_file);
         assert_eq!(parsed.upnp_enabled, config.upnp_enabled);
         assert_eq!(parsed.upnp_name, config.upnp_name);
+        assert_eq!(parsed.addressbook_enabled, config.addressbook_enabled);
+        assert_eq!(parsed.addressbook_hostsfile, config.addressbook_hostsfile);
         assert_eq!(
             parsed.reseed_follow_redirects,
             config.reseed_follow_redirects
