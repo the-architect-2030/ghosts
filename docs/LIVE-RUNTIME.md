@@ -132,8 +132,21 @@ and serves bounded Unix control requests inside the poll loop.
 - `LiveNode::create_local_destination` creates an in-memory destination
   (Ed25519/X25519 key record) keyed by destination hash.
 - `build_local_leaseset` signs a standard LeaseSet2 from established inbound
-  tunnel gateway leases (up to 16, 300 s lease lifetime, public flag);
-  `publish_local_leaseset` sends signed DatabaseStore type-3 messages to peers.
+  tunnel gateway leases (up to 16, 300 s lease lifetime, public flag).
+  `publish_local_leaseset`/`withdraw_local_leaseset` select up to 8 closest
+  trusted stored floodfills (`caps=f`, XOR distance to the destination hash)
+  and send signed DatabaseStore messages through the active outbound tunnel,
+  falling back to direct connected peers when no floodfill path is available.
+  Explicit `*_via_tunnel` APIs target supplied router hashes. Withdrawals use
+  a strictly newer published second than the last local publication so
+  same-second updates do not conflict. A periodic tick
+  (`LiveSettings.lease_set_publish_interval`, default 120 s) refreshes public
+  LeaseSets before their 300 s lease lifetime expires and skips unpublished
+  destinations. Incoming tunnel `Delivery::Router(self)` messages are
+  processed for DatabaseStore/DatabaseLookup/Garlic as well as surfaced.
+- Test: loopback outbound-tunnel publication/withdrawal reaches a router
+  target and updates its NetDb LeaseSet store; a periodic-refresh loopback test
+  publishes to a connected peer; unit tests verify XOR/cap filtering.
 - Incoming standard LeaseSet DatabaseStore records are admitted to the
   validated NetDb store via `RouterEngine::admit_lease_set` (raw body accessor
   added to `LeaseSet`); private/expired/invalid records fail closed.
@@ -494,10 +507,13 @@ and serves bounded Unix control requests inside the poll loop.
   destination streaming to a local i2pd 3.0.0 server and public `blossom.i2p`,
   and fetched full HTTP bodies through both HTTP and SOCKS5 proxies. It also
   showed remaining public gaps: fresh ratchet NS to `stats.i2p` received no
-  NSR within 30 s, local destination LeaseSets are not yet published through
-  floodfill outbound tunnels, NS handshakes have no automatic retry timer, and
-  older DSA/SHA1 sites and broad SSU2/Java I2P interoperability remain
-  unvalidated. Offline tests still never contact the public network.
+  NSR within 30 s, NS handshakes have no automatic retry timer, and older
+  DSA/SHA1 sites and broad SSU2/Java I2P interoperability remain unvalidated.
+  Local destination LeaseSets now publish to closest stored floodfills via
+  outbound tunnels and refresh periodically, with loopback coverage; live
+  remote floodfill storage/lookup verification remains open. Ghosts itself is
+  not yet a floodfill router (`floodfill=true` fails closed). Offline tests
+  still never contact the public network.
 - Public-network HTTPS reseed validation, real controlled UPnP/NAT-PMP gateway
   tests, actual systemd/KDE user-session installation and remaining
   public-network deployment checks remain external gates. TLS 1.3/1.2 local

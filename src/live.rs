@@ -306,6 +306,8 @@ pub struct LiveSettings {
     pub idle_timeout: Duration,
     /// Periodic RouterInfo refresh interval; zero disables the timer.
     pub refresh_interval: Duration,
+    /// Periodic local destination LeaseSet publication interval; zero disables.
+    pub lease_set_publish_interval: Duration,
     /// Periodic NetDb cache checkpoint interval; zero disables the timer.
     pub cache_save_interval: Duration,
     /// Outbound tunnel pool quantity; zero disables tunnel construction.
@@ -349,6 +351,7 @@ impl Default for LiveSettings {
             handshake_timeout: Duration::from_secs(10),
             idle_timeout: Duration::from_secs(600),
             refresh_interval: Duration::from_secs(600),
+            lease_set_publish_interval: Duration::from_secs(120),
             cache_save_interval: Duration::from_secs(300),
             tunnel_quantity: 0,
             tunnel_hops: 0,
@@ -1410,6 +1413,29 @@ pub fn ensure_ntcp2_address(
     Ok(router.descriptor()?.to_vec())
 }
 
+fn select_closest_floodfills(
+    target: Hash32,
+    candidates: impl IntoIterator<Item = (RouterHash, bool)>,
+) -> Vec<RouterHash> {
+    let target = target.as_bytes();
+    let mut floodfills: Vec<(RouterHash, [u8; 32])> = candidates
+        .into_iter()
+        .filter(|(_, is_floodfill)| *is_floodfill)
+        .map(|(peer, _)| {
+            let mut distance = [0u8; 32];
+            for (byte, (peer_byte, target_byte)) in distance
+                .iter_mut()
+                .zip(peer.as_bytes().iter().zip(target.iter()))
+            {
+                *byte = peer_byte ^ target_byte;
+            }
+            (peer, distance)
+        })
+        .collect();
+    floodfills.sort_by_key(|(_, distance)| *distance);
+    floodfills.into_iter().map(|(peer, _)| peer).collect()
+}
+
 fn should_replace_ntcp2_connection(
     local: RouterHash,
     peer: RouterHash,
@@ -1778,6 +1804,8 @@ pub struct LiveNode {
     remote_destinations: BTreeMap<Hash32, RemoteLeaseInfo>,
     remote_lease_cursor: BTreeMap<Hash32, usize>,
     inbound_lease_cursor: usize,
+    last_leaseset_publish: Option<Instant>,
+    leaseset_published: BTreeMap<Hash32, Timestamp>,
     destination_pending: BTreeMap<Hash32, Vec<(Hash32, Waiting)>>,
     destination_sessions: BTreeMap<(Hash32, Hash32), SessionId>,
     destination_received: Vec<DestinationReceived>,
@@ -2214,6 +2242,8 @@ impl LiveNode {
             remote_destinations: BTreeMap::new(),
             remote_lease_cursor: BTreeMap::new(),
             inbound_lease_cursor: 0,
+            last_leaseset_publish: None,
+            leaseset_published: BTreeMap::new(),
             destination_pending: BTreeMap::new(),
             destination_sessions: BTreeMap::new(),
             destination_received: Vec::new(),
@@ -3881,6 +3911,39 @@ impl LiveNode {
         Ok(body)
     }
 
+    fn mark_local_leaseset_published(&mut self, destination: Hash32, body: &[u8]) {
+        if let Ok(set) = LeaseSet::parse(STANDARD, body)
+            && let Some(published) = set.published()
+        {
+            self.leaseset_published.insert(destination, published);
+        }
+    }
+
+    fn build_withdrawal_leaseset(
+        &self,
+        destination: Hash32,
+        wall: Timestamp,
+    ) -> Result<Vec<u8>, LiveError> {
+        let local = self
+            .local_destinations
+            .get(&destination)
+            .ok_or(LiveError::NotConfigured)?;
+        let now = Timestamp::from_millis((wall.millis() / 1000) * 1000);
+        let published = self
+            .leaseset_published
+            .get(&destination)
+            .map(|last| Timestamp::from_millis(last.millis().saturating_add(1000)))
+            .filter(|next| *next > now)
+            .unwrap_or(now);
+        Ok(build_standard(
+            &local.keys,
+            &local.encryption,
+            published,
+            LeasePublication::Public,
+            &[],
+        )?)
+    }
+
     pub fn get_leaseset(&mut self, destination: Hash32) -> Result<Option<Vec<u8>>, LiveError> {
         let wall = self.wall()?;
         Ok(self.engine.get_lease_set(destination, wall)?)
@@ -4472,6 +4535,7 @@ impl LiveNode {
             let body = self.build_local_leaseset(local_destination)?;
             let set = LeaseSet::parse(STANDARD, &body)?;
             if set.flags().is_none_or(|flags| flags & 6 == 0) {
+                self.mark_local_leaseset_published(local_destination, &body);
                 Some(database_store(STANDARD, &body, None)?)
             } else {
                 None
@@ -4820,8 +4884,87 @@ impl LiveNode {
         Ok(())
     }
 
-    /// Publish the local destination's LeaseSet2 to connected peers through
-    /// signed DatabaseStore messages.
+    fn closest_floodfill_routers(
+        &mut self,
+        target: Hash32,
+        limit: usize,
+        exclude: Option<RouterHash>,
+    ) -> Result<Vec<RouterHash>, LiveError> {
+        let wall = self.wall()?;
+        let mut candidates = Vec::new();
+        for (peer, raw) in self.engine.stored_routers(wall)? {
+            if peer == self.identity() || Some(peer) == exclude || !self.is_trusted_router(&peer) {
+                continue;
+            }
+            let Ok(info) = RouterInfo::parse(&raw) else {
+                continue;
+            };
+            let is_floodfill = info.capabilities().is_some_and(|caps| caps.contains('f'));
+            candidates.push((peer, is_floodfill));
+        }
+        Ok(select_closest_floodfills(target, candidates)
+            .into_iter()
+            .take(limit)
+            .collect())
+    }
+
+    fn publish_leaseset_tunneled(
+        &mut self,
+        wall: Timestamp,
+        body: &[u8],
+        peers: &[RouterHash],
+    ) -> Result<usize, LiveError> {
+        if self
+            .outbound_pool
+            .as_ref()
+            .is_none_or(|pool| pool.active() == 0)
+        {
+            return Err(LiveError::NoTunnel);
+        }
+        let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
+        let payload = database_store(STANDARD, body, None)?;
+        let mut sent = 0;
+        let mut last_error = LiveError::NoTunnel;
+        for &peer in peers {
+            let message = Message::new(
+                Kind::DatabaseStore,
+                Self::random_message_id()?,
+                expires,
+                &payload,
+            )?;
+            match self.send_via_tunnel(peer, &message) {
+                Ok(cells) if cells > 0 => sent += 1,
+                Ok(_) => {}
+                Err(error) => last_error = error,
+            }
+        }
+        if sent > 0 { Ok(sent) } else { Err(last_error) }
+    }
+
+    fn publish_leaseset_routed(
+        &mut self,
+        destination: Hash32,
+        wall: Timestamp,
+        body: &[u8],
+        peers: &[RouterHash],
+    ) -> Result<usize, LiveError> {
+        let floodfills = self.closest_floodfill_routers(destination, 8, None)?;
+        if !floodfills.is_empty()
+            && self
+                .outbound_pool
+                .as_ref()
+                .is_some_and(|pool| pool.active() > 0)
+            && let Ok(sent) = self.publish_leaseset_tunneled(wall, body, &floodfills)
+            && sent > 0
+        {
+            return Ok(sent);
+        }
+        self.publish_leaseset_body(wall, body, peers)
+    }
+
+    /// Publish the local destination's LeaseSet2 to the closest stored
+    /// floodfills through the active outbound tunnel, falling back to direct
+    /// signed DatabaseStore messages on `peers`.
     pub fn publish_local_leaseset(
         &mut self,
         destination: Hash32,
@@ -4829,7 +4972,23 @@ impl LiveNode {
     ) -> Result<usize, LiveError> {
         let body = self.build_local_leaseset(destination)?;
         let wall = self.wall()?;
-        self.publish_leaseset_body(wall, &body, peers)
+        let sent = self.publish_leaseset_routed(destination, wall, &body, peers)?;
+        self.mark_local_leaseset_published(destination, &body);
+        Ok(sent)
+    }
+
+    /// Publish a local LeaseSet2 through the outbound tunnel to explicit router
+    /// targets (typically selected floodfills).
+    pub fn publish_local_leaseset_via_tunnel(
+        &mut self,
+        destination: Hash32,
+        peers: &[RouterHash],
+    ) -> Result<usize, LiveError> {
+        let body = self.build_local_leaseset(destination)?;
+        let wall = self.wall()?;
+        let sent = self.publish_leaseset_tunneled(wall, &body, peers)?;
+        self.mark_local_leaseset_published(destination, &body);
+        Ok(sent)
     }
 
     /// Publish an immediately-expiring zero-lease LeaseSet2 withdrawal.
@@ -4839,19 +4998,24 @@ impl LiveNode {
         peers: &[RouterHash],
     ) -> Result<usize, LiveError> {
         let wall = self.wall()?;
-        let local = self
-            .local_destinations
-            .get(&destination)
-            .ok_or(LiveError::NotConfigured)?;
-        let published = Timestamp::from_millis((wall.millis() / 1000) * 1000);
-        let body = build_standard(
-            &local.keys,
-            &local.encryption,
-            published,
-            LeasePublication::Public,
-            &[],
-        )?;
-        self.publish_leaseset_body(wall, &body, peers)
+        let body = self.build_withdrawal_leaseset(destination, wall)?;
+        let sent = self.publish_leaseset_routed(destination, wall, &body, peers)?;
+        self.mark_local_leaseset_published(destination, &body);
+        Ok(sent)
+    }
+
+    /// Publish an immediately-expiring zero-lease LeaseSet2 withdrawal through
+    /// the outbound tunnel to explicit router targets.
+    pub fn withdraw_local_leaseset_via_tunnel(
+        &mut self,
+        destination: Hash32,
+        peers: &[RouterHash],
+    ) -> Result<usize, LiveError> {
+        let wall = self.wall()?;
+        let body = self.build_withdrawal_leaseset(destination, wall)?;
+        let sent = self.publish_leaseset_tunneled(wall, &body, peers)?;
+        self.mark_local_leaseset_published(destination, &body);
+        Ok(sent)
     }
 
     fn publish_leaseset_body(
@@ -4877,6 +5041,47 @@ impl LiveNode {
             }
         }
         Ok(sent)
+    }
+
+    fn publish_local_leasesets_tick(&mut self) {
+        let interval = self.settings.lease_set_publish_interval;
+        if interval.is_zero() || !self.online {
+            return;
+        }
+        if self.inbound_ready.is_empty() || self.local_destinations.is_empty() {
+            return;
+        }
+        if self
+            .last_leaseset_publish
+            .is_some_and(|last| last.elapsed() < interval)
+        {
+            return;
+        }
+        let destinations: Vec<Hash32> = self.local_destinations.keys().copied().collect();
+        let peers = self.established_peers();
+        let Ok(wall) = self.wall() else {
+            return;
+        };
+        for destination in destinations {
+            let Ok(body) = self.build_local_leaseset(destination) else {
+                continue;
+            };
+            let Ok(set) = LeaseSet::parse(STANDARD, &body) else {
+                continue;
+            };
+            // Skip unpublished/encrypted-publication LeaseSets; database_store
+            // also rejects those flags, but avoid building/sending them.
+            if set.flags().is_some_and(|flags| flags & 6 != 0) {
+                continue;
+            }
+            if self
+                .publish_leaseset_routed(destination, wall, &body, &peers)
+                .is_ok()
+            {
+                self.mark_local_leaseset_published(destination, &body);
+            }
+        }
+        self.last_leaseset_publish = Some(Instant::now());
     }
 
     /// Start a bounded iterative RouterInfo lookup using currently connected
@@ -4993,36 +5198,7 @@ impl LiveNode {
         let mut tunneled = false;
         let mut seeds = Vec::new();
         if tunneled_ready {
-            let destination_bytes = *destination.as_bytes();
-            let mut floodfills: Vec<(RouterHash, [u8; 32])> = Vec::new();
-            for (peer, raw) in self.engine.stored_routers(wall)? {
-                if peer == self.identity()
-                    || Some(peer) == gateway
-                    || !self.is_trusted_router(&peer)
-                {
-                    continue;
-                }
-                let Ok(info) = RouterInfo::parse(&raw) else {
-                    continue;
-                };
-                if !info.capabilities().is_some_and(|caps| caps.contains('f')) {
-                    continue;
-                }
-                let mut distance = [0u8; 32];
-                for (byte, (peer_byte, target_byte)) in distance
-                    .iter_mut()
-                    .zip(peer.as_bytes().iter().zip(destination_bytes.iter()))
-                {
-                    *byte = peer_byte ^ target_byte;
-                }
-                floodfills.push((peer, distance));
-            }
-            floodfills.sort_by_key(|a| a.1);
-            seeds = floodfills
-                .into_iter()
-                .take(16)
-                .map(|(peer, _)| peer)
-                .collect();
+            seeds = self.closest_floodfill_routers(destination, 16, gateway)?;
             tunneled = !seeds.is_empty();
         }
         if !tunneled {
@@ -7550,6 +7726,17 @@ impl LiveNode {
             Delivery::Router(router) => {
                 if router == self.identity() {
                     let _ = message.decode(wall)?;
+                    self.process_local_database_message(&message, wall)?;
+                    if kind == Kind::DatabaseLookup
+                        && let Payload::Lookup(lookup) = message.decode(wall)?
+                    {
+                        self.handle_lookup_request(&lookup, wall)?;
+                    }
+                    if kind == Kind::Garlic {
+                        self.process_build_reply_garlic(&message, wall)?;
+                        self.process_router_garlic(&message, wall)?;
+                        self.process_encrypted_lookup_reply(&message, wall)?;
+                    }
                     self.received.push(ReceivedMessage {
                         peer: self.identity(),
                         kind,
@@ -8164,6 +8351,7 @@ impl LiveNode {
             let _ = self.refresh_local_info();
             self.last_refresh = Instant::now();
         }
+        self.publish_local_leasesets_tick();
         if !self.settings.cache_save_interval.is_zero()
             && self.last_cache_save.elapsed() >= self.settings.cache_save_interval
         {
@@ -8507,11 +8695,29 @@ impl LiveNode {
 #[cfg(test)]
 mod config_format_tests {
     use super::{
-        format_config_file, refill_stream_budget, should_replace_ntcp2_connection,
-        subscription_response_body, zombie_cleanup_allowed,
+        format_config_file, refill_stream_budget, select_closest_floodfills,
+        should_replace_ntcp2_connection, subscription_response_body, zombie_cleanup_allowed,
     };
     use ghosts_core::config::{ParseLimits, RouterConfig};
     use std::time::Duration;
+
+    #[test]
+    fn floodfill_selection_orders_xor_distance_and_filters_caps() {
+        use ghosts_core::wire::{Hash32, RouterHash};
+        let target = Hash32::from_bytes([0; 32]);
+        let near = RouterHash::from_bytes([1; 32]);
+        let far = RouterHash::from_bytes([0xff; 32]);
+        let non_floodfill = RouterHash::from_bytes([0; 32]);
+        let ordered = select_closest_floodfills(
+            target,
+            vec![(far, true), (non_floodfill, false), (near, true)],
+        );
+        assert_eq!(ordered, vec![near, far]);
+        // A different target flips the XOR ordering.
+        let target = Hash32::from_bytes([0xff; 32]);
+        let ordered = select_closest_floodfills(target, vec![(near, true), (far, true)]);
+        assert_eq!(ordered, vec![far, near]);
+    }
 
     #[test]
     fn duplicate_ntcp2_connection_preference_is_complementary() {

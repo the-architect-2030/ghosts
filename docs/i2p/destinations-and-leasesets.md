@@ -56,8 +56,10 @@ configuration concern; Ghosts does not silently resolve names through DNS.
 - **M38 local destination lifecycle** creates destinations, persists private
   keys in the protected `destinations` record, builds signed LeaseSet2 records
   from established inbound tunnel leases (up to 16 leases, 300 s lifetime),
-  publishes/withdraws them via DatabaseStore, and exposes destination actions in
-  the control API and UI.
+  publishes them to closest stored floodfills via outbound tunnels (direct-peer
+  fallback, 120 s periodic refresh), withdraws them via DatabaseStore with
+  newer publication timestamps, and exposes destination actions in the control
+  API and UI.
 - **M41 address book** resolves local `.i2p` hosts, literals and bounded
   subscriptions, persists entries when enabled, and leaves blinded/B33 names
   out of scope.

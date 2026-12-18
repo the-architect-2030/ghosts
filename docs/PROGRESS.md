@@ -85,8 +85,10 @@
   live pilot reached public NTCP2 peers, stored 75-77 routers, built 3 outbound
   and 3 inbound 2-hop tunnels, fetched local i2pd HTTP/SOCKS content exactly,
   and fetched public `blossom.i2p` HTTP pages; fresh-NS public interoperability
-  remains partial (see the latest ledger entry).
-- **Tests:** **642 passed, 3 ignored + 6 doctests**; three intentionally ignored
+  remains partial. Local destination LeaseSets now route through closest stored
+  floodfills via outbound tunnels with periodic refresh (see the latest ledger
+  entry).
+- **Tests:** **645 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -3434,6 +3436,39 @@ explicit environments/network authorization.
   hooks; no debug files or messages remain. Workspace tests: **642 passed,
   3 ignored**; **6 doctests**; strict Clippy, fmt, release build, `mdbook build
   .` and `git diff --check` pass. Packages were not rebuilt.
+
+## 2026-12-18 — floodfill LeaseSet publication and periodic destination refresh
+
+- Added XOR-distance closest-floodfill selection over trusted stored routers
+  carrying `caps=f` (`select_closest_floodfills` /
+  `closest_floodfill_routers`) and reused it for tunneled LeaseSet lookup.
+- Updated local destination publication and withdrawal to send signed
+  DatabaseStore LeaseSet2 records through the active outbound tunnel to up to
+  8 closest floodfills, falling back to direct connected peers when no
+  floodfill/outbound path is available. Added explicit
+  `publish_local_leaseset_via_tunnel`/`withdraw_local_leaseset_via_tunnel`
+  APIs and same-second withdrawal timestamp sequencing so zero-lease
+  withdrawals supersede the previously published LeaseSet instead of
+  conflicting.
+- Added automatic periodic public LeaseSet publication
+  (`LiveSettings.lease_set_publish_interval`, default 120 s, zero disables)
+  that skips unpublished/encrypted-publication destinations and refreshes
+  leases before their 300 s lifetime expires.
+- Tunnel endpoint `Delivery::Router(self)` now processes delivered database
+  messages (DatabaseStore/DatabaseLookup) and Garlic replies instead of only
+  surfacing them, allowing router-target floodfill publication/withdrawal to
+  be completed in loopback tests.
+- Tests: unit XOR/floodfill-cap ordering; loopback outbound-tunnel publication
+  and withdrawal reaching a router target and updating its NetDb store; and
+  loopback periodic publication fallback to a connected peer. Workspace tests:
+  **645 passed, 3 ignored**; **6 doctests**; strict Clippy, fmt, release build,
+  `mdbook build .` and `git diff --check` pass. No dependencies added; packages
+  were not rebuilt.
+- Remaining: Ghosts does not yet act as a floodfill router (`floodfill=true`
+  still fails closed pending DHT forwarding/storage policy), live public
+  floodfill storage/lookup verification was not rerun after this change, and
+  NS automatic retry, `stats.i2p` fresh-NS interoperability, old DSA sites and
+  broad SSU2/Java I2P coverage remain open.
 
 ## Future session template
 

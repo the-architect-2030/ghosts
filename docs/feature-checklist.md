@@ -14,7 +14,7 @@ and [full-parity roadmap](FULL-PARITY.md).
   within their documented scopes.
 - **Configuration catalog:** **190 names** classified as **174 supported /
   0 deferred / 16 rejected legacy or deprecated aliases**.
-- **Tests:** **642 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
+- **Tests:** **645 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
   formatting, release build and `mdbook build .` pass.
 - **Not claimed:** production anonymity, full public-network interoperability,
   independent security review, real systemd/KDE installation or package signing.
@@ -106,7 +106,7 @@ and [full-parity roadmap](FULL-PARITY.md).
 
 ### Destinations, garlic, streaming and datagrams
 
-- [x] Local destination generation/import/export/removal, private key persistence and LeaseSet2 publish/withdraw.
+- [x] Local destination generation/import/export/removal, private key persistence and LeaseSet2 publish/withdraw, including closest-floodfill outbound-tunnel publication, 120 s periodic refresh and withdrawal timestamp sequencing.
 - [x] ECIES-X25519-AEAD ratchet sessions, multi-clove NS with local LeaseSet, garlic clove delivery, encrypted destination messages, remote/inbound lease rotation and duplicate NTCP2 session tie-break.
 - [x] Streaming connections over encrypted destination sessions: corrected stream-ID direction and SYN options, seqn-0 pure ACK, gap NACK/ACK, ordering/reassembly, 9 s RTO retransmit, window, close/reset.
 - [x] Per-destination streaming policy: configured sender window, interactive profile flag and one-second outbound/inbound rate budgets.
@@ -208,7 +208,7 @@ runtime activation is partial or deliberately fails closed:
 These are implemented as far as offline/loopback tests can prove, but remain
 unverified without explicit environments/approval:
 
-- [ ] Public-network interoperability (partial live pilot): authorized live pilot validated public NTCP2 peers, NetDB, 3+3 tunnels, local i2pd 3.0.0 HTTP/SOCKS bodies and public `blossom.i2p` (999,962 bytes); fresh NS to `stats.i2p` lacked NSR within 30 s, and broad Java I2P/SSU2, old DSA sites and LeaseSet floodfill publication remain open.
+- [ ] Public-network interoperability (partial live pilot): authorized live pilot validated public NTCP2 peers, NetDB, 3+3 tunnels, local i2pd 3.0.0 HTTP/SOCKS bodies and public `blossom.i2p` (999,962 bytes); fresh NS to `stats.i2p` lacked NSR within 30 s, and broad Java I2P/SSU2, old DSA sites, live floodfill storage verification and NS retry remain open.
 - [ ] Public HTTPS SU3 reseed and certificate trust distribution against real
   endpoints.
 - [ ] Real controlled UPnP/NAT-PMP gateway behavior and live firewall/NAT

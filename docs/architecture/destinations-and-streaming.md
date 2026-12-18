@@ -32,8 +32,11 @@ state and ratchet sessions. Destinations are:
 - listed/published/withdrawn/imported/removed through control/UI actions.
 
 `build_local_leaseset` turns established inbound tunnel leases into a signed
-LeaseSet2; `publish_local_leaseset` sends signed DatabaseStore records to
-selected peers; withdrawal sends an expiring zero-lease LeaseSet.
+LeaseSet2; `publish_local_leaseset` routes signed DatabaseStore records to the
+closest trusted stored floodfills (`caps=f`, XOR distance) through the outbound
+tunnel, falling back to direct peers; a 120 s periodic tick refreshes public
+LeaseSets before their 300 s lease lifetime expires; withdrawal sends a
+strictly-newer expiring zero-lease LeaseSet.
 
 ### Incoming garlic and destination delivery
 

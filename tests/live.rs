@@ -6259,3 +6259,167 @@ fn live_reseed_action_logs_missing_certs_via_control() {
     );
     node.shutdown();
 }
+
+#[test]
+fn live_leaseset_tunnel_publication_reaches_floodfill_router_target() {
+    let tmp = Fixture::new();
+    let base = LiveSettings {
+        listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+        advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+        ..LiveSettings::default()
+    };
+    let mut a = live_node_with_settings(
+        &tmp,
+        "pub-a",
+        2,
+        LiveSettings {
+            tunnel_quantity: 1,
+            tunnel_hops: 1,
+            inbound_quantity: 1,
+            accept_transit: true,
+            ..base.clone()
+        },
+    );
+    let mut b = live_node_with_settings(
+        &tmp,
+        "pub-b",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 9)), 0)),
+            accept_transit: true,
+            ..base
+        },
+    );
+    let a_id = a.identity();
+    let b_id = b.identity();
+    connect_pair(&mut a, &mut b, b_id, a_id);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if a.tunnel_active() == 1
+            && a.inbound_tunnel_count() == 1
+            && b.established_peers().contains(&a_id)
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "publication tunnel setup did not finish"
+        );
+    }
+    let destination = a.create_local_destination().unwrap();
+    assert_eq!(
+        a.publish_local_leaseset_via_tunnel(destination, &[b_id])
+            .unwrap(),
+        1
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let leaseset = loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if let Some(raw) = b.get_leaseset(destination).unwrap() {
+            break raw;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "tunneled LeaseSet publication did not reach router target"
+        );
+    };
+    let parsed = ghosts_protocol::lease_set::LeaseSet::parse(
+        ghosts_protocol::lease_set::STANDARD,
+        &leaseset,
+    )
+    .unwrap();
+    assert_eq!(
+        parsed.identity().ident_hash().as_bytes(),
+        destination.as_bytes()
+    );
+    assert!(!parsed.leases().is_empty());
+
+    assert_eq!(
+        a.withdraw_local_leaseset_via_tunnel(destination, &[b_id])
+            .unwrap(),
+        1
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if b.get_leaseset(destination).unwrap().is_none() {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "tunneled LeaseSet withdrawal did not reach router target"
+        );
+    }
+    a.shutdown();
+    b.shutdown();
+}
+
+#[test]
+fn live_periodic_leaseset_publication_refreshes_to_connected_peer() {
+    let tmp = Fixture::new();
+    let base = LiveSettings {
+        listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+        advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+        ..LiveSettings::default()
+    };
+    let mut a = live_node_with_settings(
+        &tmp,
+        "periodic-a",
+        2,
+        LiveSettings {
+            tunnel_quantity: 1,
+            tunnel_hops: 1,
+            inbound_quantity: 1,
+            accept_transit: true,
+            lease_set_publish_interval: Duration::from_millis(50),
+            ..base.clone()
+        },
+    );
+    let mut b = live_node_with_settings(
+        &tmp,
+        "periodic-b",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 9)), 0)),
+            accept_transit: true,
+            ..base
+        },
+    );
+    let a_id = a.identity();
+    let b_id = b.identity();
+    connect_pair(&mut a, &mut b, b_id, a_id);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if a.tunnel_active() == 1
+            && a.inbound_tunnel_count() == 1
+            && b.established_peers().contains(&a_id)
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "periodic publication tunnel setup did not finish"
+        );
+    }
+    let destination = a.create_local_destination().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if b.get_leaseset(destination).unwrap().is_some() {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "periodic LeaseSet publication was not delivered"
+        );
+    }
+    a.shutdown();
+    b.shutdown();
+}
