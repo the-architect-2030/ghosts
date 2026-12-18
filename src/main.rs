@@ -820,6 +820,32 @@ fn configured_service_destination(
     Ok(destination)
 }
 
+fn pick_interface_address(
+    entries: &[(String, std::net::IpAddr)],
+    name: &str,
+    ipv6: bool,
+) -> Option<std::net::IpAddr> {
+    entries.iter().find_map(|(interface, address)| {
+        (interface == name && address.is_ipv6() == ipv6).then_some(*address)
+    })
+}
+
+fn interface_address(name: &str, ipv6: bool) -> Option<std::net::IpAddr> {
+    let entries: Vec<(String, std::net::IpAddr)> = nix::ifaddrs::getifaddrs()
+        .ok()?
+        .filter_map(|entry| {
+            let address = entry.address?;
+            let ip = if let Some(v4) = address.as_sockaddr_in() {
+                std::net::IpAddr::V4(v4.ip())
+            } else {
+                std::net::IpAddr::V6(address.as_sockaddr_in6()?.ip())
+            };
+            Some((entry.interface_name, ip))
+        })
+        .collect();
+    pick_interface_address(&entries, name, ipv6)
+}
+
 fn reseed_fetch_policy(follow_redirects: bool) -> ghosts_netdb::reseed::FetchPolicy {
     let mut policy = ghosts_netdb::reseed::FetchPolicy::default();
     if follow_redirects {
@@ -1222,6 +1248,38 @@ fn main() -> ExitCode {
                     }
                     None => RouterConfig::default(),
                 };
+                let mut config = config;
+                if config.ipv4
+                    && config.address4.is_none()
+                    && let Some(name) = config.ifname4.as_deref().or(config.ifname.as_deref())
+                {
+                    match interface_address(name, false) {
+                        Some(std::net::IpAddr::V4(address)) => config.address4 = Some(address),
+                        _ => {
+                            let _ = writeln!(
+                                io::stderr().lock(),
+                                "ghosts: network interface has no IPv4 address"
+                            );
+                            return ExitCode::FAILURE;
+                        }
+                    }
+                }
+                if config.ipv6
+                    && !config.ipv4
+                    && config.address6.is_none()
+                    && let Some(name) = config.ifname6.as_deref().or(config.ifname.as_deref())
+                {
+                    match interface_address(name, true) {
+                        Some(std::net::IpAddr::V6(address)) => config.address6 = Some(address),
+                        _ => {
+                            let _ = writeln!(
+                                io::stderr().lock(),
+                                "ghosts: network interface has no IPv6 address"
+                            );
+                            return ExitCode::FAILURE;
+                        }
+                    }
+                }
                 let configured_public = config.host.or_else(|| {
                     if config.nat {
                         None
@@ -1940,7 +1998,7 @@ fn main() -> ExitCode {
 mod tests {
     use super::{
         Command, LiveServices, PidFile, apply_process_limits, bounded_process_limit,
-        load_tunnel_configuration, parse_command, reseed_fetch_policy,
+        load_tunnel_configuration, parse_command, pick_interface_address, reseed_fetch_policy,
     };
     use std::ffi::OsString;
 
@@ -2067,6 +2125,25 @@ mod tests {
         assert!(load_tunnel_configuration(Some(&file), Some(&dir)).is_err());
         assert!(load_tunnel_configuration(Some(&dir), None).is_err());
         std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn interface_address_selection_respects_name_and_family() {
+        let entries = vec![
+            ("lo".to_owned(), "127.0.0.1".parse().unwrap()),
+            ("lo".to_owned(), "::1".parse().unwrap()),
+            ("eth0".to_owned(), "192.0.2.5".parse().unwrap()),
+            ("eth0".to_owned(), "2001:db8::5".parse().unwrap()),
+        ];
+        assert_eq!(
+            pick_interface_address(&entries, "eth0", false),
+            Some("192.0.2.5".parse().unwrap())
+        );
+        assert_eq!(
+            pick_interface_address(&entries, "eth0", true),
+            Some("2001:db8::5".parse().unwrap())
+        );
+        assert_eq!(pick_interface_address(&entries, "missing", false), None);
     }
 
     #[test]

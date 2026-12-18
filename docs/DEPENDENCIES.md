@@ -220,14 +220,17 @@ DH in the existing M10 adapter. No native fallback.
 ## Linux process-limit OS binding (2026-12-18)
 
 `nix` 0.31.4 (MIT) is adopted by the root daemon with
-`default-features = false, features = ["resource", "process"]` to apply
-`limits.coresize`/`limits.openfiles` via Linux `getrlimit`/`setrlimit` and
-`daemon=true` via the safe Unix `daemon(3)` wrapper.
+`default-features = false, features = ["resource", "process", "net"]` to apply
+`limits.coresize`/`limits.openfiles` via Linux `getrlimit`/`setrlimit`,
+`daemon=true` via the safe Unix `daemon(3)` wrapper, and `ifname*` interface
+address lookup via the reviewed `getifaddrs` wrapper.
 The selected feature uses only reviewed Rust `libc` syscall bindings at the OS
 boundary; it adds no native library, `links` key, compiler subprocess or crypto
 implementation. `nix`'s build script only emits cfg flags and was already
 present in the offline lock via the workspace dependency graph; the lockfile
-change adds only the root crate edge. Project code remains `unsafe_code = "forbid"`.
+change adds only the root crate edge (later enabling `net` adds the existing
+locked `memoffset` edge for the same wrapper). Project code remains
+`unsafe_code = "forbid"`.
 Apply failures (for example requests above the inherited hard limit) fail daemon
 startup rather than clamping silently.
 

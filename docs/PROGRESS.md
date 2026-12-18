@@ -4,7 +4,7 @@
 
 - **Stage:** Linux modern-core implementation complete (49/49 within documented
   scopes); active development is full pure-Rust i2pd router parity. Current
-  configuration inventory: **148 supported / 26 deferred / 16 rejected**.
+  configuration inventory: **158 supported / 16 deferred / 16 rejected**.
 - **User preference:** **finish one module at a time**, persisted in `AGENTS.md`
   following the latest request. Never replace exit evidence with batch-size claims.
 - **Scope expansion 2026-12-18:** full pure-Rust i2pd router parity is planned
@@ -3191,6 +3191,22 @@ Java I2P comparison remain external gates pending explicit network authorization
   deterministic streaming connection-option and budget-refill tests.
   Workspace tests: 619 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
   release build pass. Packages not rebuilt.
+
+## 2026-12-18 — interface/network compatibility and mesh/reseed schema
+
+- Added supported `ifname`, `ifname4`, `ifname6`, `precomputation.elgamal`,
+  `trust.family`, `ssu2.proxy`, `reseed.yggurls`, `meshnets.yggdrasil` and
+  `meshnets.yggaddress`: **158 supported / 16 deferred / 16 rejected**.
+- `ifname*` runs at live startup and derives an unset `address4`/`address6`
+  from the selected Linux interface via reviewed `nix` `getifaddrs` (`net`
+  feature), failing closed when the interface/family address is unavailable.
+  `precomputation.elgamal=false`, empty `trust.family` and empty `ssu2.proxy`
+  are accepted; unsupported non-default crypto/proxy/family values fail closed.
+  `reseed.yggurls` / Yggdrasil address values are validated, restart-rewritten,
+  serialized and preserved without enabling an unavailable mesh transport.
+- Added config defaults/validation/CLI/restart/serialization and pure interface
+  selection tests. Workspace tests: 620 passed, 3 ignored; 6 doctests; strict
+  Clippy, fmt and release build pass. Packages not rebuilt.
 
 ## Future session template
 

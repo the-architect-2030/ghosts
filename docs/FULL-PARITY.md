@@ -10,7 +10,7 @@ workstream is intentionally deferred until router/daemon parity is solid.
 ## Previously retired/out-of-scope areas now planned
 
 - Full configuration catalog compatibility (all 190 catalog keys; currently
-  148 supported, 26 deferred, 16 rejected runtime/legacy aliases)
+  158 supported, 16 deferred, 16 rejected runtime/legacy aliases)
 - Web console and i18n (`http.*`) in pure Rust
 - Torrent support and BOB
 - GOST and post-quantum features (requires approved pure-Rust providers and

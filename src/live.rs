@@ -556,6 +556,15 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     out.push_str(&format!("ipv4={}\n", config.ipv4));
     out.push_str(&format!("ipv6={}\n", config.ipv6));
     out.push_str(&format!("port={}\n", config.port));
+    if let Some(ifname) = &config.ifname {
+        out.push_str(&format!("ifname={ifname}\n"));
+    }
+    if let Some(ifname) = &config.ifname4 {
+        out.push_str(&format!("ifname4={ifname}\n"));
+    }
+    if let Some(ifname) = &config.ifname6 {
+        out.push_str(&format!("ifname6={ifname}\n"));
+    }
     out.push_str(&format!("ntcp2.enabled={}\n", config.ntcp2_enabled));
     out.push_str(&format!("ntcp2.published={}\n", config.ntcp2_published));
     out.push_str(&format!("ntcp2.port={}\n", config.ntcp2_port));
@@ -858,6 +867,12 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     if !config.reseed_urls.is_empty() {
         out.push_str(&format!("reseed.urls={}\n", config.reseed_urls.join(",")));
     }
+    if !config.reseed_ygg_urls.is_empty() {
+        out.push_str(&format!(
+            "reseed.yggurls={}\n",
+            config.reseed_ygg_urls.join(",")
+        ));
+    }
     out.push_str(&format!("persist.profiles={}\n", config.persist_profiles));
     out.push_str(&format!(
         "persist.addressbook={}\n",
@@ -875,6 +890,17 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
             list.push(encode_b64(hash.as_bytes()).ok()?);
         }
         out.push_str(&format!("trust.routers={}\n", list.join(",")));
+    }
+    out.push_str(&format!(
+        "precomputation.elgamal={}\n",
+        config.precomputation_elgamal
+    ));
+    out.push_str(&format!(
+        "meshnets.yggdrasil={}\n",
+        config.meshnets_yggdrasil
+    ));
+    if let Some(address) = config.meshnets_yggaddress {
+        out.push_str(&format!("meshnets.yggaddress={address}\n"));
     }
     out.push_str(&format!("nettime.enabled={}\n", config.ntp_enabled));
     out.push_str(&format!("nettime.frompeers={}\n", config.ntp_from_peers));
@@ -906,11 +932,15 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.reseed_proxy == config.reseed_proxy
                 && parsed.reseed_threshold == config.reseed_threshold
                 && parsed.reseed_urls == config.reseed_urls
+                && parsed.reseed_ygg_urls == config.reseed_ygg_urls
                 && parsed.reseed_follow_redirects == config.reseed_follow_redirects
                 && parsed.network_id == config.network_id
                 && parsed.ipv4 == config.ipv4
                 && parsed.ipv6 == config.ipv6
                 && parsed.port == config.port
+                && parsed.ifname == config.ifname
+                && parsed.ifname4 == config.ifname4
+                && parsed.ifname6 == config.ifname6
                 && parsed.ntcp2_enabled == config.ntcp2_enabled
                 && parsed.ntcp2_published == config.ntcp2_published
                 && parsed.ntcp2_port == config.ntcp2_port
@@ -924,6 +954,7 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.ssu2_mtu6 == config.ssu2_mtu6
                 && parsed.ssu2_firewalled4 == config.ssu2_firewalled4
                 && parsed.ssu2_firewalled6 == config.ssu2_firewalled6
+                && parsed.ssu2_proxy == config.ssu2_proxy
                 && parsed.ssu2_version == config.ssu2_version
                 && parsed.log_level == config.log_level
                 && parsed.log_file == config.log_file
@@ -1005,6 +1036,7 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.persist_netdb_interval_seconds == config.persist_netdb_interval_seconds
                 && parsed.trust_enabled == config.trust_enabled
                 && parsed.trust_hidden == config.trust_hidden
+                && parsed.trust_family == config.trust_family
                 && parsed.trust_routers == config.trust_routers
                 && parsed.ntp_servers == config.ntp_servers
                 && parsed.ntp_interval_hours == config.ntp_interval_hours
@@ -1012,6 +1044,9 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.outbound_quantity == config.outbound_quantity
                 && parsed.inbound_length == config.inbound_length
                 && parsed.inbound_quantity == config.inbound_quantity
+                && parsed.precomputation_elgamal == config.precomputation_elgamal
+                && parsed.meshnets_yggdrasil == config.meshnets_yggdrasil
+                && parsed.meshnets_yggaddress == config.meshnets_yggaddress
         })
         .map(|_| out)
 }
@@ -7454,7 +7489,7 @@ mod config_format_tests {
     #[test]
     fn config_serialization_preserves_reseed_settings() {
         let config = RouterConfig::load(
-            "certsdir=/tmp/ghosts-certs\nhost=8.8.8.8\naddress4=127.0.0.1\nnat=false\nstan=true\ndaemon=false\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nlimits.coresize=1024\nlimits.openfiles=4096\nlimits.zombies=12.5\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nhttpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\nhttp.enabled=true\nhttp.address=127.0.0.7\nhttp.port=7071\nhttp.auth=true\nhttp.user=console-user\nhttp.pass=console-password\nhttp.strictheaders=true\nhttp.hostname=console.local\nhttp.webroot=/console\nhttp.lang=english\nhttp.showTotalTCSR=true\nhttp.theme=dark\nhttpproxy.signaturetype=7\nhttpproxy.i2cp.leaseSetType=3\nhttpproxy.i2cp.leaseSetEncType=4,0\nhttpproxy.i2cp.leaseSetPrivKey=\nsocksproxy.signaturetype=7\nsocksproxy.i2cp.leaseSetType=3\nsocksproxy.i2cp.leaseSetEncType=4,0\nsocksproxy.i2cp.leaseSetPrivKey=\nhttpproxy.keys=transient-proxy\nhttpproxy.outproxy=http://outproxy.i2p:4444\nsocksproxy.keys=transient-proxy\nhttpproxy.addresshelper=true\nhttpproxy.senduseragent=false\nhttpproxy.inbound.length=3\nhttpproxy.outbound.length=4\nhttpproxy.inbound.quantity=6\nhttpproxy.outbound.quantity=7\nhttpproxy.inbound.lengthVariance=1\nhttpproxy.outbound.lengthVariance=-1\nhttpproxy.latency.min=10\nhttpproxy.latency.max=500\nhttpproxy.i2p.streaming.maxOutboundSpeed=1000000\nhttpproxy.i2p.streaming.maxInboundSpeed=2000000\nhttpproxy.i2p.streaming.profile=2\nhttpproxy.i2p.streaming.maxWindowSize=256\nhttpproxy.i2cp.closeIdleTime=12345\nhttpproxy.i2cp.newDestOnResume=true\nsocksproxy.inbound.length=2\nsocksproxy.outbound.length=5\nsocksproxy.inbound.quantity=4\nsocksproxy.outbound.quantity=5\nsocksproxy.inbound.lengthVariance=0\nsocksproxy.outbound.lengthVariance=1\nsocksproxy.latency.min=0\nsocksproxy.latency.max=1000\nsocksproxy.i2p.streaming.maxOutboundSpeed=3000000\nsocksproxy.i2p.streaming.maxInboundSpeed=4000000\nsocksproxy.i2p.streaming.profile=1\nsocksproxy.i2p.streaming.maxWindowSize=128\nsocksproxy.i2cp.closeIdleTime=99\nsocksproxy.i2cp.newDestOnResume=false\nshareddest.inbound.length=2\nshareddest.outbound.length=3\nshareddest.inbound.quantity=4\nshareddest.outbound.quantity=5\nshareddest.i2cp.leaseSetType=3\nshareddest.i2cp.leaseSetEncType=4\nshareddest.i2p.streaming.profile=2\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nntcp2.proxy=socks5://127.0.0.9:1080\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
+            "certsdir=/tmp/ghosts-certs\nhost=8.8.8.8\naddress4=127.0.0.1\nifname=eth0\nifname4=eth0\nifname6=eth1\nnat=false\nstan=true\ndaemon=false\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nreseed.yggurls=http://[324:71e:281a:9ed3::ace]:7070/,http://[301:65b9:c7cd:9a36::1]:18801/\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nlimits.coresize=1024\nlimits.openfiles=4096\nlimits.zombies=12.5\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nhttpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\nhttp.enabled=true\nhttp.address=127.0.0.7\nhttp.port=7071\nhttp.auth=true\nhttp.user=console-user\nhttp.pass=console-password\nhttp.strictheaders=true\nhttp.hostname=console.local\nhttp.webroot=/console\nhttp.lang=english\nhttp.showTotalTCSR=true\nhttp.theme=dark\nhttpproxy.signaturetype=7\nhttpproxy.i2cp.leaseSetType=3\nhttpproxy.i2cp.leaseSetEncType=4,0\nhttpproxy.i2cp.leaseSetPrivKey=\nsocksproxy.signaturetype=7\nsocksproxy.i2cp.leaseSetType=3\nsocksproxy.i2cp.leaseSetEncType=4,0\nsocksproxy.i2cp.leaseSetPrivKey=\nhttpproxy.keys=transient-proxy\nhttpproxy.outproxy=http://outproxy.i2p:4444\nsocksproxy.keys=transient-proxy\nhttpproxy.addresshelper=true\nhttpproxy.senduseragent=false\nhttpproxy.inbound.length=3\nhttpproxy.outbound.length=4\nhttpproxy.inbound.quantity=6\nhttpproxy.outbound.quantity=7\nhttpproxy.inbound.lengthVariance=1\nhttpproxy.outbound.lengthVariance=-1\nhttpproxy.latency.min=10\nhttpproxy.latency.max=500\nhttpproxy.i2p.streaming.maxOutboundSpeed=1000000\nhttpproxy.i2p.streaming.maxInboundSpeed=2000000\nhttpproxy.i2p.streaming.profile=2\nhttpproxy.i2p.streaming.maxWindowSize=256\nhttpproxy.i2cp.closeIdleTime=12345\nhttpproxy.i2cp.newDestOnResume=true\nsocksproxy.inbound.length=2\nsocksproxy.outbound.length=5\nsocksproxy.inbound.quantity=4\nsocksproxy.outbound.quantity=5\nsocksproxy.inbound.lengthVariance=0\nsocksproxy.outbound.lengthVariance=1\nsocksproxy.latency.min=0\nsocksproxy.latency.max=1000\nsocksproxy.i2p.streaming.maxOutboundSpeed=3000000\nsocksproxy.i2p.streaming.maxInboundSpeed=4000000\nsocksproxy.i2p.streaming.profile=1\nsocksproxy.i2p.streaming.maxWindowSize=128\nsocksproxy.i2cp.closeIdleTime=99\nsocksproxy.i2cp.newDestOnResume=false\nshareddest.inbound.length=2\nshareddest.outbound.length=3\nshareddest.inbound.quantity=4\nshareddest.outbound.quantity=5\nshareddest.i2cp.leaseSetType=3\nshareddest.i2cp.leaseSetEncType=4\nshareddest.i2p.streaming.profile=2\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nntcp2.proxy=socks5://127.0.0.9:1080\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2\nssu2.proxy=\nprecomputation.elgamal=false\ntrust.family=\nmeshnets.yggdrasil=false\nmeshnets.yggaddress=324::1",
             &[],
             ParseLimits::default(),
         )
@@ -7463,6 +7498,7 @@ mod config_format_tests {
         assert!(text.contains("certsdir=/tmp/ghosts-certs\n"));
         assert!(text.contains("host=8.8.8.8\n"));
         assert!(text.contains("address4=127.0.0.1\n"));
+        assert!(text.contains("ifname=eth0\nifname4=eth0\nifname6=eth1\n"));
         assert!(text.contains("nat=false\n"));
         assert!(text.contains("stan=true\n"));
         assert!(text.contains("daemon=false\n"));
@@ -7474,6 +7510,9 @@ mod config_format_tests {
         assert!(text.contains("reseed.threshold=17\n"));
         assert!(text.contains("reseed.followredirect=true\n"));
         assert!(text.contains("reseed.urls=https://a.example/x.su3,https://b.example/y.su3\n"));
+        assert!(text.contains(
+            "reseed.yggurls=http://[324:71e:281a:9ed3::ace]:7070/,http://[301:65b9:c7cd:9a36::1]:18801/\n"
+        ));
         assert!(text.contains("logfile=/tmp/ghosts.log\n"));
         assert!(text.contains("logclftime=true\n"));
         assert!(text.contains("log=file\n"));
@@ -7522,6 +7561,9 @@ mod config_format_tests {
         assert!(text.contains(
             "ntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nntcp2.proxy=socks5://127.0.0.9:1080\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2\n"
         ));
+        assert!(text.contains(
+            "precomputation.elgamal=false\nmeshnets.yggdrasil=false\nmeshnets.yggaddress=324::1\n"
+        ));
         let parsed = RouterConfig::load(&text, &[], ParseLimits::default()).unwrap();
         assert_eq!(parsed.certs_dir, config.certs_dir);
         assert_eq!(parsed.host, config.host);
@@ -7537,6 +7579,15 @@ mod config_format_tests {
         assert_eq!(parsed.reseed_proxy, config.reseed_proxy);
         assert_eq!(parsed.reseed_threshold, config.reseed_threshold);
         assert_eq!(parsed.reseed_urls, config.reseed_urls);
+        assert_eq!(parsed.reseed_ygg_urls, config.reseed_ygg_urls);
+        assert_eq!(parsed.ifname, config.ifname);
+        assert_eq!(parsed.ifname4, config.ifname4);
+        assert_eq!(parsed.ifname6, config.ifname6);
+        assert_eq!(parsed.trust_family, config.trust_family);
+        assert_eq!(parsed.ssu2_proxy, config.ssu2_proxy);
+        assert_eq!(parsed.precomputation_elgamal, config.precomputation_elgamal);
+        assert_eq!(parsed.meshnets_yggdrasil, config.meshnets_yggdrasil);
+        assert_eq!(parsed.meshnets_yggaddress, config.meshnets_yggaddress);
         assert_eq!(parsed.log_file, config.log_file);
         assert_eq!(parsed.log_clftime, config.log_clftime);
         assert_eq!(parsed.log_destination, config.log_destination);

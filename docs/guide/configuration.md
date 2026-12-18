@@ -20,11 +20,11 @@ Validate a config file before starting:
 
 ## Supported main options
 
-The current supported set (148 keys) is grouped by purpose:
+The current supported set (158 keys) is grouped by purpose:
 
 | Group | Keys |
 | --- | --- |
-| Router identity/network | `datadir`, `host`, `address4`, `address6`, `nat`, `stan`, `daemon`, `netid`, `ipv4`, `ipv6`, `port` |
+| Router identity/network | `datadir`, `host`, `address4`, `address6`, `ifname`, `ifname4`, `ifname6`, `nat`, `stan`, `daemon`, `netid`, `ipv4`, `ipv6`, `port` |
 | Tunnel config | `tunconf`, `tunnelsdir` |
 | Transports | `ntcp2.enabled`, `ntcp2.published`, `ntcp2.port`, `ntcp2.addressv6`, `ntcp2.proxy`, `ntcp2.version`, `ssu2.enabled`, `ssu2.published`, `ssu2.port`, `ssu2.mtu4`, `ssu2.mtu6`, `ssu2.firewalled4`, `ssu2.firewalled6`, `ssu2.version` |
 | Logging/process | `loglevel`, `log`, `logfile`, `logclftime`, `pidfile` |
@@ -36,10 +36,11 @@ The current supported set (148 keys) is grouped by purpose:
 | Proxy destination policy | `httpproxy.keys`, `socksproxy.keys`, `httpproxy.outproxy`, `httpproxy.addresshelper`, `httpproxy.senduseragent`, `httpproxy.signaturetype`, `socksproxy.signaturetype`, proxy/shared `i2cp.leaseSetType`/`leaseSetEncType`/`leaseSetPrivKey`, `httpproxy.*`/`socksproxy.*` `inbound`/`outbound` length/quantity/variance, `latency.min`/`max`, `i2p.streaming.maxOutboundSpeed`/`maxInboundSpeed`/`profile`/`maxWindowSize`, `i2cp.closeIdleTime`/`newDestOnResume`, and `shareddest.inbound`/`outbound` length/quantity, `i2cp.leaseSetType`/`leaseSetEncType`, `i2p.streaming.profile` |
 | Local web console | `http.enabled`, `http.address`, `http.port`, `http.auth`, `http.user`, `http.pass`, `http.strictheaders`, `http.hostname`, `http.webroot`, `http.lang`, `http.showTotalTCSR`, `http.theme` |
 | Operation | `bandwidth`, `share`, `notransit`, `limits.coresize`, `limits.openfiles`, `limits.zombies`, `limits.transittunnels` |
-| Reseed | `reseed.verify`, `reseed.threshold`, `certsdir`, `reseed.file`, `reseed.zipfile`, `reseed.proxy`, `reseed.urls`, `reseed.followredirect` |
+| Reseed | `reseed.verify`, `reseed.threshold`, `certsdir`, `reseed.file`, `reseed.zipfile`, `reseed.proxy`, `reseed.urls`, `reseed.yggurls`, `reseed.followredirect` |
 | Time/SNTP | `nettime.enabled`, `nettime.frompeers`, `nettime.ntpsyncinterval`, `nettime.ntpservers` |
 | Persistence | `persist.profiles`, `persist.addressbook`, `persist.netdbinterval` |
-| Trust policy | `trust.enabled`, `trust.routers`, `trust.hidden` |
+| Trust policy | `trust.enabled`, `trust.routers`, `trust.hidden`, `trust.family` |
+| Compatibility/mesh | `precomputation.elgamal`, `meshnets.yggdrasil`, `meshnets.yggaddress`, `ssu2.proxy` |
 | Exploratory tunnels | `exploratory.inbound.length`, `exploratory.outbound.length`, `exploratory.inbound.quantity`, `exploratory.outbound.quantity` |
 
 Key behavior:
@@ -85,9 +86,11 @@ Key behavior:
 - `host` sets the external public IP used to derive advertised NTCP2/SSU2
   endpoints when `--advertise` is absent; `nat=false` falls back to
   `address4`/`address6`. `address4` binds the IPv4 listener; `address6` is for
-  IPv6-only binding (`ipv4=true` with `address6` is rejected). `stan=true`
-  suppresses local address publication and allows first init without
-  `--advertise`.
+  IPv6-only binding (`ipv4=true` with `address6` is rejected). `ifname` derives
+  an unset `address4`/`address6` from a Linux interface at startup, with
+  `ifname4`/`ifname6` per-family overrides; failure to find the interface
+  address fails startup. `stan=true` suppresses local address publication and
+  allows first init without `--advertise`.
 - `tunconf` names a bounded client/tunnel config file and `tunnelsdir` loads
   sorted `*.conf` regular files from a directory (up to 128 files, 512 KiB
   combined). CLI `--clients-config` overrides `tunconf`; directory files still
@@ -111,8 +114,8 @@ Key behavior:
   its advertised address. `ssu2.mtu4`/`ssu2.mtu6` accept 0 (built-in 1200) or
   1280–1500 and are advertised/used for datagram limits.
   `ssu2.firewalled4`/`ssu2.firewalled6` force reported reachability to
-  firewalled. `ssu2.version` accepts only standard version 2. Transport proxy
-  URL keys remain deferred/fail-closed.
+  firewalled. `ssu2.version` accepts only standard version 2. `ssu2.proxy=`
+  accepts only the empty value; nonempty URLs fail closed pending SSU2 relay.
 - `sam.enabled=true` (default false; explicit opt-in) configures the SAM
   TCP/UDP listener; `i2cp.enabled=true` (default false) configures I2CP.
   `sam.singlethread`/`i2cp.singlethread` accept only `true` in Ghosts'
@@ -170,8 +173,14 @@ Key behavior:
   (up to 64, nonzero). `trust.enabled=true` requires at least one router.
 - `trust.hidden=true` requires enabled trust; hidden mode suppresses local
   RouterInfo publication and lookup stores.
-- `trust.family` is deferred/fail-closed pending family certificate/ECDSA
-  verification.
+- `trust.family=` accepts only empty; nonempty values fail closed pending
+  family certificate/ECDSA verification.
+- `precomputation.elgamal=false` is accepted and `true` fails closed;
+  `meshnets.yggdrasil=false` is accepted and `true` fails closed;
+  `meshnets.yggaddress` validates an optional Yggdrasil `200::/7` IPv6 literal.
+  `reseed.yggurls` validates up to 16 unique Yggdrasil IPv6 HTTP URLs and is
+  stored without fetching while mesh transport is disabled. `ssu2.proxy=`
+  accepts only empty; malformed URLs are rejected and nonempty URLs fail closed.
 - `exploratory.*` lengths/hops and quantities are bounded; default exploratory
   pools use two hops and three tunnels per direction.
 
@@ -187,7 +196,8 @@ The running daemon can reload live-editable settings through
 
 Changing the data directory, network id, listen ports/address families, trust
 policy, `nettime.frompeers`, `certsdir`, `reseed.file`, `reseed.urls`,
-`reseed.threshold`, `reseed.zipfile`, `reseed.proxy`, `reseed.followredirect`,
+`reseed.threshold`, `reseed.zipfile`, `reseed.proxy`, `reseed.yggurls`,
+`reseed.followredirect`, `ifname`, `ifname4`, `ifname6`,
 `host`, `address4`, `address6`, `nat`, `stan`, `tunconf`, `tunnelsdir`,
 `limits.coresize`, `limits.openfiles`, `log`, `logfile`,
 `logclftime`, `pidfile`, `upnp.enabled`,

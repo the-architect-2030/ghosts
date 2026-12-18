@@ -8,6 +8,7 @@ fn load(text: &str, args: &[&str]) -> Result<RouterConfig, ConfigError> {
 fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     let defaults = load("", &[]).unwrap();
     assert!(defaults.host.is_none() && defaults.address4.is_none());
+    assert!(defaults.ifname.is_none() && defaults.ifname4.is_none() && defaults.ifname6.is_none());
     assert!(defaults.address6.is_none());
     assert!(defaults.nat && !defaults.stan && !defaults.daemon);
     assert!(defaults.tun_conf.is_none() && defaults.tunnels_dir.is_none());
@@ -22,13 +23,18 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(!defaults.trust_enabled);
     assert!(!defaults.trust_hidden);
     assert!(defaults.trust_routers.is_empty());
+    assert!(defaults.trust_family.is_empty());
     assert!(defaults.certs_dir.is_none());
     assert!(defaults.reseed_file.is_none());
     assert!(defaults.reseed_zipfile.is_none());
     assert!(defaults.reseed_proxy.is_none());
     assert_eq!(defaults.reseed_threshold, 25);
     assert!(defaults.reseed_urls.is_empty());
+    assert!(defaults.reseed_ygg_urls.is_empty());
     assert!(!defaults.reseed_follow_redirects);
+    assert!(!defaults.precomputation_elgamal);
+    assert!(!defaults.meshnets_yggdrasil);
+    assert!(defaults.meshnets_yggaddress.is_none());
     assert_eq!(defaults.log_destination, LogDestination::Default);
     assert!(defaults.log_file.is_none());
     assert!(!defaults.log_clftime);
@@ -148,6 +154,7 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(defaults.ntcp2_addressv6.is_unspecified());
     assert_eq!(defaults.ntcp2_version, 2);
     assert!(defaults.ntcp2_proxy.is_none());
+    assert!(defaults.ssu2_proxy.is_none());
     assert!(!defaults.ssu2_enabled && defaults.ssu2_published);
     assert_eq!(
         (defaults.ssu2_port, defaults.ssu2_mtu4, defaults.ssu2_mtu6),
@@ -222,6 +229,62 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(load("", &[]).unwrap().reload_requires_restart(&tunnels));
     let empty_tunnels = load("tunconf=\ntunnelsdir=", &[]).unwrap();
     assert!(empty_tunnels.tun_conf.is_none() && empty_tunnels.tunnels_dir.is_none());
+    let interfaces = load("ifname=eth0\nifname4=ens3\nifname6=ens4", &[]).unwrap();
+    assert_eq!(interfaces.ifname.as_deref(), Some("eth0"));
+    assert_eq!(interfaces.ifname4.as_deref(), Some("ens3"));
+    assert_eq!(interfaces.ifname6.as_deref(), Some("ens4"));
+    assert!(load("", &[]).unwrap().reload_requires_restart(&interfaces));
+    let cleared_interfaces = load("ifname=\nifname4=\nifname6=", &[]).unwrap();
+    assert!(
+        cleared_interfaces.ifname.is_none()
+            && cleared_interfaces.ifname4.is_none()
+            && cleared_interfaces.ifname6.is_none()
+    );
+    let ygg = load(
+        "reseed.yggurls=http://[324:71e:281a:9ed3::ace]:7070/,http://[301:65b9:c7cd:9a36::1]:18801/",
+        &[],
+    )
+    .unwrap();
+    assert_eq!(ygg.reseed_ygg_urls.len(), 2);
+    assert!(load("", &[]).unwrap().reload_requires_restart(&ygg));
+    assert!(
+        load("reseed.yggurls=", &[])
+            .unwrap()
+            .reseed_ygg_urls
+            .is_empty()
+    );
+    let mesh = load("meshnets.yggdrasil=false\nmeshnets.yggaddress=324::1", &[]).unwrap();
+    assert!(!mesh.meshnets_yggdrasil);
+    assert_eq!(
+        mesh.meshnets_yggaddress,
+        Some("324::1".parse::<std::net::Ipv6Addr>().unwrap())
+    );
+    assert!(load("", &[]).unwrap().reload_requires_restart(&mesh));
+    assert!(
+        load("meshnets.yggaddress=", &[])
+            .unwrap()
+            .meshnets_yggaddress
+            .is_none()
+    );
+    let compat = load(
+        "trust.family=\nssu2.proxy=\nprecomputation.elgamal=false\nmeshnets.yggdrasil=false",
+        &[],
+    )
+    .unwrap();
+    assert!(compat.trust_family.is_empty());
+    assert!(compat.ssu2_proxy.is_none());
+    assert!(!compat.precomputation_elgamal);
+    assert!(!compat.meshnets_yggdrasil);
+    assert!(
+        !load("", &["--precomputation.elgamal=false"])
+            .unwrap()
+            .precomputation_elgamal
+    );
+    assert!(
+        !load("", &["--precomputation.elgamal", "false"])
+            .unwrap()
+            .precomputation_elgamal
+    );
 }
 
 #[test]
@@ -253,6 +316,11 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     for text in [
         "port=65536",
         "host=not-an-ip",
+        "ifname=bad name",
+        "ifname=bad/name",
+        "ifname=0123456789abcdef",
+        "ifname4=bad:name",
+        "ifname6=bad:name",
         "address4=::1",
         "address6=127.0.0.1",
         "address4=127.0.0.1\nipv4=false\nipv6=true",
@@ -331,6 +399,22 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "reseed.urls=https://a.example/x,https://a.example/x",
         "reseed.urls=https://a.example/x,,https://b.example/y",
         "reseed.urls=https://",
+        "reseed.yggurls=http://127.0.0.1:7070/",
+        "reseed.yggurls=http://[2001:db8::1]:7070/",
+        "reseed.yggurls=https://[324::1]/",
+        "reseed.yggurls=http://[324::1]/path",
+        "reseed.yggurls=http://[324::1]/?x=1",
+        "reseed.yggurls=http://[324::1]/,",
+        "reseed.yggurls=http://[324::1],http://[324::1]",
+        "reseed.yggurls=not-a-url",
+        "meshnets.yggaddress=127.0.0.1",
+        "meshnets.yggaddress=2001:db8::1",
+        "meshnets.yggaddress=not-an-ip",
+        "precomputation.elgamal=yes",
+        "meshnets.yggdrasil=yes",
+        "ssu2.proxy=ftp://127.0.0.1:21",
+        "ssu2.proxy=socks://user:pass@127.0.0.1:1080",
+        "ssu2.proxy=http://127.0.0.1/path",
         "log=console",
         "log=FILE",
         "log=file",
@@ -420,6 +504,7 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "ssu2.mtu6=0x500",
         "ssu2.firewalled4=yes",
         "ssu2.firewalled6=1",
+        "ssu2.proxy=not-a-url",
     ] {
         assert_eq!(load(text, &[]).unwrap_err(), ConfigError::InvalidValue);
     }
@@ -434,6 +519,22 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     assert_eq!(
         load("httpproxy.inbound.length=0", &[]).unwrap_err(),
         ConfigError::UnsafeSetting
+    );
+    assert_eq!(
+        load("precomputation.elgamal=true", &[]).unwrap_err(),
+        ConfigError::UnsupportedOption
+    );
+    assert_eq!(
+        load("meshnets.yggdrasil=true", &[]).unwrap_err(),
+        ConfigError::UnsupportedOption
+    );
+    assert_eq!(
+        load("ssu2.proxy=socks5://127.0.0.9:1080", &[]).unwrap_err(),
+        ConfigError::UnsupportedOption
+    );
+    assert_eq!(
+        load("trust.family=example", &[]).unwrap_err(),
+        ConfigError::UnsupportedOption
     );
     assert_eq!(
         load("shareddest.i2cp.leaseSetType=5", &[]).unwrap_err(),
@@ -972,6 +1073,11 @@ fn bandwidth_values_and_reload_classification_are_typed() {
         "exploratory.outbound.quantity=4",
         "exploratory.inbound.length=1",
         "exploratory.inbound.quantity=2",
+        "ifname=eth0",
+        "ifname4=eth0",
+        "ifname6=eth1",
+        "reseed.yggurls=http://[324::1]:7070/",
+        "meshnets.yggaddress=324::1",
     ] {
         assert!(old.reload_requires_restart(&load(text, &[]).unwrap()));
     }

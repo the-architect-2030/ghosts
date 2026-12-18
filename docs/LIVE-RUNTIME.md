@@ -225,6 +225,9 @@ and serves bounded Unix control requests inside the poll loop.
   `stan` derive advertised endpoints in the absence of CLI `--advertise`, bind
   the configured local address (IPv4 or IPv6-only), fall back to address hosts
   when `nat=false`, and suppress publication for limited-connectivity mode.
+  `ifname`/`ifname4`/`ifname6` resolve an unset bind address from Linux
+  interfaces at live startup through reviewed `nix::ifaddrs` wrappers; a missing
+  family address fails startup.
 - `daemon=true` detaches the live daemon after config/limit validation and
   before opening the router store; the packaged systemd unit stays foreground.
 - Periodic NetDb cleanup honors `limits.zombies`: below the configured outbound
@@ -240,7 +243,8 @@ and serves bounded Unix control requests inside the poll loop.
   construction remains shared.
 - NTCP2 outbound proxy: `ntcp2.proxy` validates HTTP CONNECT or
   unauthenticated SOCKS5 URLs and tunnels outbound NTCP2 TCP connections while
-  suppressing publication; `ssu2.proxy` remains deferred.
+  suppressing publication; `ssu2.proxy=` accepts only empty and nonempty URLs
+  fail closed pending SSU2 relay support.
 - Transport configuration: `ntcp2.enabled`/`published`/`port`/`addressv6`/
   `version` and `ssu2.enabled`/`published`/`port`/`mtu4`/`mtu6`/`firewalled4`/
   `firewalled6`/`version` control listener startup, local RouterInfo address

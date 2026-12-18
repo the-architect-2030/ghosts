@@ -199,6 +199,7 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "reseed.zipfile"
             | "reseed.proxy"
             | "reseed.urls"
+            | "reseed.yggurls"
             | "reseed.threshold"
             | "reseed.followredirect"
             | "host"
@@ -211,6 +212,9 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "ipv4"
             | "ipv6"
             | "port"
+            | "ifname"
+            | "ifname4"
+            | "ifname6"
             | "loglevel"
             | "bandwidth"
             | "share"
@@ -224,6 +228,7 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "persist.netdbinterval"
             | "trust.enabled"
             | "trust.hidden"
+            | "trust.family"
             | "trust.routers"
             | "log"
             | "logfile"
@@ -327,6 +332,7 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "ssu2.port"
             | "ssu2.mtu4"
             | "ssu2.mtu6"
+            | "ssu2.proxy"
             | "ssu2.firewalled4"
             | "ssu2.firewalled6"
             | "ssu2.version"
@@ -335,6 +341,9 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "limits.openfiles"
             | "limits.zombies"
             | "limits.transittunnels"
+            | "precomputation.elgamal"
+            | "meshnets.yggdrasil"
+            | "meshnets.yggaddress"
             | "exploratory.inbound.length"
             | "exploratory.outbound.length"
             | "exploratory.inbound.quantity"
@@ -412,11 +421,15 @@ pub struct RouterConfig {
     pub reseed_proxy: Option<String>,
     pub reseed_threshold: u16,
     pub reseed_urls: Vec<String>,
+    pub reseed_ygg_urls: Vec<String>,
     pub reseed_follow_redirects: bool,
     pub network_id: u8,
     pub ipv4: bool,
     pub ipv6: bool,
     pub port: u16,
+    pub ifname: Option<String>,
+    pub ifname4: Option<String>,
+    pub ifname6: Option<String>,
     pub log_level: LogLevel,
     pub log_destination: LogDestination,
     pub log_file: Option<PathBuf>,
@@ -494,6 +507,7 @@ pub struct RouterConfig {
     pub ssu2_port: u16,
     pub ssu2_mtu4: u16,
     pub ssu2_mtu6: u16,
+    pub ssu2_proxy: Option<String>,
     pub ssu2_firewalled4: bool,
     pub ssu2_firewalled6: bool,
     pub ssu2_version: u8,
@@ -508,12 +522,16 @@ pub struct RouterConfig {
     pub persist_netdb_interval_seconds: u32,
     pub trust_enabled: bool,
     pub trust_hidden: bool,
+    pub trust_family: String,
     pub trust_routers: Vec<RouterHash>,
     pub notransit: bool,
     pub limits_coresize: u32,
     pub limits_openfiles: u16,
     pub limits_zombies_micros: u32,
     pub max_transit_tunnels: u32,
+    pub precomputation_elgamal: bool,
+    pub meshnets_yggdrasil: bool,
+    pub meshnets_yggaddress: Option<std::net::Ipv6Addr>,
     pub outbound_length: u8,
     pub outbound_quantity: u8,
     pub inbound_length: u8,
@@ -550,11 +568,15 @@ impl Default for RouterConfig {
             reseed_proxy: None,
             reseed_threshold: 25,
             reseed_urls: Vec::new(),
+            reseed_ygg_urls: Vec::new(),
             reseed_follow_redirects: false,
             network_id: 2,
             ipv4: true,
             ipv6: false,
             port: 0,
+            ifname: None,
+            ifname4: None,
+            ifname6: None,
             log_level: LogLevel::Warn,
             log_destination: LogDestination::Default,
             log_file: None,
@@ -632,6 +654,7 @@ impl Default for RouterConfig {
             ssu2_port: 0,
             ssu2_mtu4: 0,
             ssu2_mtu6: 0,
+            ssu2_proxy: None,
             ssu2_firewalled4: false,
             ssu2_firewalled6: false,
             ssu2_version: 2,
@@ -646,12 +669,16 @@ impl Default for RouterConfig {
             persist_netdb_interval_seconds: 60,
             trust_enabled: false,
             trust_hidden: false,
+            trust_family: String::new(),
             trust_routers: Vec::new(),
             notransit: false,
             limits_coresize: 0,
             limits_openfiles: 0,
             limits_zombies_micros: 0,
             max_transit_tunnels: 25_000,
+            precomputation_elgamal: false,
+            meshnets_yggdrasil: false,
+            meshnets_yggaddress: None,
             outbound_length: 2,
             outbound_quantity: 3,
             inbound_length: 2,
@@ -758,6 +785,43 @@ fn valid_lease_set_enc_type(value: &str) -> bool {
     entries.contains(&"4")
 }
 
+fn valid_interface_name(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 15
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-@".contains(&byte))
+}
+
+fn is_yggdrasil_ipv6(address: std::net::Ipv6Addr) -> bool {
+    matches!(address.octets()[0], 0x02 | 0x03)
+}
+
+fn valid_ygg_url(value: &str) -> bool {
+    if value.is_empty()
+        || value.len() > 2048
+        || value
+            .bytes()
+            .any(|byte| byte.is_ascii_control() || byte == b' ')
+    {
+        return false;
+    }
+    let mut url = crate::http::Url::default();
+    url.parse(value)
+        && url.schema == "http"
+        && url.ipv6
+        && !url.host.is_empty()
+        && url
+            .host
+            .parse::<std::net::Ipv6Addr>()
+            .is_ok_and(is_yggdrasil_ipv6)
+        && (url.path.is_empty() || url.path == "/")
+        && !url.has_query
+        && url.frag.is_empty()
+        && url.user.is_empty()
+        && url.pass.is_empty()
+}
+
 fn valid_https_url(value: &str) -> bool {
     value.strip_prefix("https://").is_some_and(|rest| {
         !rest.is_empty() && !rest.bytes().any(|byte| byte.is_ascii_whitespace())
@@ -854,6 +918,8 @@ impl RouterConfig {
                     | "ssu2.published"
                     | "ssu2.firewalled4"
                     | "ssu2.firewalled6"
+                    | "precomputation.elgamal"
+                    | "meshnets.yggdrasil"
             ) {
                 (arg, "true")
             } else {
@@ -986,6 +1052,25 @@ impl RouterConfig {
                         }
                     }
                 }
+                "reseed.yggurls" => {
+                    config.reseed_ygg_urls.clear();
+                    if !value.is_empty() {
+                        for entry in value.split(',') {
+                            let entry = entry.trim();
+                            if entry.is_empty()
+                                || config.reseed_ygg_urls.len() == 16
+                                || !valid_ygg_url(entry)
+                                || config
+                                    .reseed_ygg_urls
+                                    .iter()
+                                    .any(|existing| existing == entry)
+                            {
+                                return Err(ConfigError::InvalidValue);
+                            }
+                            config.reseed_ygg_urls.push(entry.to_owned());
+                        }
+                    }
+                }
                 "reseed.followredirect" => {
                     config.reseed_follow_redirects = boolean(value)?;
                 }
@@ -993,6 +1078,20 @@ impl RouterConfig {
                 "ipv4" => config.ipv4 = boolean(value)?,
                 "ipv6" => config.ipv6 = boolean(value)?,
                 "port" => config.port = number(value)?,
+                "ifname" | "ifname4" | "ifname6" => {
+                    let parsed = if value.is_empty() {
+                        None
+                    } else if valid_interface_name(value) {
+                        Some(value.clone())
+                    } else {
+                        return Err(ConfigError::InvalidValue);
+                    };
+                    match key.as_str() {
+                        "ifname" => config.ifname = parsed,
+                        "ifname4" => config.ifname4 = parsed,
+                        _ => config.ifname6 = parsed,
+                    }
+                }
                 "share" => config.share = number(value)?,
                 "loglevel" => {
                     config.log_level = match value.as_str() {
@@ -1346,6 +1445,15 @@ impl RouterConfig {
                     }
                     config.ssu2_version = version;
                 }
+                "ssu2.proxy" => {
+                    if value.is_empty() {
+                        config.ssu2_proxy = None;
+                    } else if !valid_proxy_url(value) {
+                        return Err(ConfigError::InvalidValue);
+                    } else {
+                        return Err(ConfigError::UnsupportedOption);
+                    }
+                }
                 "upnp.enabled" => config.upnp_enabled = boolean(value)?,
                 "upnp.name" => {
                     if value.is_empty()
@@ -1385,6 +1493,12 @@ impl RouterConfig {
                 "persist.netdbinterval" => config.persist_netdb_interval_seconds = number(value)?,
                 "trust.enabled" => config.trust_enabled = boolean(value)?,
                 "trust.hidden" => config.trust_hidden = boolean(value)?,
+                "trust.family" => {
+                    if !value.is_empty() {
+                        return Err(ConfigError::UnsupportedOption);
+                    }
+                    config.trust_family.clear();
+                }
                 "notransit" => config.notransit = boolean(value)?,
                 "limits.coresize" => config.limits_coresize = number(value)?,
                 "limits.openfiles" => config.limits_openfiles = number(value)?,
@@ -1418,6 +1532,31 @@ impl RouterConfig {
                             config.trust_routers.push(hash);
                         }
                     }
+                }
+                "precomputation.elgamal" => {
+                    if boolean(value)? {
+                        return Err(ConfigError::UnsupportedOption);
+                    }
+                    config.precomputation_elgamal = false;
+                }
+                "meshnets.yggdrasil" => {
+                    if boolean(value)? {
+                        return Err(ConfigError::UnsupportedOption);
+                    }
+                    config.meshnets_yggdrasil = false;
+                }
+                "meshnets.yggaddress" => {
+                    config.meshnets_yggaddress = if value.is_empty() {
+                        None
+                    } else {
+                        let address = value
+                            .parse::<std::net::Ipv6Addr>()
+                            .map_err(|_| ConfigError::InvalidValue)?;
+                        if !is_yggdrasil_ipv6(address) {
+                            return Err(ConfigError::InvalidValue);
+                        }
+                        Some(address)
+                    };
                 }
                 "exploratory.outbound.length" => config.outbound_length = number(value)?,
                 "exploratory.inbound.length" => config.inbound_length = number(value)?,
@@ -1502,6 +1641,7 @@ impl RouterConfig {
             || self.reseed_proxy != replacement.reseed_proxy
             || self.reseed_threshold != replacement.reseed_threshold
             || self.reseed_urls != replacement.reseed_urls
+            || self.reseed_ygg_urls != replacement.reseed_ygg_urls
             || self.reseed_follow_redirects != replacement.reseed_follow_redirects
             || self.log_destination != replacement.log_destination
             || self.log_file != replacement.log_file
@@ -1581,18 +1721,26 @@ impl RouterConfig {
             || self.ssu2_mtu6 != replacement.ssu2_mtu6
             || self.ssu2_firewalled4 != replacement.ssu2_firewalled4
             || self.ssu2_firewalled6 != replacement.ssu2_firewalled6
+            || self.ssu2_proxy != replacement.ssu2_proxy
             || self.ssu2_version != replacement.ssu2_version
             || self.network_id != replacement.network_id
             || self.ipv4 != replacement.ipv4
             || self.ipv6 != replacement.ipv6
             || self.port != replacement.port
+            || self.ifname != replacement.ifname
+            || self.ifname4 != replacement.ifname4
+            || self.ifname6 != replacement.ifname6
             || self.ntp_from_peers != replacement.ntp_from_peers
             || self.outbound_length != replacement.outbound_length
             || self.outbound_quantity != replacement.outbound_quantity
             || self.inbound_length != replacement.inbound_length
             || self.inbound_quantity != replacement.inbound_quantity
+            || self.precomputation_elgamal != replacement.precomputation_elgamal
+            || self.meshnets_yggdrasil != replacement.meshnets_yggdrasil
+            || self.meshnets_yggaddress != replacement.meshnets_yggaddress
             || self.trust_enabled != replacement.trust_enabled
             || self.trust_hidden != replacement.trust_hidden
+            || self.trust_family != replacement.trust_family
             || self.trust_routers != replacement.trust_routers
             || self.limits_coresize != replacement.limits_coresize
             || self.limits_openfiles != replacement.limits_openfiles
