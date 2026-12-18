@@ -1155,13 +1155,6 @@ fn main() -> ExitCode {
                     time::{Clock, SystemClock},
                 };
                 use std::time::Duration;
-                if init && advertise.is_none() {
-                    let _ = writeln!(
-                        io::stderr().lock(),
-                        "ghosts: --advertise HOST:PORT is required with --daemon-init-live"
-                    );
-                    return ExitCode::FAILURE;
-                }
                 let live_config_path = config.clone();
                 let config = match config {
                     Some(config_path) => {
@@ -1196,6 +1189,29 @@ fn main() -> ExitCode {
                     }
                     None => RouterConfig::default(),
                 };
+                let configured_public = config.host.or_else(|| {
+                    if config.nat {
+                        None
+                    } else if config.ipv4 {
+                        config.address4.map(std::net::IpAddr::V4)
+                    } else {
+                        config.address6.map(std::net::IpAddr::V6)
+                    }
+                });
+                let advertise = advertise
+                    .or_else(|| configured_public.map(|host| std::net::SocketAddr::new(host, 0)));
+                if init
+                    && !config.stan
+                    && config.ntcp2_enabled
+                    && config.ntcp2_published
+                    && advertise.is_none()
+                {
+                    let _ = writeln!(
+                        io::stderr().lock(),
+                        "ghosts: --advertise HOST:PORT or host= is required with --daemon-init-live"
+                    );
+                    return ExitCode::FAILURE;
+                }
                 if let Err(error) = apply_process_limits(&config) {
                     let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
                     return ExitCode::FAILURE;
@@ -1259,13 +1275,18 @@ fn main() -> ExitCode {
                 } else {
                     4567
                 };
-                let listen = listen.unwrap_or_else(|| {
-                    if config.ipv4 {
-                        std::net::SocketAddr::from(([0, 0, 0, 0], port))
-                    } else {
-                        std::net::SocketAddr::from(([0u16; 8], port))
-                    }
-                });
+                let bind_ip = if config.ipv4 {
+                    config
+                        .address4
+                        .map(std::net::IpAddr::V4)
+                        .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED))
+                } else {
+                    config
+                        .address6
+                        .map(std::net::IpAddr::V6)
+                        .unwrap_or(std::net::IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED))
+                };
+                let listen = listen.unwrap_or_else(|| std::net::SocketAddr::new(bind_ip, port));
                 let advertise = advertise.map(|address| {
                     if address.is_ipv6() && !config.ntcp2_addressv6.is_unspecified() {
                         std::net::SocketAddr::new(
@@ -1284,14 +1305,9 @@ fn main() -> ExitCode {
                     port
                 };
                 let ssu2_listen = ssu2_listen.or_else(|| {
-                    config.ssu2_enabled.then(|| {
-                        let ip = if config.ipv4 {
-                            std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)
-                        } else {
-                            std::net::IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED)
-                        };
-                        std::net::SocketAddr::new(ip, ssu2_port)
-                    })
+                    config
+                        .ssu2_enabled
+                        .then(|| std::net::SocketAddr::new(bind_ip, ssu2_port))
                 });
                 let ssu2_advertise = ssu2_advertise.or_else(|| {
                     (config.ssu2_enabled && config.ssu2_published)
@@ -1333,11 +1349,11 @@ fn main() -> ExitCode {
                     listen,
                     advertised: advertise,
                     ntcp_enabled,
-                    ntcp_published: config.ntcp2_published,
+                    ntcp_published: config.ntcp2_published && !config.stan,
                     geoip_dir: geoip,
                     ssu2_listen,
                     ssu2_advertised: ssu2_advertise,
-                    ssu2_published: config.ssu2_published,
+                    ssu2_published: config.ssu2_published && !config.stan,
                     ssu2_mtu4: (config.ssu2_mtu4 != 0).then_some(config.ssu2_mtu4),
                     ssu2_mtu6: (config.ssu2_mtu6 != 0).then_some(config.ssu2_mtu6),
                     ssu2_firewalled4: config.ssu2_firewalled4,
@@ -1853,6 +1869,42 @@ mod tests {
         drop(guard);
         assert!(!path.exists());
         assert!(PidFile::create(std::env::temp_dir().as_path()).is_err());
+    }
+
+    #[test]
+    fn configured_public_host_derivation_respects_nat_and_stan() {
+        use ghosts_core::config::{ParseLimits, RouterConfig};
+        let config = RouterConfig::load(
+            "host=8.8.8.8\naddress4=127.0.0.1\nnat=false\nstan=true",
+            &[],
+            ParseLimits::default(),
+        )
+        .unwrap();
+        let configured_public = config.host.or_else(|| {
+            if config.nat {
+                None
+            } else if config.ipv4 {
+                config.address4.map(std::net::IpAddr::V4)
+            } else {
+                config.address6.map(std::net::IpAddr::V6)
+            }
+        });
+        assert_eq!(
+            configured_public,
+            Some(std::net::IpAddr::V4(std::net::Ipv4Addr::new(8, 8, 8, 8)))
+        );
+        let fallback = RouterConfig::load(
+            "address4=203.0.113.9\nnat=false",
+            &[],
+            ParseLimits::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            fallback.address4.map(std::net::IpAddr::V4),
+            Some(std::net::IpAddr::V4(std::net::Ipv4Addr::new(
+                203, 0, 113, 9
+            )))
+        );
     }
 
     #[test]

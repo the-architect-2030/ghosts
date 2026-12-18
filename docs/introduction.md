@@ -43,10 +43,10 @@ As recorded in the [progress ledger](PROGRESS.md):
 - **49 of 49** Linux modern-core modules are implementation-complete within
   their documented modern Linux scopes. External public-network/interoperability
   and deployment validation gates remain explicitly separate.
-- The configuration inventory currently supports **74** schema keys, defers
-  **100**, and explicitly rejects **16** retired/deprecated keys rather than
+- The configuration inventory currently supports **79** schema keys, defers
+  **95**, and explicitly rejects **16** retired/deprecated keys rather than
   silently ignoring them.
-- Offline workspace tests: **615 passed, 3 ignored**, plus **6 doctests**.
+- Offline workspace tests: **616 passed, 3 ignored**, plus **6 doctests**.
   Strict Clippy, formatting and release workspace builds pass.
 
 These numbers are a snapshot. `docs/PROGRESS.md` is the canonical ledger.

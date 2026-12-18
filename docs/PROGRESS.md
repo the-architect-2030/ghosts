@@ -2977,6 +2977,19 @@ Java I2P comparison remain external gates pending explicit network authorization
   process-limit boundary test. Workspace tests: 615 passed, 3 ignored; 6
   doctests; strict Clippy, fmt and release build pass. Packages not rebuilt.
 
+## 2026-12-18 — host, bind address, NAT and STAN configuration
+
+- Added supported `host`, `address4`, `address6`, `nat` and `stan` (79
+  supported / 95 deferred / 16 rejected). Live startup derives advertised
+  NTCP2/SSU2 endpoints from `host` or non-NAT `address4`/`address6` when CLI
+  `--advertise` is absent, binds the configured local address (single listener;
+  `address6` requires IPv6-only mode), allows `--daemon-init-live` without
+  `--advertise` when config supplies a public host or publication is disabled,
+  and suppresses publication under `stan=true`.
+- Added strict IP-family validation, config serialization/restart coverage and a
+  main-binary derivation test. Workspace tests: 616 passed, 3 ignored; 6
+  doctests; strict Clippy, fmt and release build pass. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

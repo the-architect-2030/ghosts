@@ -201,6 +201,11 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "reseed.urls"
             | "reseed.threshold"
             | "reseed.followredirect"
+            | "host"
+            | "address4"
+            | "address6"
+            | "nat"
+            | "stan"
             | "netid"
             | "ipv4"
             | "ipv6"
@@ -324,6 +329,11 @@ pub enum Bandwidth {
 #[derive(Clone, PartialEq, Eq)]
 pub struct RouterConfig {
     pub data_dir: PathBuf,
+    pub host: Option<IpAddr>,
+    pub address4: Option<std::net::Ipv4Addr>,
+    pub address6: Option<std::net::Ipv6Addr>,
+    pub nat: bool,
+    pub stan: bool,
     pub tun_conf: Option<PathBuf>,
     pub tunnels_dir: Option<PathBuf>,
     pub certs_dir: Option<PathBuf>,
@@ -406,6 +416,11 @@ impl Default for RouterConfig {
     fn default() -> Self {
         Self {
             data_dir: PathBuf::from("ghosts-data"),
+            host: None,
+            address4: None,
+            address6: None,
+            nat: true,
+            stan: false,
             tun_conf: None,
             tunnels_dir: None,
             certs_dir: None,
@@ -572,6 +587,8 @@ impl RouterConfig {
                     | "persist.addressbook"
                     | "trust.enabled"
                     | "trust.hidden"
+                    | "nat"
+                    | "stan"
                     | "ntcp2.enabled"
                     | "ntcp2.published"
                     | "ssu2.enabled"
@@ -614,6 +631,41 @@ impl RouterConfig {
                     }
                     config.data_dir = PathBuf::from(value);
                 }
+                "host" => {
+                    config.host = if value.is_empty() {
+                        None
+                    } else {
+                        Some(
+                            value
+                                .parse::<IpAddr>()
+                                .map_err(|_| ConfigError::InvalidValue)?,
+                        )
+                    };
+                }
+                "address4" => {
+                    config.address4 = if value.is_empty() {
+                        None
+                    } else {
+                        Some(
+                            value
+                                .parse::<std::net::Ipv4Addr>()
+                                .map_err(|_| ConfigError::InvalidValue)?,
+                        )
+                    };
+                }
+                "address6" => {
+                    config.address6 = if value.is_empty() {
+                        None
+                    } else {
+                        Some(
+                            value
+                                .parse::<std::net::Ipv6Addr>()
+                                .map_err(|_| ConfigError::InvalidValue)?,
+                        )
+                    };
+                }
+                "nat" => config.nat = boolean(value)?,
+                "stan" => config.stan = boolean(value)?,
                 "tunconf" => {
                     config.tun_conf = (!value.is_empty()).then(|| PathBuf::from(value));
                 }
@@ -932,6 +984,12 @@ impl RouterConfig {
             || config.inbound_quantity > 16
             || (config.ssu2_mtu4 != 0 && !(1280..=1500).contains(&config.ssu2_mtu4))
             || (config.ssu2_mtu6 != 0 && !(1280..=1500).contains(&config.ssu2_mtu6))
+            || (config.address4.is_some() && !config.ipv4)
+            || (config.address6.is_some() && (config.ipv4 || !config.ipv6))
+            || config.host.is_some_and(|host| match host {
+                IpAddr::V4(_) => !config.ipv4,
+                IpAddr::V6(_) => !config.ipv6,
+            })
         {
             return Err(ConfigError::InvalidValue);
         }
@@ -943,6 +1001,11 @@ impl RouterConfig {
     /// unsupported peer-derived time still require a restart.
     pub fn reload_requires_restart(&self, replacement: &Self) -> bool {
         self.data_dir != replacement.data_dir
+            || self.host != replacement.host
+            || self.address4 != replacement.address4
+            || self.address6 != replacement.address6
+            || self.nat != replacement.nat
+            || self.stan != replacement.stan
             || self.tun_conf != replacement.tun_conf
             || self.tunnels_dir != replacement.tunnels_dir
             || self.certs_dir != replacement.certs_dir

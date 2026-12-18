@@ -7,6 +7,9 @@ fn load(text: &str, args: &[&str]) -> Result<RouterConfig, ConfigError> {
 #[test]
 fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     let defaults = load("", &[]).unwrap();
+    assert!(defaults.host.is_none() && defaults.address4.is_none());
+    assert!(defaults.address6.is_none());
+    assert!(defaults.nat && !defaults.stan);
     assert!(defaults.tun_conf.is_none() && defaults.tunnels_dir.is_none());
     assert_eq!(
         (defaults.network_id, defaults.port, defaults.share),
@@ -93,6 +96,28 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert_eq!(config.log_level, LogLevel::Debug);
     assert_eq!(config.ntp_interval_hours, 48);
     assert_eq!(load("port=not-a-number", &["--port=42"]).unwrap().port, 42);
+    let network = load(
+        "host=8.8.8.8\naddress4=127.0.0.1\nnat=false\nstan=true",
+        &[],
+    )
+    .unwrap();
+    assert_eq!(
+        network.host,
+        Some(std::net::IpAddr::V4(std::net::Ipv4Addr::new(8, 8, 8, 8)))
+    );
+    assert_eq!(
+        network.address4,
+        Some(std::net::Ipv4Addr::new(127, 0, 0, 1))
+    );
+    assert!(!network.nat && network.stan);
+    assert!(load("", &[]).unwrap().reload_requires_restart(&network));
+    let v6 = load("ipv4=false\nipv6=true\naddress6=::1\nhost=2001:db8::1", &[]).unwrap();
+    assert_eq!(v6.address6, Some(std::net::Ipv6Addr::LOCALHOST));
+    assert_eq!(
+        v6.host,
+        Some(std::net::IpAddr::V6("2001:db8::1".parse().unwrap()))
+    );
+    assert_eq!(load("host=\naddress4=\naddress6=", &[]).unwrap().host, None);
     let tunnels = load("tunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d", &[]).unwrap();
     assert_eq!(
         tunnels.tun_conf.as_deref(),
@@ -135,6 +160,14 @@ fn every_catalog_option_has_an_explicit_status_and_deferred_options_fail() {
 fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     for text in [
         "port=65536",
+        "host=not-an-ip",
+        "address4=::1",
+        "address6=127.0.0.1",
+        "address4=127.0.0.1\nipv4=false\nipv6=true",
+        "address6=::1\nipv4=true\nipv6=true",
+        "host=2001:db8::1\nipv6=false",
+        "nat=yes",
+        "stan=maybe",
         "port=-1",
         "netid=0",
         "netid=256",

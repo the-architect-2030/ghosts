@@ -216,6 +216,10 @@ and serves bounded Unix control requests inside the poll loop.
 - Test: two LiveNode instances publish valid NTCP2 + SSU2 addresses, complete
   SSU2 UDP handshake through their shared engines, and exchange verified Data
   in both directions.
+- Network/address configuration: `host`, `address4`, `address6`, `nat` and
+  `stan` derive advertised endpoints in the absence of CLI `--advertise`, bind
+  the configured local address (IPv4 or IPv6-only), fall back to address hosts
+  when `nat=false`, and suppress publication for limited-connectivity mode.
 - Transport configuration: `ntcp2.enabled`/`published`/`port`/`addressv6`/
   `version` and `ssu2.enabled`/`published`/`port`/`mtu4`/`mtu6`/`firewalled4`/
   `firewalled6`/`version` control listener startup, local RouterInfo address

@@ -20,11 +20,11 @@ Validate a config file before starting:
 
 ## Supported main options
 
-The current supported set (74 keys) is grouped by purpose:
+The current supported set (79 keys) is grouped by purpose:
 
 | Group | Keys |
 | --- | --- |
-| Router identity/network | `datadir`, `netid`, `ipv4`, `ipv6`, `port` |
+| Router identity/network | `datadir`, `host`, `address4`, `address6`, `nat`, `stan`, `netid`, `ipv4`, `ipv6`, `port` |
 | Tunnel config | `tunconf`, `tunnelsdir` |
 | Transports | `ntcp2.enabled`, `ntcp2.published`, `ntcp2.port`, `ntcp2.addressv6`, `ntcp2.version`, `ssu2.enabled`, `ssu2.published`, `ssu2.port`, `ssu2.mtu4`, `ssu2.mtu6`, `ssu2.firewalled4`, `ssu2.firewalled6`, `ssu2.version` |
 | Logging/process | `loglevel`, `log`, `logfile`, `logclftime`, `pidfile` |
@@ -41,6 +41,12 @@ The current supported set (74 keys) is grouped by purpose:
 
 Key behavior:
 
+- `host` sets the external public IP used to derive advertised NTCP2/SSU2
+  endpoints when `--advertise` is absent; `nat=false` falls back to
+  `address4`/`address6`. `address4` binds the IPv4 listener; `address6` is for
+  IPv6-only binding (`ipv4=true` with `address6` is rejected). `stan=true`
+  suppresses local address publication and allows first init without
+  `--advertise`.
 - `tunconf` names a bounded client/tunnel config file and `tunnelsdir` loads
   sorted `*.conf` regular files from a directory (up to 128 files, 512 KiB
   combined). CLI `--clients-config` overrides `tunconf`; directory files still
@@ -136,7 +142,8 @@ The running daemon can reload live-editable settings through
 Changing the data directory, network id, listen ports/address families, trust
 policy, `nettime.frompeers`, `certsdir`, `reseed.file`, `reseed.urls`,
 `reseed.threshold`, `reseed.zipfile`, `reseed.proxy`, `reseed.followredirect`,
-`tunconf`, `tunnelsdir`, `limits.coresize`, `limits.openfiles`, `log`, `logfile`,
+`host`, `address4`, `address6`, `nat`, `stan`, `tunconf`, `tunnelsdir`,
+`limits.coresize`, `limits.openfiles`, `log`, `logfile`,
 `logclftime`, `pidfile`, `upnp.enabled`,
 `upnp.name`, `addressbook.enabled`, `addressbook.hostsfile`, `sam.*`,
 `i2cp.*`, `i2pcontrol.*`, `ntcp2.*` or `ssu2.*` requires a restart. Validation reports
