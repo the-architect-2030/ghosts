@@ -9,10 +9,11 @@ scaffolding as completed protocol support.
 
 The active Linux modern core contains 49 module IDs. The current ledger marks
 **49 / 49 implementation-complete** within documented modern Linux scopes.
-Explicit out-of-scope legacy/mesh features remain unsupported and fail closed:
-DSA/ECDSA legacy identities, legacy ECIES-P256, B33 offline keys and
-mesh/Yggdrasil interface selection. Public-network reseed/interoperability and
-live controlled-gateway validation remain external deployment gates.
+Legacy DSA/ECDSA identities, legacy ECIES-P256, B33 offline keys and
+mesh/Yggdrasil interface selection are currently unsupported and fail closed;
+they are planned under the full-parity roadmap below. Public-network
+reseed/interoperability and live controlled-gateway validation remain external
+deployment gates.
 
 “Complete” means the documented offline and loopback tests pass within the
 stated scope; it does not replace independent security review or public

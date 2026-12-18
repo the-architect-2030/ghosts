@@ -55,16 +55,16 @@ These numbers are a snapshot. `docs/PROGRESS.md` is the canonical ledger.
 
 ```bash
 # Build both release binaries
-cargo build --locked --offline --release --workspace
+cargo build --locked --release --workspace
 
 # Build all Linux package formats under target/package/
-cargo run --locked --offline -p xtask -- package-all
+cargo run --locked -p xtask -- package-all
 
 # Or build a single format
-cargo run --locked --offline -p xtask -- package-arch
-cargo run --locked --offline -p xtask -- package-deb
-cargo run --locked --offline -p xtask -- package-rpm
-cargo run --locked --offline -p xtask -- package-tar
+cargo run --locked -p xtask -- package-arch
+cargo run --locked -p xtask -- package-deb
+cargo run --locked -p xtask -- package-rpm
+cargo run --locked -p xtask -- package-tar
 ```
 
 Packages are not built automatically by tests or workspace builds. See

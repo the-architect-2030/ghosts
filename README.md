@@ -48,7 +48,7 @@ full architecture, configuration, operation and security notes.
 ### Build from source
 
 ```bash
-# from your clone of this repository
+git clone https://github.com/the-architect-2030/ghosts.git
 cd ghosts
 cargo build --locked --release --workspace
 ```
@@ -154,7 +154,8 @@ and [docs/M04.md](docs/M04.md). Deferred/future configuration work is tracked in
 
 ## Documentation
 
-- [Documentation book](docs/introduction.md) — start here (also run `mdbook serve . --open`).
+- [Documentation book](docs/introduction.md) — source start page (also run `mdbook serve . --open`).
+- [Online book](https://the-architect-2030.github.io/ghosts/) — published via GitHub Pages once enabled for the repository.
 - [Status and scope](docs/status-and-scope.md) — what is implemented and what is not.
 - [Progress ledger](docs/PROGRESS.md) — canonical evidence and current work.
 - [Full-parity roadmap](docs/FULL-PARITY.md) — planned pure-Rust i2pd parity.

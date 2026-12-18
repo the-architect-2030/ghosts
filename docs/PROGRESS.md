@@ -2,19 +2,23 @@
 
 ## Current state
 
-- **Stage:** G0 scaffold plus initial G1 foundation work; G1 has not passed.
+- **Stage:** Linux modern-core implementation complete (49/49 within documented
+  scopes); active development is full pure-Rust i2pd router parity. Current
+  configuration inventory: **85 supported / 89 deferred / 16 rejected**.
 - **User preference:** **finish one module at a time**, persisted in `AGENTS.md`
   following the latest request. Never replace exit evidence with batch-size claims.
-- **Scope expansion 2026-12-18:** full pure-Rust i2pd router parity is now
-  planned (`docs/FULL-PARITY.md`); previously retired/out-of-scope features are
-  tracked as new roadmap work and Slint UI remains deferred.
+- **Scope expansion 2026-12-18:** full pure-Rust i2pd router parity is planned
+  (`docs/FULL-PARITY.md`) and underway; previously retired/out-of-scope features
+  are roadmap work and Slint UI polish remains deferred until router parity is
+  solid.
 - **Implementation-complete modules:** **49 / 49 Linux modern core modules**
   are complete within their documented modern Linux scopes, with restored
   interoperability scopes: M11 RSA-SU3 verifier subset, M12 ElGamal subset,
   M25 local SU3/ZIP plus pure-Rust TLS 1.3/1.2 HTTPS reseed, M13
   RedDSA/blinding/b33, M18 encrypted/meta LeaseSets, and M53 UPnP/NAT-PMP plus
   live SSDP discovery/config. DSA/ECDSA, legacy ECIES-P256, mesh/Yggdrasil
-  selection and B33 offline keys remain explicitly out of scope. M21 covers the offline
+  selection and B33 offline keys are planned for the full-parity phase and
+  currently fail closed. M21 covers the offline
   Kademlia index with routing keys, XOR order, bounded buckets/prefixes,
   migration, expiry, removal and bounded closest queries; M03 covers clocks,
   consensus, SNTP scheduling and the runtime pump adapter; M31 covers AES
@@ -26,9 +30,11 @@
   ZIP safety, with signature trust in restored M25; M09 is the reviewed
   symmetric/Noise transcript foundation.
 - **Partial/blocked modules:** none in the documented modern Linux core scope.
-  Explicit out-of-scope legacy/mesh features are listed above; public-network
-  reseed/interoperability and live controlled-gateway validation remain external
-  deployment gates. All active modern logic is implemented, including live SNTP, SAM datagram/raw,
+  Remaining full-parity work is tracked in `docs/FULL-PARITY.md` (web console/
+  i18n, torrents, BOB, GOST/PQ, legacy crypto, mesh/Yggdrasil and remaining
+  deferred configuration). Public-network reseed/interoperability and live
+  controlled-gateway validation remain external deployment gates. All active
+  modern logic is implemented, including live SNTP, SAM datagram/raw,
   config-driven forwarders, expanded I2PControl, the first UI-01 revisioned
   snapshot/log/peer/service control core, live SSU2 Relay/PeerTest NAT flows,
   and the Slint service/control dashboard;
@@ -75,22 +81,26 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **598 default tests + 6 doctests**; three intentionally ignored
+- **Tests:** **616 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
-  test). The source audits cover 190 active main options and 34 destination parameters.
-  Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3 RSA/Ed25519/
-  ECDSA) return early unless `GHOSTS_RUN_REFERENCE_TESTS=1`. CLI supports
-  offline identity operations, a snapshot projection, client-service flags,
-  tunnel/hosts config, and UDP forwarders for the Slint viewer.
-- **Not implemented:** public-network interoperability and Java I2P comparison,
-  actual systemd/KDE user-session installation, TLS 1.2, legacy I2P
-  cryptography beyond restored subsets, non-Linux-x86_64 filesystem backends,
+  test). The source audits cover 190 main options and 34 destination parameters.
+  Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
+  Ed25519/ECDSA interop) return early unless `GHOSTS_RUN_REFERENCE_TESTS=1`.
+  Strict Clippy, formatting and release workspace builds pass; packages are not
+  rebuilt by tests.
+- **Not implemented / deferred:** public-network interoperability and Java I2P
+  comparison, actual systemd/KDE user-session installation and cross-distro
+  package validation, full-parity modules (web console/i18n, torrents, BOB,
+  GOST/PQ, legacy DSA/ECDSA/RSA, ECIES-P256, B33 offline keys, mesh/Yggdrasil),
+  remaining deferred configuration keys, non-Linux-x86_64 filesystem backends,
   actual power-loss testing, legacy identity offline signing, or anonymity
-  protection.
+  protection. TLS 1.3 and TLS 1.2 reseed are implemented (public endpoints
+  remain unvalidated).
 - **Dependencies:** external crates adopted for M07/M09/M10 (OS selector `mio`,
-  RustCrypto, dalek and `getrandom`) and the M25 pure-Rust TLS chain (`rustls`,
-  `rustls-webpki`, `rustls-pki-types`, `untrusted`, `webpki-roots`), reviewed in
-  `docs/DEPENDENCIES.md`; the workspace now has local `ghosts`, `ghosts-core`,
+  RustCrypto, dalek and `getrandom`), the M25 pure-Rust TLS chain (`rustls`,
+  `rustls-webpki`, `rustls-pki-types`, `untrusted`, `webpki-roots`), OS resource
+  limits (`nix`, resource feature only) and Slint UI, reviewed in
+  `docs/DEPENDENCIES.md`; the workspace has local `ghosts`, `ghosts-core`,
   `ghosts-crypto`, `ghosts-protocol`, `ghosts-netdb`, `ghosts-transport`,
   `ghosts-tunnel`, `ghosts-destination`, `ghosts-client` and `ghosts-ui`
   packages. Project code forbids unsafe via workspace lints; dependencies use
@@ -3031,6 +3041,16 @@ Java I2P comparison remain external gates pending explicit network authorization
   attribution that Ghosts was made with the help of **DeepSeek 4.1 Flash 1214**,
   alongside upstream BSD attribution and dependency credits. Documentation
   build refreshed; code and packages unchanged.
+
+## 2026-12-18 — GitHub Pages workflow and book refresh
+
+- Added `.github/workflows/pages.yml` to build the mdBook and deploy it to
+  GitHub Pages via official Pages actions on pushes to main/workflow_dispatch.
+  Refreshed README clone/online-book links and updated stale current-state
+  claims in `docs/PROGRESS.md`, `docs/status-and-scope.md`,
+  `docs/development/building-and-testing.md`, and public build commands in
+  `docs/introduction.md` to current 85/89/16 config and 616-test/TLS 1.2 state.
+  `mdbook build .` passes; code and packages unchanged.
 
 ## Future session template
 
