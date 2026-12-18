@@ -30,8 +30,11 @@ values with explicit bounds. The option inventory classifies every baseline key:
   reseed, log sink selection, bandwidth, share,
   `notransit`, `limits.transittunnels`, reseed verification/path/URLs/certs
   directory/redirect policy, SNTP, persistence, trust, address-book subscription
-  scheduling, proxy/shared-destination tunnel/streaming policies and exploratory
-  tunnel pool settings.
+  scheduling/fetching, proxy/shared-destination keys and tunnel/streaming
+  policies, Linux interface-address selection and exploratory tunnel pool
+  settings. Cross-platform compatibility keys (`conf`, `service`, `insomnia`,
+  `close`, `openbsd.*`) are validated/preserved on Linux while unavailable
+  activation paths fail closed.
 - **0 deferred keys:** every non-rejected catalog name is supported; unknown
   names fail with `UnknownOption` rather than being ignored.
 - **16 rejected/aliases keys** are explicitly rejected, including retired web
@@ -57,13 +60,20 @@ returns `Valid`, changed field names, `RestartRequired` and a bounded message.
 - SNTP schedule/servers/from-peer flag where safe,
 - `persist.profiles`, `persist.addressbook`, `persist.netdbinterval`.
 
-Data directory, daemon mode, host/address/NAT/STAN policy, process limits, tunnel config paths, network id, address-family/listen endpoints, `nettime.frompeers`,
-`certsdir`, `reseed.file`, `reseed.zipfile`, `reseed.proxy`, `reseed.urls`, `reseed.threshold`,
-`reseed.followredirect`, `log`, `logfile`,
+Data directory, `conf`, daemon mode, host/address/interface/NAT/STAN policy
+(`host`, `address4`, `address6`, `ifname*`, `family`, `reservedrange`), process
+limits, tunnel config paths, network id, listen endpoints, `nettime.frompeers`,
+`certsdir`, `reseed.file`, `reseed.zipfile`, `reseed.proxy`, `reseed.urls`,
+`reseed.yggurls`, `reseed.threshold`, `reseed.followredirect`, `log`, `logfile`,
 `logclftime`, `pidfile`, `upnp.enabled`, `upnp.name`, `addressbook.enabled`,
+`addressbook.defaulturl`, `addressbook.subscriptions`,
 `addressbook.hostsfile`, `sam.*`, `i2cp.*`, `i2pcontrol.*`, `httpproxy.*`,
-`socksproxy.*`, `http.*`, `ntcp2.*`, `ssu2.*` and trust policy require a
-restart. Restart-required config can be stored for
+`socksproxy.*` (including `socksproxy.outproxy*`), `shareddest.*`,
+`addressbook.*`, `http.*`, `ntcp2.*`, `ssu2.*`, `precomputation.elgamal`,
+`meshnets.*`, platform-compatibility keys (`service`, `insomnia`, `close`,
+`openbsd.*`), `floodfill`, `unix.handle_sigtstp` and trust policy
+(`trust.*`) require a restart. `persist.addressbook` updates are saved after
+hosts-file and subscription updates. Restart-required config can be stored for
 the next start without pretending the live runtime changed. Failed validation
 never mutates the running state.
 
@@ -94,8 +104,11 @@ silently resetting keys.
   automatically deleted because they may contain keys.
 - Invalid config reload returns a validation error and leaves live state
   unchanged.
-- Only the documented supported subset has runtime semantics; unsupported
-  upstream options fail closed until implemented.
+- All 174 supported catalog keys have explicit parsing/validation and runtime or
+  compatibility handling; compatibility-gated settings whose activation is not
+  implemented fail closed (`UnsupportedOption` or `UnsafeSetting`) rather than
+  silently relaxing policy. Platform-compatibility keys are preserved without
+  applying foreign-platform behavior on Linux.
 - Persistence tests are offline and cover corruption, concurrency/lock,
   permission and restart round-trips. Full systemd/distribution deployment is
   validated separately.

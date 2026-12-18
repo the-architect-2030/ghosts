@@ -39,8 +39,18 @@ admission and dropped untrusted data.
 
 `trust.hidden=true` requires trust, suppresses local RouterInfo publication and
 lookup stores, and still permits authenticated trusted handshakes. It is not an
-anonymity guarantee; `trust.family` fails closed until family certificate
-verification fits the modern pure-Rust boundary.
+anonymity guarantee; the `trust.family` key accepts only empty and nonempty
+family policy fails closed until router-family certificate signing/verification
+fits the modern pure-Rust boundary.
+
+Proxy destination policy and address-book subscriptions are bounded and
+fail-closed: HTTP clearnet traffic is rejected unless explicitly routed through
+a configured `http://*.i2p` outproxy; SOCKS outproxy relay activation fails
+closed; subscription updates are untrusted, transactional, capped (2 MiB raw /
+1 MiB host text), cannot override trusted local hosts and retry/refresh on
+bounded timers. Compatibility-gated settings (floodfill, SIGTSTP, SSU2 proxy,
+nonempty family, legacy ElGamal table, mesh, `reservedrange=false`) fail closed
+rather than silently weakening policy.
 
 ### Cryptographic and implementation policy
 
@@ -74,8 +84,8 @@ tests never contact the public network.
 - Timing/confirmation attacks, malicious applications, OS compromise,
   third-party library behavior and network-level metadata leaks are outside
   what loopback tests can prove.
-- Unsupported legacy/family/mesh options fail closed rather than silently
-  downgrading security.
+- Compatibility-gated and unsupported legacy/family/mesh runtime options fail
+  closed rather than silently downgrading security.
 
 See [PURE_RUST.md](../PURE_RUST.md), [PARITY-REVIEW.md](../PARITY-REVIEW.md) and
 [PROGRESS.md](../PROGRESS.md).

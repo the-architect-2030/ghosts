@@ -28,20 +28,21 @@ full architecture, configuration, operation and security notes.
 - Linux x86_64, Rust 1.89+ (edition 2024).
 - Live NTCP2 TCP and optional SSU2 UDP transports, NetDb, tunnel pools,
   destinations, streaming, ratchet sessions, local SOCKS/HTTP/SAM/I2CP
-  listeners, TCP/UDP forwarders, UPnP/NAT-PMP, SU3/ZIP reseed and pure-Rust
+  listeners, TCP/UDP forwarders, proxy destination policies, bounded
+  address-book subscriptions, UPnP/NAT-PMP, SU3/ZIP reseed and pure-Rust
   TLS 1.3/1.2 HTTPS reseed support.
 - Bounded Unix-socket JSON-RPC control API with an optional HTTPS I2PControl
   listener.
 - Typed, fail-closed INI/CLI configuration: **174 supported**, **0 deferred**,
-  **16 rejected/aliases** out of the i2pd option inventory. Deferred or unknown
-  options fail explicitly instead of being silently ignored. See
+  **16 rejected/aliases** out of the i2pd option inventory. Retired or
+  unsupported settings fail explicitly instead of being silently ignored. See
   [docs/M04.md](docs/M04.md) for the live inventory.
 - Workspace tests currently record **621 passed, 3 ignored**, plus **6
   doctests**; CI and local checks also cover strict Clippy, formatting and
   release builds.
 - Full pure-Rust i2pd router parity is the long-term target (remaining work:
   web console/i18n, torrents, BOB, GOST/PQ, legacy crypto, mesh/Yggdrasil
-  transport and remaining configuration compatibility). See
+  transport and runtime activation for compatibility-gated options). See
   [docs/FULL-PARITY.md](docs/FULL-PARITY.md) and
   [docs/PROGRESS.md](docs/PROGRESS.md).
 

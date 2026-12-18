@@ -19,8 +19,9 @@ workstream is intentionally deferred until router/daemon parity is solid.
 - Legacy ECIES-P256 and B33 offline keys
 - Mesh/Yggdrasil interface/address handling and OpenBSD/platform option
   compatibility where applicable
-- Remaining client/proxy/shared-destination schemas, I2PControl configuration,
-  NTCP2/SSU2 options, reseed ZIP/proxy and limits
+- Runtime depth for proxy/shared-destination policies, SOCKS/SOCKS-outproxy/
+  SAM/I2CP option matrices, I2PControl configuration, NTCP2/SSU2 options,
+  reseed ZIP/proxy and limits (catalog schemas are complete; see [M04](M04.md))
 
 Legacy/crypto additions must first pass `docs/PURE_RUST.md` provider review;
 until implemented those keys remain fail-closed (`UnsupportedOption`).

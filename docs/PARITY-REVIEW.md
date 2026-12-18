@@ -12,8 +12,14 @@
 > and withholds it from lookup replies. Trusted/untrusted NTCP2 and SSU2
 > loopback admission tests pass, as do direct-vs-tunneled lookup trust checks
 > and encrypted tunneled RouterInfo query/reply delivery with authenticated
-> hints; `trust.family` remains deferred pending family certificate/ECDSA
-> verification.
+> hints; `trust.family` accepts only empty and nonempty family policy fails
+> closed pending router-family certificate signing/verification.
+>
+> **Configuration update 2026-12-18:** all 190 main-catalog keys now have an
+> explicit classification: 174 supported, 0 deferred and 16 rejected legacy
+> aliases. Runtime activation for compatibility-gated settings remains
+> fail-closed and is tracked in [FULL-PARITY.md](FULL-PARITY.md) and
+> [M04.md](M04.md).
 
 
 Every active main C++ implementation unit has a planned owner. This is not

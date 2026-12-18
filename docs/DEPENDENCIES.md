@@ -171,7 +171,7 @@ therefore *blocked*, not silently substituted with handwritten crypto:
 | Need | Module | Status |
 | --- | --- | --- |
 | RSA (PKCS#1 v1.5) verification, e.g. the `rsa`/`bsa` family | M11 SU3 verifier subset | **blocked**: no reviewed crate cached; `num-bigint` is arithmetic only, and hand-rolling RSA is forbidden by `PURE_RUST.md` |
-| DSA-SHA1 and ECDSA P-256/P-384/P-521 (`ecdsa`, `p256`/`p384`/`p521`, `elliptic-curve`) | M11 | **blocked**: not cached |
+| DSA-SHA1 and ECDSA P-256/P-384/P-521 (`ecdsa`, `p256`/`p384`/`p521`, `elliptic-curve`) | M11 legacy-signature module | **blocked**: not cached (TLS certificate ECDSA verification is separately implemented as public-key-only arithmetic in `src/reseed_tls.rs`) |
 | Ed25519ph | M10 | **blocked**: not provided by `ed25519-dalek` |
 | ElGamal / big-integer secret exponentiation | M12 | **blocked**: `num-bigint` alone is explicitly not approved for secret exponents |
 

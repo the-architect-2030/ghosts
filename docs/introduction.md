@@ -85,5 +85,11 @@ repository `CREDITS.md` and `NOTICE.md` files for details.
   native TLS and assembly protocol backends.
 - Legacy DSA/ECDSA identities, ECIES-P256, B33 offline keys and mesh/interface
   selection fail closed or are outside scope.
+- Compatibility-gated settings whose runtime is not yet active fail closed
+  (`UnsupportedOption`/`UnsafeSetting`), including SOCKS outproxy relay
+  activation, nonempty SSU2 proxy URLs, floodfill forwarding, SIGTSTP handling,
+  nonempty router family, forbidden reserved-range checks and legacy ElGamal
+  precomputation; platform compatibility settings are preserved without applying
+  foreign-platform behavior on Linux.
 - Public-network testing and interoperability comparison require explicit
   operator approval and a controlled test environment.

@@ -51,11 +51,25 @@ same store. Do not delete `.ghosts-lock` while a process is running.
 
 ## Config validation fails
 
-Unsupported or retired options fail closed rather than being ignored. Run
-`ghosts --check-config < FILE` and compare against the supported subset in
-[M04](../M04.md). Check that changing restart-required fields is followed by a
-restart, and that `reseed.verify=false`, empty trust lists, hidden mode without
-trust and invalid tunnel limits are not used.
+Retired or unsupported options fail closed rather than being ignored; all 190
+catalog names are classified (174 supported, 0 deferred, 16 rejected aliases).
+Run `ghosts --check-config < FILE` and compare against [M04](../M04.md). Check
+that changing restart-required fields is followed by a restart, and that
+fail-closed security/runtime settings are not requested: `reseed.verify=false`,
+`reservedrange=false`, `precomputation.elgamal=true`,
+`unix.handle_sigtstp=true`, `floodfill=true`, nonempty `family`/`ssu2.proxy`/
+`trust.family`, `socksproxy.outproxy.enabled=true`, `meshnets.yggdrasil=true`,
+empty trust lists, hidden mode without trust or invalid tunnel limits.
+
+## Address-book subscriptions do not update
+
+Check that the URL uses `http://` with an `.i2p` host, no credentials/query/
+fragment, and is listed in `addressbook.defaulturl` or
+`addressbook.subscriptions` with `addressbook.enabled=true`. The daemon needs a
+usable local destination, connected peers, and a resolved/known remote LeaseSet
+for the subscription host; failures retry after 5 minutes and time out after
+60 seconds. A 304 response is treated as a no-update refresh, and malformed,
+oversized or conflicting hosts text is rejected transactionally.
 
 ## Reseed fails
 

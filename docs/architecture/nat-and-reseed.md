@@ -46,8 +46,14 @@ compromise the host or block the poll loop.
 - Validate HTTPS URLs against SSRF rules (scheme/host/address policy),
   redirect/retry limits and response size caps.
 - Fetch with a pure-Rust TLS 1.3/1.2 provider using verified certificate chains
-  and trusted roots (`rustls-webpki`/`webpki-roots`), with no `ring`, AWS-LC or
-  native TLS fallback.
+  (RSA, Ed25519 and NIST P-256/P-384/P-521 ECDSA) and trusted roots
+  (`rustls-webpki`/`webpki-roots`), with no `ring`, AWS-LC or native TLS
+  fallback; TLS 1.2 uses RFC 7905 ECDHE-RSA/ECDSA ChaCha20-Poly1305/SHA-256.
+- Support local signed SU3 files, bounded local ZIP archives of individually
+  verified RouterInfos, comma-separated HTTPS URL lists, optional HTTP
+  CONNECT/SOCKS5 fetch proxies and redirect policy; `reseed.yggurls` is
+  validated/round-tripped for compatibility but Yggdrasil mesh fetching is not
+  active.
 - Require `--certs DIR` for `--reseed FILE` or `--reseed-url URL`; imported
   RouterInfo records enter the validated NetDb store, not an unchecked list.
 
@@ -60,16 +66,17 @@ snapshots attach country codes only from that offline data.
 
 ## Failure modes and limits
 
-- Unsupported TLS cipher suites/curves, HTTP URLs, disabled verification, bad
-  certificates, forged SU3, wrong signer CN/key, archive traversal and
-  decompression bombs fail closed.
+- Unsupported TLS cipher suites/curves, non-HTTPS active reseed URLs, disabled
+  verification, bad certificates, forged SU3, wrong signer CN/key, archive
+  traversal and decompression bombs fail closed.
 - NAT mappings are bounded/renewed/cleaned up; gateway/XML/SOAP/SSRF attacks
   are rejected with limits. Live controlled-gateway and real router NAT
   behavior remain external validation gates because they require real network
   equipment/drivers.
-- Public reseed servers and public-network interoperability are not contacted
-  by ordinary tests and remain explicitly unverified until an operator approves
-  a controlled public test.
+- `ssu2.proxy` accepts only an empty value; nonempty SSU2 proxy URLs fail
+  closed pending relay support. Public reseed servers and public-network
+  interoperability are not contacted by ordinary tests and remain explicitly
+  unverified until an operator approves a controlled public test.
 
 See [M25](../M25.md), [M30](../M30.md), [M53](../M53.md),
 [Guide: running](../guide/running.md) and [M03](../M03.md) for time handling.

@@ -59,6 +59,12 @@ SYN/SYN-ACK/ACK establish, data/ACK relaying and close/reset, and wakes local
 client listeners when bytes are ready. Datagram/Data envelopes carry bounded
 port/selector payloads to SAM-UDP/UDP forwarders.
 
+Per-destination proxy/shared policies set the stream sender window, advertise
+the interactive profile flag in the SYN, and enforce bounded one-second
+outbound/inbound byte-rate token budgets. Failures/timeouts reset or close only
+the affected stream. Proxy hop/quantity/latency and idle-rebuild policy is
+stored/validated, but tunnel pools remain shared across destination services.
+
 The shared gzip/Data-envelope dispatcher is now used live: streaming packets
 are encoded with protocol 6, datagram protocols 17–20 route to signed/raw/SAM/
 UDP-forward handlers, malformed envelopes and unknown selectors are dropped, and

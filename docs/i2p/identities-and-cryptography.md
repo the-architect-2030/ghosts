@@ -78,9 +78,10 @@ policy is recorded in [PURE_RUST.md](../PURE_RUST.md).
 
 - Malformed signatures, wrong key sizes, expired/future records and algorithm
   confusion are rejected with explicit errors.
-- `trust.family` is not implemented because family certificate verification
-  depends on legacy ECDSA/certificate paths outside the modern scope; configuring
-  it fails closed rather than relaxing trust.
+- `trust.family` accepts only the empty value. Nonempty router-family policy
+  fails closed because family certificate signing/verification is not
+  implemented; this is separate from the pure-Rust ECDSA certificate-chain
+  verification used for HTTPS/TLS in `src/reseed_tls.rs`.
 - The ElGamal compatibility subset uses big-integer modular exponentiation via
   `num-bigint` and is not claimed to be constant-time; that remains a recorded
   residual risk for the legacy path.

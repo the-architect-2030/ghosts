@@ -37,12 +37,19 @@ socket ownership stays in the daemon.
 
 - **SOCKS:** incremental greeting/request parsing (SOCKS4a and SOCKS5), strict
   target policy, bounded buffer drains, explicit failure replies and
-  close-after-write.
+  close-after-write. Configured listeners can select transient, shared
+  (`shareddest`) or key-file destinations and apply streaming policy; the
+  upstream local SOCKS outproxy relay is validated but `outproxy.enabled=true`
+  fails closed.
 - **HTTP proxy:** bounded header search/parse, CONNECT/host handling,
   I2P-only/privacy filtering and explicit 4xx error pages; oversized headers
-  are rejected.
-- **SAM v3:** line/length-bounded session commands, stream/datagram/raw modes
-  and destination naming wired to local destination/stream state.
+  are rejected. Clearnet HTTP requests can be routed through a configured
+  `http://*.i2p[:port]` outproxy with absolute-URI forwarding and outproxy
+  CONNECT passthrough; I2P targets remain direct. `i2paddresshelper` query
+  registration and User-Agent pass-through/stripping are configurable.
+- **SAM v3:** line/length-bounded session commands, stream/datagram/raw modes,
+  `STYLE=MASTER` subsessions and optional `--sam-udp` local UDP forwarding,
+  with destination naming wired to local destination/stream state.
 - **I2CP:** bounded framing/session/message control mapped to destination
   messages.
 - **TCP forwarders:** local listen -> destination or local target with ACL,
@@ -51,7 +58,21 @@ socket ownership stays in the daemon.
   ACL/quota/expiry and destination mapping.
 
 `--hosts` and address-book APIs resolve `.i2p` names locally; unknown names fail
-instead of falling back to public DNS.
+instead of falling back to public DNS. Optional
+`addressbook.defaulturl`/`addressbook.subscriptions` URLs are fetched
+asynchronously over I2P streaming with bounded HTTP/gzip parsing, transactional
+untrusted updates (never overriding trusted local names), retry/refresh timers
+and persistence when `persist.addressbook=true`.
+
+### Proxy destination policy and stream controls
+
+Configured proxy services may share the persistent destination, use
+non-persisted transient destinations, load bounded raw/Base64 destination key
+files, or select `shareddest`. Per-destination policy options configure live
+stream packet windows, interactive SYN profile and bounded one-second
+outbound/inbound byte-rate token budgets. Tunnel hop/quantity/latency and
+idle-rebuild values are validated/stored destination policy, while live tunnel
+construction still uses the router's shared tunnel pool.
 
 ## Control and UI integration
 
@@ -69,6 +90,9 @@ a network proxy.
   service action failures do not leak threads/sockets.
 - Full matrix coverage for every client protocol edge and public interoperability
   remains an integration gate; offline/loopback tests cover documented behavior.
+- SOCKS outproxy relay activation, richer SAM multi-session/option matrices and
+  per-service tunnel-pool isolation remain follow-up work; unsupported
+  activation fails closed.
 
 See [M41](../M41.md)–[M48](../M48.md), [Guide: client services](../guide/client-services.md)
 and `src/live/client.rs`.

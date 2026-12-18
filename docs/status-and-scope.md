@@ -35,12 +35,19 @@ persistence and transit settings can be reloaded live.
 
 ## Full-parity expansion (2026-12-18)
 
-The router/daemon target is now full i2pd feature parity in pure Rust. Previously
-retired/out-of-scope areas are planned under [FULL-PARITY.md](FULL-PARITY.md):
-web console/i18n, torrents, BOB, GOST/PQ, legacy DSA/ECDSA/RSA, ECIES-P256, B33
-offline keys, mesh/Yggdrasil and all deferred configuration keys. Native/C++/
-FFI/native-TLS/assembly fallbacks and verification bypasses remain forbidden.
-The Slint UI remains deferred until router parity is solid.
+The router/daemon target is now full i2pd feature parity in pure Rust. The
+main configuration catalog classification is complete (**174 supported / 0
+deferred / 16 rejected legacy aliases**), including proxy/shared-destination
+policies, interface selection, address-book subscriptions and platform
+compatibility keys. Previously retired/out-of-scope areas remain planned under
+[FULL-PARITY.md](FULL-PARITY.md): full web console/i18n, torrents, BOB, GOST/PQ,
+legacy DSA/ECDSA/RSA identities, ECIES-P256, B33 offline keys, mesh/Yggdrasil
+transport and runtime activation for compatibility-gated settings (SOCKS
+outproxy relay, SSU2 proxy, floodfill forwarding, SIGTSTP handling, nonempty
+router family, legacy ElGamal table, per-service tunnel pools and disabled
+reserved-range checks). Native/C++/FFI/native-TLS/assembly fallbacks and
+verification bypasses remain forbidden. The Slint UI remains deferred until
+router parity is solid.
 
 ## External validation gates
 
@@ -48,6 +55,7 @@ Several things are implemented but cannot be proven by offline tests alone:
 
 - Public-network interoperability with Java I2P and i2pd peers.
 - Public SU3 reseed over TLS 1.3/1.2 and certificate trust distribution.
+- Real controlled UPnP/NAT-PMP gateway behavior.
 - Real systemd/KDE user-session and cross-distro package installation tests.
 - Package signing and repository publication.
 - Production GPU/frame benchmarking and remaining UI polish.

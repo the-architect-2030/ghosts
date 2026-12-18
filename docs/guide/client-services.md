@@ -29,7 +29,10 @@ Each service uses an established local destination; services can be created
 and managed after daemon startup, and dormant services can be retained while
 stopped. Configured proxy services may use transient destinations, a bounded
 key file, or `shareddest`; their destination streaming policy controls live
-stream window, profile and per-stream outbound/inbound byte budgets.
+stream window, profile and per-stream outbound/inbound byte budgets. Their
+hop/quantity/latency and idle-rebuild options are validated and preserved as
+destination policy, while live tunnel construction still uses the shared
+tunnel pool.
 
 ## CLI examples
 
@@ -58,6 +61,17 @@ persists learned aliases inside the private router store when
 `persist.addressbook=true`. Resolution succeeds only for explicitly known
 local entries; Ghosts does not perform external DNS lookups or silently query
 public name services. Blinded/B33 names remain out of scope.
+
+`addressbook.defaulturl` and `addressbook.subscriptions` configure optional
+`http://*.i2p[:port]/path` hosts subscription URLs (up to 16 unique
+subscriptions; defaults are unset in Ghosts). The live loop fetches them
+sequentially over the shared persistent local destination using I2P streaming,
+accepts only HTTP 200/304, supports Content-Length/chunked/close framing and
+gzip/`x-i2p-gzip`, caps raw responses at 2 MiB and host text at 1 MiB, and
+applies updates transactionally as untrusted entries that cannot override
+trusted local hosts. Updates persist when `persist.addressbook=true`; failed
+attempts retry after 5 minutes and successful refreshes run hourly. Changing
+these settings requires restart.
 
 ## Service lifecycle
 

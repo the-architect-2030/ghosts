@@ -3249,6 +3249,20 @@ Java I2P comparison remain external gates pending explicit network authorization
   3 ignored; 6 doctests; strict Clippy, fmt and release build pass. Packages not
   rebuilt.
 
+## 2026-12-18 — documentation book aligned with full catalog and runtime state
+
+- Audited and refreshed the mdBook chapters for the completed main config
+  catalog (174 supported / 0 deferred / 16 rejected aliases): configuration and
+  troubleshooting guides, architecture pages (config/persistence, client
+  listeners/proxy policy/address-book subscriptions, destinations/streaming,
+  NAT/reseed, control API), security model, runtime notes, module pages
+  (M04/M25/M39/M41/M43/M44/M45), parity review and dependency notes.
+- Corrected stale statements about deferred catalog keys, 616-test snapshot,
+  SAM datagram/raw and I2CP inbound status, SSU2 PeerTest status, and pure-Rust
+  TLS ECDSA support; documented fail-closed compatibility-gated activation,
+  proxy/shared destination policy, subscription fetch limits and platform-key
+  behavior. `mdbook build .` and `git diff --check` pass.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

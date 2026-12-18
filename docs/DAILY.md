@@ -1,5 +1,10 @@
 # Working on ghosts a small part every day
 
+> Historical planning and daily-workflow notes. Current status, completed
+> batches and remaining work are tracked in [PROGRESS.md](PROGRESS.md) and
+> [FULL-PARITY.md](FULL-PARITY.md); older task wording below is not current
+> state.
+
 ## Session size and expectations
 
 **Current user preference: work in two-module batches per continuation.**

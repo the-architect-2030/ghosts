@@ -70,7 +70,8 @@ and serves bounded Unix control requests inside the poll loop.
   signs the descriptor for authenticated transport handshakes, so trusted
   neighbors see it. The daemon skips advertisements, refuses tracked and
   direct self-stores, and answers self-lookups with a search reply instead of
-  a RouterInfo. `trust.family` still requires family certificate verification.
+  a RouterInfo. The `trust.family` key accepts only empty; nonempty router
+  family policy fails closed pending family certificate signing/verification.
 
 ## Outbound tunnel build and data path
 
@@ -256,8 +257,9 @@ and serves bounded Unix control requests inside the poll loop.
   publication, SSU2 MTU limits/advertisements and forced-firewalled reporting;
   disabled or unpublished transports are omitted from the signed descriptor.
 - CLI `--ssu2-listen` / `--ssu2-advertise` enable optional SSU2 in the live
-  daemon (advertise requires listen). Full peer-test NAT probing transport
-  remains follow-up integration.
+  daemon (advertise requires listen). PeerTest/Relay NAT flows are implemented
+  and loopback-tested (see live SSU2 section); public-network probing remains an
+  external validation gate.
 
 ## Outbound-to-inbound lease delivery
 
@@ -290,8 +292,8 @@ and serves bounded Unix control requests inside the poll loop.
 - Test: A and B publish/fetch LeaseSets via X, complete IK handshake through
   their outbound/inbound tunnels, deliver the initiation clove, then exchange a
   second AES-ChaCha encrypted destination message (no plaintext Data forwarded).
-- Session rotation/ACK-status maintenance and reply-tunnel interoperability
-  remain follow-up.
+- Live integration of full session rotation/ACK-status maintenance and
+  reply-tunnel interoperability remain follow-up.
 
 ## Live streaming over encrypted destination sessions
 
@@ -314,8 +316,8 @@ and serves bounded Unix control requests inside the poll loop.
 - Test: A and B establish an encrypted destination session through X, complete
   the streaming SYN/SYN-ACK/ACK handshake, transfer a 5000-byte multi-packet
   stream A→B, send B→A bytes on the same connection, and propagate CLOSE.
-- Next client-service depth: full I2CP inbound payload delivery and
-  datagram/raw SAM modes remain follow-up.
+- Client-service depth: richer I2CP/HTTP option matrices and full SAM
+  master-subsession option coverage remain follow-up.
 
 ## Live local client service listeners
 
@@ -366,8 +368,8 @@ and serves bounded Unix control requests inside the poll loop.
   an encrypted destination clove; TCP client forwarder -> server forwarder ->
   local TCP echo target round trip; UDP local client -> signed datagram ->
   remote destination -> signed reply -> local UDP client.
-- Limits: encrypted/offline datagram options, SAM datagram/raw modes and
-  richer I2CP option matrices remain follow-up.
+- Limits: encrypted/offline datagram options, richer I2CP option matrices and
+  full SAM master/option edge-case coverage remain follow-up.
 
 ## Live runtime checkpoints and control uptime
 
@@ -431,30 +433,37 @@ and serves bounded Unix control requests inside the poll loop.
   0.23.43 with a local `CryptoProvider` (X25519, ChaCha20-Poly1305/SHA-256,
   SHA-256/HMAC/HKDF from reviewed RustCrypto/dalek crates), `rustls-webpki` +
   `webpki-roots` for X.509 chain/hostname/validity verification, and
-  public-key-only RSA PKCS#1/PSS plus Ed25519 certificate verification. No
-  `ring`, AWS-LC or native TLS backend is enabled. Supported scope is TLS 1.3
-  only with RSA or Ed25519 certificate chains; ECDSA certificate chains fail
-  closed pending an approved pure-Rust provider.
+  public-key-only RSA PKCS#1/PSS, Ed25519 and NIST P-256/P-384/P-521 ECDSA
+  certificate verification. TLS 1.2 uses RFC 7905 ECDHE-RSA/ECDSA
+  ChaCha20-Poly1305/SHA-256 suites. No `ring`, AWS-LC or native TLS backend is
+  enabled; unsupported curves/suites fail closed.
 - `LiveNode::import_reseed_url` and CLI `--reseed-url` fetch an HTTPS SU3 archive
   through `fetch_https_su3_verified` (URL/SSRF/redirect policies and bounded
   attempts/sizes preserved), verify it with the `--certs` SU3 trust store, admit
   routers and then dial stored peers. `tests/reseed_tls.rs` adds opt-in local
-  OpenSSL TLS 1.3 RSA/Ed25519 interop tests, including untrusted-root rejection.
-  Known-answer RSA PKCS#1/PSS and Ed25519 provider tests run in the default
-  suite.
+  OpenSSL TLS 1.3 RSA/Ed25519/ECDSA and TLS 1.2 RSA/ChaCha20-Poly1305 interop
+  tests, including untrusted-root rejection. Known-answer RSA PKCS#1/PSS,
+  Ed25519 and provider metadata tests run in the default suite.
 
 ## Remaining work
 
 - Local loopback i2pd interop is automated; external Java I2P/i2pd public
   network interoperability requires explicit network authorization and is not
   run in offline tests.
-- Public-network HTTPS reseed validation remains external; TLS 1.2 ChaCha20-Poly1305
-  RSA local OpenSSL interop is covered; ECDSA
-  P-256/P-384/P-521 certificate verification/signing is supported by the
-  pure-Rust provider.
-- Richer I2CP/HTTP option matrices, actual systemd/KDE user-session installation
-  validation, and public-network deployment checks remain open. SSU2 Relay/
-  PeerTest NAT flows are implemented (see latest live SSU2 section below).
+- Public-network HTTPS reseed validation, real controlled UPnP/NAT-PMP gateway
+  tests, actual systemd/KDE user-session installation and public-network
+  deployment checks remain external gates. TLS 1.3/1.2 local interop covers RSA,
+  Ed25519 and ECDSA chains; TLS 1.2 local interop covers RSA
+  ChaCha20-Poly1305.
+- Full-parity features still open: full web console/i18n, torrents, BOB,
+  provider-reviewed pure-Rust GOST/PQ, legacy DSA/ECDSA/RSA identities and
+  offline signing, ECIES-P256, B33 offline keys and Yggdrasil mesh transport.
+- Configuration catalog classification is complete (174 supported / 0 deferred
+  / 16 rejected aliases); runtime activation remains intentionally fail-closed
+  for SOCKS outproxy relay, SSU2 proxy, floodfill DHT forwarding, SIGTSTP/CONT
+  handling, nonempty router family, `precomputation.elgamal=true` and
+  `reservedrange=false`. Per-service tunnel pools, richer I2CP/HTTP/SAM option
+  matrices, session-rotation live integration and Slint polish remain open.
 
 
 ## SAM UDP forwarding, master sessions, CLI stop and SNTP/UI controls

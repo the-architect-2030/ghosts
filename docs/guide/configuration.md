@@ -8,9 +8,11 @@ the raw catalog is tracked in `crates/ghosts-core/src/config/catalog.txt`.
 
 Main configuration uses INI-like sections and `key=value` entries. CLI options
 such as `--listen`, `--advertise`, `--config` and `--dial-peers` select startup
-behavior and override defaults for the live operation. Unknown keys, deferred
-keys and invalid values fail closed with a diagnostic instead of being ignored.
-Secret values are not echoed in status/diagnostic responses.
+behavior and override defaults for the live operation. All 190 catalog names
+are classified: **174 supported**, **0 deferred**, and **16 rejected legacy
+aliases**. Unknown keys, rejected aliases, compatibility settings whose runtime
+is not activated, and invalid values fail closed with a diagnostic instead of
+being ignored. Secret values are not echoed in status/diagnostic responses.
 
 Validate a config file before starting:
 
@@ -81,6 +83,11 @@ Key behavior:
   `--http`/`--socks` override these endpoints. Upstream SOCKS outproxy relay
   options validate `outproxy`/`outproxyport` but `outproxy.enabled=true` fails
   closed pending the local upstream SOCKS relay.
+- Compatibility-gated settings are parsed and validated but fail closed on
+  activation where noted below (for example `socksproxy.outproxy.enabled=true`,
+  nonempty `ssu2.proxy`, `floodfill=true`, `unix.handle_sigtstp=true`, nonempty
+  `family`, `meshnets.yggdrasil=true`, `precomputation.elgamal=true`, and
+  `reservedrange=false`).
 - `reservedrange=true` is default; `false` fails closed as `UnsafeSetting`.
   `conf` preserves an optional config-path string; `family=` accepts only
   empty. `service`, Windows-only `insomnia`/`close` (`ask`/`minimize`/`exit`)
@@ -210,15 +217,16 @@ The running daemon can reload live-editable settings through
 Changing the data directory, network id, listen ports/address families, trust
 policy, `nettime.frompeers`, `certsdir`, `reseed.file`, `reseed.urls`,
 `reseed.threshold`, `reseed.zipfile`, `reseed.proxy`, `reseed.yggurls`,
-`reseed.followredirect`, `ifname`, `ifname4`, `ifname6`, `conf`, `service`,
-`reservedrange`, `openbsd.*`, `socksproxy.outproxy*`,
-`addressbook.defaulturl`, `addressbook.subscriptions`,
-`host`, `address4`, `address6`, `nat`, `stan`, `tunconf`, `tunnelsdir`,
-`limits.coresize`, `limits.openfiles`, `log`, `logfile`,
-`logclftime`, `pidfile`, `upnp.enabled`,
-`upnp.name`, `addressbook.enabled`, `addressbook.hostsfile`, `sam.*`,
-`i2cp.*`, `i2pcontrol.*`, `httpproxy.*`, `socksproxy.*`, `shareddest.*`,
-`http.*`, `ntcp2.*` or `ssu2.*` requires a restart. Validation reports
+`reseed.followredirect`, `reseed.yggurls`, `ifname`, `ifname4`, `ifname6`,
+`conf`, `family`, `service`, `reservedrange`, `insomnia`, `close`, `floodfill`,
+`unix.handle_sigtstp`, `precomputation.elgamal`, `meshnets.*`, `trust.family`,
+`openbsd.*`, `socksproxy.outproxy*`, `addressbook.defaulturl`,
+`addressbook.subscriptions`, `host`, `address4`, `address6`, `nat`, `stan`,
+`tunconf`, `tunnelsdir`, `limits.coresize`, `limits.openfiles`, `log`,
+`logfile`, `logclftime`, `pidfile`, `upnp.enabled`, `upnp.name`,
+`addressbook.enabled`, `addressbook.hostsfile`, `sam.*`, `i2cp.*`,
+`i2pcontrol.*`, `httpproxy.*`, `socksproxy.*`, `shareddest.*`, `http.*`,
+`ntcp2.*` or `ssu2.*` requires a restart. Validation reports
 `RestartRequired` and changed field names before applying; invalid proposals
 never mutate runtime state.
 

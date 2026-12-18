@@ -44,8 +44,9 @@ Unix socket by default; CLI `--socket` can select another path.
 
 Validation is the gate: destinations/hashes must be canonical and valid,
 addresses/ports must parse within bounds, service definitions must pass the
-same config validation as startup, and unsupported/deferred options fail
-closed.
+same config validation as startup, and retired/unsupported compatibility
+settings fail closed (the catalog has 174 supported, 0 deferred and 16 rejected
+legacy aliases).
 
 ### Revisioned snapshots for the UI
 
