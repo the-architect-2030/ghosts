@@ -271,8 +271,10 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "httpproxy.i2cp.leaseSetType"
             | "httpproxy.i2cp.leaseSetEncType"
             | "httpproxy.i2cp.leaseSetPrivKey"
+            | "httpproxy.keys"
             | "httpproxy.addresshelper"
             | "httpproxy.senduseragent"
+            | "socksproxy.keys"
             | "socksproxy.signaturetype"
             | "socksproxy.i2cp.leaseSetType"
             | "socksproxy.i2cp.leaseSetEncType"
@@ -425,8 +427,10 @@ pub struct RouterConfig {
     pub httpproxy_lease_set_type: u8,
     pub httpproxy_lease_set_enc_type: String,
     pub httpproxy_lease_set_priv_key: String,
+    pub httpproxy_keys: String,
     pub httpproxy_addresshelper: bool,
     pub httpproxy_senduseragent: bool,
+    pub socksproxy_keys: String,
     pub socksproxy_signaturetype: u16,
     pub socksproxy_lease_set_type: u8,
     pub socksproxy_lease_set_enc_type: String,
@@ -542,8 +546,10 @@ impl Default for RouterConfig {
             httpproxy_lease_set_type: 3,
             httpproxy_lease_set_enc_type: "4,0".to_owned(),
             httpproxy_lease_set_priv_key: String::new(),
+            httpproxy_keys: "transient-proxy".to_owned(),
             httpproxy_addresshelper: true,
             httpproxy_senduseragent: false,
+            socksproxy_keys: "transient-proxy".to_owned(),
             socksproxy_signaturetype: 7,
             socksproxy_lease_set_type: 3,
             socksproxy_lease_set_enc_type: "4,0".to_owned(),
@@ -1079,6 +1085,18 @@ impl RouterConfig {
                         config.socksproxy_lease_set_enc_type = value.clone();
                     }
                 }
+                "httpproxy.keys" => {
+                    if value.len() > 4096 || value.chars().any(char::is_control) {
+                        return Err(ConfigError::InvalidValue);
+                    }
+                    config.httpproxy_keys = value.clone();
+                }
+                "socksproxy.keys" => {
+                    if value.len() > 4096 || value.chars().any(char::is_control) {
+                        return Err(ConfigError::InvalidValue);
+                    }
+                    config.socksproxy_keys = value.clone();
+                }
                 "httpproxy.addresshelper" => config.httpproxy_addresshelper = boolean(value)?,
                 "httpproxy.senduseragent" => config.httpproxy_senduseragent = boolean(value)?,
                 "httpproxy.i2cp.leaseSetPrivKey" | "socksproxy.i2cp.leaseSetPrivKey" => {
@@ -1359,6 +1377,8 @@ impl RouterConfig {
             || self.httpproxy_lease_set_type != replacement.httpproxy_lease_set_type
             || self.httpproxy_lease_set_enc_type != replacement.httpproxy_lease_set_enc_type
             || self.httpproxy_lease_set_priv_key != replacement.httpproxy_lease_set_priv_key
+            || self.httpproxy_keys != replacement.httpproxy_keys
+            || self.socksproxy_keys != replacement.socksproxy_keys
             || self.httpproxy_addresshelper != replacement.httpproxy_addresshelper
             || self.httpproxy_senduseragent != replacement.httpproxy_senduseragent
             || self.socksproxy_signaturetype != replacement.socksproxy_signaturetype

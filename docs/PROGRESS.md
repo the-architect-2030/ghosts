@@ -3137,6 +3137,19 @@ Java I2P comparison remain external gates pending explicit network authorization
   Workspace tests: 617 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
   release build pass. Packages not rebuilt.
 
+## 2026-12-18 — HTTP/SOCKS proxy destination key configuration
+
+- Added supported `httpproxy.keys` and `socksproxy.keys` (111 supported / 63
+  deferred / 16 rejected; upstream default `transient-proxy`). Configured proxy
+  services use non-persisted transient local destinations for `transient*`
+  values (excluded from the persisted destination record), or load a bounded
+  raw/Base64 destination private-key file and reuse/persist its destination.
+  Persistent SAM/I2CP services continue to use the shared persistent local
+  destination; CLI-only proxy listeners keep existing shared behavior.
+- Added config defaults/validation/restart/serialization coverage. Workspace
+  tests: 617 passed, 3 ignored; 6 doctests; strict Clippy, fmt and release build
+  pass. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

@@ -697,6 +697,8 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
             "{prefix}.i2cp.leaseSetPrivKey={lease_set_priv_key}\n"
         ));
     }
+    out.push_str(&format!("httpproxy.keys={}\n", config.httpproxy_keys));
+    out.push_str(&format!("socksproxy.keys={}\n", config.socksproxy_keys));
     out.push_str(&format!(
         "httpproxy.addresshelper={}\n",
         config.httpproxy_addresshelper
@@ -869,6 +871,8 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.httpproxy_lease_set_type == config.httpproxy_lease_set_type
                 && parsed.httpproxy_lease_set_enc_type == config.httpproxy_lease_set_enc_type
                 && parsed.httpproxy_lease_set_priv_key == config.httpproxy_lease_set_priv_key
+                && parsed.httpproxy_keys == config.httpproxy_keys
+                && parsed.socksproxy_keys == config.socksproxy_keys
                 && parsed.httpproxy_addresshelper == config.httpproxy_addresshelper
                 && parsed.httpproxy_senduseragent == config.httpproxy_senduseragent
                 && parsed.socksproxy_signaturetype == config.socksproxy_signaturetype
@@ -1249,6 +1253,7 @@ fn load_local_destinations(
                     encryption,
                     listener,
                     sessions: Table::default(),
+                    transient: false,
                 },
             )
             .is_some()
@@ -1293,6 +1298,7 @@ struct LocalDestination {
     encryption: X25519Private,
     listener: Listener,
     sessions: Table,
+    transient: bool,
 }
 
 struct LiveStream {
@@ -2589,6 +2595,7 @@ impl LiveNode {
                 encryption,
                 listener,
                 sessions: Table::default(),
+                transient: false,
             },
         );
         if let Err(error) = self.save_local_destinations() {
@@ -2599,11 +2606,18 @@ impl LiveNode {
     }
 
     pub fn save_local_destinations(&mut self) -> Result<(), LiveError> {
-        let mut bytes = Zeroizing::new(Vec::with_capacity(
-            2 + self.local_destinations.len() * DESTINATION_ENTRY_LEN,
-        ));
-        bytes.extend_from_slice(&(self.local_destinations.len() as u16).to_be_bytes());
-        for local in self.local_destinations.values() {
+        let persistent = self
+            .local_destinations
+            .values()
+            .filter(|local| !local.transient)
+            .count();
+        let mut bytes = Zeroizing::new(Vec::with_capacity(2 + persistent * DESTINATION_ENTRY_LEN));
+        bytes.extend_from_slice(&(persistent as u16).to_be_bytes());
+        for local in self
+            .local_destinations
+            .values()
+            .filter(|local| !local.transient)
+        {
             let mut secret_keys = Zeroizing::new([0u8; PrivateKeys::SERIALIZED_LEN]);
             local.keys.write_secret(&mut secret_keys);
             let lease_key = Zeroizing::new(local.encryption.to_bytes());
@@ -2639,6 +2653,7 @@ impl LiveNode {
                 encryption,
                 listener,
                 sessions: Table::default(),
+                transient: false,
             },
         );
         if let Err(error) = self.save_local_destinations() {
@@ -2648,9 +2663,72 @@ impl LiveNode {
         Ok(hash)
     }
 
+    /// Create a non-persisted local destination for transient services.
+    pub fn create_transient_local_destination(&mut self) -> Result<Hash32, LiveError> {
+        let keys = PrivateKeys::generate(KeyRole::Destination).map_err(|_| LiveError::Entropy)?;
+        let encryption = X25519Private::generate().map_err(|_| LiveError::Entropy)?;
+        let hash = Hash32::from_bytes(*keys.identity().ident_hash().as_bytes());
+        let listener = Listener::new(X25519Private::from_bytes(&encryption.to_bytes()));
+        self.local_destinations.insert(
+            hash,
+            LocalDestination {
+                keys,
+                encryption,
+                listener,
+                sessions: Table::default(),
+                transient: true,
+            },
+        );
+        Ok(hash)
+    }
+
+    /// Load a bounded destination private-key file (raw or Base64) and return
+    /// its destination hash, reusing an already-loaded destination.
+    pub fn load_destination_key_file(
+        &mut self,
+        path: &std::path::Path,
+    ) -> Result<Hash32, LiveError> {
+        let metadata = std::fs::symlink_metadata(path).map_err(|_| LiveError::Config)?;
+        if !metadata.file_type().is_file() || metadata.len() > 4096 {
+            return Err(LiveError::Config);
+        }
+        let raw = Zeroizing::new(std::fs::read(path).map_err(|_| LiveError::Config)?);
+        let mut decoded = Zeroizing::new([0u8; PrivateKeys::SERIALIZED_LEN]);
+        if raw.len() == PrivateKeys::SERIALIZED_LEN {
+            decoded.copy_from_slice(&raw);
+        } else {
+            let text = std::str::from_utf8(&raw)
+                .map_err(|_| LiveError::Config)?
+                .trim();
+            let written = base64_decode(
+                text.as_bytes(),
+                &mut decoded[..],
+                Limits {
+                    input: text.len(),
+                    output: PrivateKeys::SERIALIZED_LEN,
+                },
+            )
+            .map_err(|_| LiveError::Config)?;
+            if written != PrivateKeys::SERIALIZED_LEN {
+                return Err(LiveError::Config);
+            }
+        }
+        let keys = PrivateKeys::from_bytes(KeyRole::Destination, &decoded[..])
+            .map_err(|_| LiveError::Config)?;
+        let hash = Hash32::from_bytes(*keys.identity().ident_hash().as_bytes());
+        if self.local_destinations.contains_key(&hash) {
+            return Ok(hash);
+        }
+        self.import_local_destination(keys)
+    }
+
     /// Return the first persisted local destination, creating one if none exist.
     pub fn ensure_local_destination(&mut self) -> Result<Hash32, LiveError> {
-        if let Some(&hash) = self.local_destinations.keys().next() {
+        if let Some(hash) = self
+            .local_destinations
+            .iter()
+            .find_map(|(&hash, local)| (!local.transient).then_some(hash))
+        {
             return Ok(hash);
         }
         self.create_local_destination()
@@ -7178,7 +7256,7 @@ mod config_format_tests {
     #[test]
     fn config_serialization_preserves_reseed_settings() {
         let config = RouterConfig::load(
-            "certsdir=/tmp/ghosts-certs\nhost=8.8.8.8\naddress4=127.0.0.1\nnat=false\nstan=true\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nlimits.coresize=1024\nlimits.openfiles=4096\nlimits.zombies=12.5\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nhttpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\nhttp.enabled=true\nhttp.address=127.0.0.7\nhttp.port=7071\nhttp.auth=true\nhttp.user=console-user\nhttp.pass=console-password\nhttp.strictheaders=true\nhttp.hostname=console.local\nhttp.webroot=/console\nhttp.lang=english\nhttp.showTotalTCSR=true\nhttp.theme=dark\nhttpproxy.signaturetype=7\nhttpproxy.i2cp.leaseSetType=3\nhttpproxy.i2cp.leaseSetEncType=4,0\nhttpproxy.i2cp.leaseSetPrivKey=\nsocksproxy.signaturetype=7\nsocksproxy.i2cp.leaseSetType=3\nsocksproxy.i2cp.leaseSetEncType=4,0\nsocksproxy.i2cp.leaseSetPrivKey=\nhttpproxy.addresshelper=true\nhttpproxy.senduseragent=false\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nntcp2.proxy=socks5://127.0.0.9:1080\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
+            "certsdir=/tmp/ghosts-certs\nhost=8.8.8.8\naddress4=127.0.0.1\nnat=false\nstan=true\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nlimits.coresize=1024\nlimits.openfiles=4096\nlimits.zombies=12.5\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nhttpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\nhttp.enabled=true\nhttp.address=127.0.0.7\nhttp.port=7071\nhttp.auth=true\nhttp.user=console-user\nhttp.pass=console-password\nhttp.strictheaders=true\nhttp.hostname=console.local\nhttp.webroot=/console\nhttp.lang=english\nhttp.showTotalTCSR=true\nhttp.theme=dark\nhttpproxy.signaturetype=7\nhttpproxy.i2cp.leaseSetType=3\nhttpproxy.i2cp.leaseSetEncType=4,0\nhttpproxy.i2cp.leaseSetPrivKey=\nsocksproxy.signaturetype=7\nsocksproxy.i2cp.leaseSetType=3\nsocksproxy.i2cp.leaseSetEncType=4,0\nsocksproxy.i2cp.leaseSetPrivKey=\nhttpproxy.keys=transient-proxy\nsocksproxy.keys=transient-proxy\nhttpproxy.addresshelper=true\nhttpproxy.senduseragent=false\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nntcp2.proxy=socks5://127.0.0.9:1080\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
             &[],
             ParseLimits::default(),
         )
@@ -7228,6 +7306,7 @@ mod config_format_tests {
             "httpproxy.signaturetype=7\nhttpproxy.i2cp.leaseSetType=3\nhttpproxy.i2cp.leaseSetEncType=4,0\nhttpproxy.i2cp.leaseSetPrivKey=\nsocksproxy.signaturetype=7\nsocksproxy.i2cp.leaseSetType=3\nsocksproxy.i2cp.leaseSetEncType=4,0\nsocksproxy.i2cp.leaseSetPrivKey=\n"
         ));
         assert!(text.contains("http.lang=english\nhttp.showTotalTCSR=true\nhttp.theme=dark\n"));
+        assert!(text.contains("httpproxy.keys=transient-proxy\nsocksproxy.keys=transient-proxy\n"));
         assert!(text.contains(
             "ntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nntcp2.proxy=socks5://127.0.0.9:1080\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2\n"
         ));
@@ -7311,6 +7390,8 @@ mod config_format_tests {
             parsed.httpproxy_lease_set_priv_key,
             config.httpproxy_lease_set_priv_key
         );
+        assert_eq!(parsed.httpproxy_keys, config.httpproxy_keys);
+        assert_eq!(parsed.socksproxy_keys, config.socksproxy_keys);
         assert_eq!(
             parsed.socksproxy_signaturetype,
             config.socksproxy_signaturetype

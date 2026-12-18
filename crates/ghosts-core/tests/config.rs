@@ -71,6 +71,8 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert_eq!(defaults.http_lang, "english");
     assert!(!defaults.http_show_total_tcsr);
     assert_eq!(defaults.http_theme, "light");
+    assert_eq!(defaults.httpproxy_keys, "transient-proxy");
+    assert_eq!(defaults.socksproxy_keys, "transient-proxy");
     assert_eq!(defaults.httpproxy_signaturetype, 7);
     assert_eq!(defaults.socksproxy_signaturetype, 7);
     assert_eq!(
@@ -604,6 +606,14 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         load("socksproxy.i2cp.leaseSetPrivKey=opaque", &[]).unwrap_err(),
         ConfigError::UnsupportedOption
     );
+    let keys = load(
+        "httpproxy.keys=proxy.keys\nsocksproxy.keys=transient-socks",
+        &[],
+    )
+    .unwrap();
+    assert_eq!(keys.httpproxy_keys, "proxy.keys");
+    assert_eq!(keys.socksproxy_keys, "transient-socks");
+    assert!(load("", &[]).unwrap().reload_requires_restart(&keys));
     let proxy_features = load(
         "httpproxy.addresshelper=false\nhttpproxy.senduseragent=true",
         &[],

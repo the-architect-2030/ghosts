@@ -20,7 +20,7 @@ Validate a config file before starting:
 
 ## Supported main options
 
-The current supported set (109 keys) is grouped by purpose:
+The current supported set (111 keys) is grouped by purpose:
 
 | Group | Keys |
 | --- | --- |
@@ -51,6 +51,9 @@ Key behavior:
   `http.lang` accepts `english` only (other languages fail closed pending i18n),
   `http.showTotalTCSR=true` adds outbound tunnel-build success totals to the
   status page, and `http.theme` accepts `light`/`dark`. Only GET/HEAD are served.
+- `httpproxy.keys`/`socksproxy.keys` (default `transient-proxy`) choose a
+  non-persisted transient destination for configured proxy services or load a
+  bounded raw/Base64 destination key file and reuse its persisted destination.
 - `httpproxy.addresshelper` (default true) supports `?i2paddresshelper=` host
   registration for `.i2p` requests (the helper parameter is removed before
   forwarding); `httpproxy.senduseragent` (default false) strips client

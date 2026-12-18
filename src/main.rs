@@ -1454,11 +1454,13 @@ fn main() -> ExitCode {
                     (config.sam_enabled && config.sam_udp_port != 0)
                         .then(|| std::net::SocketAddr::new(config.sam_address, config.sam_udp_port))
                 });
+                let socks_from_config = socks.is_none() && config.socksproxy_enabled;
                 let socks = socks.or_else(|| {
                     config.socksproxy_enabled.then(|| {
                         std::net::SocketAddr::new(config.socksproxy_address, config.socksproxy_port)
                     })
                 });
+                let http_from_config = http.is_none() && config.httpproxy_enabled;
                 let http = http.or_else(|| {
                     config.httpproxy_enabled.then(|| {
                         std::net::SocketAddr::new(config.httpproxy_address, config.httpproxy_port)
@@ -1476,21 +1478,68 @@ fn main() -> ExitCode {
                     || i2cp.is_some()
                 {
                     let enabled = (|| -> Result<(), ghosts::live::LiveError> {
-                        let destination = node.ensure_local_destination()?;
+                        let mut shared = None;
+                        let mut ensure_shared = |node: &mut ghosts::live::LiveNode| -> Result<
+                            ghosts_core::wire::Hash32,
+                            ghosts::live::LiveError,
+                        > {
+                            if let Some(destination) = shared {
+                                return Ok(destination);
+                            }
+                            let destination = node.ensure_local_destination()?;
+                            shared = Some(destination);
+                            Ok(destination)
+                        };
+                        let service_destination = |node: &mut ghosts::live::LiveNode,
+                                                   keys: &str|
+                         -> Result<
+                            ghosts_core::wire::Hash32,
+                            ghosts::live::LiveError,
+                        > {
+                            if keys.is_empty() || keys.starts_with("transient") {
+                                node.create_transient_local_destination()
+                            } else {
+                                node.load_destination_key_file(std::path::Path::new(keys))
+                            }
+                        };
                         if let Some(addr) = socks {
+                            let destination = if socks_from_config {
+                                service_destination(&mut node, &config.socksproxy_keys)?
+                            } else {
+                                ensure_shared(&mut node)?
+                            };
                             node.enable_socks_proxy(addr, destination)?;
                         }
                         if let Some(addr) = http {
+                            let destination = if http_from_config {
+                                service_destination(&mut node, &config.httpproxy_keys)?
+                            } else {
+                                ensure_shared(&mut node)?
+                            };
                             node.enable_http_proxy(addr, destination)?;
                         }
+                        let destination = if sam.is_some() || sam_udp.is_some() || i2cp.is_some() {
+                            Some(ensure_shared(&mut node)?)
+                        } else {
+                            None
+                        };
                         if let Some(addr) = sam {
-                            node.enable_sam(addr, destination)?;
+                            node.enable_sam(
+                                addr,
+                                destination.ok_or(ghosts::live::LiveError::Config)?,
+                            )?;
                         }
                         if let Some(addr) = sam_udp {
-                            node.enable_sam_udp(addr, destination)?;
+                            node.enable_sam_udp(
+                                addr,
+                                destination.ok_or(ghosts::live::LiveError::Config)?,
+                            )?;
                         }
                         if let Some(addr) = i2cp {
-                            node.enable_i2cp(addr, destination)?;
+                            node.enable_i2cp(
+                                addr,
+                                destination.ok_or(ghosts::live::LiveError::Config)?,
+                            )?;
                         }
                         Ok(())
                     })();
