@@ -31,8 +31,8 @@
   symmetric/Noise transcript foundation.
 - **Partial/blocked modules:** none in the documented modern Linux core scope.
   Remaining full-parity work is tracked in `docs/FULL-PARITY.md` (web console/
-  i18n, torrents, BOB, GOST/PQ, legacy crypto, mesh/Yggdrasil and remaining
-  deferred configuration). Public-network reseed/interoperability and live
+  i18n, torrents, BOB, GOST/PQ, legacy crypto, mesh/Yggdrasil and runtime depth
+  for fail-closed compatibility options). Public-network reseed/interoperability and live
   controlled-gateway validation remain external deployment gates. All active
   modern logic is implemented, including live SNTP, SAM datagram/raw,
   config-driven forwarders, expanded I2PControl, the first UI-01 revisioned
@@ -46,8 +46,9 @@
 - **Task tracking:** D01–D14 implementation complete; D15 pure-Rust TLS
   provider/dependency investigation resolved for online reseed, with remaining
   provider gaps listed in `docs/DEPENDENCIES.md`. M03 covers offline D16–D20
-  work; M04 has typed
-  parsing/precedence/diagnostics but not complete D21/D22 semantic compatibility.
+  work; M04 classifies all 190 catalog keys (174 supported / 0 deferred / 16
+  rejected aliases), with platform keys preserved as compatibility settings and
+  pending runtime paths failing closed.
 - **Implemented:** bounded byte reader/writer, opaque range-scoped checkpoints,
   bounded subcursors, complete-consumption checks, BE/LE u16/u32/u64 codecs,
   bounded length-prefixed fields, checked output-size arithmetic, fixed public
@@ -81,7 +82,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **616 passed, 3 ignored + 6 doctests**; three intentionally ignored
+- **Tests:** **621 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -92,14 +93,16 @@
   comparison, actual systemd/KDE user-session installation and cross-distro
   package validation, full-parity modules (web console/i18n, torrents, BOB,
   GOST/PQ, legacy DSA/ECDSA/RSA, ECIES-P256, B33 offline keys, mesh/Yggdrasil),
-  remaining deferred configuration keys, non-Linux-x86_64 filesystem backends,
+  runtime activation for compatibility-gated options (SOCKS outproxy relay,
+  SSU2 proxy, floodfill forwarding, SIGTSTP handling, nonempty router family and
+  Yggdrasil mesh transport), non-Linux-x86_64 filesystem backends,
   actual power-loss testing, legacy identity offline signing, or anonymity
   protection. TLS 1.3 and TLS 1.2 reseed are implemented (public endpoints
   remain unvalidated).
 - **Dependencies:** external crates adopted for M07/M09/M10 (OS selector `mio`,
   RustCrypto, dalek and `getrandom`), the M25 pure-Rust TLS chain (`rustls`,
   `rustls-webpki`, `rustls-pki-types`, `untrusted`, `webpki-roots`), OS resource
-  limits (`nix`, resource feature only) and Slint UI, reviewed in
+  limits/daemon/interface lookup (`nix`: resource, process, net features) and Slint UI, reviewed in
   `docs/DEPENDENCIES.md`; the workspace has local `ghosts`, `ghosts-core`,
   `ghosts-crypto`, `ghosts-protocol`, `ghosts-netdb`, `ghosts-transport`,
   `ghosts-tunnel`, `ghosts-destination`, `ghosts-client` and `ghosts-ui`
