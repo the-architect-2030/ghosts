@@ -25,7 +25,7 @@ use ghosts_client::{
     address_book::AddressBook, tcp_tunnel::TcpForwarder, udp_tunnel::UdpForwarder,
 };
 use ghosts_core::{
-    config::RouterConfig,
+    config::{DestinationOptions, RouterConfig},
     encoding::{Limits, base64_decode, base64_encode, base64_encoded_len, format_destination},
     time::{
         AdjustmentPolicy, Clock, Monotonic, SystemClock, TimeAdjuster, Timestamp,
@@ -711,6 +711,103 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
         "httpproxy.senduseragent={}\n",
         config.httpproxy_senduseragent
     ));
+    for (prefix, options) in [
+        ("httpproxy", &config.httpproxy_destination),
+        ("socksproxy", &config.socksproxy_destination),
+    ] {
+        out.push_str(&format!(
+            "{prefix}.inbound.length={}\n",
+            options.inbound.length
+        ));
+        out.push_str(&format!(
+            "{prefix}.outbound.length={}\n",
+            options.outbound.length
+        ));
+        out.push_str(&format!(
+            "{prefix}.inbound.quantity={}\n",
+            options.inbound.quantity
+        ));
+        out.push_str(&format!(
+            "{prefix}.outbound.quantity={}\n",
+            options.outbound.quantity
+        ));
+        out.push_str(&format!(
+            "{prefix}.inbound.lengthVariance={}\n",
+            options.inbound.variance
+        ));
+        out.push_str(&format!(
+            "{prefix}.outbound.lengthVariance={}\n",
+            options.outbound.variance
+        ));
+        out.push_str(&format!(
+            "{prefix}.latency.min={}\n",
+            options.min_latency_ms
+        ));
+        out.push_str(&format!(
+            "{prefix}.latency.max={}\n",
+            options.max_latency_ms
+        ));
+        out.push_str(&format!(
+            "{prefix}.i2p.streaming.maxOutboundSpeed={}\n",
+            options.max_outbound_speed
+        ));
+        out.push_str(&format!(
+            "{prefix}.i2p.streaming.maxInboundSpeed={}\n",
+            options.max_inbound_speed
+        ));
+        out.push_str(&format!(
+            "{prefix}.i2p.streaming.profile={}\n",
+            options.profile
+        ));
+        out.push_str(&format!(
+            "{prefix}.i2p.streaming.maxWindowSize={}\n",
+            options.max_window
+        ));
+    }
+    out.push_str(&format!(
+        "httpproxy.i2cp.closeIdleTime={}\n",
+        config.httpproxy_close_idle_ms
+    ));
+    out.push_str(&format!(
+        "httpproxy.i2cp.newDestOnResume={}\n",
+        config.httpproxy_new_dest_on_resume
+    ));
+    out.push_str(&format!(
+        "socksproxy.i2cp.closeIdleTime={}\n",
+        config.socksproxy_close_idle_ms
+    ));
+    out.push_str(&format!(
+        "socksproxy.i2cp.newDestOnResume={}\n",
+        config.socksproxy_new_dest_on_resume
+    ));
+    out.push_str(&format!(
+        "shareddest.inbound.length={}\n",
+        config.shareddest_destination.inbound.length
+    ));
+    out.push_str(&format!(
+        "shareddest.outbound.length={}\n",
+        config.shareddest_destination.outbound.length
+    ));
+    out.push_str(&format!(
+        "shareddest.inbound.quantity={}\n",
+        config.shareddest_destination.inbound.quantity
+    ));
+    out.push_str(&format!(
+        "shareddest.outbound.quantity={}\n",
+        config.shareddest_destination.outbound.quantity
+    ));
+    out.push_str(&format!(
+        "shareddest.i2cp.leaseSetType={}\n",
+        config.shareddest_lease_set_type
+    ));
+    out.push_str(&format!(
+        "shareddest.i2cp.leaseSetEncType={}\n",
+        config.shareddest_lease_set_enc_type
+    ));
+    out.push_str(&format!(
+        "shareddest.i2p.streaming.profile={}\n",
+        config.shareddest_destination.profile
+    ));
     out.push_str(&format!("bandwidth={}\n", bandwidth_kbps(config)));
     out.push_str(&format!("share={}\n", config.share));
     out.push_str(&format!("notransit={}\n", config.notransit));
@@ -881,10 +978,19 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.socksproxy_keys == config.socksproxy_keys
                 && parsed.httpproxy_addresshelper == config.httpproxy_addresshelper
                 && parsed.httpproxy_senduseragent == config.httpproxy_senduseragent
+                && parsed.httpproxy_destination == config.httpproxy_destination
+                && parsed.httpproxy_close_idle_ms == config.httpproxy_close_idle_ms
+                && parsed.httpproxy_new_dest_on_resume == config.httpproxy_new_dest_on_resume
                 && parsed.socksproxy_signaturetype == config.socksproxy_signaturetype
                 && parsed.socksproxy_lease_set_type == config.socksproxy_lease_set_type
                 && parsed.socksproxy_lease_set_enc_type == config.socksproxy_lease_set_enc_type
                 && parsed.socksproxy_lease_set_priv_key == config.socksproxy_lease_set_priv_key
+                && parsed.socksproxy_destination == config.socksproxy_destination
+                && parsed.socksproxy_close_idle_ms == config.socksproxy_close_idle_ms
+                && parsed.socksproxy_new_dest_on_resume == config.socksproxy_new_dest_on_resume
+                && parsed.shareddest_destination == config.shareddest_destination
+                && parsed.shareddest_lease_set_type == config.shareddest_lease_set_type
+                && parsed.shareddest_lease_set_enc_type == config.shareddest_lease_set_enc_type
                 && parsed.bandwidth == config.bandwidth
                 && parsed.share == config.share
                 && parsed.notransit == config.notransit
@@ -1315,8 +1421,31 @@ struct LiveStream {
     pending_write: Vec<u8>,
     sent_bytes: u64,
     received_bytes: u64,
+    outbound_limit: u32,
+    inbound_limit: u32,
+    outbound_budget: u64,
+    inbound_budget: u64,
+    outbound_updated: Instant,
+    inbound_updated: Instant,
     last_activity: Instant,
     last_send: Instant,
+}
+
+fn refill_stream_budget(budget: u64, elapsed: Duration, limit: u32) -> u64 {
+    let capacity = u64::from(limit);
+    let added = elapsed.as_nanos().saturating_mul(u128::from(limit)) / 1_000_000_000;
+    capacity.min(budget.saturating_add(u64::try_from(added).unwrap_or(u64::MAX)))
+}
+
+fn new_stream_connection(id: u32, options: Option<&DestinationOptions>) -> StreamConnection {
+    match options {
+        Some(options) => StreamConnection::new_with_options(
+            id,
+            u32::from(options.max_window),
+            options.profile == 2,
+        ),
+        None => StreamConnection::new(id),
+    }
 }
 
 #[derive(Clone)]
@@ -1466,6 +1595,7 @@ pub struct LiveNode {
     sam_udp: Option<SamUdpListener>,
     client_conns: BTreeMap<usize, client::ClientConn>,
     next_client_id: usize,
+    stream_policies: BTreeMap<Hash32, DestinationOptions>,
     ntp: Option<NtpRuntime>,
     ntp_offset_ms: i64,
     peer_time: Option<TimeAdjuster>,
@@ -1858,6 +1988,7 @@ impl LiveNode {
             sam_udp: None,
             client_conns: BTreeMap::new(),
             next_client_id: 1,
+            stream_policies: BTreeMap::new(),
             ntp,
             ntp_offset_ms: 0,
             peer_time,
@@ -3174,9 +3305,26 @@ impl LiveNode {
 
     pub fn stream_read(&mut self, id: u32) -> Result<Vec<u8>, LiveError> {
         let stream = self.streams.get_mut(&id).ok_or(LiveError::NotConfigured)?;
-        let data = std::mem::take(&mut stream.inbound);
+        let now = Instant::now();
+        stream.inbound_budget = refill_stream_budget(
+            stream.inbound_budget,
+            now.duration_since(stream.inbound_updated),
+            stream.inbound_limit,
+        );
+        stream.inbound_updated = now;
+        let take = usize::try_from(stream.inbound_budget)
+            .unwrap_or(usize::MAX)
+            .min(stream.inbound.len());
+        let data: Vec<u8> = stream.inbound.drain(..take).collect();
+        stream.inbound_budget = stream.inbound_budget.saturating_sub(data.len() as u64);
         stream.received_bytes = stream.received_bytes.saturating_add(data.len() as u64);
         Ok(data)
+    }
+
+    /// Preserve validated per-service destination streaming policy for streams
+    /// using this local destination.
+    pub fn set_stream_policy(&mut self, local_destination: Hash32, options: DestinationOptions) {
+        self.stream_policies.insert(local_destination, options);
     }
 
     /// Open a streaming connection through an established encrypted destination
@@ -3192,7 +3340,8 @@ impl LiveNode {
             return Err(LiveError::NotConfigured);
         }
         let id = self.allocate_stream_id()?;
-        let mut connection = StreamConnection::new(id);
+        let options = self.stream_policies.get(&local_destination).cloned();
+        let mut connection = new_stream_connection(id, options.as_ref());
         let syn = connection.connect()?;
         let wire = encode_data_message(
             0,
@@ -3201,6 +3350,12 @@ impl LiveNode {
             &syn.encode(STREAM_MAX_PACKET_SIZE)?,
         )?;
         let now = Instant::now();
+        let outbound_limit = options
+            .as_ref()
+            .map_or(1_730_000_000, |o| o.max_outbound_speed);
+        let inbound_limit = options
+            .as_ref()
+            .map_or(1_730_000_000, |o| o.max_inbound_speed);
         let stream = LiveStream {
             destination: local_destination,
             remote: remote_destination,
@@ -3209,6 +3364,12 @@ impl LiveNode {
             pending_write: Vec::new(),
             sent_bytes: 0,
             received_bytes: 0,
+            outbound_limit,
+            inbound_limit,
+            outbound_budget: u64::from(outbound_limit),
+            inbound_budget: u64::from(inbound_limit),
+            outbound_updated: now,
+            inbound_updated: now,
             last_activity: now,
             last_send: now,
         };
@@ -3268,15 +3429,32 @@ impl LiveNode {
                 {
                     return Ok(());
                 }
-                let n = (STREAM_MTU - 22).min(stream.pending_write.len());
+                let now = Instant::now();
+                stream.outbound_budget = refill_stream_budget(
+                    stream.outbound_budget,
+                    now.duration_since(stream.outbound_updated),
+                    stream.outbound_limit,
+                );
+                stream.outbound_updated = now;
+                if stream.outbound_budget == 0 {
+                    return Ok(());
+                }
+                let allowed = usize::try_from(stream.outbound_budget).unwrap_or(usize::MAX);
+                let n = (STREAM_MTU - 22)
+                    .min(stream.pending_write.len())
+                    .min(allowed);
+                if n == 0 {
+                    return Ok(());
+                }
                 let chunk: Vec<u8> = stream.pending_write.drain(..n).collect();
                 let mut packets = stream.connection.write(&chunk)?;
                 if packets.is_empty() {
                     return Ok(());
                 }
+                stream.outbound_budget = stream.outbound_budget.saturating_sub(chunk.len() as u64);
                 let packet = packets.remove(0);
-                stream.last_send = Instant::now();
-                stream.last_activity = Instant::now();
+                stream.last_send = now;
+                stream.last_activity = now;
                 (stream.destination, stream.remote, packet)
             };
             self.send_stream_packet(next.0, next.1, &next.2)?;
@@ -3343,12 +3521,19 @@ impl LiveNode {
             return Ok(None);
         }
         let id = self.allocate_stream_id()?;
-        let mut connection = StreamConnection::new(id);
+        let options = self.stream_policies.get(&local_destination).cloned();
+        let mut connection = new_stream_connection(id, options.as_ref());
         let (data, reply) = connection.receive(packet)?;
         let Some(reply) = reply else {
             return Err(LiveError::Config);
         };
         let now = Instant::now();
+        let outbound_limit = options
+            .as_ref()
+            .map_or(1_730_000_000, |o| o.max_outbound_speed);
+        let inbound_limit = options
+            .as_ref()
+            .map_or(1_730_000_000, |o| o.max_inbound_speed);
         let stream = LiveStream {
             destination: local_destination,
             remote: remote_destination,
@@ -3357,6 +3542,12 @@ impl LiveNode {
             pending_write: Vec::new(),
             sent_bytes: 0,
             received_bytes: 0,
+            outbound_limit,
+            inbound_limit,
+            outbound_budget: u64::from(outbound_limit),
+            inbound_budget: u64::from(inbound_limit),
+            outbound_updated: now,
+            inbound_updated: now,
             last_activity: now,
             last_send: now,
         };
@@ -7256,13 +7447,14 @@ impl LiveNode {
 
 #[cfg(test)]
 mod config_format_tests {
-    use super::{format_config_file, zombie_cleanup_allowed};
+    use super::{format_config_file, refill_stream_budget, zombie_cleanup_allowed};
     use ghosts_core::config::{ParseLimits, RouterConfig};
+    use std::time::Duration;
 
     #[test]
     fn config_serialization_preserves_reseed_settings() {
         let config = RouterConfig::load(
-            "certsdir=/tmp/ghosts-certs\nhost=8.8.8.8\naddress4=127.0.0.1\nnat=false\nstan=true\ndaemon=false\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nlimits.coresize=1024\nlimits.openfiles=4096\nlimits.zombies=12.5\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nhttpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\nhttp.enabled=true\nhttp.address=127.0.0.7\nhttp.port=7071\nhttp.auth=true\nhttp.user=console-user\nhttp.pass=console-password\nhttp.strictheaders=true\nhttp.hostname=console.local\nhttp.webroot=/console\nhttp.lang=english\nhttp.showTotalTCSR=true\nhttp.theme=dark\nhttpproxy.signaturetype=7\nhttpproxy.i2cp.leaseSetType=3\nhttpproxy.i2cp.leaseSetEncType=4,0\nhttpproxy.i2cp.leaseSetPrivKey=\nsocksproxy.signaturetype=7\nsocksproxy.i2cp.leaseSetType=3\nsocksproxy.i2cp.leaseSetEncType=4,0\nsocksproxy.i2cp.leaseSetPrivKey=\nhttpproxy.keys=transient-proxy\nhttpproxy.outproxy=http://outproxy.i2p:4444\nsocksproxy.keys=transient-proxy\nhttpproxy.addresshelper=true\nhttpproxy.senduseragent=false\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nntcp2.proxy=socks5://127.0.0.9:1080\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
+            "certsdir=/tmp/ghosts-certs\nhost=8.8.8.8\naddress4=127.0.0.1\nnat=false\nstan=true\ndaemon=false\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nlimits.coresize=1024\nlimits.openfiles=4096\nlimits.zombies=12.5\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nhttpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\nhttp.enabled=true\nhttp.address=127.0.0.7\nhttp.port=7071\nhttp.auth=true\nhttp.user=console-user\nhttp.pass=console-password\nhttp.strictheaders=true\nhttp.hostname=console.local\nhttp.webroot=/console\nhttp.lang=english\nhttp.showTotalTCSR=true\nhttp.theme=dark\nhttpproxy.signaturetype=7\nhttpproxy.i2cp.leaseSetType=3\nhttpproxy.i2cp.leaseSetEncType=4,0\nhttpproxy.i2cp.leaseSetPrivKey=\nsocksproxy.signaturetype=7\nsocksproxy.i2cp.leaseSetType=3\nsocksproxy.i2cp.leaseSetEncType=4,0\nsocksproxy.i2cp.leaseSetPrivKey=\nhttpproxy.keys=transient-proxy\nhttpproxy.outproxy=http://outproxy.i2p:4444\nsocksproxy.keys=transient-proxy\nhttpproxy.addresshelper=true\nhttpproxy.senduseragent=false\nhttpproxy.inbound.length=3\nhttpproxy.outbound.length=4\nhttpproxy.inbound.quantity=6\nhttpproxy.outbound.quantity=7\nhttpproxy.inbound.lengthVariance=1\nhttpproxy.outbound.lengthVariance=-1\nhttpproxy.latency.min=10\nhttpproxy.latency.max=500\nhttpproxy.i2p.streaming.maxOutboundSpeed=1000000\nhttpproxy.i2p.streaming.maxInboundSpeed=2000000\nhttpproxy.i2p.streaming.profile=2\nhttpproxy.i2p.streaming.maxWindowSize=256\nhttpproxy.i2cp.closeIdleTime=12345\nhttpproxy.i2cp.newDestOnResume=true\nsocksproxy.inbound.length=2\nsocksproxy.outbound.length=5\nsocksproxy.inbound.quantity=4\nsocksproxy.outbound.quantity=5\nsocksproxy.inbound.lengthVariance=0\nsocksproxy.outbound.lengthVariance=1\nsocksproxy.latency.min=0\nsocksproxy.latency.max=1000\nsocksproxy.i2p.streaming.maxOutboundSpeed=3000000\nsocksproxy.i2p.streaming.maxInboundSpeed=4000000\nsocksproxy.i2p.streaming.profile=1\nsocksproxy.i2p.streaming.maxWindowSize=128\nsocksproxy.i2cp.closeIdleTime=99\nsocksproxy.i2cp.newDestOnResume=false\nshareddest.inbound.length=2\nshareddest.outbound.length=3\nshareddest.inbound.quantity=4\nshareddest.outbound.quantity=5\nshareddest.i2cp.leaseSetType=3\nshareddest.i2cp.leaseSetEncType=4\nshareddest.i2p.streaming.profile=2\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nntcp2.proxy=socks5://127.0.0.9:1080\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
             &[],
             ParseLimits::default(),
         )
@@ -7315,6 +7507,18 @@ mod config_format_tests {
         assert!(text.contains("http.lang=english\nhttp.showTotalTCSR=true\nhttp.theme=dark\n"));
         assert!(text.contains("httpproxy.keys=transient-proxy\n"));
         assert!(text.contains("socksproxy.keys=transient-proxy\n"));
+        assert!(text.contains(
+            "httpproxy.inbound.length=3\nhttpproxy.outbound.length=4\nhttpproxy.inbound.quantity=6\nhttpproxy.outbound.quantity=7\nhttpproxy.inbound.lengthVariance=1\nhttpproxy.outbound.lengthVariance=-1\nhttpproxy.latency.min=10\nhttpproxy.latency.max=500\nhttpproxy.i2p.streaming.maxOutboundSpeed=1000000\nhttpproxy.i2p.streaming.maxInboundSpeed=2000000\nhttpproxy.i2p.streaming.profile=2\nhttpproxy.i2p.streaming.maxWindowSize=256\n"
+        ));
+        assert!(text.contains(
+            "socksproxy.inbound.length=2\nsocksproxy.outbound.length=5\nsocksproxy.inbound.quantity=4\nsocksproxy.outbound.quantity=5\nsocksproxy.inbound.lengthVariance=0\nsocksproxy.outbound.lengthVariance=1\nsocksproxy.latency.min=0\nsocksproxy.latency.max=1000\nsocksproxy.i2p.streaming.maxOutboundSpeed=3000000\nsocksproxy.i2p.streaming.maxInboundSpeed=4000000\nsocksproxy.i2p.streaming.profile=1\nsocksproxy.i2p.streaming.maxWindowSize=128\n"
+        ));
+        assert!(text.contains(
+            "httpproxy.i2cp.closeIdleTime=12345\nhttpproxy.i2cp.newDestOnResume=true\nsocksproxy.i2cp.closeIdleTime=99\nsocksproxy.i2cp.newDestOnResume=false\n"
+        ));
+        assert!(text.contains(
+            "shareddest.inbound.length=2\nshareddest.outbound.length=3\nshareddest.inbound.quantity=4\nshareddest.outbound.quantity=5\nshareddest.i2cp.leaseSetType=3\nshareddest.i2cp.leaseSetEncType=4\nshareddest.i2p.streaming.profile=2\n"
+        ));
         assert!(text.contains(
             "ntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nntcp2.proxy=socks5://127.0.0.9:1080\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2\n"
         ));
@@ -7401,6 +7605,33 @@ mod config_format_tests {
         );
         assert_eq!(parsed.httpproxy_keys, config.httpproxy_keys);
         assert_eq!(parsed.socksproxy_keys, config.socksproxy_keys);
+        assert_eq!(parsed.httpproxy_destination, config.httpproxy_destination);
+        assert_eq!(
+            parsed.httpproxy_close_idle_ms,
+            config.httpproxy_close_idle_ms
+        );
+        assert_eq!(
+            parsed.httpproxy_new_dest_on_resume,
+            config.httpproxy_new_dest_on_resume
+        );
+        assert_eq!(parsed.socksproxy_destination, config.socksproxy_destination);
+        assert_eq!(
+            parsed.socksproxy_close_idle_ms,
+            config.socksproxy_close_idle_ms
+        );
+        assert_eq!(
+            parsed.socksproxy_new_dest_on_resume,
+            config.socksproxy_new_dest_on_resume
+        );
+        assert_eq!(parsed.shareddest_destination, config.shareddest_destination);
+        assert_eq!(
+            parsed.shareddest_lease_set_type,
+            config.shareddest_lease_set_type
+        );
+        assert_eq!(
+            parsed.shareddest_lease_set_enc_type,
+            config.shareddest_lease_set_enc_type
+        );
         assert_eq!(
             parsed.socksproxy_signaturetype,
             config.socksproxy_signaturetype
@@ -7434,5 +7665,19 @@ mod config_format_tests {
             parsed.reseed_follow_redirects,
             config.reseed_follow_redirects
         );
+    }
+
+    #[test]
+    fn stream_budget_refills_monotonically_and_caps_at_one_second() {
+        assert_eq!(
+            refill_stream_budget(0, Duration::from_millis(500), 1000),
+            500
+        );
+        assert_eq!(
+            refill_stream_budget(900, Duration::from_millis(500), 1000),
+            1000
+        );
+        assert_eq!(refill_stream_budget(0, Duration::from_secs(10), 1000), 1000);
+        assert_eq!(refill_stream_budget(0, Duration::ZERO, 1000), 0);
     }
 }

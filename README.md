@@ -32,11 +32,11 @@ full architecture, configuration, operation and security notes.
   TLS 1.3/1.2 HTTPS reseed support.
 - Bounded Unix-socket JSON-RPC control API with an optional HTTPS I2PControl
   listener.
-- Typed, fail-closed INI/CLI configuration: **113 supported**, **61 deferred**,
+- Typed, fail-closed INI/CLI configuration: **148 supported**, **26 deferred**,
   **16 rejected/aliases** out of the i2pd option inventory. Deferred or unknown
   options fail explicitly instead of being silently ignored. See
   [docs/M04.md](docs/M04.md) for the live inventory.
-- Workspace tests currently record **617 passed, 3 ignored**, plus **6
+- Workspace tests currently record **619 passed, 3 ignored**, plus **6
   doctests**; CI and local checks also cover strict Clippy, formatting and
   release builds.
 - Full pure-Rust i2pd router parity is the long-term target (remaining work:

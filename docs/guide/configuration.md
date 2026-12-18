@@ -20,7 +20,7 @@ Validate a config file before starting:
 
 ## Supported main options
 
-The current supported set (113 keys) is grouped by purpose:
+The current supported set (148 keys) is grouped by purpose:
 
 | Group | Keys |
 | --- | --- |
@@ -33,6 +33,7 @@ The current supported set (113 keys) is grouped by purpose:
 | Client listeners | `sam.enabled`, `sam.address`, `sam.port`, `sam.portudp`, `sam.singlethread`, `i2cp.enabled`, `i2cp.address`, `i2cp.port`, `i2cp.singlethread`, `i2cp.inboundlimit`, `i2cp.outboundlimit` |
 | I2PControl | `i2pcontrol.enabled`, `i2pcontrol.address`, `i2pcontrol.port`, `i2pcontrol.password`, `i2pcontrol.cert`, `i2pcontrol.key` |
 | Proxy listeners | `httpproxy.enabled`, `httpproxy.address`, `httpproxy.port`, `socksproxy.enabled`, `socksproxy.address`, `socksproxy.port` |
+| Proxy destination policy | `httpproxy.keys`, `socksproxy.keys`, `httpproxy.outproxy`, `httpproxy.addresshelper`, `httpproxy.senduseragent`, `httpproxy.signaturetype`, `socksproxy.signaturetype`, proxy/shared `i2cp.leaseSetType`/`leaseSetEncType`/`leaseSetPrivKey`, `httpproxy.*`/`socksproxy.*` `inbound`/`outbound` length/quantity/variance, `latency.min`/`max`, `i2p.streaming.maxOutboundSpeed`/`maxInboundSpeed`/`profile`/`maxWindowSize`, `i2cp.closeIdleTime`/`newDestOnResume`, and `shareddest.inbound`/`outbound` length/quantity, `i2cp.leaseSetType`/`leaseSetEncType`, `i2p.streaming.profile` |
 | Local web console | `http.enabled`, `http.address`, `http.port`, `http.auth`, `http.user`, `http.pass`, `http.strictheaders`, `http.hostname`, `http.webroot`, `http.lang`, `http.showTotalTCSR`, `http.theme` |
 | Operation | `bandwidth`, `share`, `notransit`, `limits.coresize`, `limits.openfiles`, `limits.zombies`, `limits.transittunnels` |
 | Reseed | `reseed.verify`, `reseed.threshold`, `certsdir`, `reseed.file`, `reseed.zipfile`, `reseed.proxy`, `reseed.urls`, `reseed.followredirect` |
@@ -55,8 +56,17 @@ Key behavior:
   through that I2P destination with absolute-URI requests; I2P targets remain
   direct and outproxy CONNECT requests are passed through.
 - `httpproxy.keys`/`socksproxy.keys` (default `transient-proxy`) choose a
-  non-persisted transient destination for configured proxy services or load a
-  bounded raw/Base64 destination key file and reuse its persisted destination.
+  non-persisted transient destination for configured proxy services, use the
+  shared persistent destination for `shareddest`, or load a bounded raw/Base64
+  destination key file and reuse its persisted destination.
+- Proxy and shared-destination tunnel/streaming keys select destination policy
+  defaults (proxies 3 hops/5 tunnels/profile 1; shared destination 3 hops/3
+  tunnels/profile 2, window 512). The streaming window/profile and
+  maxOutboundSpeed/maxInboundSpeed byte caps are applied to live streams on that
+  destination; hop/quantity/latency/closeIdle/newDestOnResume values are typed
+  and validated but per-service tunnel pools remain a future parity extension.
+  `newDestOnResume=true` requires nonzero `i2cp.closeIdleTime`; lease-set crypto
+  accepts standard LS2 `3` and ECIES X25519 `4` only.
 - `httpproxy.addresshelper` (default true) supports `?i2paddresshelper=` host
   registration for `.i2p` requests (the helper parameter is removed before
   forwarding); `httpproxy.senduseragent` (default false) strips client
@@ -67,8 +77,8 @@ Key behavior:
   fail with `UnsupportedOption`.
 - `httpproxy.enabled=true` / `socksproxy.enabled=true` (default false) start the
   local HTTP/SOCKS proxy listeners at the configured address/port; CLI
-  `--http`/`--socks` override these endpoints. Proxy destination/tunnel/outproxy
-  schema keys remain deferred.
+  `--http`/`--socks` override these endpoints. Upstream SOCKS outproxy relay
+  options remain deferred/fail-closed.
 - `daemon=true` backgrounds the live daemon after configuration and process
   limits are validated; systemd/foreground service operation keeps the default
   `false`.
@@ -182,8 +192,8 @@ policy, `nettime.frompeers`, `certsdir`, `reseed.file`, `reseed.urls`,
 `limits.coresize`, `limits.openfiles`, `log`, `logfile`,
 `logclftime`, `pidfile`, `upnp.enabled`,
 `upnp.name`, `addressbook.enabled`, `addressbook.hostsfile`, `sam.*`,
-`i2cp.*`, `i2pcontrol.*`, `httpproxy.*`, `socksproxy.*`, `http.*`, `ntcp2.*` or
-`ssu2.*` requires a restart. Validation reports
+`i2cp.*`, `i2pcontrol.*`, `httpproxy.*`, `socksproxy.*`, `shareddest.*`,
+`http.*`, `ntcp2.*` or `ssu2.*` requires a restart. Validation reports
 `RestartRequired` and changed field names before applying; invalid proposals
 never mutate runtime state.
 

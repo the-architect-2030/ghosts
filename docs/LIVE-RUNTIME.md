@@ -229,9 +229,15 @@ and serves bounded Unix control requests inside the poll loop.
   before opening the router store; the packaged systemd unit stays foreground.
 - Periodic NetDb cleanup honors `limits.zombies`: below the configured outbound
   tunnel-build success percentage, expired RouterInfo/LeaseSet cleanup pauses.
-- Proxy destination keys: `httpproxy.keys`/`socksproxy.keys` select transient
-  service destinations (not persisted) or bounded raw/Base64 destination
-  key files loaded/reused into the private destination record.
+- Proxy destination keys: `httpproxy.keys`/`socksproxy.keys` select `shareddest`,
+  transient service destinations (not persisted), or bounded raw/Base64
+  destination key files loaded/reused into the private destination record.
+- Proxy/shared destination policies: validated proxy and shared-destination
+  tunnel/streaming options configure live stream packet window, interactive SYN
+  profile and bounded outbound/inbound one-second token-budget rate caps for
+  streams on that local destination. Per-service tunnel hop/quantity/latency and
+  closeIdle/newDestOnResume policy values are preserved but live transport tunnel
+  construction remains shared.
 - NTCP2 outbound proxy: `ntcp2.proxy` validates HTTP CONNECT or
   unauthenticated SOCKS5 URLs and tunnels outbound NTCP2 TCP connections while
   suppressing publication; `ssu2.proxy` remains deferred.

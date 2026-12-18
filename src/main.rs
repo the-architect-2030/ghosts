@@ -787,6 +787,39 @@ fn load_tunnel_configuration(
         .map_err(|_| LiveError::Config)
 }
 
+fn ensure_shared_service_destination(
+    node: &mut ghosts::live::LiveNode,
+    shared: &mut Option<ghosts_core::wire::Hash32>,
+    options: &ghosts_core::config::DestinationOptions,
+) -> Result<ghosts_core::wire::Hash32, ghosts::live::LiveError> {
+    if let Some(destination) = *shared {
+        return Ok(destination);
+    }
+    let destination = node.ensure_local_destination()?;
+    node.set_stream_policy(destination, options.clone());
+    *shared = Some(destination);
+    Ok(destination)
+}
+
+fn configured_service_destination(
+    node: &mut ghosts::live::LiveNode,
+    keys: &str,
+    options: &ghosts_core::config::DestinationOptions,
+    shared: &mut Option<ghosts_core::wire::Hash32>,
+    shared_options: &ghosts_core::config::DestinationOptions,
+) -> Result<ghosts_core::wire::Hash32, ghosts::live::LiveError> {
+    if keys == "shareddest" {
+        return ensure_shared_service_destination(node, shared, shared_options);
+    }
+    let destination = if keys.is_empty() || keys.starts_with("transient") {
+        node.create_transient_local_destination()?
+    } else {
+        node.load_destination_key_file(std::path::Path::new(keys))?
+    };
+    node.set_stream_policy(destination, options.clone());
+    Ok(destination)
+}
+
 fn reseed_fetch_policy(follow_redirects: bool) -> ghosts_netdb::reseed::FetchPolicy {
     let mut policy = ghosts_netdb::reseed::FetchPolicy::default();
     if follow_redirects {
@@ -1485,47 +1518,48 @@ fn main() -> ExitCode {
                 {
                     let enabled = (|| -> Result<(), ghosts::live::LiveError> {
                         let mut shared = None;
-                        let mut ensure_shared = |node: &mut ghosts::live::LiveNode| -> Result<
-                            ghosts_core::wire::Hash32,
-                            ghosts::live::LiveError,
-                        > {
-                            if let Some(destination) = shared {
-                                return Ok(destination);
-                            }
-                            let destination = node.ensure_local_destination()?;
-                            shared = Some(destination);
-                            Ok(destination)
-                        };
-                        let service_destination = |node: &mut ghosts::live::LiveNode,
-                                                   keys: &str|
-                         -> Result<
-                            ghosts_core::wire::Hash32,
-                            ghosts::live::LiveError,
-                        > {
-                            if keys.is_empty() || keys.starts_with("transient") {
-                                node.create_transient_local_destination()
-                            } else {
-                                node.load_destination_key_file(std::path::Path::new(keys))
-                            }
-                        };
                         if let Some(addr) = socks {
                             let destination = if socks_from_config {
-                                service_destination(&mut node, &config.socksproxy_keys)?
+                                configured_service_destination(
+                                    &mut node,
+                                    &config.socksproxy_keys,
+                                    &config.socksproxy_destination,
+                                    &mut shared,
+                                    &config.shareddest_destination,
+                                )?
                             } else {
-                                ensure_shared(&mut node)?
+                                ensure_shared_service_destination(
+                                    &mut node,
+                                    &mut shared,
+                                    &config.shareddest_destination,
+                                )?
                             };
                             node.enable_socks_proxy(addr, destination)?;
                         }
                         if let Some(addr) = http {
                             let destination = if http_from_config {
-                                service_destination(&mut node, &config.httpproxy_keys)?
+                                configured_service_destination(
+                                    &mut node,
+                                    &config.httpproxy_keys,
+                                    &config.httpproxy_destination,
+                                    &mut shared,
+                                    &config.shareddest_destination,
+                                )?
                             } else {
-                                ensure_shared(&mut node)?
+                                ensure_shared_service_destination(
+                                    &mut node,
+                                    &mut shared,
+                                    &config.shareddest_destination,
+                                )?
                             };
                             node.enable_http_proxy(addr, destination)?;
                         }
                         let destination = if sam.is_some() || sam_udp.is_some() || i2cp.is_some() {
-                            Some(ensure_shared(&mut node)?)
+                            Some(ensure_shared_service_destination(
+                                &mut node,
+                                &mut shared,
+                                &config.shareddest_destination,
+                            )?)
                         } else {
                             None
                         };

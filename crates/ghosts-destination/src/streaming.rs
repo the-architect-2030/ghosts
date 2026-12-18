@@ -145,20 +145,27 @@ pub struct Connection {
     out_of_order: BTreeMap<u32, Vec<u8>>,
     unacked: Vec<(u32, Vec<u8>, u8)>,
     received: Vec<u8>,
+    interactive: bool,
 }
 impl Connection {
     pub fn new(local_id: u32) -> Self {
+        Self::new_with_options(local_id, INITIAL_WINDOW, false)
+    }
+    /// Build a connection with a bounded sender window and optional
+    /// interactive profile advertisement for the initial SYN.
+    pub fn new_with_options(local_id: u32, window: u32, interactive: bool) -> Self {
         Self {
             local_id,
             remote_id: 0,
             state: State::New,
-            window: INITIAL_WINDOW,
+            window: window.clamp(MIN_WINDOW, MAX_WINDOW),
             next_seq: 0,
             recv_next: 0,
             ack_through: 0,
             out_of_order: BTreeMap::new(),
             unacked: Vec::new(),
             received: Vec::new(),
+            interactive,
         }
     }
     pub fn connect(&mut self) -> Result<Packet, Error> {
@@ -173,7 +180,12 @@ impl Connection {
             ack_through: self.ack_through,
             nacks: Vec::new(),
             resend_delay: 0,
-            flags: FLAG_SYN,
+            flags: FLAG_SYN
+                | if self.interactive {
+                    FLAG_PROFILE_INTERACTIVE
+                } else {
+                    0
+                },
             options: Vec::new(),
             payload: Vec::new(),
         })
@@ -289,7 +301,12 @@ impl Connection {
             ack_through: self.ack_through,
             nacks: Vec::new(),
             resend_delay: 0,
-            flags,
+            flags: flags
+                | if self.interactive && flags & FLAG_SYN != 0 {
+                    FLAG_PROFILE_INTERACTIVE
+                } else {
+                    0
+                },
             options: Vec::new(),
             payload: Vec::new(),
         }

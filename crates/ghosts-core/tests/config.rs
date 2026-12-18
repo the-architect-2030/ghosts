@@ -73,6 +73,55 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert_eq!(defaults.http_theme, "light");
     assert_eq!(defaults.httpproxy_keys, "transient-proxy");
     assert!(defaults.httpproxy_outproxy.is_none());
+    for destination in [
+        &defaults.httpproxy_destination,
+        &defaults.socksproxy_destination,
+    ] {
+        assert_eq!(
+            (
+                destination.inbound.length,
+                destination.outbound.length,
+                destination.inbound.quantity,
+                destination.outbound.quantity,
+                destination.inbound.variance,
+                destination.outbound.variance
+            ),
+            (3, 3, 5, 5, 0, 0)
+        );
+        assert_eq!(
+            (destination.min_latency_ms, destination.max_latency_ms),
+            (0, 0)
+        );
+        assert_eq!(
+            (
+                destination.max_outbound_speed,
+                destination.max_inbound_speed
+            ),
+            (1_730_000_000, 1_730_000_000)
+        );
+        assert_eq!((destination.profile, destination.max_window), (1, 512));
+    }
+    assert!(!defaults.httpproxy_new_dest_on_resume);
+    assert!(!defaults.socksproxy_new_dest_on_resume);
+    assert_eq!(
+        (
+            defaults.httpproxy_close_idle_ms,
+            defaults.socksproxy_close_idle_ms
+        ),
+        (0, 0)
+    );
+    assert_eq!(
+        (
+            defaults.shareddest_destination.inbound.length,
+            defaults.shareddest_destination.outbound.length,
+            defaults.shareddest_destination.inbound.quantity,
+            defaults.shareddest_destination.outbound.quantity,
+            defaults.shareddest_destination.profile
+        ),
+        (3, 3, 3, 3, 2)
+    );
+    assert_eq!(defaults.shareddest_lease_set_type, 3);
+    assert_eq!(defaults.shareddest_lease_set_enc_type, "4,0");
     assert_eq!(defaults.socksproxy_keys, "transient-proxy");
     assert_eq!(defaults.httpproxy_signaturetype, 7);
     assert_eq!(defaults.socksproxy_signaturetype, 7);
@@ -312,6 +361,30 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "httpproxy.enabled=yes",
         "httpproxy.address=not-an-ip",
         "httpproxy.port=65536",
+        "httpproxy.inbound.length=3\nhttpproxy.inbound.lengthVariance=3",
+        "httpproxy.inbound.quantity=17",
+        "httpproxy.outbound.lengthVariance=-4",
+        "httpproxy.latency.min=601000",
+        "httpproxy.latency.min=100\nhttpproxy.latency.max=50",
+        "httpproxy.i2p.streaming.maxOutboundSpeed=0",
+        "httpproxy.i2p.streaming.maxInboundSpeed=1730000001",
+        "httpproxy.i2p.streaming.profile=3",
+        "httpproxy.i2p.streaming.maxWindowSize=0",
+        "httpproxy.i2p.streaming.maxWindowSize=513",
+        "httpproxy.i2cp.closeIdleTime=86400001",
+        "httpproxy.i2cp.newDestOnResume=true",
+        "httpproxy.i2cp.newDestOnResume=yes",
+        "socksproxy.inbound.length=9",
+        "socksproxy.outbound.quantity=0",
+        "socksproxy.latency.min=200\nsocksproxy.latency.max=100",
+        "socksproxy.i2p.streaming.profile=0",
+        "socksproxy.i2p.streaming.maxWindowSize=600",
+        "socksproxy.i2cp.closeIdleTime=abc",
+        "socksproxy.i2cp.newDestOnResume=true",
+        "socksproxy.i2cp.newDestOnResume=1",
+        "shareddest.outbound.length=9",
+        "shareddest.outbound.quantity=17",
+        "shareddest.i2p.streaming.profile=9",
         "socksproxy.enabled=yes",
         "socksproxy.address=::gg",
         "socksproxy.port=-1",
@@ -356,6 +429,18 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     );
     assert_eq!(
         load("trust.family=example", &[]).unwrap_err(),
+        ConfigError::UnsupportedOption
+    );
+    assert_eq!(
+        load("httpproxy.inbound.length=0", &[]).unwrap_err(),
+        ConfigError::UnsafeSetting
+    );
+    assert_eq!(
+        load("shareddest.i2cp.leaseSetType=5", &[]).unwrap_err(),
+        ConfigError::UnsupportedOption
+    );
+    assert_eq!(
+        load("shareddest.i2cp.leaseSetEncType=6", &[]).unwrap_err(),
         ConfigError::UnsupportedOption
     );
     assert_eq!(
@@ -634,6 +719,61 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     assert_eq!(keys.httpproxy_keys, "proxy.keys");
     assert_eq!(keys.socksproxy_keys, "transient-socks");
     assert!(load("", &[]).unwrap().reload_requires_restart(&keys));
+    let proxy_destinations = load(
+        "httpproxy.inbound.length=3\nhttpproxy.outbound.length=4\nhttpproxy.inbound.quantity=6\nhttpproxy.outbound.quantity=7\nhttpproxy.inbound.lengthVariance=1\nhttpproxy.outbound.lengthVariance=-1\nhttpproxy.latency.min=10\nhttpproxy.latency.max=500\nhttpproxy.i2p.streaming.maxOutboundSpeed=1000000\nhttpproxy.i2p.streaming.maxInboundSpeed=2000000\nhttpproxy.i2p.streaming.profile=2\nhttpproxy.i2p.streaming.maxWindowSize=256\nhttpproxy.i2cp.closeIdleTime=5000\nhttpproxy.i2cp.newDestOnResume=true\nsocksproxy.inbound.length=2\nsocksproxy.outbound.length=5\nsocksproxy.inbound.quantity=4\nsocksproxy.outbound.quantity=5\nsocksproxy.latency.min=0\nsocksproxy.latency.max=1000\nsocksproxy.i2p.streaming.maxOutboundSpeed=3000000\nsocksproxy.i2p.streaming.maxInboundSpeed=4000000\nsocksproxy.i2p.streaming.profile=1\nsocksproxy.i2p.streaming.maxWindowSize=128\nsocksproxy.i2cp.closeIdleTime=99\nsocksproxy.i2cp.newDestOnResume=false\nshareddest.inbound.length=2\nshareddest.outbound.length=3\nshareddest.inbound.quantity=4\nshareddest.outbound.quantity=5\nshareddest.i2cp.leaseSetType=3\nshareddest.i2cp.leaseSetEncType=4\nshareddest.i2p.streaming.profile=2",
+        &[],
+    )
+    .unwrap();
+    assert_eq!(
+        (
+            proxy_destinations.httpproxy_destination.inbound.length,
+            proxy_destinations.httpproxy_destination.outbound.length,
+            proxy_destinations.httpproxy_destination.inbound.quantity,
+            proxy_destinations.httpproxy_destination.outbound.quantity,
+            proxy_destinations.httpproxy_destination.profile,
+            proxy_destinations.httpproxy_destination.max_window
+        ),
+        (3, 4, 6, 7, 2, 256)
+    );
+    assert_eq!(
+        (
+            proxy_destinations.httpproxy_close_idle_ms,
+            proxy_destinations.httpproxy_new_dest_on_resume
+        ),
+        (5000, true)
+    );
+    assert_eq!(
+        (
+            proxy_destinations.socksproxy_destination.inbound.length,
+            proxy_destinations.socksproxy_destination.outbound.length,
+            proxy_destinations.socksproxy_destination.inbound.quantity,
+            proxy_destinations.socksproxy_destination.outbound.quantity,
+            proxy_destinations.socksproxy_destination.max_window
+        ),
+        (2, 5, 4, 5, 128)
+    );
+    assert_eq!(
+        (
+            proxy_destinations.shareddest_destination.inbound.quantity,
+            proxy_destinations.shareddest_destination.outbound.quantity,
+            proxy_destinations.shareddest_lease_set_type,
+            proxy_destinations.shareddest_lease_set_enc_type.as_str()
+        ),
+        (4, 5, 3, "4")
+    );
+    assert!(
+        load("", &[])
+            .unwrap()
+            .reload_requires_restart(&proxy_destinations)
+    );
+    let cli_resume = load(
+        "httpproxy.i2cp.closeIdleTime=100",
+        &["--httpproxy.i2cp.newDestOnResume"],
+    )
+    .unwrap();
+    assert!(cli_resume.httpproxy_new_dest_on_resume);
+    assert!(load("shareddest.i2p.streaming.profile=1", &[]).is_ok());
+    assert!(load("shareddest.outbound.quantity=16", &[]).is_ok());
     let proxy_features = load(
         "httpproxy.addresshelper=false\nhttpproxy.senduseragent=true",
         &[],

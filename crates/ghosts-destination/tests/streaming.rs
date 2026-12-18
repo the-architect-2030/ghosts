@@ -88,6 +88,30 @@ fn handshake_data_reordering_window_resend_and_close() {
 }
 
 #[test]
+fn configured_window_and_interactive_profile_are_advertised() {
+    let mut a = Connection::new_with_options(1, 3, true);
+    let mut b = Connection::new(2);
+    assert_eq!(a.window, 3);
+    let syn = a.connect().unwrap();
+    assert_eq!(
+        syn.flags & FLAG_PROFILE_INTERACTIVE,
+        FLAG_PROFILE_INTERACTIVE
+    );
+    let (_, reply) = b.receive(syn).unwrap();
+    let (_, ack) = a.receive(reply.unwrap()).unwrap();
+    b.receive(ack.unwrap()).unwrap();
+    for i in 0..3 {
+        a.write(&[i]).unwrap();
+    }
+    assert_eq!(a.write(b"x").err(), Some(Error::Window));
+    assert_eq!(Connection::new_with_options(3, 0, false).window, MIN_WINDOW);
+    assert_eq!(
+        Connection::new_with_options(4, 9999, false).window,
+        MAX_WINDOW
+    );
+}
+
+#[test]
 fn pure_acks_do_not_loop_and_window_reopens() {
     let mut a = Connection::new(10);
     let mut b = Connection::new(20);

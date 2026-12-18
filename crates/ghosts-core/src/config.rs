@@ -274,13 +274,48 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "httpproxy.i2cp.leaseSetPrivKey"
             | "httpproxy.keys"
             | "httpproxy.outproxy"
+            | "httpproxy.inbound.length"
+            | "httpproxy.outbound.length"
+            | "httpproxy.inbound.quantity"
+            | "httpproxy.outbound.quantity"
+            | "httpproxy.inbound.lengthVariance"
+            | "httpproxy.outbound.lengthVariance"
+            | "httpproxy.latency.min"
+            | "httpproxy.latency.max"
+            | "httpproxy.i2p.streaming.maxOutboundSpeed"
+            | "httpproxy.i2p.streaming.maxInboundSpeed"
+            | "httpproxy.i2p.streaming.profile"
+            | "httpproxy.i2p.streaming.maxWindowSize"
+            | "httpproxy.i2cp.closeIdleTime"
+            | "httpproxy.i2cp.newDestOnResume"
             | "httpproxy.addresshelper"
             | "httpproxy.senduseragent"
             | "socksproxy.keys"
+            | "socksproxy.inbound.length"
+            | "socksproxy.outbound.length"
+            | "socksproxy.inbound.quantity"
+            | "socksproxy.outbound.quantity"
+            | "socksproxy.inbound.lengthVariance"
+            | "socksproxy.outbound.lengthVariance"
+            | "socksproxy.latency.min"
+            | "socksproxy.latency.max"
+            | "socksproxy.i2p.streaming.maxOutboundSpeed"
+            | "socksproxy.i2p.streaming.maxInboundSpeed"
+            | "socksproxy.i2p.streaming.profile"
+            | "socksproxy.i2p.streaming.maxWindowSize"
+            | "socksproxy.i2cp.closeIdleTime"
+            | "socksproxy.i2cp.newDestOnResume"
             | "socksproxy.signaturetype"
             | "socksproxy.i2cp.leaseSetType"
             | "socksproxy.i2cp.leaseSetEncType"
             | "socksproxy.i2cp.leaseSetPrivKey"
+            | "shareddest.inbound.length"
+            | "shareddest.outbound.length"
+            | "shareddest.inbound.quantity"
+            | "shareddest.outbound.quantity"
+            | "shareddest.i2cp.leaseSetType"
+            | "shareddest.i2cp.leaseSetEncType"
+            | "shareddest.i2p.streaming.profile"
             | "ntcp2.enabled"
             | "ntcp2.published"
             | "ntcp2.port"
@@ -432,6 +467,9 @@ pub struct RouterConfig {
     pub httpproxy_lease_set_priv_key: String,
     pub httpproxy_keys: String,
     pub httpproxy_outproxy: Option<String>,
+    pub httpproxy_destination: DestinationOptions,
+    pub httpproxy_close_idle_ms: u64,
+    pub httpproxy_new_dest_on_resume: bool,
     pub httpproxy_addresshelper: bool,
     pub httpproxy_senduseragent: bool,
     pub socksproxy_keys: String,
@@ -439,6 +477,12 @@ pub struct RouterConfig {
     pub socksproxy_lease_set_type: u8,
     pub socksproxy_lease_set_enc_type: String,
     pub socksproxy_lease_set_priv_key: String,
+    pub socksproxy_destination: DestinationOptions,
+    pub socksproxy_close_idle_ms: u64,
+    pub socksproxy_new_dest_on_resume: bool,
+    pub shareddest_destination: DestinationOptions,
+    pub shareddest_lease_set_type: u8,
+    pub shareddest_lease_set_enc_type: String,
     pub ntcp2_enabled: bool,
     pub ntcp2_published: bool,
     pub ntcp2_port: u16,
@@ -480,6 +524,14 @@ impl fmt::Debug for RouterConfig {
         f.write_str("RouterConfig { values: <redacted> }")
     }
 }
+fn shared_destination_defaults() -> DestinationOptions {
+    let mut options = DestinationOptions::defaults(false);
+    options.inbound.quantity = 3;
+    options.outbound.quantity = 3;
+    options.profile = 2;
+    options
+}
+
 impl Default for RouterConfig {
     fn default() -> Self {
         Self {
@@ -553,6 +605,9 @@ impl Default for RouterConfig {
             httpproxy_lease_set_priv_key: String::new(),
             httpproxy_keys: "transient-proxy".to_owned(),
             httpproxy_outproxy: None,
+            httpproxy_destination: DestinationOptions::defaults(false),
+            httpproxy_close_idle_ms: 0,
+            httpproxy_new_dest_on_resume: false,
             httpproxy_addresshelper: true,
             httpproxy_senduseragent: false,
             socksproxy_keys: "transient-proxy".to_owned(),
@@ -560,6 +615,12 @@ impl Default for RouterConfig {
             socksproxy_lease_set_type: 3,
             socksproxy_lease_set_enc_type: "4,0".to_owned(),
             socksproxy_lease_set_priv_key: String::new(),
+            socksproxy_destination: DestinationOptions::defaults(false),
+            socksproxy_close_idle_ms: 0,
+            socksproxy_new_dest_on_resume: false,
+            shareddest_destination: shared_destination_defaults(),
+            shareddest_lease_set_type: 3,
+            shareddest_lease_set_enc_type: "4,0".to_owned(),
             ntcp2_enabled: true,
             ntcp2_published: true,
             ntcp2_port: 0,
@@ -771,6 +832,8 @@ impl RouterConfig {
                     | "httpproxy.enabled"
                     | "httpproxy.addresshelper"
                     | "httpproxy.senduseragent"
+                    | "httpproxy.i2cp.newDestOnResume"
+                    | "socksproxy.i2cp.newDestOnResume"
                     | "socksproxy.enabled"
                     | "http.enabled"
                     | "http.auth"
@@ -1131,8 +1194,76 @@ impl RouterConfig {
                         config.httpproxy_outproxy = Some(value.clone());
                     }
                 }
+                "httpproxy.inbound.length"
+                | "httpproxy.outbound.length"
+                | "httpproxy.inbound.quantity"
+                | "httpproxy.outbound.quantity"
+                | "httpproxy.inbound.lengthVariance"
+                | "httpproxy.outbound.lengthVariance"
+                | "httpproxy.latency.min"
+                | "httpproxy.latency.max"
+                | "httpproxy.i2p.streaming.maxOutboundSpeed"
+                | "httpproxy.i2p.streaming.maxInboundSpeed"
+                | "httpproxy.i2p.streaming.profile"
+                | "httpproxy.i2p.streaming.maxWindowSize" => {
+                    config.httpproxy_destination.apply(
+                        key.strip_prefix("httpproxy.")
+                            .ok_or(ConfigError::InvalidValue)?,
+                        value,
+                    )?;
+                }
+                "httpproxy.i2cp.closeIdleTime" => config.httpproxy_close_idle_ms = number(value)?,
+                "httpproxy.i2cp.newDestOnResume" => {
+                    config.httpproxy_new_dest_on_resume = boolean(value)?
+                }
                 "httpproxy.addresshelper" => config.httpproxy_addresshelper = boolean(value)?,
                 "httpproxy.senduseragent" => config.httpproxy_senduseragent = boolean(value)?,
+                "socksproxy.inbound.length"
+                | "socksproxy.outbound.length"
+                | "socksproxy.inbound.quantity"
+                | "socksproxy.outbound.quantity"
+                | "socksproxy.inbound.lengthVariance"
+                | "socksproxy.outbound.lengthVariance"
+                | "socksproxy.latency.min"
+                | "socksproxy.latency.max"
+                | "socksproxy.i2p.streaming.maxOutboundSpeed"
+                | "socksproxy.i2p.streaming.maxInboundSpeed"
+                | "socksproxy.i2p.streaming.profile"
+                | "socksproxy.i2p.streaming.maxWindowSize" => {
+                    config.socksproxy_destination.apply(
+                        key.strip_prefix("socksproxy.")
+                            .ok_or(ConfigError::InvalidValue)?,
+                        value,
+                    )?;
+                }
+                "socksproxy.i2cp.closeIdleTime" => config.socksproxy_close_idle_ms = number(value)?,
+                "socksproxy.i2cp.newDestOnResume" => {
+                    config.socksproxy_new_dest_on_resume = boolean(value)?
+                }
+                "shareddest.inbound.length"
+                | "shareddest.outbound.length"
+                | "shareddest.inbound.quantity"
+                | "shareddest.outbound.quantity"
+                | "shareddest.i2p.streaming.profile" => {
+                    config.shareddest_destination.apply(
+                        key.strip_prefix("shareddest.")
+                            .ok_or(ConfigError::InvalidValue)?,
+                        value,
+                    )?;
+                }
+                "shareddest.i2cp.leaseSetType" => {
+                    let value = number::<u8>(value)?;
+                    if value != 3 {
+                        return Err(ConfigError::UnsupportedOption);
+                    }
+                    config.shareddest_lease_set_type = value;
+                }
+                "shareddest.i2cp.leaseSetEncType" => {
+                    if !valid_lease_set_enc_type(value) {
+                        return Err(ConfigError::UnsupportedOption);
+                    }
+                    config.shareddest_lease_set_enc_type = value.clone();
+                }
                 "httpproxy.i2cp.leaseSetPrivKey" | "socksproxy.i2cp.leaseSetPrivKey" => {
                     if !value.is_empty() {
                         return Err(ConfigError::UnsupportedOption);
@@ -1311,6 +1442,9 @@ impl RouterConfig {
                 _ => return Err(ConfigError::UnsupportedOption),
             }
         }
+        config.httpproxy_destination.validate()?;
+        config.socksproxy_destination.validate()?;
+        config.shareddest_destination.validate()?;
         if config.network_id == 0
             || (!config.ipv4 && !config.ipv6)
             || config.share > 100
@@ -1332,6 +1466,10 @@ impl RouterConfig {
             || config.inbound_quantity > 16
             || (config.ssu2_mtu4 != 0 && !(1280..=1500).contains(&config.ssu2_mtu4))
             || (config.ssu2_mtu6 != 0 && !(1280..=1500).contains(&config.ssu2_mtu6))
+            || config.httpproxy_close_idle_ms > 86_400_000
+            || (config.httpproxy_new_dest_on_resume && config.httpproxy_close_idle_ms == 0)
+            || config.socksproxy_close_idle_ms > 86_400_000
+            || (config.socksproxy_new_dest_on_resume && config.socksproxy_close_idle_ms == 0)
             || (config.http_auth && config.http_pass.is_empty())
             || (config.address4.is_some() && !config.ipv4)
             || (config.address6.is_some() && (config.ipv4 || !config.ipv6))
@@ -1414,6 +1552,9 @@ impl RouterConfig {
             || self.httpproxy_lease_set_priv_key != replacement.httpproxy_lease_set_priv_key
             || self.httpproxy_keys != replacement.httpproxy_keys
             || self.httpproxy_outproxy != replacement.httpproxy_outproxy
+            || self.httpproxy_destination != replacement.httpproxy_destination
+            || self.httpproxy_close_idle_ms != replacement.httpproxy_close_idle_ms
+            || self.httpproxy_new_dest_on_resume != replacement.httpproxy_new_dest_on_resume
             || self.socksproxy_keys != replacement.socksproxy_keys
             || self.httpproxy_addresshelper != replacement.httpproxy_addresshelper
             || self.httpproxy_senduseragent != replacement.httpproxy_senduseragent
@@ -1421,6 +1562,12 @@ impl RouterConfig {
             || self.socksproxy_lease_set_type != replacement.socksproxy_lease_set_type
             || self.socksproxy_lease_set_enc_type != replacement.socksproxy_lease_set_enc_type
             || self.socksproxy_lease_set_priv_key != replacement.socksproxy_lease_set_priv_key
+            || self.socksproxy_destination != replacement.socksproxy_destination
+            || self.socksproxy_close_idle_ms != replacement.socksproxy_close_idle_ms
+            || self.socksproxy_new_dest_on_resume != replacement.socksproxy_new_dest_on_resume
+            || self.shareddest_destination != replacement.shareddest_destination
+            || self.shareddest_lease_set_type != replacement.shareddest_lease_set_type
+            || self.shareddest_lease_set_enc_type != replacement.shareddest_lease_set_enc_type
             || self.ntcp2_enabled != replacement.ntcp2_enabled
             || self.ntcp2_published != replacement.ntcp2_published
             || self.ntcp2_port != replacement.ntcp2_port

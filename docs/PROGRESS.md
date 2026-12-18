@@ -4,7 +4,7 @@
 
 - **Stage:** Linux modern-core implementation complete (49/49 within documented
   scopes); active development is full pure-Rust i2pd router parity. Current
-  configuration inventory: **85 supported / 89 deferred / 16 rejected**.
+  configuration inventory: **148 supported / 26 deferred / 16 rejected**.
 - **User preference:** **finish one module at a time**, persisted in `AGENTS.md`
   following the latest request. Never replace exit evidence with batch-size claims.
 - **Scope expansion 2026-12-18:** full pure-Rust i2pd router parity is planned
@@ -3171,6 +3171,25 @@ Java I2P comparison remain external gates pending explicit network authorization
   marker; invalid/non-http/credentialed/query outproxy URLs fail closed.
 - Added config validation/restart/serialization and parser policy coverage.
   Workspace tests: 617 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
+  release build pass. Packages not rebuilt.
+
+## 2026-12-18 — proxy and shared-destination policy configuration
+
+- Added supported `httpproxy.*` and `socksproxy.*` tunnel/streaming keys
+  (inbound/outbound length, quantity, variance, latency min/max, streaming
+  maxOutboundSpeed/maxInboundSpeed/profile/maxWindowSize and
+  i2cp.closeIdleTime/newDestOnResume) plus `shareddest.*` destination,
+  lease-set and profile keys: **148 supported / 26 deferred / 16 rejected**.
+- Proxy/shared destination policies are typed/validated, restart-required and
+  round-trip serialized. Live streams on a configured destination apply the
+  selected packet window, interactive profile SYN flag and bounded one-second
+  outbound/inbound byte-rate token budgets; `keys=shareddest` now selects the
+  shared persistent destination. Per-service tunnel hop/quantity/latency and
+  idle-rebuild values are stored/validated policy while tunnel construction
+  remains a shared pool.
+- Added destination-option config defaults/validation/serialization,
+  deterministic streaming connection-option and budget-refill tests.
+  Workspace tests: 619 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
   release build pass. Packages not rebuilt.
 
 ## Future session template
