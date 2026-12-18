@@ -49,6 +49,16 @@ Live direct queries are sent through `send_i2np`; search replies are validated
 and only eligible peers are admitted as hints. Missing records/timed-out
 attempts produce a bounded false lookup result.
 
+`lookup_router_tunneled` requires an active outbound tunnel and inbound lease,
+seeds the ticket from trusted stored routers excluding the reply gateway, and
+sends the query with `Requests::router_query` through `send_via_tunnel`. Incoming
+tunneled lookups reply through `TunnelGateway` to the supplied gateway/tunnel
+(directly if connected or via the sender's outbound tunnel otherwise). Signed
+DatabaseStore replies arriving through the local inbound tunnel are admitted to
+the NetDb store and complete the lookup; unauthenticated SearchReply hints from
+a tunnel path are ignored, and lookup replies whose gateway is not trusted are
+dropped.
+
 ### Profiles and address book
 
 Peer profiles age out and select candidates with observed-address hints and
@@ -74,8 +84,10 @@ archives fail closed.
 - Reseed fetch enforces HTTPS, certificate verification, URL/SSRF restrictions,
   redirect/retry bounds and TLS 1.3 only. TLS 1.2 and no-verify modes are
   rejected.
-- Live tunneled lookup/reply delivery and public-network reseed validation are
-  tracked external gaps; the code does not claim them complete.
+- Encrypted lookup-reply wrapping and unauthenticated tunneled SearchReply
+  hints, plus public-network reseed validation, remain tracked gaps; live
+  tunneled RouterInfo lookups with signed DatabaseStore replies are implemented
+  and loopback-tested.
 - Hidden mode (`trust.hidden`) withholds local RouterInfo publication and
   self-lookup answers; trusted handshakes still authenticate peers.
 

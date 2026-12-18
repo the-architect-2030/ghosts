@@ -1006,6 +1006,7 @@ struct LookupJob {
     ticket: Ticket,
     current_attempt: Option<Attempt>,
     lease_set: bool,
+    tunneled: bool,
 }
 
 struct ControlConn {
@@ -1568,6 +1569,50 @@ impl LiveNode {
         Ok(())
     }
 
+    fn queue_lookup_reply(
+        &mut self,
+        from: RouterHash,
+        tunnel: Option<TunnelId>,
+        kind: Kind,
+        payload: &[u8],
+        wall: Timestamp,
+    ) -> Result<(), LiveError> {
+        if !self.is_trusted_router(&from) {
+            return Ok(());
+        }
+        let Some(tunnel) = tunnel else {
+            return self.queue_i2np(from, kind, payload, wall);
+        };
+        let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
+        let inner = Message::new(kind, Self::random_message_id()?, expires, payload)?;
+        if from == self.identity() {
+            let mono = self.mono()?;
+            if let Some(registry) = self.transit.as_mut()
+                && let Ok(frames) = registry.gateway_message(tunnel, &inner, wall, mono)
+            {
+                for (router, frame) in frames {
+                    let forwarded = Message::parse(Format::Full, &frame)?;
+                    self.pending_outbound.push(PendingOutbound {
+                        peer: router,
+                        kind: forwarded.kind(),
+                        id: forwarded.id(),
+                        expires: forwarded.expires(),
+                        payload: forwarded.payload().to_vec(),
+                    });
+                }
+            }
+            return Ok(());
+        }
+        if self.by_peer.contains_key(&from) || self.ssu2_handle(&from).is_some() {
+            let wrapped = tunnel_gateway(tunnel, &inner)?;
+            return self.queue_i2np(from, Kind::TunnelGateway, &wrapped, wall);
+        }
+        match self.send_to_lease(from, tunnel, &inner) {
+            Ok(_) | Err(LiveError::NoTunnel) => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
     fn observed_ip(connection: &Connection) -> IpAddr {
         connection
             .stream
@@ -1795,83 +1840,91 @@ impl LiveNode {
                             self.queue_i2np(reply.gateway, Kind::DeliveryStatus, &status, wall)?;
                         }
                     }
-                    Payload::Lookup(lookup)
-                        if lookup.encryption.is_none() && lookup.tunnel.is_none() =>
-                    {
-                        match lookup.kind {
-                            LookupKind::LeaseSet => {
-                                if let Some(raw) = self.engine.get_lease_set(lookup.key, wall)? {
-                                    let payload = database_store(STANDARD, &raw, None)?;
-                                    self.queue_i2np(
-                                        lookup.from,
-                                        Kind::DatabaseStore,
-                                        &payload,
-                                        wall,
-                                    )?;
-                                } else {
-                                    let local_id = self.identity();
-                                    let reply = SearchReply {
-                                        key: lookup.key,
-                                        routers: Vec::new(),
-                                        from: local_id,
-                                    };
-                                    self.queue_i2np(
-                                        lookup.from,
-                                        Kind::DatabaseSearchReply,
-                                        &reply.encode()?,
-                                        wall,
-                                    )?;
-                                }
-                            }
-                            LookupKind::Normal
-                            | LookupKind::RouterInfo
-                            | LookupKind::Exploratory => {
-                                let local_hash = Hash32::from_bytes(*self.identity().as_bytes());
-                                let local_id = self.identity();
-                                let record = if lookup.key == local_hash {
-                                    (!self.config.trust_hidden).then(|| self.local_record.clone())
-                                } else {
-                                    self.engine
-                                        .get_router(
-                                            RouterHash::from_bytes(*lookup.key.as_bytes()),
+                    Payload::Lookup(lookup) if lookup.encryption.is_none() => {
+                        if self.is_trusted_router(&lookup.from) {
+                            match lookup.kind {
+                                LookupKind::LeaseSet => {
+                                    if let Some(raw) =
+                                        self.engine.get_lease_set(lookup.key, wall)?
+                                    {
+                                        let payload = database_store(STANDARD, &raw, None)?;
+                                        self.queue_lookup_reply(
+                                            lookup.from,
+                                            lookup.tunnel,
+                                            Kind::DatabaseStore,
+                                            &payload,
                                             wall,
-                                        )
-                                        .ok()
-                                        .flatten()
-                                };
-                                if let Some(record) = record {
-                                    let payload = database_store(0, &record, None)?;
-                                    self.queue_i2np(
-                                        lookup.from,
-                                        Kind::DatabaseStore,
-                                        &payload,
-                                        wall,
-                                    )?;
-                                } else {
-                                    let mut routers: Vec<RouterHash> = self
-                                        .engine
-                                        .stored_routers(wall)?
-                                        .into_iter()
-                                        .map(|(id, _)| id)
-                                        .filter(|id| {
-                                            *id != local_id
-                                                && *id != lookup.from
-                                                && !lookup.excluded.contains(id)
-                                                && id.as_bytes() != lookup.key.as_bytes()
-                                        })
-                                        .collect();
-                                    routers.truncate(3);
-                                    let reply = SearchReply {
-                                        key: lookup.key,
-                                        routers,
-                                        from: local_id,
+                                        )?;
+                                    } else {
+                                        let local_id = self.identity();
+                                        let reply = SearchReply {
+                                            key: lookup.key,
+                                            routers: Vec::new(),
+                                            from: local_id,
+                                        };
+                                        self.queue_lookup_reply(
+                                            lookup.from,
+                                            lookup.tunnel,
+                                            Kind::DatabaseSearchReply,
+                                            &reply.encode()?,
+                                            wall,
+                                        )?;
+                                    }
+                                }
+                                LookupKind::Normal
+                                | LookupKind::RouterInfo
+                                | LookupKind::Exploratory => {
+                                    let local_hash =
+                                        Hash32::from_bytes(*self.identity().as_bytes());
+                                    let local_id = self.identity();
+                                    let record = if lookup.key == local_hash {
+                                        (!self.config.trust_hidden)
+                                            .then(|| self.local_record.clone())
+                                    } else {
+                                        self.engine
+                                            .get_router(
+                                                RouterHash::from_bytes(*lookup.key.as_bytes()),
+                                                wall,
+                                            )
+                                            .ok()
+                                            .flatten()
                                     };
-                                    self.queue_i2np(
-                                        lookup.from,
-                                        Kind::DatabaseSearchReply,
-                                        &reply.encode()?,
-                                        wall,
-                                    )?;
+                                    if let Some(record) = record {
+                                        let payload = database_store(0, &record, None)?;
+                                        self.queue_lookup_reply(
+                                            lookup.from,
+                                            lookup.tunnel,
+                                            Kind::DatabaseStore,
+                                            &payload,
+                                            wall,
+                                        )?;
+                                    } else {
+                                        let mut routers: Vec<RouterHash> = self
+                                            .engine
+                                            .stored_routers(wall)?
+                                            .into_iter()
+                                            .map(|(id, _)| id)
+                                            .filter(|id| {
+                                                *id != local_id
+                                                    && *id != lookup.from
+                                                    && !lookup.excluded.contains(id)
+                                                    && id.as_bytes() != lookup.key.as_bytes()
+                                            })
+                                            .collect();
+                                        routers.truncate(3);
+                                        let reply = SearchReply {
+                                            key: lookup.key,
+                                            routers,
+                                            from: local_id,
+                                        };
+                                        self.queue_lookup_reply(
+                                            lookup.from,
+                                            lookup.tunnel,
+                                            Kind::DatabaseSearchReply,
+                                            &reply.encode()?,
+                                            wall,
+                                        )?;
+                                    }
                                 }
                             }
                         }
@@ -3132,6 +3185,65 @@ impl LiveNode {
                 ticket,
                 current_attempt: None,
                 lease_set: false,
+                tunneled: false,
+            },
+        );
+        self.drive_lookups()?;
+        Ok(())
+    }
+
+    /// Start a bounded tunneled RouterInfo lookup. Queries travel through the
+    /// active outbound tunnel and replies return through the active inbound
+    /// lease; candidate seeds are limited to trusted stored routers and never
+    /// include the inbound reply gateway.
+    pub fn lookup_router_tunneled(&mut self, target: RouterHash) -> Result<(), LiveError> {
+        let key = Hash32::from_bytes(*target.as_bytes());
+        if self.lookups.contains_key(&key) {
+            return Ok(());
+        }
+        let wall = self.wall()?;
+        if target == self.identity() || self.engine.get_router(target, wall)?.is_some() {
+            self.lookup_results.push((target, true));
+            return Ok(());
+        }
+        let Some((gateway, _)) = self.inbound_lease() else {
+            return Err(LiveError::NoTunnel);
+        };
+        if self
+            .outbound_pool
+            .as_ref()
+            .is_none_or(|pool| pool.active() == 0)
+        {
+            return Err(LiveError::NoTunnel);
+        }
+        let mut seeds = Vec::new();
+        for (peer, _) in self.engine.stored_routers(wall)? {
+            if peer == self.identity()
+                || peer == target
+                || peer == gateway
+                || !self.is_trusted_router(&peer)
+                || seeds.contains(&peer)
+            {
+                continue;
+            }
+            seeds.push(peer);
+            if seeds.len() >= 16 {
+                break;
+            }
+        }
+        if seeds.is_empty() {
+            return Err(LiveError::NotConnected);
+        }
+        let ticket = self
+            .engine
+            .start_lookup_with_seeds(Key::Router(key), &seeds, self.mono()?)?;
+        self.lookups.insert(
+            key,
+            LookupJob {
+                ticket,
+                current_attempt: None,
+                lease_set: false,
+                tunneled: true,
             },
         );
         self.drive_lookups()?;
@@ -3164,6 +3276,7 @@ impl LiveNode {
                 ticket,
                 current_attempt: None,
                 lease_set: true,
+                tunneled: false,
             },
         );
         self.drive_lookups()?;
@@ -3206,6 +3319,14 @@ impl LiveNode {
                 Ok(Step::Send(attempt)) => {
                     let query = if job.lease_set {
                         self.engine.requests.direct_lease_set_query(attempt, mono)
+                    } else if job.tunneled {
+                        match self.inbound_lease() {
+                            Some((gateway, tunnel)) => self
+                                .engine
+                                .requests
+                                .router_query(attempt, gateway, tunnel, mono),
+                            None => Err(ghosts_netdb::requests::Error::InvalidRoute),
+                        }
                     } else {
                         self.engine.requests.direct_router_query(attempt, mono)
                     };
@@ -3222,7 +3343,12 @@ impl LiveNode {
                                 )
                                 .ok()
                                 .is_some_and(|message| {
-                                    self.send_i2np(attempt.peer(), &message).is_ok()
+                                    if job.tunneled {
+                                        self.send_via_tunnel(attempt.peer(), &message)
+                                            .is_ok_and(|sent| sent > 0)
+                                    } else {
+                                        self.send_i2np(attempt.peer(), &message).is_ok()
+                                    }
                                 })
                             }
                             Err(_) => false,
@@ -5371,6 +5497,46 @@ impl LiveNode {
         Ok(())
     }
 
+    fn process_local_database_message(
+        &mut self,
+        message: &Message<'_>,
+        wall: Timestamp,
+    ) -> Result<(), LiveError> {
+        match message.kind() {
+            Kind::DatabaseStore => {
+                if let Payload::Store(store) = message.decode(wall)? {
+                    match store.record {
+                        StoreRecord::Router(raw) => {
+                            let observed = IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED);
+                            let _ = self.admit_router_record_observed(observed, &raw, wall);
+                        }
+                        StoreRecord::Leases(lease) => {
+                            let raw = lease.raw_bytes().to_vec();
+                            if self.engine.admit_lease_set(&raw, wall).is_ok() {
+                                self.remember_remote_leaseset(&raw, wall);
+                            }
+                        }
+                        _ => {}
+                    }
+                    if let Some(reply) = store.reply
+                        && reply.tunnel.is_none()
+                    {
+                        let status = delivery_status(MessageId::new(reply.token), wall);
+                        self.queue_i2np(reply.gateway, Kind::DeliveryStatus, &status, wall)?;
+                    }
+                }
+            }
+            Kind::DatabaseSearchReply => {
+                // Replies arriving through an inbound tunnel do not carry an
+                // authenticated transport source; the request correlator must
+                // not accept unauthenticated hints. Signed DatabaseStores are
+                // validated above and still complete a lookup via the store.
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     fn deliver_tunnel_complete(
         &mut self,
         complete: Complete,
@@ -5411,6 +5577,7 @@ impl LiveNode {
                 } else {
                     let _ = message.decode(wall)?;
                     self.process_local_destination_message(&message, wall)?;
+                    self.process_local_database_message(&message, wall)?;
                 }
                 self.received.push(ReceivedMessage {
                     peer: self.identity(),

@@ -2652,6 +2652,24 @@ Java I2P comparison remain external gates pending explicit network authorization
   3 ignored, 6 doctests with strict Clippy/fmt/release build passing. Packages
   not rebuilt.
 
+## 2026-12-18 — live tunneled RouterInfo lookups and lookup trust policy
+
+- Added `LiveNode::lookup_router_tunneled`: requires an active outbound tunnel
+  and inbound lease, seeds candidates from trusted stored routers excluding the
+  reply gateway, issues `Requests::router_query`, and sends queries through the
+  outbound tunnel. Incoming tunneled DatabaseLookup replies route through
+  `TunnelGateway` to the supplied reply lease (directly when the gateway is
+  connected or through an active outbound tunnel otherwise).
+- Added local tunnel-delivered DatabaseStore/SearchReply handling: signed stores
+  are validated/admitted and complete lookups through the normal store check;
+  unauthenticated tunnel SearchReply hints are not accepted into the request
+  correlator. Lookup replies to untrusted `lookup.from` gateways are dropped.
+- Added loopback tests covering tunneled RouterInfo lookup reply delivery,
+  untrusted seed/candidate rejection, trusted direct lookup fallback and crafted
+  untrusted reply-gateway rejection.
+- Workspace tests: 601 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
+  release build pass. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

@@ -71,10 +71,12 @@ an unsigned or bad archive is useless.
   HTTPS URL/SSRF/redirect/retry policy, and performs online fetch through a
   pure-Rust TLS 1.3 adapter (`rustls` custom provider with certificate
   verification). TLS 1.2 fails closed.
-- **Live direct lookups and publication** send DatabaseLookup/DatabaseStore
-  messages to connected peers, answer direct queries from the local store or a
-  bounded SearchReply, and persist cache/profiles/address books on configured
-  checkpoints.
+- **Live direct and tunneled lookups/publication** send DatabaseLookup/
+  DatabaseStore messages to connected peers, answer direct and tunneled queries
+  from the local store or a bounded SearchReply (reply delivery through a
+  supplied gateway/tunnel or active outbound tunnel), and persist cache/profiles/
+  address books on configured checkpoints. Tunneled RouterInfo lookups accept
+  signed DatabaseStore replies through the local inbound lease.
 - **Trust policy** restricts which RouterHashes may connect, receive direct
   sends or be selected for tunnels when `trust.enabled` is set. Hidden mode
   withholds the local RouterInfo from publication and lookup replies.
@@ -90,9 +92,10 @@ an unsigned or bad archive is useless.
 - Public-network reseed validation and interoperability with Java I2P/i2pd are
   external gates. Local signed archives and offline validation are tested; no
   default verification bypass exists.
-- Live iterative RouterInfo lookups currently use direct queries; live
-  tunneled reply routing remains a tracked gap in [M23](../M23.md) and the
-  [parity review](../PARITY-REVIEW.md).
+- Encrypted lookup-reply wrapping and unauthenticated tunneled SearchReply
+  hints remain open; the live path accepts signed stores and authenticated
+  direct replies without relaxing source correlation. Reference-peers remain an
+  external gate in [M23](../M23.md) and the [parity review](../PARITY-REVIEW.md).
 
 See [M21](../M21.md), [M22](../M22.md), [M23](../M23.md), [M24](../M24.md)
 and [M25](../M25.md). Next: [Transports](transports.md).

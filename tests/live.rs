@@ -815,6 +815,285 @@ fn live_iterative_router_lookup_uses_search_reply_hints() {
     c.shutdown();
 }
 
+#[test]
+fn live_tunneled_router_lookup_uses_inbound_reply_tunnel() {
+    let tmp = Fixture::new();
+    let base = LiveSettings {
+        listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+        advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+        ..LiveSettings::default()
+    };
+    let mut a = live_node_with_settings(
+        &tmp,
+        "tlookup-a",
+        2,
+        LiveSettings {
+            tunnel_quantity: 1,
+            tunnel_hops: 1,
+            inbound_quantity: 1,
+            accept_transit: true,
+            ..base.clone()
+        },
+    );
+    let mut b = live_node_with_settings(
+        &tmp,
+        "tlookup-b",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 9)), 0)),
+            accept_transit: true,
+            ..base.clone()
+        },
+    );
+    let mut c = live_node_with_settings(
+        &tmp,
+        "tlookup-c",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(9, 9, 9, 9)), 0)),
+            accept_transit: true,
+            ..base
+        },
+    );
+    let d = live_node(&tmp, "tlookup-d", 2);
+    let a_id = a.identity();
+    let b_id = b.identity();
+    let c_id = c.identity();
+    let d_id = d.identity();
+    let d_desc = d.descriptor().to_vec();
+    d.shutdown();
+    connect_pair(&mut a, &mut b, b_id, a_id);
+    connect_pair(&mut b, &mut c, c_id, b_id);
+    a.import_router_info(c.descriptor()).unwrap();
+    c.import_router_info(&d_desc).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        c.poll_once(Duration::from_millis(2)).unwrap();
+        if a.tunnel_active() == 1
+            && a.inbound_tunnel_count() == 1
+            && a.established_peers().contains(&b_id)
+            && b.established_peers().contains(&a_id)
+            && c.established_peers().contains(&b_id)
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "tunneled lookup topology did not become ready"
+        );
+    }
+    let (gateway, _) = a.inbound_lease().unwrap();
+    assert_eq!(gateway, b_id);
+    let _ = a.take_received();
+    let _ = b.take_received();
+    let _ = c.take_received();
+
+    a.lookup_router_tunneled(d_id).unwrap();
+    assert!(a.lookup_pending(d_id));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut c_received = Vec::new();
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        c.poll_once(Duration::from_millis(2)).unwrap();
+        c_received.extend(c.take_received());
+        if !a.lookup_pending(d_id) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "tunneled RouterInfo lookup did not complete"
+        );
+    }
+    assert_eq!(a.get_router(d_id).unwrap(), Some(d_desc));
+    assert_eq!(a.take_lookup_results(), vec![(d_id, true)]);
+    let request = c_received
+        .into_iter()
+        .find(|message| message.kind == Kind::DatabaseLookup)
+        .expect("C did not receive tunneled lookup");
+    assert_eq!(request.peer, b_id);
+    let wall = SystemClock::default().wall().unwrap();
+    let lookup_message = Message::new(
+        Kind::DatabaseLookup,
+        request.id,
+        request.expires,
+        &request.payload,
+    )
+    .unwrap();
+    let Payload::Lookup(lookup) = lookup_message.decode(wall).unwrap() else {
+        panic!("expected DatabaseLookup payload");
+    };
+    assert_eq!(lookup.kind, LookupKind::RouterInfo);
+    assert_eq!(lookup.from, b_id);
+    assert!(lookup.tunnel.is_some());
+    assert!(lookup.encryption.is_none());
+    a.shutdown();
+    b.shutdown();
+    c.shutdown();
+}
+
+#[test]
+fn live_tunneled_router_lookup_respects_trust_policy() {
+    let tmp = Fixture::new();
+    let base = LiveSettings {
+        listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+        advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+        ..LiveSettings::default()
+    };
+    let mut b = live_node_with_settings(
+        &tmp,
+        "ttrust-b",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 9)), 0)),
+            accept_transit: true,
+            ..base.clone()
+        },
+    );
+    let mut c = live_node_with_settings(
+        &tmp,
+        "ttrust-c",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(9, 9, 9, 9)), 0)),
+            accept_transit: true,
+            ..base.clone()
+        },
+    );
+    let d = live_node(&tmp, "ttrust-d", 2);
+    let b_id = b.identity();
+    let c_id = c.identity();
+    let d_id = d.identity();
+    let d_desc = d.descriptor().to_vec();
+    d.shutdown();
+    let config = RouterConfig {
+        network_id: 2,
+        trust_enabled: true,
+        trust_routers: vec![b_id],
+        ..RouterConfig::default()
+    };
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), "ttrust-a").unwrap(),
+        &config,
+        SystemClock::default().wall().unwrap(),
+    )
+    .unwrap();
+    let mut a = LiveNode::new(
+        router,
+        &config,
+        LiveSettings {
+            tunnel_quantity: 1,
+            tunnel_hops: 1,
+            inbound_quantity: 1,
+            accept_transit: true,
+            ..base
+        },
+        None,
+    )
+    .unwrap();
+    let a_id = a.identity();
+    connect_pair(&mut a, &mut b, b_id, a_id);
+    connect_pair(&mut b, &mut c, c_id, b_id);
+    a.import_router_info(c.descriptor()).unwrap();
+    c.import_router_info(&d_desc).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        c.poll_once(Duration::from_millis(2)).unwrap();
+        if a.tunnel_active() == 1
+            && a.inbound_tunnel_count() == 1
+            && c.established_peers().contains(&b_id)
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "restricted tunneled lookup topology did not become ready"
+        );
+    }
+    let (gateway, lease_tunnel) = a.inbound_lease().unwrap();
+    assert_eq!(gateway, b_id);
+    let _ = c.take_received();
+    assert!(matches!(
+        a.lookup_router_tunneled(d_id),
+        Err(ghosts::live::LiveError::NotConnected)
+    ));
+    let wall = SystemClock::default().wall().unwrap();
+    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis().saturating_add(60_000));
+    let lookup = Lookup {
+        key: Hash32::from_bytes([7u8; 32]),
+        from: b_id,
+        kind: LookupKind::RouterInfo,
+        tunnel: None,
+        excluded: vec![],
+        encryption: None,
+    };
+    let payload = lookup.encode().unwrap();
+    let direct =
+        Message::new(Kind::DatabaseLookup, MessageId::new(708), expires, &payload).unwrap();
+    b.send_i2np(a_id, &direct).unwrap();
+    for _ in 0..100 {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        c.poll_once(Duration::from_millis(2)).unwrap();
+    }
+    assert!(
+        !c.take_received()
+            .iter()
+            .any(|message| message.kind == Kind::DatabaseLookup)
+    );
+    // A trusted direct peer can still answer normally; the trust check rejects
+    // only the untrusted reply gateway in the crafted tunneled query below.
+    b.import_router_info(&d_desc).unwrap();
+    let _ = a.take_received();
+    let _ = b.take_received();
+    let _ = c.take_received();
+    a.lookup_router(d_id).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        c.poll_once(Duration::from_millis(2)).unwrap();
+        if !a.lookup_pending(d_id) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "direct trusted lookup timed out");
+    }
+    assert_eq!(a.get_router(d_id).unwrap(), Some(d_desc));
+    assert_eq!(a.take_lookup_results(), vec![(d_id, true)]);
+    let _ = a.take_received();
+    let _ = b.take_received();
+    let _ = c.take_received();
+    let crafted_lookup = Lookup {
+        key: Hash32::from_bytes([8u8; 32]),
+        from: c_id,
+        kind: LookupKind::RouterInfo,
+        tunnel: Some(ghosts_core::wire::TunnelId::new(lease_tunnel.value())),
+        excluded: vec![],
+        encryption: None,
+    };
+    let payload = crafted_lookup.encode().unwrap();
+    let crafted =
+        Message::new(Kind::DatabaseLookup, MessageId::new(709), expires, &payload).unwrap();
+    b.send_i2np(a_id, &crafted).unwrap();
+    for _ in 0..100 {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        c.poll_once(Duration::from_millis(2)).unwrap();
+    }
+    assert!(
+        !c.take_received()
+            .iter()
+            .any(|message| message.kind == Kind::DatabaseLookup)
+    );
+    a.shutdown();
+    b.shutdown();
+    c.shutdown();
+}
+
 fn live_node_with_settings(
     tmp: &Fixture,
     name: &str,

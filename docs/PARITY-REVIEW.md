@@ -10,7 +10,8 @@
 > candidates to the configured RouterHashes, with fail-closed validation.
 > `trust.hidden` suppresses local RouterInfo publication (RouterContext.cpp:1478)
 > and withholds it from lookup replies. Trusted/untrusted NTCP2 and SSU2
-> loopback admission tests pass; `trust.family` remains deferred pending
+> loopback admission tests pass, as do direct-vs-tunneled lookup trust checks
+> and tunneled RouterInfo reply delivery; `trust.family` remains deferred pending
 > family certificate/ECDSA verification.
 
 
