@@ -162,6 +162,11 @@ and [docs/M04.md](docs/M04.md). Deferred/future configuration work is tracked in
 - [Live runtime notes](docs/LIVE-RUNTIME.md) and [module catalog](docs/MODULES.md).
 - [Security model](docs/development/security-model.md).
 
+## Credits
+
+Ghosts was made with the help of **DeepSeek 4.1 Flash 1214**. See
+[CREDITS.md](CREDITS.md) for development and upstream attribution details.
+
 ## Project boundaries and contributing
 
 - Application code is **pure Rust**; no project-authored `unsafe`, C/C++/FFI,

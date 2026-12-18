@@ -19,3 +19,8 @@ do not submit it upstream in violation of that policy.
 
 No existing C++ source files or build rules are replaced by this scaffold.
 No foreign-language wrapper or implementation will be included in ghosts.
+
+## Development assistance
+
+Ghosts was made with the help of **DeepSeek 4.1 Flash 1214**. See
+`CREDITS.md`.

@@ -71,6 +71,12 @@ Packages are not built automatically by tests or workspace builds. See
 [Building and packaging](guide/build-and-package.md) for prerequisites, output
 names, installation commands, reproducible builds and limitations.
 
+## Credits
+
+Ghosts was made with the help of **DeepSeek 4.1 Flash 1214**, alongside
+upstream PurpleI2P/i2pd attribution and reviewed Rust dependencies. See the
+repository `CREDITS.md` and `NOTICE.md` files for details.
+
 ## Important warnings
 
 - Linux x86_64 is the active platform. Windows, macOS, BSD and Haiku targets

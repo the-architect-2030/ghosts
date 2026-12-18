@@ -3025,6 +3025,13 @@ Java I2P comparison remain external gates pending explicit network authorization
   (616 tests passed, 3 ignored; 6 doctests; Clippy, fmt and mdBook pass);
   packages were not rebuilt.
 
+## 2026-12-18 — AI development assistance credit
+
+- Added `CREDITS.md` and explicit README, NOTICE.md and book introduction
+  attribution that Ghosts was made with the help of **DeepSeek 4.1 Flash 1214**,
+  alongside upstream BSD attribution and dependency credits. Documentation
+  build refreshed; code and packages unchanged.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:
