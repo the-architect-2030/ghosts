@@ -82,7 +82,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **635 passed, 3 ignored + 6 doctests**; three intentionally ignored
+- **Tests:** **637 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -172,13 +172,12 @@ are implemented.
 
 ## Next two-module batch
 
-Next bounded slices: (1) remaining runtime application of advanced
-tunnel-section Destination.h policy (explicit/trusted peers, ordering keys,
-nicknames, encrypted LeaseSet authorization); (2) the next router/daemon parity
-item (floodfill, family policy, BOB or per-service tunnel pools). Actual
-systemd/KDE user-session installation, public-network interop and Java I2P
-comparison remain external gates pending explicit environments/network
-authorization.
+Next bounded slices: (1) remaining advanced tunnel-section Destination.h
+policy runtime (nicknames, encrypted LeaseSet authorization/private keys) or
+dedicated per-service tunnel pools; (2) the next router/daemon parity item
+(floodfill, family policy or BOB). Actual systemd/KDE user-session installation,
+public-network interop and Java I2P comparison remain external gates pending
+explicit environments/network authorization.
 
 ## Open decisions and blockers
 
@@ -3372,6 +3371,23 @@ authorization.
   destination-session handshake/data test under a 48-tag policy. Workspace
   tests: 635 passed, 3 ignored; 6 doctests; strict Clippy, fmt and release
   build pass. Packages not rebuilt.
+
+## 2026-12-18 — Destination explicit/trusted peers and ordering keys
+
+- Added `ghosts_netdb::selection::PathPolicy` and
+  `select_path_with_policy` supporting ordered explicit-peer route prefixes
+  (bounded and shortening requested hops), trusted first-hop routers and
+  SipHash-128 ordering-key group constraints for first/intermediate/last hops.
+- Added `Pool::tick_with_policy` while preserving default `Pool::tick` behavior,
+  and threaded live inbound/outbound shared-pool construction through the
+  destination policy. Conflicting selection policies across active destination
+  policies fail closed instead of mixing routes.
+- Removed explicit/trusted/ordering fields from the runtime fail-closed gate;
+  nicknames and encrypted LeaseSet authorization/private keys remain schema-only.
+- Added selection tests for explicit/trusted/ordering policies and a live
+  explicit-peer test building shorter inbound and outbound tunnels through the
+  selected peer. Workspace tests: 637 passed, 3 ignored; 6 doctests; strict
+  Clippy, fmt and release build pass. Packages not rebuilt.
 
 ## Future session template
 

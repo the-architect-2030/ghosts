@@ -14,7 +14,7 @@ and [full-parity roadmap](FULL-PARITY.md).
   within their documented scopes.
 - **Configuration catalog:** **190 names** classified as **174 supported /
   0 deferred / 16 rejected legacy or deprecated aliases**.
-- **Tests:** **635 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
+- **Tests:** **637 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
   formatting, release build and `mdbook build .` pass.
 - **Not claimed:** production anonymity, public-network interoperability,
   independent security review, real systemd/KDE installation or package signing.
@@ -166,10 +166,11 @@ runtime activation is partial or deliberately fails closed:
 - [ ] **Advanced tunnel Destination.h runtime policy** — all 34 parameters are
   schema-supported and validated; streaming/tunnel policy,
   `i2cp.dontPublishLeaseSet`, `crypto.ratchet.inboundTags` (24–800 receive tag
-  window) and legacy/unused tag-count compatibility policy are active, while
-  explicit/trusted peers, ordering keys, nicknames and encrypted LeaseSet
-  authorization/private keys fail activation (`UnsupportedOption`) as
-  documented in [M04](M04.md).
+  window), legacy/unused tag-count compatibility policy,
+  explicit/trusted peer selection and inbound/outbound ordering keys are active
+  on the shared tunnel pool (conflicting destination policies fail closed),
+  while nicknames and encrypted LeaseSet authorization/private keys fail
+  activation (`UnsupportedOption`) as documented in [M04](M04.md).
 - [ ] **Richer live client matrices** — full SAM master cross-connection/option
   matrix, richer I2CP/HTTP edge matrices and per-service tunnel-pool isolation
   remain follow-up work.
@@ -199,8 +200,8 @@ runtime activation is partial or deliberately fails closed:
   GeoIP/certificate settings, real display/GPU benchmarking and remaining
   control-page depth).
 - [ ] Full runtime application of advanced tunnel-section Destination.h
-  policies (explicit/trusted peers, ordering keys, nicknames, encrypted
-  LeaseSet authorization) and schema/migration coverage.
+  policies (per-service pools, nicknames, encrypted LeaseSet authorization)
+  and schema/migration coverage.
 
 ## External validation and deployment gates
 

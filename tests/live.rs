@@ -1634,6 +1634,85 @@ fn live_two_hop_outbound_tunnel_transits_and_delivers() {
 }
 
 #[test]
+fn live_explicit_peers_policy_selects_shorter_inbound_tunnel() {
+    use ghosts_core::{
+        config::{DestinationOptions, ParseLimits},
+        encoding::{Limits, base64_encode},
+    };
+    let tmp = Fixture::new();
+    let base = LiveSettings {
+        listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+        advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+        ..LiveSettings::default()
+    };
+    let mut a = live_node_with_settings(
+        &tmp,
+        "explicit-a",
+        2,
+        LiveSettings {
+            tunnel_quantity: 1,
+            tunnel_hops: 2,
+            inbound_quantity: 1,
+            accept_transit: true,
+            ..base.clone()
+        },
+    );
+    let mut b = live_node_with_settings(
+        &tmp,
+        "explicit-b",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 9)), 0)),
+            accept_transit: true,
+            ..base
+        },
+    );
+    let a_id = a.identity();
+    let b_id = b.identity();
+    let mut encoded = [0u8; 44];
+    let written = base64_encode(
+        b_id.as_bytes(),
+        &mut encoded,
+        Limits {
+            input: 32,
+            output: 44,
+        },
+    )
+    .unwrap();
+    let b_hash = std::str::from_utf8(&encoded[..written]).unwrap();
+    let policy = DestinationOptions::parse(
+        &format!("explicitPeers={b_hash}"),
+        ParseLimits::default(),
+        false,
+    )
+    .unwrap();
+    assert_eq!(policy.require_runtime_support(), Ok(()));
+    let local = a.ensure_local_destination().unwrap();
+    a.set_stream_policy(local, policy);
+    connect_pair(&mut a, &mut b, b_id, a_id);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if a.inbound_tunnel_count() == 1
+            && a.tunnel_active() == 1
+            && b.established_peers().contains(&a_id)
+            && a.established_peers().contains(&b_id)
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "explicit inbound/outbound tunnel did not build"
+        );
+    }
+    let (gateway, _) = a.inbound_lease().unwrap();
+    assert_eq!(gateway, b_id);
+    a.shutdown();
+    b.shutdown();
+}
+
+#[test]
 fn live_inbound_tunnel_build_gateway_pack_and_local_endpoint_delivery() {
     use ghosts_protocol::i2np::{Message, tunnel_gateway};
     let tmp = Fixture::new();
@@ -3012,7 +3091,7 @@ fn live_destination_policy_honors_dont_publish_and_gates_unrouted_options() {
             .unwrap();
     assert_eq!(set.flags(), Some(0));
 
-    let text = "[deny]\ntype=client\nport=65000\ndestination=example.i2p\nexplicitPeers=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\n";
+    let text = "[deny]\ntype=client\nport=65000\ndestination=example.i2p\ninbound.nickname=gate\n";
     let specs = parse_tunnels(text, ParseLimits::default()).unwrap();
     assert!(matches!(
         node.apply_tunnel_specs(&specs),

@@ -54,10 +54,11 @@ client/tunnel schema with all 34 Destination.h parameters validated; duplicate
 sections across sources, invalid entries, unsupported advanced destination
 policy and symlinked/non-regular files fail validation rather than creating
 partial services. Streaming/tunnel destination policy,
-`i2cp.dontPublishLeaseSet` and `crypto.ratchet.inboundTags` are applied to the
-shared local destination; legacy/unused tag-count fields are preserved as
-compatibility policy. CLI `--clients-config` overrides `tunconf`, while
-`tunnelsdir` files are loaded in deterministic sorted order.
+`i2cp.dontPublishLeaseSet`, `crypto.ratchet.inboundTags`, explicit/trusted peer
+selection and ordering keys are applied to the shared local destination/tunnel
+pool; conflicting selection policies fail closed and legacy/unused tag-count
+fields are preserved as compatibility policy. CLI `--clients-config` overrides
+`tunconf`, while `tunnelsdir` files are loaded in deterministic sorted order.
 
 ## Address book and hostnames
 

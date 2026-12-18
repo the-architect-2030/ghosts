@@ -428,16 +428,12 @@ impl DestinationOptions {
 
     /// Fail closed when validated destination policy requires runtime support
     /// that the live router does not yet provide. `dontPublishLeaseSet`,
-    /// streaming/tunnel policy, `crypto.ratchet.inboundTags` and legacy/unused
-    /// tag-count compatibility fields are active or preserved; remaining
-    /// explicit/trusted peer selection, ordering keys, nicknames and encrypted
-    /// LeaseSet authorization keys are schema-only until wired into live pools.
+    /// streaming/tunnel policy, `crypto.ratchet.inboundTags`, legacy/unused
+    /// tag-count compatibility fields, explicit/trusted peers and peer ordering
+    /// keys are active or preserved; remaining nicknames and encrypted LeaseSet
+    /// authorization/private keys are schema-only.
     pub fn require_runtime_support(&self) -> Result<(), ConfigError> {
-        if !self.explicit_peers.is_empty()
-            || !self.trusted_routers.is_empty()
-            || self.inbound_random_key.is_some()
-            || self.outbound_random_key.is_some()
-            || self.inbound_nickname.is_some()
+        if self.inbound_nickname.is_some()
             || self.outbound_nickname.is_some()
             || self.lease_set_priv_key.is_some()
             || self.lease_set_auth_type != 0

@@ -136,8 +136,24 @@ fn destination_extended_schema_parses_validates_and_gates_runtime_policy() {
         ParseLimits::default(),
     )
     .unwrap()[0];
+    assert_eq!(spec.require_runtime_support(), Ok(()));
+    let policy = DestinationOptions::parse(
+        &format!(
+            "explicitPeers={HASH1}\ntrustedRouters={HASH2}\ninbound.randomKey={KEY16}\noutbound.randomKey={KEY32}"
+        ),
+        ParseLimits::default(),
+        false,
+    )
+    .unwrap();
+    assert_eq!(policy.require_runtime_support(), Ok(()));
+    let nickname = DestinationOptions::parse(
+        "inbound.nickname=inbound-name",
+        ParseLimits::default(),
+        false,
+    )
+    .unwrap();
     assert_eq!(
-        spec.require_runtime_support(),
+        nickname.require_runtime_support(),
         Err(ConfigError::UnsupportedOption)
     );
 }

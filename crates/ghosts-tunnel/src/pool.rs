@@ -14,7 +14,7 @@ use ghosts_crypto::modern::{rng::random_array, x25519::X25519Public};
 use ghosts_netdb::{
     profiles::{Error as ProfileError, Profiles},
     requests::{Attempt, Requests},
-    selection::{Candidate, select_path},
+    selection::{Candidate, PathPolicy, select_path_with_policy},
 };
 use ghosts_protocol::i2np::{Kind, Message, TimeStatus, time_status};
 use std::collections::VecDeque;
@@ -148,6 +148,20 @@ impl Pool {
         wall: Timestamp,
         now: Monotonic,
     ) -> Result<Option<Request>, Error> {
+        self.tick_with_policy(profiles, peers, reply, wall, now, &PathPolicy::default())
+    }
+
+    /// Start one build using optional explicit/trusted/ordering destination
+    /// policy. Explicit peers may shorten the actual route to the list length.
+    pub fn tick_with_policy(
+        &mut self,
+        profiles: &mut Profiles,
+        peers: &[Peer],
+        reply: Target,
+        wall: Timestamp,
+        now: Monotonic,
+        policy: &PathPolicy,
+    ) -> Result<Option<Request>, Error> {
         self.advance(now)?;
         if self.draining || self.next > now.micros() || self.waiting.len() >= 3 {
             return Ok(None);
@@ -165,21 +179,24 @@ impl Pool {
             return Err(Error::Route);
         }
         let candidates: Vec<_> = peers.iter().map(|p| p.candidate).collect();
-        let route = select_path(
+        let route = select_path_with_policy(
             profiles,
             self.local,
             &candidates,
             &[reply.router],
             self.hops,
             now,
+            policy,
         )
         .map_err(|e| match e {
             ProfileError::Clock => Error::Time,
             ProfileError::Entropy => Error::Entropy,
             _ => Error::Route,
         })?;
-        let first = route[0];
-        let mut hops = Vec::with_capacity(self.hops);
+        let Some(&first) = route.first() else {
+            return Err(Error::Route);
+        };
+        let mut hops = Vec::with_capacity(route.len());
         for router in route {
             let key = peers
                 .iter()

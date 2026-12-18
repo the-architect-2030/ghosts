@@ -123,9 +123,10 @@ Key behavior:
   load. Cross-file duplicate sections/conflicts and symlinks fail closed.
   Client/server sections accept all 34 Destination.h parameter names (with bare
   or numeric `.nnn` DH/PSK client groups); streaming/tunnel policy,
-  `i2cp.dontPublishLeaseSet` and `crypto.ratchet.inboundTags` (24–800 receive
-  tag window) apply to the destination, while remaining advanced policy
-  (explicit/trusted peers, ordering keys, nicknames and encrypted LeaseSet
+  `i2cp.dontPublishLeaseSet`, `crypto.ratchet.inboundTags` (24–800 receive tag
+  window), explicit/trusted peers and inbound/outbound ordering keys are applied
+  to the shared destination/tunnel pool (conflicting selection policies fail
+  closed), while remaining advanced policy (nicknames and encrypted LeaseSet
   authorization/private keys) validates but fails activation until live
   pool/crypto support is wired. Legacy `crypto.tagsToSend` and unused
   `crypto.ratchet.outboundTags` are validated compatibility policy.

@@ -72,7 +72,7 @@ use ghosts_netdb::{
     publication::{Error as PublicationError, Publication},
     requests::{Attempt, Step, Ticket},
     reseed::{ReseedError, ReseedLimits, TrustStore, ingest_su3, ingest_zip},
-    selection::{Candidate, select_path},
+    selection::{Candidate, PathPolicy, select_path_with_policy},
     store::Key,
 };
 use ghosts_protocol::{
@@ -3841,6 +3841,42 @@ impl LiveNode {
         self.stream_policies.insert(local_destination, options);
     }
 
+    fn active_tunnel_policy(&self, inbound: bool) -> Result<PathPolicy, ()> {
+        let mut active: Option<&DestinationOptions> = None;
+        for options in self.stream_policies.values() {
+            let configured = !options.explicit_peers.is_empty()
+                || !options.trusted_routers.is_empty()
+                || options.inbound_random_key.is_some()
+                || options.outbound_random_key.is_some();
+            if !configured {
+                continue;
+            }
+            if let Some(previous) = active {
+                if previous.explicit_peers != options.explicit_peers
+                    || previous.trusted_routers != options.trusted_routers
+                    || previous.inbound_random_key != options.inbound_random_key
+                    || previous.outbound_random_key != options.outbound_random_key
+                {
+                    return Err(());
+                }
+            } else {
+                active = Some(options);
+            }
+        }
+        Ok(match active {
+            Some(options) => PathPolicy {
+                explicit_peers: options.explicit_peers.clone(),
+                trusted_routers: options.trusted_routers.clone(),
+                ordering_key: if inbound {
+                    options.inbound_random_key
+                } else {
+                    options.outbound_random_key
+                },
+            },
+            None => PathPolicy::default(),
+        })
+    }
+
     fn ratchet_receive_window(&self, destination: Hash32) -> usize {
         self.stream_policies
             .get(&destination)
@@ -4908,24 +4944,33 @@ impl LiveNode {
         {
             return Ok(());
         }
+        let Ok(policy) = self.active_tunnel_policy(true) else {
+            return Ok(());
+        };
         let incoming_hops = if self.settings.inbound_hops == 0 {
             self.settings.tunnel_hops
         } else {
             self.settings.inbound_hops
         };
+        let effective_hops = if policy.explicit_peers.is_empty() {
+            incoming_hops
+        } else {
+            incoming_hops.min(policy.explicit_peers.len())
+        };
         let peers = self.tunnel_peers(wall)?;
-        if peers.len() < incoming_hops {
+        if effective_hops == 0 || peers.len() < effective_hops {
             return Ok(());
         }
         let candidates: Vec<Candidate> = peers.iter().map(|peer| peer.candidate).collect();
         let local_id = self.identity();
-        let Ok(route) = select_path(
+        let Ok(route) = select_path_with_policy(
             &mut self.engine.profiles,
             local_id,
             &candidates,
             &[],
-            incoming_hops,
+            effective_hops,
             mono,
+            &policy,
         ) else {
             return Ok(());
         };
@@ -5056,8 +5101,16 @@ impl LiveNode {
         if self.outbound_pool.is_none() {
             return Ok(());
         }
+        let Ok(policy) = self.active_tunnel_policy(false) else {
+            return Ok(());
+        };
+        let effective_hops = if policy.explicit_peers.is_empty() {
+            self.settings.tunnel_hops
+        } else {
+            self.settings.tunnel_hops.min(policy.explicit_peers.len())
+        };
         let peers = self.tunnel_peers(wall)?;
-        if peers.len() < self.settings.tunnel_hops {
+        if effective_hops == 0 || peers.len() < effective_hops {
             return Ok(());
         }
         let reply = self.inbound_lease().map_or(
@@ -5069,7 +5122,14 @@ impl LiveNode {
         );
         let request = {
             let pool = self.outbound_pool.as_mut().expect("checked");
-            pool.tick(&mut self.engine.profiles, &peers, reply, wall, mono)
+            pool.tick_with_policy(
+                &mut self.engine.profiles,
+                &peers,
+                reply,
+                wall,
+                mono,
+                &policy,
+            )
         };
         if let Ok(Some(_)) = &request {}
         if let Ok(Some(request)) = request {
