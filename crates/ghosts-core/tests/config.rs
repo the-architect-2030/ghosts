@@ -7,6 +7,7 @@ fn load(text: &str, args: &[&str]) -> Result<RouterConfig, ConfigError> {
 #[test]
 fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     let defaults = load("", &[]).unwrap();
+    assert!(defaults.tun_conf.is_none() && defaults.tunnels_dir.is_none());
     assert_eq!(
         (defaults.network_id, defaults.port, defaults.share),
         (2, 0, 100)
@@ -88,6 +89,18 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert_eq!(config.log_level, LogLevel::Debug);
     assert_eq!(config.ntp_interval_hours, 48);
     assert_eq!(load("port=not-a-number", &["--port=42"]).unwrap().port, 42);
+    let tunnels = load("tunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d", &[]).unwrap();
+    assert_eq!(
+        tunnels.tun_conf.as_deref(),
+        Some(std::path::Path::new("/tmp/tunnels.conf"))
+    );
+    assert_eq!(
+        tunnels.tunnels_dir.as_deref(),
+        Some(std::path::Path::new("/tmp/tunnels.d"))
+    );
+    assert!(load("", &[]).unwrap().reload_requires_restart(&tunnels));
+    let empty_tunnels = load("tunconf=\ntunnelsdir=", &[]).unwrap();
+    assert!(empty_tunnels.tun_conf.is_none() && empty_tunnels.tunnels_dir.is_none());
 }
 
 #[test]

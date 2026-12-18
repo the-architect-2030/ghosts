@@ -527,6 +527,12 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     let mut out = String::new();
     out.push_str("# Ghosts main configuration (managed by daemon ConfigApply)\n");
     out.push_str(&format!("datadir={}\n", config.data_dir.to_str()?));
+    if let Some(path) = &config.tun_conf {
+        out.push_str(&format!("tunconf={}\n", path.to_str()?));
+    }
+    if let Some(path) = &config.tunnels_dir {
+        out.push_str(&format!("tunnelsdir={}\n", path.to_str()?));
+    }
     out.push_str(&format!("netid={}\n", config.network_id));
     out.push_str(&format!("ipv4={}\n", config.ipv4));
     out.push_str(&format!("ipv6={}\n", config.ipv6));
@@ -693,6 +699,8 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
         .ok()
         .filter(|parsed| {
             parsed.data_dir == config.data_dir
+                && parsed.tun_conf == config.tun_conf
+                && parsed.tunnels_dir == config.tunnels_dir
                 && parsed.certs_dir == config.certs_dir
                 && parsed.reseed_file == config.reseed_file
                 && parsed.reseed_zipfile == config.reseed_zipfile
@@ -6992,13 +7000,15 @@ mod config_format_tests {
     #[test]
     fn config_serialization_preserves_reseed_settings() {
         let config = RouterConfig::load(
-            "certsdir=/tmp/ghosts-certs\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
+            "certsdir=/tmp/ghosts-certs\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
             &[],
             ParseLimits::default(),
         )
         .unwrap();
         let text = format_config_file(&config).unwrap();
         assert!(text.contains("certsdir=/tmp/ghosts-certs\n"));
+        assert!(text.contains("tunconf=/tmp/tunnels.conf\n"));
+        assert!(text.contains("tunnelsdir=/tmp/tunnels.d\n"));
         assert!(text.contains("reseed.file=https://reseed.example/i2pseeds.su3\n"));
         assert!(text.contains("reseed.zipfile=/tmp/reseed.zip\n"));
         assert!(text.contains("reseed.proxy=http://127.0.0.1:8080\n"));
@@ -7028,6 +7038,8 @@ mod config_format_tests {
         ));
         let parsed = RouterConfig::load(&text, &[], ParseLimits::default()).unwrap();
         assert_eq!(parsed.certs_dir, config.certs_dir);
+        assert_eq!(parsed.tun_conf, config.tun_conf);
+        assert_eq!(parsed.tunnels_dir, config.tunnels_dir);
         assert_eq!(parsed.reseed_file, config.reseed_file);
         assert_eq!(parsed.reseed_zipfile, config.reseed_zipfile);
         assert_eq!(parsed.reseed_proxy, config.reseed_proxy);

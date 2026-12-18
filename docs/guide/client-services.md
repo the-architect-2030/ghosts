@@ -36,8 +36,11 @@ stopped.
   --clients-config /path/to/tunnels.conf
 ```
 
-`--clients-config` is optional and uses the bounded client/tunnel schema;
-invalid entries fail validation rather than creating partial services.
+`--clients-config`, `tunconf`, and `tunnelsdir` are optional and use the bounded
+client/tunnel schema; duplicate sections across sources, invalid entries and
+symlinked/non-regular files fail validation rather than creating partial
+services. CLI `--clients-config` overrides `tunconf`, while `tunnelsdir` files
+are loaded in deterministic sorted order.
 
 ## Address book and hostnames
 

@@ -2951,6 +2951,19 @@ Java I2P comparison remain external gates pending explicit network authorization
   existing serialization round-trip. Workspace tests: 613 passed, 3 ignored; 6
   doctests; strict Clippy, fmt and release build pass. Packages not rebuilt.
 
+## 2026-12-18 — tunnel config file and directory options
+
+- Added supported `tunconf` and `tunnelsdir` (72 supported / 102 deferred / 16
+  rejected). Live startup loads `tunconf` unless CLI `--clients-config`
+  overrides it, then merges sorted `.conf` regular files from `tunnelsdir`
+  (up to 128 files and 512 KiB combined) and parses once so cross-file duplicate
+  names/conflicts fail closed; symlinks and non-regular entries are rejected.
+  Config serialization/restart classification updated.
+- Added a main-binary unit test for deterministic file/directory combination
+  and duplicate rejection plus config default/path/restart/serialization
+  coverage. Workspace tests: 614 passed, 3 ignored; 6 doctests; strict Clippy,
+  fmt and release build pass. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

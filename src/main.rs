@@ -695,6 +695,66 @@ impl Drop for PidFile {
     }
 }
 
+fn load_tunnel_configuration(
+    file: Option<&std::path::Path>,
+    dir: Option<&std::path::Path>,
+) -> Result<Vec<ghosts_core::config::TunnelSpec>, ghosts::live::LiveError> {
+    use ghosts::live::LiveError;
+    let mut combined = String::new();
+    if let Some(path) = file {
+        let metadata = std::fs::symlink_metadata(path).map_err(|_| LiveError::Config)?;
+        if !metadata.file_type().is_file() {
+            return Err(LiveError::Config);
+        }
+        if metadata.len() > 512 * 1024 {
+            return Err(LiveError::Oversized);
+        }
+        combined.push_str(&std::fs::read_to_string(path).map_err(|_| LiveError::Config)?);
+        combined.push('\n');
+    }
+    if let Some(path) = dir {
+        let metadata = std::fs::symlink_metadata(path).map_err(|_| LiveError::Config)?;
+        if !metadata.file_type().is_dir() {
+            return Err(LiveError::Config);
+        }
+        let mut paths = Vec::new();
+        for entry in std::fs::read_dir(path).map_err(|_| LiveError::Config)? {
+            let entry = entry.map_err(|_| LiveError::Config)?;
+            let path = entry.path();
+            if path.extension().and_then(|extension| extension.to_str()) != Some("conf") {
+                continue;
+            }
+            let metadata = std::fs::symlink_metadata(&path).map_err(|_| LiveError::Config)?;
+            if !metadata.file_type().is_file() || metadata.len() > 512 * 1024 {
+                return Err(if metadata.len() > 512 * 1024 {
+                    LiveError::Oversized
+                } else {
+                    LiveError::Config
+                });
+            }
+            paths.push((path, metadata.len()));
+            if paths.len() > 128 {
+                return Err(LiveError::Oversized);
+            }
+        }
+        paths.sort_by(|left, right| left.0.cmp(&right.0));
+        let mut total = combined.len() as u64;
+        for (path, length) in paths {
+            total = total.checked_add(length).ok_or(LiveError::Oversized)?;
+            if total > 512 * 1024 {
+                return Err(LiveError::Oversized);
+            }
+            combined.push_str(&std::fs::read_to_string(&path).map_err(|_| LiveError::Config)?);
+            combined.push('\n');
+        }
+    }
+    if combined.is_empty() {
+        return Ok(Vec::new());
+    }
+    ghosts_core::config::parse_tunnels(&combined, ghosts_core::config::ParseLimits::default())
+        .map_err(|_| LiveError::Config)
+}
+
 fn reseed_fetch_policy(follow_redirects: bool) -> ghosts_netdb::reseed::FetchPolicy {
     let mut policy = ghosts_netdb::reseed::FetchPolicy::default();
     if follow_redirects {
@@ -1388,27 +1448,16 @@ fn main() -> ExitCode {
                     let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
                     return ExitCode::FAILURE;
                 }
-                if let Some(clients_path) = clients_config {
-                    let loaded = (|| -> Result<usize, ghosts::live::LiveError> {
-                        let metadata = std::fs::metadata(&clients_path)
-                            .map_err(|_| ghosts::live::LiveError::Config)?;
-                        if metadata.len() > 512 * 1024 {
-                            return Err(ghosts::live::LiveError::Oversized);
-                        }
-                        let text = std::fs::read_to_string(&clients_path)
-                            .map_err(|_| ghosts::live::LiveError::Config)?;
-                        let specs = ghosts_core::config::parse_tunnels(
-                            &text,
-                            ghosts_core::config::ParseLimits::default(),
-                        )
-                        .map_err(|_| ghosts::live::LiveError::Config)?;
-                        node.apply_tunnel_specs(&specs)
-                    })();
-                    if let Err(error) = loaded {
-                        node.shutdown();
-                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
-                        return ExitCode::FAILURE;
-                    }
+                let tunnel_file = clients_config.as_deref().or(config.tun_conf.as_deref());
+                let loaded = (|| -> Result<usize, ghosts::live::LiveError> {
+                    let specs =
+                        load_tunnel_configuration(tunnel_file, config.tunnels_dir.as_deref())?;
+                    node.apply_tunnel_specs(&specs)
+                })();
+                if let Err(error) = loaded {
+                    node.shutdown();
+                    let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                    return ExitCode::FAILURE;
                 }
                 for spec in udp_forwarders {
                     if let Err(error) =
@@ -1735,7 +1784,10 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{Command, LiveServices, PidFile, parse_command, reseed_fetch_policy};
+    use super::{
+        Command, LiveServices, PidFile, load_tunnel_configuration, parse_command,
+        reseed_fetch_policy,
+    };
     use std::ffi::OsString;
 
     fn parse(args: &[&str]) -> Result<Command, &'static str> {
@@ -1765,6 +1817,56 @@ mod tests {
         drop(guard);
         assert!(!path.exists());
         assert!(PidFile::create(std::env::temp_dir().as_path()).is_err());
+    }
+
+    #[test]
+    fn tunnel_config_file_and_directory_are_combined_deterministically() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!(
+            "ghosts-tunnels-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&base).unwrap();
+        std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let dir = base.join("tunnels.d");
+        std::fs::create_dir(&dir).unwrap();
+        let file = base.join("tunnels.conf");
+        std::fs::write(
+            &file,
+            "[one]\ntype=client\nport=16668\ndestination=one.i2p\ndestinationport=80",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("02.conf"),
+            "[three]\ntype=client\nport=16670\ndestination=three.i2p\ndestinationport=80",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("01.conf"),
+            "[two]\ntype=client\nport=16669\ndestination=two.i2p\ndestinationport=80",
+        )
+        .unwrap();
+        std::fs::write(dir.join("ignored.txt"), "not tunnel config").unwrap();
+        let specs = load_tunnel_configuration(Some(&file), Some(&dir)).unwrap();
+        assert_eq!(
+            specs
+                .iter()
+                .map(|spec| spec.name.as_str())
+                .collect::<Vec<_>>(),
+            ["one", "three", "two"]
+        );
+        std::fs::write(
+            dir.join("03.conf"),
+            "[one]\ntype=client\nport=16671\ndestination=duplicate.i2p\ndestinationport=80",
+        )
+        .unwrap();
+        assert!(load_tunnel_configuration(Some(&file), Some(&dir)).is_err());
+        assert!(load_tunnel_configuration(Some(&dir), None).is_err());
+        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

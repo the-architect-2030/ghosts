@@ -192,6 +192,8 @@ pub fn option_status(key: &str) -> OptionStatus {
     if matches!(
         key,
         "datadir"
+            | "tunconf"
+            | "tunnelsdir"
             | "certsdir"
             | "reseed.file"
             | "reseed.zipfile"
@@ -320,6 +322,8 @@ pub enum Bandwidth {
 #[derive(Clone, PartialEq, Eq)]
 pub struct RouterConfig {
     pub data_dir: PathBuf,
+    pub tun_conf: Option<PathBuf>,
+    pub tunnels_dir: Option<PathBuf>,
     pub certs_dir: Option<PathBuf>,
     pub reseed_file: Option<String>,
     pub reseed_zipfile: Option<PathBuf>,
@@ -398,6 +402,8 @@ impl Default for RouterConfig {
     fn default() -> Self {
         Self {
             data_dir: PathBuf::from("ghosts-data"),
+            tun_conf: None,
+            tunnels_dir: None,
             certs_dir: None,
             reseed_file: None,
             reseed_zipfile: None,
@@ -601,6 +607,12 @@ impl RouterConfig {
                         return Err(ConfigError::InvalidValue);
                     }
                     config.data_dir = PathBuf::from(value);
+                }
+                "tunconf" => {
+                    config.tun_conf = (!value.is_empty()).then(|| PathBuf::from(value));
+                }
+                "tunnelsdir" => {
+                    config.tunnels_dir = (!value.is_empty()).then(|| PathBuf::from(value));
                 }
                 "certsdir" => {
                     config.certs_dir = (!value.is_empty()).then(|| PathBuf::from(value));
@@ -923,6 +935,8 @@ impl RouterConfig {
     /// unsupported peer-derived time still require a restart.
     pub fn reload_requires_restart(&self, replacement: &Self) -> bool {
         self.data_dir != replacement.data_dir
+            || self.tun_conf != replacement.tun_conf
+            || self.tunnels_dir != replacement.tunnels_dir
             || self.certs_dir != replacement.certs_dir
             || self.reseed_file != replacement.reseed_file
             || self.reseed_zipfile != replacement.reseed_zipfile
