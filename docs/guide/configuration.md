@@ -80,14 +80,16 @@ Key behavior:
   fail with `UnsupportedOption`.
 - `httpproxy.enabled=true` / `socksproxy.enabled=true` (default false) start the
   local HTTP/SOCKS proxy listeners at the configured address/port; CLI
-  `--http`/`--socks` override these endpoints. Upstream SOCKS outproxy relay
-  options validate `outproxy`/`outproxyport` but `outproxy.enabled=true` fails
-  closed pending the local upstream SOCKS relay.
+  `--http`/`--socks` override these endpoints. `socksproxy.outproxy.enabled=true`
+  relays clearnet SOCKS4a/5 CONNECT requests through the configured local
+  SOCKS5 upstream proxy (`socksproxy.outproxy`, default `127.0.0.1`, and
+  `socksproxy.outproxyport`, default 9050) with mapped replies while
+  `.i2p`/`.b32.i2p` targets continue direct routing; `false` keeps I2P-only
+  policy.
 - Compatibility-gated settings are parsed and validated but fail closed on
-  activation where noted below (for example `socksproxy.outproxy.enabled=true`,
-  nonempty `ssu2.proxy`, `floodfill=true`, nonempty `family`,
-  `meshnets.yggdrasil=true`, `precomputation.elgamal=true`, and
-  `reservedrange=false`).
+  activation where noted below (for example nonempty `ssu2.proxy`,
+  `floodfill=true`, nonempty `family`, `meshnets.yggdrasil=true`,
+  `precomputation.elgamal=true`, and `reservedrange=false`).
 - `reservedrange=true` is default; `false` fails closed as `UnsafeSetting`.
   `conf` preserves an optional config-path string; `family=` accepts only
   empty. `service`, Windows-only `insomnia`/`close` (`ask`/`minimize`/`exit`)

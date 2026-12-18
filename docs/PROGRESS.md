@@ -82,7 +82,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **623 passed, 3 ignored + 6 doctests**; three intentionally ignored
+- **Tests:** **625 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -93,9 +93,9 @@
   comparison, actual systemd/KDE user-session installation and cross-distro
   package validation, full-parity modules (web console/i18n, torrents, BOB,
   GOST/PQ, legacy DSA/ECDSA/RSA, ECIES-P256, B33 offline keys, mesh/Yggdrasil),
-  runtime activation for compatibility-gated options (SOCKS outproxy relay,
-  SSU2 proxy, floodfill forwarding, nonempty router family and Yggdrasil mesh
-  transport), non-Linux-x86_64 filesystem backends,
+  runtime activation for compatibility-gated options (SSU2 proxy, floodfill
+  forwarding, nonempty router family and Yggdrasil mesh transport),
+  non-Linux-x86_64 filesystem backends,
   actual power-loss testing, legacy identity offline signing, or anonymity
   protection. TLS 1.3 and TLS 1.2 reseed are implemented (public endpoints
   remain unvalidated).
@@ -3287,6 +3287,23 @@ Java I2P comparison remain external gates pending explicit network authorization
 - Added config accept/default/restart/serialization and loopback NTCP2/SSU2
   suspend/resume tests. Workspace tests: 623 passed, 3 ignored; 6 doctests;
   strict Clippy, fmt and release build pass. Packages not rebuilt.
+
+## 2026-12-18 — SOCKS upstream outproxy relay
+
+- Implemented `socksproxy.outproxy.enabled=true`: configured SOCKS4a/SOCKS5
+  listeners now relay non-I2P CONNECT requests to the configured local upstream
+  SOCKS5 proxy (`socksproxy.outproxy` IP/hostname, `socksproxy.outproxyport`,
+  resolved at listener enable). The live loop performs a bounded no-auth SOCKS5
+  greeting and target CONNECT with IPv4/IPv6/domain encoding, maps failure
+  replies to clients, relays bytes through bounded client/upstream buffers with
+  writable/readable event handling and client/upstream half-close handling;
+  `.i2p`/`.b32.i2p` targets stay direct and disabled outproxy keeps I2P-only
+  policy. Invalid/clearnet requests without outproxy still receive bounded
+  failures.
+- Added config enabled/validation/CLI/restart/serialization and loopback
+  SOCKS5 outproxy relay plus no-outproxy clearnet-rejection tests. Workspace
+  tests: 625 passed, 3 ignored; 6 doctests; strict Clippy, fmt and release build
+  pass. Packages not rebuilt.
 
 ## Future session template
 

@@ -109,10 +109,28 @@ enum ClientMode {
         remote: Hash32,
         client_eof: bool,
     },
+    Outproxy,
     Closing,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OutproxyStage {
+    Connecting,
+    AwaitGreeting,
+    AwaitConnect,
+    Relay,
+}
+
+struct OutproxyState {
+    stage: OutproxyStage,
+    host: String,
+    port: u16,
+    socks5: bool,
+    client_eof: bool,
+}
+
 pub(super) struct ClientConn {
+    id: usize,
     stream: TcpStream,
     read_buf: Vec<u8>,
     write_buf: Vec<u8>,
@@ -121,11 +139,17 @@ pub(super) struct ClientConn {
     close_after_write: bool,
     last_activity: Instant,
     forward_conn: Option<(u16, u32)>,
+    upstream: Option<TcpStream>,
+    upstream_write_buf: Vec<u8>,
+    upstream_write_offset: usize,
+    upstream_read_buf: Vec<u8>,
+    outproxy: Option<OutproxyState>,
 }
 
 impl ClientConn {
-    fn new(stream: TcpStream, mode: ClientMode) -> Self {
+    fn new(id: usize, stream: TcpStream, mode: ClientMode) -> Self {
         Self {
+            id,
             stream,
             read_buf: Vec::new(),
             write_buf: Vec::new(),
@@ -134,6 +158,11 @@ impl ClientConn {
             close_after_write: false,
             last_activity: Instant::now(),
             forward_conn: None,
+            upstream: None,
+            upstream_write_buf: Vec::new(),
+            upstream_write_offset: 0,
+            upstream_read_buf: Vec::new(),
+            outproxy: None,
         }
     }
     fn queue(&mut self, bytes: &[u8]) -> Result<(), LiveError> {
@@ -164,6 +193,100 @@ impl ClientConn {
         self.write_buf.clear();
         self.write_offset = 0;
         Ok(true)
+    }
+    fn queue_upstream(&mut self, bytes: &[u8]) -> Result<(), LiveError> {
+        let pending = self
+            .upstream_write_buf
+            .len()
+            .saturating_sub(self.upstream_write_offset);
+        if pending + bytes.len() > MAX_WRITE_BUFFER {
+            return Err(LiveError::Oversized);
+        }
+        if self.upstream_write_offset > 0
+            && self.upstream_write_offset >= self.upstream_write_buf.len() / 2
+        {
+            self.upstream_write_buf.drain(..self.upstream_write_offset);
+            self.upstream_write_offset = 0;
+        }
+        self.upstream_write_buf.extend_from_slice(bytes);
+        Ok(())
+    }
+    fn flush_upstream(&mut self) -> Result<bool, LiveError> {
+        let Some(upstream) = self.upstream.as_mut() else {
+            return Ok(false);
+        };
+        while self.upstream_write_offset < self.upstream_write_buf.len() {
+            match upstream.write(&self.upstream_write_buf[self.upstream_write_offset..]) {
+                Ok(0) => return Ok(false),
+                Ok(n) => self.upstream_write_offset += n,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(true),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        self.upstream_write_buf.clear();
+        self.upstream_write_offset = 0;
+        Ok(true)
+    }
+}
+
+fn valid_socks_outproxy_host(host: &str) -> bool {
+    if host.is_empty()
+        || host.len() > 253
+        || host.starts_with('.')
+        || host.ends_with('.')
+        || host.ends_with(".i2p")
+    {
+        return false;
+    }
+    host.parse::<IpAddr>().is_ok()
+        || host
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'-')
+}
+
+fn socks5_upstream_connect_request(host: &str, port: u16) -> Option<Vec<u8>> {
+    let mut out = vec![5, 1, 0];
+    if let Ok(address) = host.parse::<std::net::Ipv4Addr>() {
+        out.push(1);
+        out.extend_from_slice(&address.octets());
+    } else if let Ok(address) = host.parse::<std::net::Ipv6Addr>() {
+        out.push(4);
+        out.extend_from_slice(&address.octets());
+    } else {
+        let bytes = host.as_bytes();
+        if bytes.is_empty() || bytes.len() > 255 {
+            return None;
+        }
+        out.push(3);
+        out.push(bytes.len() as u8);
+        out.extend_from_slice(bytes);
+    }
+    out.extend_from_slice(&port.to_be_bytes());
+    Some(out)
+}
+
+fn socks5_reply_total(input: &[u8]) -> Result<Option<usize>, ()> {
+    if input.len() < 4 {
+        return Ok(None);
+    }
+    if input[0] != 5 {
+        return Err(());
+    }
+    match input[3] {
+        1 => Ok((input.len() >= 10).then_some(10)),
+        4 => Ok((input.len() >= 22).then_some(22)),
+        3 => {
+            if input.len() < 5 {
+                return Ok(None);
+            }
+            let len = usize::from(input[4]);
+            if len == 0 {
+                return Err(());
+            }
+            Ok((input.len() >= 7 + len).then_some(7 + len))
+        }
+        _ => Err(()),
     }
 }
 
@@ -221,6 +344,21 @@ impl LiveNode {
         listen: SocketAddr,
         local_destination: Hash32,
     ) -> Result<SocketAddr, LiveError> {
+        self.socks_outproxy = if self.config.socksproxy_outproxy_enabled {
+            let port = self.config.socksproxy_outproxy_port;
+            let host = self.config.socksproxy_outproxy.as_str();
+            Some(if let Ok(ip) = host.parse::<IpAddr>() {
+                SocketAddr::new(ip, port)
+            } else {
+                (host, port)
+                    .to_socket_addrs()
+                    .ok()
+                    .and_then(|mut addresses| addresses.next())
+                    .ok_or(LiveError::Config)?
+            })
+        } else {
+            None
+        };
         self.enable_service(ServiceKind::Socks, listen, local_destination)
     }
 
@@ -963,7 +1101,7 @@ impl LiveNode {
                             },
                             deadline: Instant::now() + CLIENT_OPEN_TIMEOUT,
                         };
-                        let mut conn = ClientConn::new(stream, mode);
+                        let mut conn = ClientConn::new(id, stream, mode);
                         conn.forward_conn = Some((forward_id, forward_conn));
                         self.client_conns.insert(id, conn);
                     }
@@ -1022,7 +1160,7 @@ impl LiveNode {
             },
             deadline: Instant::now() + CLIENT_OPEN_TIMEOUT,
         };
-        let mut conn = ClientConn::new(stream, mode);
+        let mut conn = ClientConn::new(id, stream, mode);
         conn.forward_conn = Some((forward_id, forward_conn));
         self.client_conns.insert(id, conn);
         Ok(())
@@ -1132,7 +1270,8 @@ impl LiveNode {
                                 next_incoming: 1,
                             },
                         };
-                        self.client_conns.insert(id, ClientConn::new(stream, mode));
+                        self.client_conns
+                            .insert(id, ClientConn::new(id, stream, mode));
                     }
                     Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
                     Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
@@ -1241,9 +1380,55 @@ impl LiveNode {
         let host = match socks_proxy::require_i2p_host(&request) {
             Ok(host) => host,
             Err(_) => {
-                let _ = conn.queue(&failed());
-                conn.close_after_write = true;
-                conn.mode = ClientMode::Closing;
+                let Some(outproxy) = self.socks_outproxy else {
+                    let _ = conn.queue(&failed());
+                    conn.close_after_write = true;
+                    conn.mode = ClientMode::Closing;
+                    return;
+                };
+                if !valid_socks_outproxy_host(&request.host) {
+                    let _ = conn.queue(&failed());
+                    conn.close_after_write = true;
+                    conn.mode = ClientMode::Closing;
+                    return;
+                }
+                let mut upstream = match TcpStream::connect(outproxy) {
+                    Ok(stream) => stream,
+                    Err(_) => {
+                        let _ = conn.queue(&failed());
+                        conn.close_after_write = true;
+                        conn.mode = ClientMode::Closing;
+                        return;
+                    }
+                };
+                let token = Token(super::TOKEN_PROXY_BASE + conn.id);
+                if self
+                    .poll
+                    .registry()
+                    .register(
+                        &mut upstream,
+                        token,
+                        Interest::READABLE | Interest::WRITABLE,
+                    )
+                    .is_err()
+                {
+                    let _ = conn.queue(&failed());
+                    conn.close_after_write = true;
+                    conn.mode = ClientMode::Closing;
+                    return;
+                }
+                conn.upstream = Some(upstream);
+                conn.upstream_write_buf.clear();
+                conn.upstream_write_offset = 0;
+                conn.upstream_read_buf.clear();
+                conn.outproxy = Some(OutproxyState {
+                    stage: OutproxyStage::Connecting,
+                    host: request.host.to_ascii_lowercase(),
+                    port: request.port,
+                    socks5,
+                    client_eof: false,
+                });
+                conn.mode = ClientMode::Outproxy;
                 return;
             }
         };
@@ -1866,11 +2051,237 @@ impl LiveNode {
                 };
                 Ok(())
             }
+            ClientMode::Outproxy => {
+                conn.mode = ClientMode::Outproxy;
+                Ok(())
+            }
             ClientMode::Closing => {
                 conn.mode = ClientMode::Closing;
                 Ok(())
             }
         }
+    }
+
+    fn fail_socks_outproxy(conn: &mut ClientConn, code: u8) {
+        let socks5 = conn.outproxy.as_ref().is_some_and(|state| state.socks5);
+        let response = if socks5 {
+            socks_proxy::socks5_reply(code)
+        } else {
+            socks_proxy::socks4_reply(false)
+        };
+        let _ = conn.queue(&response);
+        conn.close_after_write = true;
+        conn.mode = ClientMode::Closing;
+        conn.upstream = None;
+        conn.outproxy = None;
+        conn.upstream_write_buf.clear();
+        conn.upstream_write_offset = 0;
+        conn.upstream_read_buf.clear();
+    }
+
+    fn close_socks_outproxy(conn: &mut ClientConn) {
+        conn.close_after_write = true;
+        conn.mode = ClientMode::Closing;
+        conn.upstream = None;
+        conn.outproxy = None;
+        conn.upstream_write_buf.clear();
+        conn.upstream_write_offset = 0;
+        conn.upstream_read_buf.clear();
+    }
+
+    pub(super) fn client_outproxy_event(
+        &mut self,
+        id: usize,
+        readable: bool,
+        writable: bool,
+    ) -> Result<(), LiveError> {
+        let Some(mut conn) = self.client_conns.remove(&id) else {
+            return Ok(());
+        };
+        let keep = self
+            .client_outproxy_conn(&mut conn, readable, writable)
+            .unwrap_or(false);
+        if keep {
+            let _ = conn.flush();
+            if conn.close_after_write && conn.write_empty() {
+                self.cleanup_client(&conn);
+                return Ok(());
+            }
+            self.client_conns.insert(id, conn);
+        } else {
+            self.cleanup_client(&conn);
+        }
+        Ok(())
+    }
+
+    fn client_outproxy_conn(
+        &mut self,
+        conn: &mut ClientConn,
+        readable: bool,
+        writable: bool,
+    ) -> Result<bool, LiveError> {
+        let Some(stage) = conn.outproxy.as_ref().map(|state| state.stage) else {
+            return Ok(false);
+        };
+        if stage == OutproxyStage::Connecting && (readable || writable) {
+            let Some(upstream) = conn.upstream.as_ref() else {
+                return Ok(false);
+            };
+            match upstream.take_error() {
+                Ok(Some(_)) | Err(_) => {
+                    Self::fail_socks_outproxy(conn, 1);
+                    return Ok(true);
+                }
+                Ok(None) => {}
+            }
+            conn.queue_upstream(&[5, 1, 0])?;
+            if !conn.flush_upstream()? {
+                Self::fail_socks_outproxy(conn, 1);
+                return Ok(true);
+            }
+            if let Some(state) = conn.outproxy.as_mut() {
+                state.stage = OutproxyStage::AwaitGreeting;
+            }
+        }
+        let stage = conn
+            .outproxy
+            .as_ref()
+            .map_or(OutproxyStage::Connecting, |state| state.stage);
+        if writable
+            && stage != OutproxyStage::Connecting
+            && conn.upstream.is_some()
+            && !conn.flush_upstream()?
+            && matches!(stage, OutproxyStage::Relay)
+        {
+            Self::close_socks_outproxy(conn);
+            return Ok(true);
+        }
+        if !readable || conn.outproxy.is_none() {
+            return Ok(true);
+        }
+        let mut eof = false;
+        loop {
+            let mut buffer = [0u8; 4096];
+            let result = match conn.upstream.as_mut() {
+                Some(upstream) => upstream.read(&mut buffer),
+                None => return Ok(false),
+            };
+            match result {
+                Ok(0) => {
+                    eof = true;
+                    break;
+                }
+                Ok(n) => {
+                    conn.last_activity = Instant::now();
+                    if conn.upstream_read_buf.len() + n > MAX_WRITE_BUFFER {
+                        Self::fail_socks_outproxy(conn, 1);
+                        return Ok(true);
+                    }
+                    conn.upstream_read_buf.extend_from_slice(&buffer[..n]);
+                }
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        let stage = conn
+            .outproxy
+            .as_ref()
+            .map_or(OutproxyStage::Connecting, |state| state.stage);
+        match stage {
+            OutproxyStage::AwaitGreeting => {
+                if conn.upstream_read_buf.len() < 2 {
+                    if eof {
+                        Self::fail_socks_outproxy(conn, 1);
+                    }
+                    return Ok(true);
+                }
+                if conn.upstream_read_buf[0] != 5 || conn.upstream_read_buf[1] != 0 {
+                    Self::fail_socks_outproxy(conn, 1);
+                    return Ok(true);
+                }
+                conn.upstream_read_buf.drain(..2);
+                let Some(state) = conn.outproxy.as_ref() else {
+                    return Ok(false);
+                };
+                let Some(request) = socks5_upstream_connect_request(&state.host, state.port) else {
+                    Self::fail_socks_outproxy(conn, 1);
+                    return Ok(true);
+                };
+                conn.queue_upstream(&request)?;
+                if !conn.flush_upstream()? {
+                    Self::fail_socks_outproxy(conn, 1);
+                    return Ok(true);
+                }
+                if let Some(state) = conn.outproxy.as_mut() {
+                    state.stage = OutproxyStage::AwaitConnect;
+                }
+                if eof {
+                    Self::fail_socks_outproxy(conn, 1);
+                }
+            }
+            OutproxyStage::AwaitConnect => match socks5_reply_total(&conn.upstream_read_buf) {
+                Ok(Some(total)) => {
+                    let code = conn.upstream_read_buf[1];
+                    conn.upstream_read_buf.drain(..total);
+                    if code != 0 {
+                        let code = if (1..=8).contains(&code) { code } else { 1 };
+                        Self::fail_socks_outproxy(conn, code);
+                        return Ok(true);
+                    }
+                    let socks5 = conn.outproxy.as_ref().is_some_and(|state| state.socks5);
+                    let response = if socks5 {
+                        socks_proxy::socks5_reply(0)
+                    } else {
+                        socks_proxy::socks4_reply(true)
+                    };
+                    conn.queue(&response)?;
+                    let leftover = std::mem::take(&mut conn.upstream_read_buf);
+                    if !leftover.is_empty() {
+                        conn.queue(&leftover)?;
+                    }
+                    let buffered = std::mem::take(&mut conn.read_buf);
+                    if !buffered.is_empty() {
+                        conn.queue_upstream(&buffered)?;
+                        if !conn.flush_upstream()? {
+                            Self::close_socks_outproxy(conn);
+                            return Ok(true);
+                        }
+                    }
+                    if let Some(state) = conn.outproxy.as_mut() {
+                        state.stage = OutproxyStage::Relay;
+                    }
+                    if eof {
+                        conn.close_after_write = true;
+                        conn.mode = ClientMode::Closing;
+                        conn.upstream = None;
+                        conn.outproxy = None;
+                    }
+                }
+                Ok(None) => {
+                    if eof {
+                        Self::fail_socks_outproxy(conn, 1);
+                    }
+                }
+                Err(()) => {
+                    Self::fail_socks_outproxy(conn, 1);
+                }
+            },
+            OutproxyStage::Relay => {
+                let data = std::mem::take(&mut conn.upstream_read_buf);
+                if !data.is_empty() {
+                    conn.queue(&data)?;
+                }
+                if eof {
+                    conn.close_after_write = true;
+                    conn.mode = ClientMode::Closing;
+                    conn.upstream = None;
+                    conn.outproxy = None;
+                }
+            }
+            OutproxyStage::Connecting => {}
+        }
+        Ok(!conn.close_after_write || !conn.write_empty())
     }
 
     pub(super) fn client_readable(&mut self, id: usize) -> Result<(), LiveError> {
@@ -1905,6 +2316,14 @@ impl LiveNode {
                     if let ClientMode::Relay { stream_id, .. } = &conn.mode {
                         let stream_id = *stream_id;
                         self.stream_write(stream_id, &buffer[..n])?;
+                    } else if matches!(conn.mode, ClientMode::Outproxy)
+                        && conn
+                            .outproxy
+                            .as_ref()
+                            .is_some_and(|state| state.stage == OutproxyStage::Relay)
+                    {
+                        conn.queue_upstream(&buffer[..n])?;
+                        let _ = conn.flush_upstream();
                     } else {
                         if conn.read_buf.len() + n > MAX_CLIENT_READ {
                             return Ok(false);
@@ -1917,7 +2336,7 @@ impl LiveNode {
                 Err(error) => return Err(error.into()),
             }
         }
-        if !matches!(conn.mode, ClientMode::Relay { .. }) {
+        if !matches!(conn.mode, ClientMode::Relay { .. } | ClientMode::Outproxy) {
             self.client_process(conn)?;
         }
         if eof {
@@ -1931,6 +2350,18 @@ impl LiveNode {
                 let stream_id = *stream_id;
                 if self.stream_state(stream_id) == Some(StreamState::Established) {
                     let _ = self.stream_close(stream_id);
+                }
+            } else if matches!(conn.mode, ClientMode::Outproxy)
+                && conn
+                    .outproxy
+                    .as_ref()
+                    .is_some_and(|state| state.stage == OutproxyStage::Relay)
+            {
+                if let Some(state) = conn.outproxy.as_mut() {
+                    state.client_eof = true;
+                }
+                if let Some(upstream) = conn.upstream.as_ref() {
+                    let _ = upstream.shutdown(std::net::Shutdown::Write);
                 }
             } else {
                 return Ok(false);
@@ -2135,6 +2566,11 @@ impl LiveNode {
                     remote,
                     client_eof,
                 };
+                Ok(true)
+            }
+            ClientMode::Outproxy => {
+                let _ = conn.flush_upstream();
+                conn.mode = ClientMode::Outproxy;
                 Ok(true)
             }
             ClientMode::Closing => Ok(!conn.write_empty()),

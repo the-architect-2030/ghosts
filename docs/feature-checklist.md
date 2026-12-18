@@ -14,7 +14,7 @@ and [full-parity roadmap](FULL-PARITY.md).
   within their documented scopes.
 - **Configuration catalog:** **190 names** classified as **174 supported /
   0 deferred / 16 rejected legacy or deprecated aliases**.
-- **Tests:** **623 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
+- **Tests:** **625 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
   formatting, release build and `mdbook build .` pass.
 - **Not claimed:** production anonymity, public-network interoperability,
   independent security review, real systemd/KDE installation or package signing.
@@ -65,7 +65,7 @@ and [full-parity roadmap](FULL-PARITY.md).
 | `[x]` | **M42** Client context and service registry | Typed service handles, bounded registry/lifecycle/teardown, embedding facade | Full UI service/control polish remains deferred |
 | `[x]` | **M43** SAM bridge | SAM v3 sessions/streams, datagram/raw, MASTER/ADD, UDP forwarding, live adapters | Full master cross-connection sharing and complete option matrix remain |
 | `[x]` | **M44** HTTP proxy | Request policy, privacy filtering, CONNECT/GET live relay, HTTP outproxy, address-helper, User-Agent controls | Full option/edge-case matrix follow-up |
-| `[x]` | **M45** SOCKS proxy | SOCKS4a/5 codecs, I2P-only policy, live relay, destination policy/shared destination | Upstream SOCKS outproxy relay (`outproxy.enabled=true`) remains fail-closed |
+| `[x]` | **M45** SOCKS proxy | SOCKS4a/5 codecs, I2P-only policy, live relay, destination policy/shared destination, local upstream SOCKS5 outproxy relay | Richer SOCKS edge-case/option matrix follow-up |
 | `[x]` | **M46** TCP forwarding | ACL/quota/idle lifecycle, live client/server forwarders | None in documented scope |
 | `[x]` | **M47** UDP forwarding | Flow table, ACL/quota/expiry, live UDP forwarder and datagram routing | None in documented scope |
 | `[x]` | **M48** I2CP server | Bounded framing/session/control, live TCP adapter, send/inbound payload, bandwidth limits | Richer I2CP option matrix remains follow-up |
@@ -114,7 +114,7 @@ and [full-parity roadmap](FULL-PARITY.md).
 
 ### Client services and proxies
 
-- [x] SOCKS4a/SOCKS5 listener with I2P-only target policy and bounded handshakes/replies.
+- [x] SOCKS4a/SOCKS5 listener with I2P-only target policy, bounded handshakes/replies and optional `socksproxy.outproxy.enabled=true` clearnet relay through a configured local upstream SOCKS5 proxy.
 - [x] `httpproxy.*`: destination keys, shared/transient/key-file destinations, policy/stream controls, outproxy to an I2P HTTP destination, address-helper registration and User-Agent controls.
 - [x] HTTP CONNECT and GET forwarding over live destination streams.
 - [x] SAM v3 line protocol: sessions, NAMING, DEST, STREAM CONNECT/ACCEPT, datagram/raw styles, MASTER/ADD and optional SAM UDP forwarding.
@@ -150,8 +150,6 @@ runtime activation is partial or deliberately fails closed:
 - [ ] **Per-service proxy tunnel policy** — destination stream window/profile/rate
   caps are active; hop/quantity/latency and idle-rebuild values are stored
   policy while tunnel construction remains a shared pool.
-- [ ] **SOCKS upstream outproxy relay** — `socksproxy.outproxy` and port are
-  validated; `socksproxy.outproxy.enabled=true` returns `UnsupportedOption`.
 - [ ] **SSU2 outbound proxy** — `ssu2.proxy=` is accepted; nonempty proxy URLs
   fail closed.
 - [ ] **Floodfill** — `floodfill=false` is accepted; `floodfill=true` fails
@@ -188,7 +186,7 @@ runtime activation is partial or deliberately fails closed:
 - [ ] B33 offline private keys and offline signatures.
 - [ ] Mesh/Yggdrasil transport, interface/address selection and Yggdrasil reseed
   fetching.
-- [ ] Floodfill DHT forwarding, SOCKS outproxy relay and SSU2 proxy.
+- [ ] Floodfill DHT forwarding and SSU2 proxy.
 - [ ] Full per-service tunnel pools, latency-based tunnel selection and
   idle-destination rebuild/resume semantics for proxy destination policy.
 - [ ] Complete I2CP/HTTP/SAM option matrices and remaining I2PControl/detail

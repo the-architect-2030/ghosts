@@ -1430,10 +1430,7 @@ impl RouterConfig {
                     config.socksproxy_keys = value.clone();
                 }
                 "socksproxy.outproxy.enabled" => {
-                    if boolean(value)? {
-                        return Err(ConfigError::UnsupportedOption);
-                    }
-                    config.socksproxy_outproxy_enabled = false;
+                    config.socksproxy_outproxy_enabled = boolean(value)?;
                 }
                 "socksproxy.outproxy" => {
                     if !valid_outproxy_host(value) {

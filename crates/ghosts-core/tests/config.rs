@@ -323,11 +323,16 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(cleared_general.openbsd_unveil_file.is_none());
     assert_eq!(cleared_general.close_action, "exit");
     let socks_compat = load(
-        "socksproxy.outproxy.enabled=false\nsocksproxy.outproxy=proxy.example\nsocksproxy.outproxyport=1080",
+        "socksproxy.outproxy.enabled=true\nsocksproxy.outproxy=proxy.example\nsocksproxy.outproxyport=1080",
         &[],
     )
     .unwrap();
-    assert!(!socks_compat.socksproxy_outproxy_enabled);
+    assert!(socks_compat.socksproxy_outproxy_enabled);
+    assert!(
+        load("", &["--socksproxy.outproxy.enabled"])
+            .unwrap()
+            .socksproxy_outproxy_enabled
+    );
     assert_eq!(socks_compat.socksproxy_outproxy, "proxy.example");
     assert_eq!(socks_compat.socksproxy_outproxy_port, 1080);
     assert!(
@@ -629,10 +634,6 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     );
     assert_eq!(
         load("floodfill=true", &[]).unwrap_err(),
-        ConfigError::UnsupportedOption
-    );
-    assert_eq!(
-        load("socksproxy.outproxy.enabled=true", &[]).unwrap_err(),
         ConfigError::UnsupportedOption
     );
     assert_eq!(

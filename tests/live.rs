@@ -2819,6 +2819,179 @@ fn live_socks5_proxy_relays_bytes_over_destination_stream() {
 }
 
 #[test]
+fn live_socks5_outproxy_relays_to_upstream_proxy() {
+    use std::{
+        io::{Read, Write},
+        net::{TcpListener as StdTcpListener, TcpStream as StdTcpStream},
+        sync::mpsc,
+        thread,
+    };
+    let upstream = StdTcpListener::bind("127.0.0.1:0").unwrap();
+    let upstream_addr = upstream.local_addr().unwrap();
+    let (seen_tx, seen_rx) = mpsc::channel();
+    let server = thread::spawn(move || {
+        let (mut stream, _) = upstream.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        stream
+            .set_write_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let mut greeting = [0u8; 3];
+        stream.read_exact(&mut greeting).unwrap();
+        assert_eq!(greeting, [5, 1, 0]);
+        stream.write_all(&[5, 0]).unwrap();
+        let mut head = [0u8; 5];
+        stream.read_exact(&mut head).unwrap();
+        assert_eq!(&head[..4], [5, 1, 0, 3]);
+        let mut host = vec![0u8; usize::from(head[4])];
+        stream.read_exact(&mut host).unwrap();
+        let mut port = [0u8; 2];
+        stream.read_exact(&mut port).unwrap();
+        seen_tx
+            .send((String::from_utf8(host).unwrap(), u16::from_be_bytes(port)))
+            .unwrap();
+        stream.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).unwrap();
+        let mut data = [0u8; 4];
+        stream.read_exact(&mut data).unwrap();
+        stream.write_all(&data).unwrap();
+    });
+
+    let tmp = Fixture::new();
+    let config = RouterConfig {
+        socksproxy_outproxy_enabled: true,
+        socksproxy_outproxy: "127.0.0.1".to_owned(),
+        socksproxy_outproxy_port: upstream_addr.port(),
+        ..RouterConfig::default()
+    };
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), "socks-outproxy").unwrap(),
+        &config,
+        SystemClock::default().wall().unwrap(),
+    )
+    .unwrap();
+    let mut node = LiveNode::new(
+        router,
+        &config,
+        LiveSettings {
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+            ..LiveSettings::default()
+        },
+        None,
+    )
+    .unwrap();
+    let destination = node.create_local_destination().unwrap();
+    let socks_addr = node
+        .enable_socks_proxy(SocketAddr::from(([127, 0, 0, 1], 0)), destination)
+        .unwrap();
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let result = (|| -> Result<Vec<u8>, String> {
+            let mut stream = StdTcpStream::connect(socks_addr).map_err(|e| e.to_string())?;
+            stream
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            stream
+                .set_write_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            stream.write_all(&[5, 1, 0]).map_err(|e| e.to_string())?;
+            let mut selected = [0u8; 2];
+            stream
+                .read_exact(&mut selected)
+                .map_err(|e| e.to_string())?;
+            if selected != [5, 0] {
+                return Err(format!("bad method selection {selected:?}"));
+            }
+            let mut request = vec![5, 1, 0, 3, 11];
+            request.extend_from_slice(b"example.com");
+            request.extend_from_slice(&80u16.to_be_bytes());
+            stream.write_all(&request).map_err(|e| e.to_string())?;
+            let mut reply = [0u8; 10];
+            stream.read_exact(&mut reply).map_err(|e| e.to_string())?;
+            if reply != [5, 0, 0, 1, 0, 0, 0, 0, 0, 0] {
+                return Err(format!("bad SOCKS5 reply {reply:?}"));
+            }
+            stream.write_all(b"ping").map_err(|e| e.to_string())?;
+            let mut echoed = [0u8; 4];
+            stream.read_exact(&mut echoed).map_err(|e| e.to_string())?;
+            Ok(echoed.to_vec())
+        })();
+        let _ = tx.send(result);
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let answer = loop {
+        node.poll_once(Duration::from_millis(2)).unwrap();
+        if let Ok(result) = rx.try_recv() {
+            break result;
+        }
+        assert!(Instant::now() < deadline, "SOCKS outproxy relay timed out");
+    };
+    assert_eq!(answer.unwrap(), b"ping");
+    assert_eq!(
+        seen_rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+        ("example.com".to_owned(), 80)
+    );
+    server.join().unwrap();
+    node.shutdown();
+}
+
+#[test]
+fn live_socks_rejects_clearnet_without_outproxy() {
+    use std::{
+        io::{Read, Write},
+        net::TcpStream as StdTcpStream,
+        sync::mpsc,
+        thread,
+    };
+    let tmp = Fixture::new();
+    let mut node = live_node(&tmp, "socks-no-outproxy", 2);
+    let destination = node.create_local_destination().unwrap();
+    let socks_addr = node
+        .enable_socks_proxy(SocketAddr::from(([127, 0, 0, 1], 0)), destination)
+        .unwrap();
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let result = (|| -> Result<u8, String> {
+            let mut stream = StdTcpStream::connect(socks_addr).map_err(|e| e.to_string())?;
+            stream
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            stream.write_all(&[5, 1, 0]).map_err(|e| e.to_string())?;
+            let mut selected = [0u8; 2];
+            stream
+                .read_exact(&mut selected)
+                .map_err(|e| e.to_string())?;
+            if selected != [5, 0] {
+                return Err(format!("bad method selection {selected:?}"));
+            }
+            let mut request = vec![5, 1, 0, 3, 11];
+            request.extend_from_slice(b"example.com");
+            request.extend_from_slice(&80u16.to_be_bytes());
+            stream.write_all(&request).map_err(|e| e.to_string())?;
+            let mut reply = [0u8; 10];
+            stream.read_exact(&mut reply).map_err(|e| e.to_string())?;
+            Ok(reply[1])
+        })();
+        let _ = tx.send(result);
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let code = loop {
+        node.poll_once(Duration::from_millis(2)).unwrap();
+        if let Ok(result) = rx.try_recv() {
+            break result;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "clearnet SOCKS rejection timed out"
+        );
+    };
+    assert_ne!(code.unwrap(), 0);
+    node.shutdown();
+}
+
+#[test]
 fn live_http_proxy_connect_and_get_relay_bytes() {
     type RelayResult = (Vec<u8>, Vec<u8>, Vec<u8>);
     use std::{

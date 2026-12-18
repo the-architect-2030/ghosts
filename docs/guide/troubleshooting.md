@@ -57,9 +57,8 @@ Run `ghosts --check-config < FILE` and compare against [M04](../M04.md). Check
 that changing restart-required fields is followed by a restart, and that
 fail-closed security/runtime settings are not requested: `reseed.verify=false`,
 `reservedrange=false`, `precomputation.elgamal=true`, `floodfill=true`,
-nonempty `family`/`ssu2.proxy`/`trust.family`,
-`socksproxy.outproxy.enabled=true`, `meshnets.yggdrasil=true`, empty trust
-lists, hidden mode without trust or invalid tunnel limits.
+nonempty `family`/`ssu2.proxy`/`trust.family`, `meshnets.yggdrasil=true`, empty
+trust lists, hidden mode without trust or invalid tunnel limits.
 
 ## SIGTSTP suspends the router or does nothing
 
@@ -68,6 +67,16 @@ With `unix.handle_sigtstp=true`, `SIGTSTP` disconnects peer transports and logs
 known peers. The control socket and local listeners stay bound. With the default
 `false`, Ghosts leaves normal OS signal behavior unchanged and does not trap
 `SIGTSTP`/`SIGCONT`.
+
+## SOCKS outproxy connections fail
+
+Clearnet SOCKS requests are rejected by default. To route them through a local
+upstream SOCKS5 proxy, set `socksproxy.outproxy.enabled=true`,
+`socksproxy.outproxy=HOST`, and `socksproxy.outproxyport=PORT` (defaults
+`127.0.0.1`/9050); the daemon resolves/reaches that local proxy when the SOCKS
+listener starts. `.i2p`/`.b32.i2p` destinations continue direct routing.
+Upstream auth/command/address failures are returned as bounded SOCKS failure
+replies and close the client connection after the response is flushed.
 
 ## Address-book subscriptions do not update
 

@@ -7,11 +7,12 @@ add, update, start/stop and remove them through the control API.
 ## Supported service kinds
 
 - **SOCKS** (`--socks ADDR` or `socksproxy.*` config): SOCKS4a/SOCKS5 local
-  proxy with I2P-only destination policy, bounded handshakes and reply codes.
-  Destination key selection, tunnel/streaming policy and shared-destination
-  options are validated and applied as destination policy; upstream SOCKS
-  outproxy relay activation remains fail-closed (`outproxy.enabled=true`
-  returns `UnsupportedOption`).
+  proxy with bounded handshakes and reply codes. Destination key selection,
+  tunnel/streaming policy and shared-destination options are validated and
+  applied as destination policy; `.i2p`/`.b32.i2p` targets route directly and
+  clearnet targets are rejected unless `socksproxy.outproxy.enabled=true`
+  routes them through the configured local upstream SOCKS5 proxy
+  (`socksproxy.outproxy`/`outproxyport`).
 - **HTTP proxy** (`--http ADDR` or `httpproxy.*` config): local HTTP CONNECT
   proxy with privacy filtering and explicit error responses; non-I2P targets are
   rejected unless an I2P HTTP outproxy is configured. Destination key selection,

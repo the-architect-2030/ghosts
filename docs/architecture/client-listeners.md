@@ -38,9 +38,12 @@ socket ownership stays in the daemon.
 - **SOCKS:** incremental greeting/request parsing (SOCKS4a and SOCKS5), strict
   target policy, bounded buffer drains, explicit failure replies and
   close-after-write. Configured listeners can select transient, shared
-  (`shareddest`) or key-file destinations and apply streaming policy; the
-  upstream local SOCKS outproxy relay is validated but `outproxy.enabled=true`
-  fails closed.
+  (`shareddest`) or key-file destinations and apply streaming policy. Clearnet
+  SOCKS targets are rejected by default; with
+  `socksproxy.outproxy.enabled=true`, non-I2P CONNECT requests establish a
+  bounded nonblocking connection to the configured upstream SOCKS5 proxy,
+  perform no-auth greeting and target CONNECT, map failures to client replies
+  and relay bytes through bounded buffers while I2P targets stay direct.
 - **HTTP proxy:** bounded header search/parse, CONNECT/host handling,
   I2P-only/privacy filtering and explicit 4xx error pages; oversized headers
   are rejected. Clearnet HTTP requests can be routed through a configured
@@ -90,9 +93,8 @@ a network proxy.
   service action failures do not leak threads/sockets.
 - Full matrix coverage for every client protocol edge and public interoperability
   remains an integration gate; offline/loopback tests cover documented behavior.
-- SOCKS outproxy relay activation, richer SAM multi-session/option matrices and
-  per-service tunnel-pool isolation remain follow-up work; unsupported
-  activation fails closed.
+- Richer SAM multi-session/option matrices and per-service tunnel-pool
+  isolation remain follow-up work; unsupported activation fails closed.
 
 See [M41](../M41.md)–[M48](../M48.md), [Guide: client services](../guide/client-services.md)
 and `src/live/client.rs`.

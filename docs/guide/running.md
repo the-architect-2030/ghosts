@@ -73,8 +73,9 @@ client interfaces are opt-in:
 Use `--clients-config FILE` for structured client/forwarder declarations and
 `--hosts FILE` for local `.i2p` address-book entries. Main-config options can
 also select proxy destination keys/policies (`httpproxy.*`, `socksproxy.*`,
-`shareddest.*`) and bounded I2P address-book subscriptions
-(`addressbook.defaulturl`, `addressbook.subscriptions`).
+`shareddest.*`), SOCKS outproxy (`socksproxy.outproxy*`) and bounded I2P
+address-book subscriptions (`addressbook.defaulturl`,
+`addressbook.subscriptions`).
 
 ## Bootstrap and public-network mode
 
