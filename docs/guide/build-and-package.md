@@ -52,6 +52,10 @@ Quick smoke checks:
 ./target/release/ghosts-ui --help
 ```
 
+> The examples use `--offline` for cached local builds. On a fresh clone where
+> crates still need to be downloaded, omit `--offline` (CI runs the same checks
+> with `--locked` only).
+
 For a local daemon test, use a private parent directory (never create the store
 directly in `/tmp`):
 

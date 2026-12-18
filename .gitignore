@@ -1,2 +1,6 @@
 /target/
 /book/
+
+*.swp
+*~
+.DS_Store

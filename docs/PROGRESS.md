@@ -3003,6 +3003,17 @@ Java I2P comparison remain external gates pending explicit network authorization
   tests remain 616 passed, 3 ignored; 6 doctests; strict Clippy, fmt and release
   build pass. Packages not rebuilt.
 
+## 2026-12-18 — GitHub repository preparation
+
+- Added public-facing repository assets: refreshed README with accurate status,
+  feature/workspace overview, quick-start build/package instructions, docs map
+  and policy links; CONTRIBUTING.md; SECURITY.md; bug/feature issue templates;
+  `.github/workflows/ci.yml` (formatting, locked workspace tests/doctests,
+  strict Clippy, release build, mdBook build/artifact) and monthly Dependabot.
+- Updated crate description, ignore rules and build docs for fresh-clone online
+  builds. Verification unchanged: 616 tests passed, 3 ignored; 6 doctests;
+  strict Clippy, fmt, release build and mdBook pass. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

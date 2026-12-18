@@ -1,150 +1,177 @@
-# ghosts
+# Ghosts
 
-An independent pure-Rust I2P router and desktop client, incrementally aligned
-with i2pd 2.61.0.
+**A pure-Rust I2P router and desktop client for Linux, independently aligned with i2pd.**
 
-**Status: experimental implementation. No anonymity protection is active; do
-not rely on Ghosts for anonymity. Public-network interoperability and Java I2P
-comparison have not been validated.** The Linux x86_64 workspace has a live
-daemon with NTCP2/SSU2 transports, NetDb, tunnel pools, destinations, streaming,
-local client listeners, local loopback i2pd interop tests, a bounded Unix-socket
-control API, and a separate Slint desktop client. See
-[docs/PROGRESS.md](docs/PROGRESS.md) for the canonical ledger and
-[docs/UI-ARCHITECTURE.md](docs/UI-ARCHITECTURE.md) for the desktop workstream.
+![Rust](https://img.shields.io/badge/Rust-1.89%2B-orange?logo=rust)
+![Platform](https://img.shields.io/badge/platform-Linux%20x86__64-blue)
+![License](https://img.shields.io/badge/license-BSD--3--Clause-green)
+![Status](https://img.shields.io/badge/status-experimental-red)
 
-## Install and run (Linux packages)
+> **Experimental software — not for anonymity-sensitive use.** No anonymity
+> protection is claimed. Public-network interoperability and interop with Java
+> I2P have not been validated. Do not rely on Ghosts for anonymity.
 
-The Rust `xtask` builds native packages with the daemon, Slint UI, user
-systemd unit, desktop launcher, icon and docs:
+Ghosts is an independent Rust rewrite of an I2P router. It ships as a
+long-running headless daemon (`ghosts`) with a separate Slint desktop client
+(`ghosts-ui`). The daemon owns the router identity, sockets, NetDb, tunnels,
+destinations, client listeners, timers and control API; closing or crashing the
+UI never stops the daemon. UI polish is intentionally deferred while router and
+daemon parity work continues.
 
-```text
-rustup target list --installed  # linux x86_64, Rust 1.89+
-cargo run --locked --offline -p xtask -- package-all
+See the [documentation book](docs/introduction.md) (built with `mdbook`) for the
+full architecture, configuration, operation and security notes.
+
+## Current state
+
+- Linux x86_64, Rust 1.89+ (edition 2024).
+- Live NTCP2 TCP and optional SSU2 UDP transports, NetDb, tunnel pools,
+  destinations, streaming, ratchet sessions, local SOCKS/HTTP/SAM/I2CP
+  listeners, TCP/UDP forwarders, UPnP/NAT-PMP, SU3/ZIP reseed and pure-Rust
+  TLS 1.3/1.2 HTTPS reseed support.
+- Bounded Unix-socket JSON-RPC control API with an optional HTTPS I2PControl
+  listener.
+- Typed, fail-closed INI/CLI configuration: **85 supported**, **89 deferred**,
+  **16 rejected/aliases** out of the i2pd option inventory. Deferred or unknown
+  options fail explicitly instead of being silently ignored. See
+  [docs/M04.md](docs/M04.md) for the live inventory.
+- Workspace tests currently record **616 passed, 3 ignored**, plus **6
+  doctests**; CI and local checks also cover strict Clippy, formatting and
+  release builds.
+- Full pure-Rust i2pd router parity is the long-term target (remaining work:
+  web console/i18n, torrents, BOB, GOST/PQ, legacy crypto, mesh/Yggdrasil and
+  remaining configuration compatibility). See
+  [docs/FULL-PARITY.md](docs/FULL-PARITY.md) and
+  [docs/PROGRESS.md](docs/PROGRESS.md).
+
+## Quick start
+
+### Build from source
+
+```bash
+# from your clone of this repository
+cd ghosts
+cargo build --locked --release --workspace
 ```
 
-Formats produced under `target/package/`:
+Binaries:
 
-- CachyOS / Arch: `package-arch` -> `.pkg.tar.zst` (`sudo pacman -U FILE`)
-- Debian / Ubuntu: `package-deb` -> `.deb` (`sudo apt install ./FILE`)
-- Fedora / RHEL / openSUSE: `package-rpm` -> `.rpm` (`sudo dnf install ./FILE` or `zypper install ./FILE`)
-- Any glibc x86_64 Linux: `package-tar` -> portable `.tar.gz`
+- `target/release/ghosts` — headless daemon, CLI, control API and tools.
+- `target/release/ghosts-ui` — separate Slint desktop client.
 
-```text
+Run the checks used by CI:
+
+```bash
+cargo fmt --all -- --check
+cargo test --locked --workspace --all-targets
+cargo test --locked --workspace --doc
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo build --locked --release --workspace
+```
+
+When all required crates are already cached locally, the same commands work
+with `--offline` added. Opt-in reference tests use loopback only and never
+touch the public network; they return early unless
+`GHOSTS_RUN_REFERENCE_TESTS=1` is set. See
+[docs/development/building-and-testing.md](docs/development/building-and-testing.md).
+
+### Run a local daemon
+
+The store parent directory must be private (not group/world-writable; `/tmp`
+itself is rejected):
+
+```bash
+install -d -m 700 /tmp/ghosts-dev
+./target/release/ghosts --daemon-init-live /tmp/ghosts-dev/live \
+  --listen 127.0.0.1:14567 --advertise 8.8.8.8:4567 --dial-peers 0
+```
+
+Start `./target/release/ghosts-ui` in another terminal, or manage the daemon
+with `./target/release/ghosts --status` and `--stop`. See
+[docs/guide/running.md](docs/guide/running.md) and
+[docs/guide/client-services.md](docs/guide/client-services.md).
+
+### Packages and per-user install
+
+Build Arch/CachyOS, Debian/Ubuntu, RPM or generic tarballs with the Rust
+`xtask` (packaging artifacts are never generated automatically by builds or
+tests):
+
+```bash
+cargo run --locked -p xtask -- package-all
+# single formats: package-arch | package-deb | package-rpm | package-tar
+```
+
+Outputs land under `target/package/`. The release binary can also install
+per-user XDG files directly:
+
+```bash
+./target/release/ghosts --install-user \
+  [--advertise PUBLIC_IP:4567] [--geoip DIR] [--no-enable]
+```
+
+Packages install a user service and separate desktop launcher:
+
+```bash
 systemctl --user enable --now ghosts.service
 ghosts-ui
 ```
 
-On first start the packaged user service creates
-`~/.config/ghosts/ghosts.conf` and `~/.local/share/ghosts/router` (private
-identity store). The default service is unpublished/local-UI mode. Add
-`--advertise PUBLIC_IP:4567` or `--geoip DIR` through
-`systemctl --user edit ghosts.service` for public reachability or offline
-country attribution. Packages are built against the host glibc; build on the
-oldest supported distro/container for portability. See
-[docs/PACKAGING.md](docs/PACKAGING.md).
+See [docs/guide/build-and-package.md](docs/guide/build-and-package.md) and
+[docs/PACKAGING.md](docs/PACKAGING.md) for formats, reproducibility, host glibc
+notes, signing and deployment validation.
 
-A per-user XDG installation is also available without a package manager:
+## Configuration
 
-```text
-./target/release/ghosts --install-user [--advertise PUBLIC_IP:4567] [--geoip DIR] [--no-enable]
+Main configuration is INI-like `key=value` text; CLI flags override config
+files. Unsupported/deferred options fail closed with `UnsupportedOption`, and
+security downgrades such as `reseed.verify=false` are rejected. Validate a
+file before starting:
+
+```bash
+./target/release/ghosts --check-config < ghosts.conf
 ```
 
-The UI is a thin client over `$XDG_RUNTIME_DIR/ghosts/control.sock`. Closing or
-crashing the UI never stops the daemon; closing the window hides it to the tray.
-The daemon owns all identities, sockets, routing and timers. The UI can run
-offline and shows an explicit disconnected state if the daemon is unavailable.
+See [docs/guide/configuration.md](docs/guide/configuration.md),
+[docs/architecture/persistence-and-config.md](docs/architecture/persistence-and-config.md)
+and [docs/M04.md](docs/M04.md). Deferred/future configuration work is tracked in
+[docs/FULL-PARITY.md](docs/FULL-PARITY.md).
 
-## Desktop client
+## Workspace layout
 
-The Slint client provides a dashboard with live peer/NetDb/tunnel/stream stats
-and sparklines, country summary and connected-peer table from optional offline
-MaxMind GeoLite2 CSV data, tunnel entry details and pool rebuild, destination
-list/create/publish/withdraw/remove/import, local client service management
-(SOCKS/HTTP/SAM/SAM-UDP/I2CP/TCP/UDP) with stop/start/update, validated config
-editing, and level/search-filtered logs. Window visibility drives polling
-backoff (5 s when hidden; 200 ms revisioned polling when visible) and bounded
-exponential reconnect backoff.
-
-Privacy: GeoIP is local-only and operator-supplied; no DNS or HTTP lookups are
-made, and private/loopback/reserved destinations remain `Unknown`. A repeatable
-headless UI data-path benchmark is available with
-`ghosts-ui --benchmark [ITERATIONS]` (model/snapshot/filter timings and RSS).
-Keyboard shortcuts: `Ctrl+1`–`Ctrl+7` switch pages, `Ctrl+R` reloads config
-when live, and `Escape` closes confirmation dialogs. The tray menu can open
-Dashboard, Network, Tunnels, Logs or Settings directly; `ghosts-ui --help`
-lists launch options. List panes are selectable/copyable read-only text, with
-a Logs **Copy logs** button. Info (`i`) buttons beside card headings and hover
-tooltips on metrics, navigation and actions explain each control. Command
-feedback appears in an auto-dismissing toast as well as the footer. Start the daemon with
-`--certs DIR` to enable the Settings page's confirmed signed-SU3 reseed import.
-
-## Build and test from source
-
-From `ghosts/`, with Rust 1.89 or newer (edition 2024):
-
-```text
-cargo fmt --all -- --check
-cargo test --locked --offline --workspace --all-targets
-cargo test --locked --offline --workspace --doc
-cargo clippy --locked --offline --workspace --all-targets -- -D warnings
-cargo build --locked --offline --release --workspace
-```
-
-Opt-in local loopback reference tests (never public network):
-
-```text
-unshare -rn sh -c 'ip link set lo up; ip addr add 8.8.8.8/32 dev lo; GHOSTS_RUN_REFERENCE_TESTS=1 cargo test --locked --offline --test reference_i2pd'
-GHOSTS_RUN_REFERENCE_TESTS=1 cargo test --locked --offline --test reseed_tls
-```
-
-Typical local daemon/UI development (the parent directory must not be group- or
-world-writable; `/tmp` itself is rejected for store creation):
-
-```text
-mkdir -m 700 /tmp/ghosts-dev
-cargo run --offline -- --daemon-init-live /tmp/ghosts-dev/live --listen 127.0.0.1:14567 --advertise 8.8.8.8:4567 --dial-peers 0
-cargo run --offline -p ghosts-ui
-cargo run --offline -- --stop
-```
-
-## Documentation book
-
-The project documentation is configured as an mdBook source tree using
-`docs/` directly:
-
-```text
-mdbook serve . --open
-# or
-mdbook build .
-```
-
-Install `mdbook` separately (for example `cargo install mdbook` or your
-distribution package) if it is not already available. The generated `book/`
-directory is ignored by Git. The book starts at `docs/introduction.md` and
-includes the I2P/architecture guide along with all existing module and design
-documents.
-
-## Project boundaries
-
-- Linux modern I2P scope; application code is pure Rust with no project-authored
-  `unsafe`, C/C++/FFI, native TLS, or assembly backends. Retired modules (PQ,
-  GOST, BOB, web console/i18n, torrents) stay removed.
-- Ordinary tests are offline. Public-network testing requires explicit user
-  authorization.
-- Implementation-complete means documented tests pass; independent human
-  review is not a gate per project instructions. Remaining module status is
-  tracked honestly in [docs/PROGRESS.md](docs/PROGRESS.md) and
-  [docs/MODULES.md](docs/MODULES.md).
-- Reference baseline: i2pd 2.61.0, commit
-  `95ef8d1692f9c95b12757ba9851d955ec6689755`. See
-  [NOTICE.md](NOTICE.md) for licensing, attribution and upstream policy.
+| Crate | Responsibility |
+| --- | --- |
+| `ghosts` (root) | daemon, live runtime, control API, reseed TLS, install/CLI |
+| `ghosts-core` | wire primitives, config, storage, HTTP/compression, runtime |
+| `ghosts-crypto` | reviewed/custom Rust crypto primitives and legacy subsets |
+| `ghosts-protocol` | identities, RouterInfo, LeaseSets and I2NP |
+| `ghosts-netdb` | NetDb store, DHT/selection, profiles, SU3/ZIP reseed |
+| `ghosts-transport` | NTCP2 and SSU2 handshakes, reliable data and NAT helpers |
+| `ghosts-tunnel` | tunnel crypto/build, endpoints, pools and transit |
+| `ghosts-destination` | ratchets, garlic, datagrams and streaming |
+| `ghosts-client` | SAM, HTTP/SOCKS proxies, I2CP, forwarders and daemon client |
+| `ghosts-ui` | Slint desktop client (separate process) |
+| `xtask` | native Linux packaging tool |
 
 ## Documentation
 
-1. [Progress ledger](docs/PROGRESS.md): current state, evidence and next work.
-2. [Desktop architecture](docs/UI-ARCHITECTURE.md): UI-01–UI-07 workstream.
-3. [Packaging](docs/PACKAGING.md): CachyOS/Arch package and installer details.
-4. [Complete rewrite plan](docs/PLAN.md) and [49-module backlog](docs/MODULES.md).
-5. [Pure-Rust rules](docs/PURE_RUST.md) and
-   [dependency review](docs/DEPENDENCIES.md).
-6. [Live runtime](docs/LIVE-RUNTIME.md): daemon/control/service details.
+- [Documentation book](docs/introduction.md) — start here (also run `mdbook serve . --open`).
+- [Status and scope](docs/status-and-scope.md) — what is implemented and what is not.
+- [Progress ledger](docs/PROGRESS.md) — canonical evidence and current work.
+- [Full-parity roadmap](docs/FULL-PARITY.md) — planned pure-Rust i2pd parity.
+- [Pure-Rust policy](docs/PURE_RUST.md) and [dependency review](docs/DEPENDENCIES.md).
+- [Live runtime notes](docs/LIVE-RUNTIME.md) and [module catalog](docs/MODULES.md).
+- [Security model](docs/development/security-model.md).
+
+## Project boundaries and contributing
+
+- Application code is **pure Rust**; no project-authored `unsafe`, C/C++/FFI,
+  native TLS, `ring`, `aws-lc`, or assembly protocol backends. Dependencies that
+  cross the OS boundary or provide reviewed primitives are documented in
+  [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md).
+- Linux x86_64 only. Public-network testing requires explicit operator
+  authorization; ordinary tests are offline and loopback-only.
+- The i2pd checkout is a behavioral reference only. Ghosts does not modify,
+  link or wrap i2pd, and is not an official PurpleI2P release. See
+  [NOTICE.md](NOTICE.md) and [LICENSE](LICENSE) (BSD-3-Clause).
+- Contributions: see [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: see
+  [SECURITY.md](SECURITY.md).

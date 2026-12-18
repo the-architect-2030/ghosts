@@ -4,7 +4,7 @@ version = "0.1.0-dev"
 edition = "2024"
 rust-version = "1.89"
 license = "BSD-3-Clause"
-description = "An incremental, pure-Rust I2P router rewrite (planning scaffold only)"
+description = "Pure-Rust I2P router and Slint desktop client for Linux"
 publish = false
 
 [dependencies]
