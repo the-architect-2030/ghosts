@@ -6,6 +6,8 @@
 ![Platform](https://img.shields.io/badge/platform-Linux%20x86__64-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Status](https://img.shields.io/badge/status-experimental-red)
+[![I2P](https://img.shields.io/badge/I2P-pure--Rust%20router-6F42C1)](docs/i2p/overview.md)
+[![DeepSeek](https://img.shields.io/badge/DeepSeek-4.1%20Flash%201214-4D6BFE?logo=deepseek)](CREDITS.md)
 
 > **Experimental software — not for anonymity-sensitive use.** No anonymity
 > protection is claimed. Public-network interoperability and interop with Java
