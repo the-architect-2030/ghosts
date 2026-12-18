@@ -2,6 +2,7 @@
 
 - [Introduction](introduction.md)
 - [Status and scope](status-and-scope.md)
+- [Feature and module checklist](feature-checklist.md)
 
 # How I2P works
 

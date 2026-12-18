@@ -1,0 +1,229 @@
+# Feature and module checklist
+
+This page is the single at-a-glance checklist for what Ghosts has implemented
+and what remains. It complements the detailed evidence in the
+[progress ledger](PROGRESS.md), [M04](M04.md), [live runtime notes](LIVE-RUNTIME.md)
+and [full-parity roadmap](FULL-PARITY.md).
+
+## Legend and current snapshot
+
+- `[x]` — implemented and verified within the documented Linux x86_64 scope.
+- `[ ]` — not implemented, compatibility-gated at runtime, or an external
+  validation/deployment gate.
+- **Modules:** **49 / 49** Linux modern-core modules implementation-complete
+  within their documented scopes.
+- **Configuration catalog:** **190 names** classified as **174 supported /
+  0 deferred / 16 rejected legacy or deprecated aliases**.
+- **Tests:** **621 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
+  formatting, release build and `mdbook build .` pass.
+- **Not claimed:** production anonymity, public-network interoperability,
+  independent security review, real systemd/KDE installation or package signing.
+
+## Module completion checklist (49 modules)
+
+| Done | Module | Implemented scope | Remaining / follow-up |
+| --- | --- | --- | --- |
+| `[x]` | **M01** Bounded wire primitives | Checked cursors/writers, endian codecs, fixed hash/ID types, trailing/overflow checks | Independent review external |
+| `[x]` | **M02** I2P text encodings | Bounded Base64/Base32, canonical decoding, classic destination hostnames | Blinded/B33 names covered by later scope/follow-ups |
+| `[x]` | **M03** Clocks and network time | Timestamps, virtual/real clocks, bounded consensus, live SNTP and peer-time supervision | Public NTP/network validation external |
+| `[x]` | **M04** Configuration and compatibility | INI/CLI parser, redaction, restart/reload decisions, all 190 catalog keys classified, live apply | Compatibility-gated runtime activation and separate tunnel-section Destination.h schema remain |
+| `[x]` | **M05** Filesystem, persistence and keys | Private Linux x86_64 store, locks, atomic versioned records, destination/profile/cache persistence | Other OS backends out of scope; power-loss testing external |
+| `[x]` | **M06** Logging, metrics and budgets | Bounded redacted logs, counters, scopes, rate/lease budgets, log sink selection | Independent review external |
+| `[x]` | **M07** Runtime and task supervision | Budgeted channels, cooperative/CPU work, `mio` reactor and event-loop driver | Non-Linux targets out of scope |
+| `[x]` | **M08** Compression, HTTP and archives | Bounded DEFLATE/gzip, HTTP/URL/chunked parsing, safe ZIP extraction | M25 owns signature trust; full HTTP edge-case matrix remains follow-up |
+| `[x]` | **M09** Symmetric crypto and Noise | Reviewed RustCrypto/dalek adapters, Noise transcript state, nonce/tag bounds | Independent review/per-target backend checks external |
+| `[x]` | **M10** Modern key agreement and Ed25519 | OS CSPRNG, X25519, Ed25519/Ed25519ph verification paths | Provider review/MSRV/target matrix external |
+| `[x]` | **M11** Historical signature subset | RSA-raw SHA-512 SU3 verifier, X.509 issuer-CN/RSA extraction | Legacy DSA/ECDSA signatures and RSA signing/key import not implemented (TLS ECDSA cert verification is separate) |
+| `[x]` | **M12** Legacy encryption subset | Fixed-width ElGamal block operations with independent vectors | Legacy ECIES-P256 not implemented; ElGamal path is not constant-time |
+| `[x]` | **M13** Blinding, RedDSA and Elligator | Elligator2, RedDSA, blinding, credentials/subcredentials, store hashes, B33 encode/decode | B33 offline private keys unsupported |
+| `[x]` | **M16** Identity and certificates | Modern identity/cert parsing, hashing, Ed25519/Ed25519ph verification, online PrivateKeys | Legacy verifier types/B33 offline keys fail closed |
+| `[x]` | **M17** RouterInfo and addresses | Parse/verify/check records, build signed RouterInfo with validated addresses/options | Public peer acceptance is an external gate |
+| `[x]` | **M18** LeaseSet formats | Standard/legacy LS2, encrypted/meta LeaseSets, lease windows and key binding | None in documented scope |
+| `[x]` | **M19** I2NP messages and envelope | Bounded framing, message kinds/options/payloads, tunnel/garlic/store envelopes | None in documented scope |
+| `[x]` | **M20** Router context and local identity | Offline identity lifecycle, refresh/update, snapshot and persistence | None in documented scope |
+| `[x]` | **M21** Kademlia routing | Distance/XOR keys, buckets/prefixes, migration/expiry/closest queries, live NetDb composition | Floodfill DHT forwarding (`floodfill=true`) remains unimplemented/fail-closed |
+| `[x]` | **M22** NetDb store | Validated signed caching, expiry, corruption handling, private persistence, peer admission | Active floodfill networking/forwarding remains follow-up |
+| `[x]` | **M23** Lookup and publication | Bounded request/publication state machines, live lookups/publication, encrypted/tunneled replies | Floodfill routing depth remains follow-up |
+| `[x]` | **M24** Peer profiles and selection | Profiles, persistence, age/selection policy, trusted-router policy and trusts | Router-family certificates/nonempty `trust.family` remain fail-closed |
+| `[x]` | **M25** Reseed and HTTPS bootstrap | Local SU3/ZIP, HTTPS/SSRF policy, pure-Rust TLS 1.3/1.2 (RSA/Ed25519/ECDSA), proxy/redirect/retry/limits | Public-network reseed validation and Yggdrasil mesh reseed remain external/unavailable |
+| `[x]` | **M26** Transport supervisor | Bounded sessions, policy, fairness/credits, bandwidth limit | None in documented scope |
+| `[x]` | **M27** NTCP2 | XK handshake, framing, live TCP listener/connector, NTCP2 outbound proxy | Public interoperability validation external |
+| `[x]` | **M28** SSU2 handshake | Packet protection, X25519 token/retry/created/confirmed handshake, live UDP listener | Nonempty `ssu2.proxy` is fail-closed/unimplemented |
+| `[x]` | **M29** SSU2 reliable data | ACKs, windows, retransmission, fragmentation/typed blocks, live transport dispatch | Public congestion/reference calibration external |
+| `[x]` | **M30** SSU2 NAT/relay | Relay tags/RelayRequest, PeerTest, path challenge, reachability, loopback i2pd checks | Public-network probing and production validation external |
+| `[x]` | **M31** Tunnel crypto and config | AES layers, IV/cell encryption, inbound/outbound route validation | None in documented scope |
+| `[x]` | **M32** Tunnel build protocol | Short build requests/replies, layered build, inbound/outbound live pools | Legacy/other build variants and reference calibration follow-ups |
+| `[x]` | **M33** Tunnel gateway/endpoint | Fragmentation/coalescing, endpoint reassembly, delivery, live gateway dispatch | None in documented scope |
+| `[x]` | **M34** Tunnel pools and exploratory routing | Outbound/inbound pools, rotation/expiry, exploratory hop/quantity config, tunnel status/rebuild | Per-service destination tunnel pools/latency filtering not isolated yet |
+| `[x]` | **M35** Transit tunnels | Participant state, forwarding roles, credits, replay, expiry, live registry/cap/reload | Public transit validation external |
+| `[x]` | **M36** Garlic and legacy sessions | Modern garlic/status/AES-tag envelopes, encrypted receipts, local clove delivery | Legacy ElGamal bootstrap dropped; live full rotation/ACK-status/reply-tunnel integration follow-up |
+| `[x]` | **M37** ECIES-X25519 ratchet | IK/Elligator2, tags, rotation, Noise N, receipts, termination, single-use replies | Full live rotation/reply-tunnel integration and independent vectors remain follow-up |
+| `[x]` | **M38** Local destination lifecycle | Key lifecycle, LS2 build/verify/publish/withdraw, idle/resume and remote cache; live destination management | Per-destination tunnel-pool/idle rebuild policy depth remains |
+| `[x]` | **M39** I2P streaming | Packet codec, bounded window/reassembly/retransmit/close/reset, live stream relay, configured window/profile/rate budgets | Full congestion control/reference calibration and per-service tunnel pools follow-up |
+| `[x]` | **M40** Datagrams and sessions | Shared Data envelope, raw/v1/v2/v3 codecs, auth labels, live SAM/UDP/forwarder dispatch | Encrypted/offline-signature datagram variants remain outside scope |
+| `[x]` | **M41** Address book and resolution | Local hosts, `.b32`/literal resolution, transactional subscriptions, persisted records, live bounded subscription fetch | Blinded/B33/encrypted names out of scope |
+| `[x]` | **M42** Client context and service registry | Typed service handles, bounded registry/lifecycle/teardown, embedding facade | Full UI service/control polish remains deferred |
+| `[x]` | **M43** SAM bridge | SAM v3 sessions/streams, datagram/raw, MASTER/ADD, UDP forwarding, live adapters | Full master cross-connection sharing and complete option matrix remain |
+| `[x]` | **M44** HTTP proxy | Request policy, privacy filtering, CONNECT/GET live relay, HTTP outproxy, address-helper, User-Agent controls | Full option/edge-case matrix follow-up |
+| `[x]` | **M45** SOCKS proxy | SOCKS4a/5 codecs, I2P-only policy, live relay, destination policy/shared destination | Upstream SOCKS outproxy relay (`outproxy.enabled=true`) remains fail-closed |
+| `[x]` | **M46** TCP forwarding | ACL/quota/idle lifecycle, live client/server forwarders | None in documented scope |
+| `[x]` | **M47** UDP forwarding | Flow table, ACL/quota/expiry, live UDP forwarder and datagram routing | None in documented scope |
+| `[x]` | **M48** I2CP server | Bounded framing/session/control, live TCP adapter, send/inbound payload, bandwidth limits | Richer I2CP option matrix remains follow-up |
+| `[x]` | **M50** Daemon, platform and release | Foreground/daemon lifecycle, control socket, installer/systemd/autostart templates, package generation tooling, Slint app | Real systemd/KDE/cross-distro install validation and package signing/repository publication external; UI polish deferred |
+| `[x]` | **M52** I2PControl and handlers | Bounded JSON-RPC, token auth/expiry, optional TLS 1.3 listener, expanded methods, redacted snapshots/config API | Full destination/service detail matrix and some UI control polish remain |
+| `[x]` | **M53** UPnP and NAT-PMP | Bounded UPnP IGD/NAT-PMP codecs/clients, live SSDP discovery and mappings | Live controlled-gateway validation external; mesh/Yggdrasil selection out of scope |
+
+## Implemented feature checklist
+
+### Configuration and compatibility
+
+- [x] Bounded INI parser with CLI precedence, redaction and line/argument errors.
+- [x] Exact classification of all **190** main i2pd catalog names: **174 supported / 0 deferred / 16 rejected aliases**.
+- [x] Typed defaults, bounds and invalid-combination rejection for all supported keys.
+- [x] Restart-required versus live-reloadable classification (`ConfigGet`, `ConfigValidate`, `ConfigApply`, `RouterManager Reload`).
+- [x] Live reload of log level, bandwidth, share, transit limit/notransit, SNTP, persistence settings and related runtime controls.
+- [x] Compatibility keys for proxy/shared-destination destination policy, stream window/profile/rate caps, destination keys and HTTP outproxy/address-helper/User-Agent.
+- [x] Linux interface selection through `ifname`/`ifname4`/`ifname6` using reviewed `nix::ifaddrs`.
+- [x] Address-book subscription URLs (`addressbook.defaulturl`, `addressbook.subscriptions`) with bounded live I2P fetch.
+- [x] Platform-compatibility keys (`service`, `insomnia`, `close`, `openbsd.*`, `conf`) validated/preserved without foreign-platform behavior on Linux.
+- [x] Fail-closed security/runtime gates (`reservedrange=false`, `reseed.verify=false`, invalid/unsupported compatibility settings).
+- [x] Complete serialization/round-trip and redacted diagnostics coverage for supported configuration.
+
+### Routing, NetDb, transports and tunnels
+
+- [x] Router identity creation, resume, refresh, signed RouterInfo publication and persistence.
+- [x] RouterInfo/LeaseSet validation, private NetDb cache, lookup/publication workflows and trusted-router/hidden-publication policy.
+- [x] NTCP2 TCP transport: handshake, encrypted sessions, live listener/connector, outbound proxy, persistence across restarts.
+- [x] SSU2 UDP transport: handshake, reliable data, ACKs/retransmission, path challenges, Relay/PeerTest NAT flows.
+- [x] Live outbound/inbound tunnel pools, exploratory length/quantity config, ShortTunnelBuild, gateway/endpoint forwarding, transit registry and tunnel status/rebuild controls.
+- [x] Tunnel configuration files/directories (`tunconf`, `tunnelsdir`, `--clients-config`) with bounded parsing and conflict/symlink rejection.
+- [x] Pure-Rust reseed: signed SU3, local ZIP, HTTPS URL list, TLS 1.3/1.2, HTTP CONNECT/SOCKS5 proxy, redirect policy and threshold.
+- [x] Offline GeoIP CSV country attribution and redacted status output.
+- [x] NAT-PMP/UPnP IGD bounded codecs and live discovery/mapping lifecycle.
+
+### Destinations, garlic, streaming and datagrams
+
+- [x] Local destination generation/import/export/removal, private key persistence and LeaseSet2 publish/withdraw.
+- [x] ECIES-X25519-AEAD ratchet sessions, garlic clove delivery and encrypted destination messages.
+- [x] Streaming connections over encrypted destination sessions: SYN/SYN-ACK/ACK, ordering, ACK/NACK/retransmit, window, close/reset.
+- [x] Per-destination streaming policy: configured sender window, interactive profile flag and one-second outbound/inbound rate budgets.
+- [x] Shared gzip/Data-envelope dispatcher for stream, datagram, raw, I2CP and forwarder traffic.
+- [x] Datagram1/2/3/raw payloads, signed/repliable handling and bounded session tables.
+- [x] Local destination aliases and bounded address-book persistence.
+
+### Client services and proxies
+
+- [x] SOCKS4a/SOCKS5 listener with I2P-only target policy and bounded handshakes/replies.
+- [x] `httpproxy.*`: destination keys, shared/transient/key-file destinations, policy/stream controls, outproxy to an I2P HTTP destination, address-helper registration and User-Agent controls.
+- [x] HTTP CONNECT and GET forwarding over live destination streams.
+- [x] SAM v3 line protocol: sessions, NAMING, DEST, STREAM CONNECT/ACCEPT, datagram/raw styles, MASTER/ADD and optional SAM UDP forwarding.
+- [x] I2CP bounded TCP adapter: sessions, GET_DATE, SEND_MESSAGE, inbound destination payload delivery and bandwidth-limit responses.
+- [x] TCP client/server forwarding with ACL/quotas/idle expiry and live loopback tests.
+- [x] UDP forwarding with bounded flow/reply mapping and signed datagram routing.
+- [x] Address-book local hosts file, `.i2p`/`.b32.i2p` resolution, trusted-entry precedence and bounded subscriptions fetched over I2P streaming.
+- [x] Client-service control lifecycle: list/add/update/remove/start/stop with dormant service retention and bind rollback.
+
+### Control, persistence and desktop
+
+- [x] Bounded Unix-socket JSON-RPC control API with local/token password authentication and redacted snapshots.
+- [x] Optional HTTPS I2PControl listener with pure-Rust TLS and operator certificate/key support.
+- [x] Control actions for config validate/apply/reload, peer actions, lookups, reseed, destinations, tunnels, services, logs and lifecycle.
+- [x] Private store persistence for identity, RouterInfo cache, profiles, address book, local destinations and config/state records.
+- [x] Atomic updates, file locks, restrictive permissions, corruption detection and recovery/failure tests.
+- [x] Slint desktop client (`ghosts-ui`) with seven operational pages, tray, reconnect/backoff, service/destination/config/log controls and headless benchmark.
+- [x] User-level installer, systemd/autostart templates and `ghosts --daemon-live`/`--daemon-init-live`/install/stop/restart/status commands.
+- [x] Pure-Rust policy: project code forbids `unsafe`, no C/C++/FFI, no native TLS/`ring`/AWS-LC/assembly fallbacks.
+
+### Packaging and repository readiness
+
+- [x] `xtask` package generation for Arch/CachyOS, Debian, RPM and tarball formats (not automatically run by tests).
+- [x] Reproducible-build metadata hooks and package layout/validation notes.
+- [x] MIT project license, upstream BSD-3-Clause attribution/notices, CREDITS and DeepSeek 4.1 Flash 1214 credit.
+- [x] GitHub CI, monthly Dependabot, issue/security/contributing templates and GitHub Pages mdBook workflow.
+
+## Partial / compatibility-gated checklist
+
+These are parsed, validated and preserved for configuration compatibility, but
+runtime activation is partial or deliberately fails closed:
+
+- [ ] **Per-service proxy tunnel policy** — destination stream window/profile/rate
+  caps are active; hop/quantity/latency and idle-rebuild values are stored
+  policy while tunnel construction remains a shared pool.
+- [ ] **SOCKS upstream outproxy relay** — `socksproxy.outproxy` and port are
+  validated; `socksproxy.outproxy.enabled=true` returns `UnsupportedOption`.
+- [ ] **SSU2 outbound proxy** — `ssu2.proxy=` is accepted; nonempty proxy URLs
+  fail closed.
+- [ ] **Floodfill** — `floodfill=false` is accepted; `floodfill=true` fails
+  closed pending floodfill DHT forwarding/storage behavior.
+- [ ] **SIGTSTP/SIGCONT handling** — `unix.handle_sigtstp=false` is accepted;
+  `true` fails closed pending reviewed signal handling.
+- [ ] **Router family policy** — empty `family`/`trust.family` accepted;
+  nonempty values fail closed pending family certificate signing/verification.
+- [ ] **Yggdrasil mesh** — `meshnets.yggdrasil=false` accepted; `true` fails
+  closed. `meshnets.yggaddress` and `reseed.yggurls` are validated/preserved
+  but mesh transport/fetching is not active.
+- [ ] **Legacy ElGamal precomputation** — `precomputation.elgamal=false` accepted;
+  `true` fails closed because no ElGamal precomputation table is supported.
+- [ ] **Reserved-range override** — `reservedrange=false` returns
+  `UnsafeSetting`; reserved/public-address enforcement is mandatory.
+- [ ] **Platform-only options** — `service`, `insomnia`, `close` and `openbsd.*`
+  are validated/preserved compatibility settings without Linux runtime effect.
+- [ ] **Separate tunnel-section Destination.h schema** — 21 parameters are
+  schema-supported and 13 remain deferred; tunnel config parsing/runtime support
+  is bounded as documented in [M04](M04.md).
+- [ ] **Richer live client matrices** — full SAM master cross-connection/option
+  matrix, richer I2CP/HTTP edge matrices and per-service tunnel-pool isolation
+  remain follow-up work.
+
+## Remaining full-parity / not-yet-implemented checklist
+
+- [ ] Full web console and i18n beyond the bounded English status console
+  (`http.lang` currently accepts English only).
+- [ ] Torrent support.
+- [ ] BOB support.
+- [ ] Provider-reviewed pure-Rust GOST algorithms.
+- [ ] Provider-reviewed pure-Rust post-quantum algorithms.
+- [ ] Legacy DSA/ECDSA/RSA identity signing and full compatibility identity
+  support.
+- [ ] Legacy ECIES-P256 support.
+- [ ] B33 offline private keys and offline signatures.
+- [ ] Mesh/Yggdrasil transport, interface/address selection and Yggdrasil reseed
+  fetching.
+- [ ] Floodfill DHT forwarding, SOCKS outproxy relay, SSU2 proxy and reviewed
+  SIGTSTP/CONT handling.
+- [ ] Full per-service tunnel pools, latency-based tunnel selection and
+  idle-destination rebuild/resume semantics for proxy destination policy.
+- [ ] Complete I2CP/HTTP/SAM option matrices and remaining I2PControl/detail
+  matrix coverage.
+- [ ] Full session-rotation/ACK-status live integration and reply-tunnel
+  interoperability for ratchet destinations.
+- [ ] Slint UI polish slices (richer maps, config diff/schema editing, runtime
+  GeoIP/certificate settings, real display/GPU benchmarking and remaining
+  control-page depth).
+- [ ] Full schema/migration compatibility coverage for tunnel-section
+  Destination.h options.
+
+## External validation and deployment gates
+
+These are implemented as far as offline/loopback tests can prove, but remain
+unverified without explicit environments/approval:
+
+- [ ] Public-network interoperability with Java I2P and i2pd peers.
+- [ ] Public HTTPS SU3 reseed and certificate trust distribution against real
+  endpoints.
+- [ ] Real controlled UPnP/NAT-PMP gateway behavior and live firewall/NAT
+  integration.
+- [ ] Actual systemd/KDE user-session installation, autostart behavior and
+  cross-distro package installation.
+- [ ] Package signing, repository publication and release distribution.
+- [ ] Power-loss durability testing and independent security review.
+- [ ] Production anonymity assessment; Ghosts claims no anonymity protection.
+- [ ] Package rebuild/signing/publication is intentionally user-run and is not
+  performed by the assistant or ordinary tests.
+
+## Keeping this checklist current
+
+Update this page whenever a module batch, runtime activation, configuration
+classification change, feature removal or external gate changes. The canonical
+evidence remains [PROGRESS.md](PROGRESS.md), [M04.md](M04.md) and
+[FULL-PARITY.md](FULL-PARITY.md).

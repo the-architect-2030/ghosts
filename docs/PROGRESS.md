@@ -3263,6 +3263,14 @@ Java I2P comparison remain external gates pending explicit network authorization
   proxy/shared destination policy, subscription fetch limits and platform-key
   behavior. `mdbook build .` and `git diff --check` pass.
 
+## 2026-12-18 — dedicated feature and module checklist page
+
+- Added `docs/feature-checklist.md` and linked it from the book summary,
+  status/scope and reference pages: complete 49-module table with remaining
+  notes, implemented feature checklists, partial/compatibility-gated options,
+  remaining full-parity features, external validation gates and UI follow-ups.
+- `mdbook build .` and `git diff --check` pass; no code changed.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

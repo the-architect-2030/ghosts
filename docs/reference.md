@@ -9,6 +9,7 @@ client services, NAT/reseed and UI/control boundaries.
 
 ## Reference documents
 
+- [Feature and module checklist](feature-checklist.md): dedicated implemented/remaining checklist for all 49 modules, features, compatibility gates and external validation.
 - [Full i2pd parity roadmap](FULL-PARITY.md): expanded pure-Rust router scope, phases and retired features to restore.
 - [Progress ledger](PROGRESS.md): canonical module counts, completed batches,
   verification commands and next tasks.

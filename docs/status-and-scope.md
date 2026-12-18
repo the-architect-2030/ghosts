@@ -60,5 +60,6 @@ Several things are implemented but cannot be proven by offline tests alone:
 - Package signing and repository publication.
 - Production GPU/frame benchmarking and remaining UI polish.
 
-The [parity review](PARITY-REVIEW.md) and [progress ledger](PROGRESS.md) track
-these gates as work items rather than hiding them behind completion counts.
+The [parity review](PARITY-REVIEW.md), [feature and module checklist](feature-checklist.md)
+and [progress ledger](PROGRESS.md) track these gates as work items rather than
+hiding them behind completion counts.
