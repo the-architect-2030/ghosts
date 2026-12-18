@@ -2814,6 +2814,17 @@ Java I2P comparison remain external gates pending explicit network authorization
   607 passed, 3 ignored; 6 doctests; strict Clippy, fmt and release build pass.
   Packages not rebuilt.
 
+## 2026-12-18 — SAM and I2CP listener configuration
+
+- Added supported `sam.enabled`, `sam.address`, `sam.port`, `sam.portudp`,
+  `i2cp.enabled`, `i2cp.address` and `i2cp.port` options (43 supported / 110
+  deferred / 37 rejected). Live startup maps configured SAM/I2CP endpoints to
+  existing listeners while CLI `--sam`/`--sam-udp`/`--i2cp` retain precedence.
+- Added strict IP/port/boolean parsing, restart classification, config
+  serialization round-trip and validation tests.
+- Workspace tests: 607 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
+  release build pass. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

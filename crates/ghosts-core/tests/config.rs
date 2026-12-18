@@ -29,6 +29,12 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert_eq!(defaults.upnp_name, "I2Pd");
     assert!(defaults.addressbook_enabled);
     assert!(defaults.addressbook_hostsfile.is_none());
+    assert!(!defaults.sam_enabled);
+    assert_eq!(defaults.sam_address.to_string(), "127.0.0.1");
+    assert_eq!((defaults.sam_port, defaults.sam_udp_port), (7656, 0));
+    assert!(!defaults.i2cp_enabled);
+    assert_eq!(defaults.i2cp_address.to_string(), "127.0.0.1");
+    assert_eq!(defaults.i2cp_port, 7654);
     assert!(!defaults.notransit);
     assert_eq!(defaults.max_transit_tunnels, 25_000);
     assert_eq!(
@@ -130,6 +136,13 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "upnp.enabled=yes",
         "upnp.name=",
         "addressbook.enabled=yes",
+        "sam.enabled=yes",
+        "sam.address=not-an-ip",
+        "sam.port=65536",
+        "sam.portudp=-1",
+        "i2cp.enabled=yes",
+        "i2cp.address=::gg",
+        "i2cp.port=65536",
     ] {
         assert_eq!(load(text, &[]).unwrap_err(), ConfigError::InvalidValue);
     }
@@ -235,6 +248,18 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     let empty_ab = load("addressbook.hostsfile=", &[]).unwrap();
     assert!(empty_ab.addressbook_hostsfile.is_none());
     assert!(empty_ab.addressbook_enabled);
+    let services = load(
+        "sam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655",
+        &[],
+    )
+    .unwrap();
+    assert!(!services.sam_enabled);
+    assert_eq!(services.sam_address.to_string(), "127.0.0.2");
+    assert_eq!((services.sam_port, services.sam_udp_port), (7657, 7658));
+    assert!(services.i2cp_enabled);
+    assert_eq!(services.i2cp_address.to_string(), "127.0.0.3");
+    assert_eq!(services.i2cp_port, 7655);
+    assert!(load("", &[]).unwrap().reload_requires_restart(&services));
 }
 
 #[test]

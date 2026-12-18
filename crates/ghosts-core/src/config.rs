@@ -6,6 +6,7 @@ use crate::encoding::{Limits, base64_decode};
 use crate::wire::RouterHash;
 use std::collections::BTreeMap;
 use std::fmt;
+use std::net::IpAddr;
 use std::path::PathBuf;
 
 mod destination;
@@ -220,6 +221,13 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "upnp.name"
             | "addressbook.enabled"
             | "addressbook.hostsfile"
+            | "sam.enabled"
+            | "sam.address"
+            | "sam.port"
+            | "sam.portudp"
+            | "i2cp.enabled"
+            | "i2cp.address"
+            | "i2cp.port"
             | "notransit"
             | "limits.transittunnels"
             | "exploratory.inbound.length"
@@ -313,6 +321,13 @@ pub struct RouterConfig {
     pub upnp_name: String,
     pub addressbook_enabled: bool,
     pub addressbook_hostsfile: Option<PathBuf>,
+    pub sam_enabled: bool,
+    pub sam_address: IpAddr,
+    pub sam_port: u16,
+    pub sam_udp_port: u16,
+    pub i2cp_enabled: bool,
+    pub i2cp_address: IpAddr,
+    pub i2cp_port: u16,
     pub bandwidth: Bandwidth,
     pub share: u8,
     pub ntp_interval_hours: u32,
@@ -357,6 +372,13 @@ impl Default for RouterConfig {
             upnp_name: "I2Pd".to_owned(),
             addressbook_enabled: true,
             addressbook_hostsfile: None,
+            sam_enabled: false,
+            sam_address: IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+            sam_port: 7656,
+            sam_udp_port: 0,
+            i2cp_enabled: false,
+            i2cp_address: IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+            i2cp_port: 7654,
             bandwidth: Bandwidth::Limited(32),
             share: 100,
             ntp_interval_hours: 72,
@@ -555,6 +577,21 @@ impl RouterConfig {
                     config.addressbook_hostsfile =
                         (!value.is_empty()).then(|| PathBuf::from(value));
                 }
+                "sam.enabled" => config.sam_enabled = boolean(value)?,
+                "sam.address" => {
+                    config.sam_address = value
+                        .parse::<IpAddr>()
+                        .map_err(|_| ConfigError::InvalidValue)?
+                }
+                "sam.port" => config.sam_port = number(value)?,
+                "sam.portudp" => config.sam_udp_port = number(value)?,
+                "i2cp.enabled" => config.i2cp_enabled = boolean(value)?,
+                "i2cp.address" => {
+                    config.i2cp_address = value
+                        .parse::<IpAddr>()
+                        .map_err(|_| ConfigError::InvalidValue)?
+                }
+                "i2cp.port" => config.i2cp_port = number(value)?,
                 "upnp.enabled" => config.upnp_enabled = boolean(value)?,
                 "upnp.name" => {
                     if value.is_empty()
@@ -684,6 +721,13 @@ impl RouterConfig {
             || self.upnp_name != replacement.upnp_name
             || self.addressbook_enabled != replacement.addressbook_enabled
             || self.addressbook_hostsfile != replacement.addressbook_hostsfile
+            || self.sam_enabled != replacement.sam_enabled
+            || self.sam_address != replacement.sam_address
+            || self.sam_port != replacement.sam_port
+            || self.sam_udp_port != replacement.sam_udp_port
+            || self.i2cp_enabled != replacement.i2cp_enabled
+            || self.i2cp_address != replacement.i2cp_address
+            || self.i2cp_port != replacement.i2cp_port
             || self.network_id != replacement.network_id
             || self.ipv4 != replacement.ipv4
             || self.ipv6 != replacement.ipv6

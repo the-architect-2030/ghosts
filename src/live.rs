@@ -539,6 +539,13 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     if let Some(path) = &config.addressbook_hostsfile {
         out.push_str(&format!("addressbook.hostsfile={}\n", path.to_str()?));
     }
+    out.push_str(&format!("sam.enabled={}\n", config.sam_enabled));
+    out.push_str(&format!("sam.address={}\n", config.sam_address));
+    out.push_str(&format!("sam.port={}\n", config.sam_port));
+    out.push_str(&format!("sam.portudp={}\n", config.sam_udp_port));
+    out.push_str(&format!("i2cp.enabled={}\n", config.i2cp_enabled));
+    out.push_str(&format!("i2cp.address={}\n", config.i2cp_address));
+    out.push_str(&format!("i2cp.port={}\n", config.i2cp_port));
     out.push_str(&format!("bandwidth={}\n", bandwidth_kbps(config)));
     out.push_str(&format!("share={}\n", config.share));
     out.push_str(&format!("notransit={}\n", config.notransit));
@@ -626,6 +633,13 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.upnp_name == config.upnp_name
                 && parsed.addressbook_enabled == config.addressbook_enabled
                 && parsed.addressbook_hostsfile == config.addressbook_hostsfile
+                && parsed.sam_enabled == config.sam_enabled
+                && parsed.sam_address == config.sam_address
+                && parsed.sam_port == config.sam_port
+                && parsed.sam_udp_port == config.sam_udp_port
+                && parsed.i2cp_enabled == config.i2cp_enabled
+                && parsed.i2cp_address == config.i2cp_address
+                && parsed.i2cp_port == config.i2cp_port
                 && parsed.bandwidth == config.bandwidth
                 && parsed.share == config.share
                 && parsed.notransit == config.notransit
@@ -6780,7 +6794,7 @@ mod config_format_tests {
     #[test]
     fn config_serialization_preserves_reseed_settings() {
         let config = RouterConfig::load(
-            "certsdir=/tmp/ghosts-certs\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\npidfile=/tmp/ghosts.pid\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt",
+            "certsdir=/tmp/ghosts-certs\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\npidfile=/tmp/ghosts.pid\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655",
             &[],
             ParseLimits::default(),
         )
@@ -6797,6 +6811,10 @@ mod config_format_tests {
         assert!(text.contains("upnp.name=Ghosts UPnP\n"));
         assert!(text.contains("addressbook.enabled=false\n"));
         assert!(text.contains("addressbook.hostsfile=/tmp/hosts.txt\n"));
+        assert!(text.contains(
+            "sam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\n"
+        ));
+        assert!(text.contains("i2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\n"));
         let parsed = RouterConfig::load(&text, &[], ParseLimits::default()).unwrap();
         assert_eq!(parsed.certs_dir, config.certs_dir);
         assert_eq!(parsed.reseed_file, config.reseed_file);
@@ -6808,6 +6826,13 @@ mod config_format_tests {
         assert_eq!(parsed.upnp_name, config.upnp_name);
         assert_eq!(parsed.addressbook_enabled, config.addressbook_enabled);
         assert_eq!(parsed.addressbook_hostsfile, config.addressbook_hostsfile);
+        assert_eq!(parsed.sam_enabled, config.sam_enabled);
+        assert_eq!(parsed.sam_address, config.sam_address);
+        assert_eq!(parsed.sam_port, config.sam_port);
+        assert_eq!(parsed.sam_udp_port, config.sam_udp_port);
+        assert_eq!(parsed.i2cp_enabled, config.i2cp_enabled);
+        assert_eq!(parsed.i2cp_address, config.i2cp_address);
+        assert_eq!(parsed.i2cp_port, config.i2cp_port);
         assert_eq!(
             parsed.reseed_follow_redirects,
             config.reseed_follow_redirects

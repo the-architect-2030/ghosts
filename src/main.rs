@@ -1240,6 +1240,20 @@ fn main() -> ExitCode {
                         return ExitCode::FAILURE;
                     }
                 }
+                let sam = sam.or_else(|| {
+                    config
+                        .sam_enabled
+                        .then(|| std::net::SocketAddr::new(config.sam_address, config.sam_port))
+                });
+                let sam_udp = sam_udp.or_else(|| {
+                    (config.sam_enabled && config.sam_udp_port != 0)
+                        .then(|| std::net::SocketAddr::new(config.sam_address, config.sam_udp_port))
+                });
+                let i2cp = i2cp.or_else(|| {
+                    config
+                        .i2cp_enabled
+                        .then(|| std::net::SocketAddr::new(config.i2cp_address, config.i2cp_port))
+                });
                 if socks.is_some()
                     || http.is_some()
                     || sam.is_some()
