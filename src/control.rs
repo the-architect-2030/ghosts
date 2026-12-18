@@ -533,6 +533,16 @@ impl Control {
         control.require_auth = false;
         control
     }
+    /// Handle one request arriving over the private same-user Unix socket.
+    /// The 0600 socket is the authentication boundary, so local requests skip
+    /// token checks even when an I2PControl network password is configured.
+    pub fn handle_local(&mut self, input: &[u8], now: u64) -> Vec<u8> {
+        let require_auth = self.require_auth;
+        self.require_auth = false;
+        let response = self.handle(input, now);
+        self.require_auth = require_auth;
+        response
+    }
     /// Append redacted daemon logs to a private regular file. The file is
     /// created mode 0600 and symlinks/non-regular targets are rejected.
     pub fn set_log_file(&mut self, path: &Path, clftime: bool) -> Result<(), &'static str> {

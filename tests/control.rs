@@ -95,6 +95,27 @@ fn control_auth_echo_tokens_limits_and_shutdown() {
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
+fn local_control_requests_bypass_configured_network_password() {
+    use ghosts::control::Control;
+    let mut control = Control::new("control-secret");
+    let echo = br#"{"id":1,"method":"Echo","params":{"Echo":"local"}}"#;
+    assert!(
+        String::from_utf8(control.handle(echo, 10))
+            .unwrap()
+            .contains("Invalid or missing token")
+    );
+    let response = String::from_utf8(control.handle_local(echo, 11)).unwrap();
+    assert!(response.contains(r#""Result":"local""#), "{response}");
+    // The network-facing path still requires authentication afterward.
+    assert!(
+        String::from_utf8(control.handle(echo, 12))
+            .unwrap()
+            .contains("Invalid or missing token")
+    );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
 fn control_runtime_status_reports_live_metrics() {
     use ghosts::control::{Control, RuntimeStats};
     let mut control = Control::local();

@@ -1163,8 +1163,11 @@ fn main() -> ExitCode {
                         std::net::SocketAddr::from(([0u16; 8], port))
                     }
                 });
-                let mut control = match std::env::var("GHOSTS_CONTROL_PASSWORD").ok().as_deref() {
+                let mut control = match std::env::var("GHOSTS_CONTROL_PASSWORD").ok() {
                     Some(password) => Control::new(password),
+                    None if config.i2pcontrol_enabled => {
+                        Control::new(config.i2pcontrol_password.clone())
+                    }
                     None => Control::local(),
                 };
                 if let Some(logfile) = config.log_file.clone()
@@ -1212,14 +1215,39 @@ fn main() -> ExitCode {
                 } else {
                     None
                 };
-                if let Some(addr) = i2pcontrol_tls {
+                let control_tls = match i2pcontrol_tls {
+                    Some(addr) => Some((
+                        addr,
+                        i2pcontrol_cert
+                            .clone()
+                            .ok_or(ghosts::live::LiveError::Config),
+                        i2pcontrol_key
+                            .clone()
+                            .ok_or(ghosts::live::LiveError::Config),
+                    )),
+                    None if config.i2pcontrol_enabled => {
+                        let resolve_control_path = |control_path: &std::path::Path| {
+                            if control_path.is_absolute() {
+                                control_path.to_path_buf()
+                            } else {
+                                path.join(control_path)
+                            }
+                        };
+                        Some((
+                            std::net::SocketAddr::new(
+                                config.i2pcontrol_address,
+                                config.i2pcontrol_port,
+                            ),
+                            Ok(resolve_control_path(&config.i2pcontrol_cert)),
+                            Ok(resolve_control_path(&config.i2pcontrol_key)),
+                        ))
+                    }
+                    None => None,
+                };
+                if let Some((addr, cert_path, key_path)) = control_tls {
                     let loaded = (|| -> Result<(), ghosts::live::LiveError> {
-                        let cert_path = i2pcontrol_cert
-                            .as_ref()
-                            .ok_or(ghosts::live::LiveError::Config)?;
-                        let key_path = i2pcontrol_key
-                            .as_ref()
-                            .ok_or(ghosts::live::LiveError::Config)?;
+                        let cert_path = cert_path?;
+                        let key_path = key_path?;
                         let read_pem = |path: &std::path::Path| {
                             let metadata = std::fs::metadata(path)
                                 .map_err(|_| ghosts::live::LiveError::Config)?;
@@ -1229,8 +1257,8 @@ fn main() -> ExitCode {
                             std::fs::read_to_string(path)
                                 .map_err(|_| ghosts::live::LiveError::Config)
                         };
-                        let cert = read_pem(cert_path)?;
-                        let key = read_pem(key_path)?;
+                        let cert = read_pem(&cert_path)?;
+                        let key = read_pem(&key_path)?;
                         node.enable_control_tls(addr, &cert, &key)?;
                         Ok(())
                     })();

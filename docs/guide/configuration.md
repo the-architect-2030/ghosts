@@ -20,7 +20,7 @@ Validate a config file before starting:
 
 ## Supported main options
 
-The current supported set (44 keys) is grouped by purpose:
+The current supported set (50 keys) is grouped by purpose:
 
 | Group | Keys |
 | --- | --- |
@@ -29,6 +29,7 @@ The current supported set (44 keys) is grouped by purpose:
 | NAT | `upnp.enabled`, `upnp.name` |
 | Address book | `addressbook.enabled`, `addressbook.hostsfile` |
 | Client listeners | `sam.enabled`, `sam.address`, `sam.port`, `sam.portudp`, `i2cp.enabled`, `i2cp.address`, `i2cp.port` |
+| I2PControl | `i2pcontrol.enabled`, `i2pcontrol.address`, `i2pcontrol.port`, `i2pcontrol.password`, `i2pcontrol.cert`, `i2pcontrol.key` |
 | Operation | `bandwidth`, `share`, `notransit`, `limits.transittunnels` |
 | Reseed | `reseed.verify`, `reseed.threshold`, `certsdir`, `reseed.file`, `reseed.urls`, `reseed.followredirect` |
 | Time/SNTP | `nettime.enabled`, `nettime.frompeers`, `nettime.ntpsyncinterval`, `nettime.ntpservers` |
@@ -45,6 +46,12 @@ Key behavior:
   regular targets rejected).
 - `sam.enabled=true` (default false; explicit opt-in) configures the SAM
   TCP/UDP listener; `i2cp.enabled=true` (default false) configures I2CP.
+- `i2pcontrol.enabled=true` (default false) starts the HTTPS I2PControl listener
+  at `i2pcontrol.address:i2pcontrol.port` using certificate/key files (default
+  names `i2pcontrol.crt.pem`/`i2pcontrol.key.pem`, relative to the live data
+  directory). The default password is the i2pd-compatible `itoopie`; change it
+  before binding beyond loopback. CLI TLS flags override address/cert/key and
+  `GHOSTS_CONTROL_PASSWORD` overrides the password.
 - `addressbook.enabled=false` keeps the local address book empty (b32/literal
   destinations still work); `addressbook.hostsfile` loads a bounded local hosts
   file at live startup unless `--hosts` is given.
@@ -92,8 +99,8 @@ The running daemon can reload live-editable settings through
 Changing the data directory, network id, listen ports/address families, trust
 policy, `nettime.frompeers`, `certsdir`, `reseed.file`, `reseed.urls`,
 `reseed.threshold`, `reseed.followredirect`, `logfile`, `logclftime`, `pidfile`, `upnp.enabled`,
-`upnp.name`, `addressbook.enabled`, `addressbook.hostsfile`, `sam.*` or
-`i2cp.*` requires a restart. Validation reports
+`upnp.name`, `addressbook.enabled`, `addressbook.hostsfile`, `sam.*`,
+`i2cp.*` or `i2pcontrol.*` requires a restart. Validation reports
 `RestartRequired` and changed field names before applying; invalid proposals
 never mutate runtime state.
 

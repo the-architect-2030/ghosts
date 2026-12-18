@@ -36,6 +36,18 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(!defaults.i2cp_enabled);
     assert_eq!(defaults.i2cp_address.to_string(), "127.0.0.1");
     assert_eq!(defaults.i2cp_port, 7654);
+    assert!(!defaults.i2pcontrol_enabled);
+    assert_eq!(defaults.i2pcontrol_address.to_string(), "127.0.0.1");
+    assert_eq!(defaults.i2pcontrol_port, 7650);
+    assert_eq!(defaults.i2pcontrol_password, "itoopie");
+    assert_eq!(
+        defaults.i2pcontrol_cert,
+        std::path::PathBuf::from("i2pcontrol.crt.pem")
+    );
+    assert_eq!(
+        defaults.i2pcontrol_key,
+        std::path::PathBuf::from("i2pcontrol.key.pem")
+    );
     assert!(!defaults.notransit);
     assert_eq!(defaults.max_transit_tunnels, 25_000);
     assert_eq!(
@@ -147,6 +159,12 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "i2cp.enabled=yes",
         "i2cp.address=::gg",
         "i2cp.port=65536",
+        "i2pcontrol.enabled=yes",
+        "i2pcontrol.address=not-an-ip",
+        "i2pcontrol.port=65536",
+        "i2pcontrol.password=",
+        "i2pcontrol.cert=",
+        "i2pcontrol.key=",
     ] {
         assert_eq!(load(text, &[]).unwrap_err(), ConfigError::InvalidValue);
     }
@@ -272,6 +290,29 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     assert_eq!(services.i2cp_address.to_string(), "127.0.0.3");
     assert_eq!(services.i2cp_port, 7655);
     assert!(load("", &[]).unwrap().reload_requires_restart(&services));
+    let control = load(
+        "i2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=control-password\ni2pcontrol.cert=/tmp/a.crt\ni2pcontrol.key=/tmp/a.key",
+        &[],
+    )
+    .unwrap();
+    assert!(control.i2pcontrol_enabled);
+    assert_eq!(control.i2pcontrol_address.to_string(), "127.0.0.4");
+    assert_eq!(control.i2pcontrol_port, 7651);
+    assert_eq!(control.i2pcontrol_password, "control-password");
+    assert_eq!(
+        control.i2pcontrol_cert,
+        std::path::PathBuf::from("/tmp/a.crt")
+    );
+    assert_eq!(
+        control.i2pcontrol_key,
+        std::path::PathBuf::from("/tmp/a.key")
+    );
+    assert!(load("", &[]).unwrap().reload_requires_restart(&control));
+    assert!(
+        load("", &["--i2pcontrol.enabled"])
+            .unwrap()
+            .i2pcontrol_enabled
+    );
 }
 
 #[test]
@@ -428,10 +469,19 @@ fn document_and_snapshot_diagnostics_never_echo_values() {
     )
     .unwrap();
     assert!(!format!("{document:?}").contains(secret));
-    let error = load(&format!("[i2pcontrol]\npassword={secret}"), &[]).unwrap_err();
+    let error = load(&format!("[i2pcontrol]\nport={secret}"), &[]).unwrap_err();
     assert!(!error.to_string().contains(secret));
     let config = load(&format!("datadir={secret}"), &[]).unwrap();
     assert!(!format!("{config:?}").contains(secret));
+    let config = load(&format!("[i2pcontrol]\npassword={secret}"), &[]).unwrap();
+    assert!(!format!("{config:?}").contains(secret));
+    let error = load(&format!("[i2pcontrol]\npassword={secret}\nkey="), &[]).unwrap_err();
+    assert!(!error.to_string().contains(secret));
+    let long_password = format!("i2pcontrol.password={}", "x".repeat(257));
+    assert_eq!(
+        load(&long_password, &[]).unwrap_err(),
+        ConfigError::InvalidValue
+    );
     let error = load(&format!("port={secret}"), &[]).unwrap_err();
     assert!(!format!("{error:?}").contains(secret));
 }

@@ -2861,6 +2861,26 @@ Java I2P comparison remain external gates pending explicit network authorization
   / 16 rejected aliases/runtime keys (190 total).
 - Workspace config tests pass; packages not rebuilt.
 
+## 2026-12-18 — I2PControl configuration and local control auth separation
+
+- Added supported `i2pcontrol.enabled`, `i2pcontrol.address`,
+  `i2pcontrol.port`, `i2pcontrol.password`, `i2pcontrol.cert` and
+  `i2pcontrol.key` (50 supported / 124 deferred / 16 rejected). Live startup
+  activates HTTPS I2PControl from config with relative cert/key paths resolved
+  against the live data directory; CLI TLS flags retain precedence and
+  `GHOSTS_CONTROL_PASSWORD` overrides the password. Config serialization and
+  restart classification include all six fields; password/Debug/error output
+  remains redacted.
+- Separated same-user Unix control authentication from network I2PControl:
+  `handle_local` bypasses token checks only on the 0600 local socket while TLS
+  requests still require authentication, so `--stop`/local clients work when a
+  network control password is configured.
+- Added parser/default/validation/redaction/serialization coverage plus a live
+  loopback daemon test that starts from `i2pcontrol.*` config, verifies the
+  configured certificate/password over HTTPS, rejects a wrong password and
+  stops through the local socket. Workspace tests: 609 passed, 3 ignored; 6
+  doctests; strict Clippy, fmt and release build pass. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

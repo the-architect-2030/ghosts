@@ -176,6 +176,110 @@ fn exercise_tls_control(kind: &str, cert: &str, ca: &str, key: &str) {
 }
 
 #[test]
+fn configured_i2pcontrol_tls_listener_uses_config_password_and_certificate() {
+    use std::{
+        fs,
+        net::TcpListener,
+        process::{Command, Stdio},
+    };
+    let tmp = Fixture::new();
+    let runtime = tmp.path().join("runtime");
+    fs::create_dir_all(&runtime).unwrap();
+    let cert_path = tmp.path().join("control.crt.pem");
+    let key_path = tmp.path().join("control.key.pem");
+    fs::write(
+        &cert_path,
+        include_str!("fixtures/control_tls_ed25519_chain.crt"),
+    )
+    .unwrap();
+    fs::write(&key_path, include_str!("fixtures/control_tls_ed25519.key")).unwrap();
+    let probe = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let config_path = tmp.path().join("ghosts.conf");
+    fs::write(
+        &config_path,
+        format!(
+            "i2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.1\ni2pcontrol.port={port}\ni2pcontrol.password=config-secret\ni2pcontrol.cert={}\ni2pcontrol.key={}\n",
+            cert_path.display(),
+            key_path.display()
+        ),
+    )
+    .unwrap();
+    let store = tmp.path().join("live");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ghosts"))
+        .args([
+            "--daemon-init-live",
+            store.to_str().unwrap(),
+            "--listen",
+            "127.0.0.1:0",
+            "--advertise",
+            "8.8.8.8:4567",
+            "--dial-peers",
+            "0",
+            "--config",
+            config_path.to_str().unwrap(),
+        ])
+        .env("XDG_RUNTIME_DIR", &runtime)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let ca = include_str!("fixtures/control_tls_ed25519_ca.crt");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let auth_body = loop {
+        if let Ok(Some(status)) = child.try_wait() {
+            panic!("daemon exited before configured I2PControl listener: {status:?}");
+        }
+        match tls_post(
+            addr,
+            client_config(ca),
+            r#"{"id":1,"method":"Authenticate","params":{"API":1,"Password":"config-secret"}}"#,
+        ) {
+            Ok(body) => break body,
+            Err(_) if Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(50));
+            }
+            Err(error) => panic!("configured I2PControl TLS listener did not start: {error}"),
+        }
+    };
+    assert!(auth_body.contains(r#""Token":""#), "{auth_body}");
+    let bad = tls_post(
+        addr,
+        client_config(ca),
+        r#"{"id":2,"method":"Authenticate","params":{"API":1,"Password":"wrong"}}"#,
+    )
+    .unwrap();
+    assert!(bad.contains("Invalid password"), "{bad}");
+    let control_socket = runtime.join("ghosts/control.sock");
+    while !control_socket.exists() {
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            panic!("configured daemon did not create control socket");
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    let stop = Command::new(env!("CARGO_BIN_EXE_ghosts"))
+        .arg("--stop")
+        .env("XDG_RUNTIME_DIR", &runtime)
+        .output()
+        .unwrap();
+    assert!(stop.status.success(), "{stop:?}");
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            panic!("configured daemon did not stop");
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+    assert!(status.success());
+}
+
+#[test]
 fn local_https_i2pcontrol_accepts_ed25519_and_rsa_certificates() {
     exercise_tls_control(
         "ed25519",

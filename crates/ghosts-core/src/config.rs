@@ -229,6 +229,12 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "i2cp.enabled"
             | "i2cp.address"
             | "i2cp.port"
+            | "i2pcontrol.enabled"
+            | "i2pcontrol.address"
+            | "i2pcontrol.port"
+            | "i2pcontrol.password"
+            | "i2pcontrol.cert"
+            | "i2pcontrol.key"
             | "notransit"
             | "limits.transittunnels"
             | "exploratory.inbound.length"
@@ -309,6 +315,12 @@ pub struct RouterConfig {
     pub i2cp_enabled: bool,
     pub i2cp_address: IpAddr,
     pub i2cp_port: u16,
+    pub i2pcontrol_enabled: bool,
+    pub i2pcontrol_address: IpAddr,
+    pub i2pcontrol_port: u16,
+    pub i2pcontrol_password: String,
+    pub i2pcontrol_cert: PathBuf,
+    pub i2pcontrol_key: PathBuf,
     pub bandwidth: Bandwidth,
     pub share: u8,
     pub ntp_interval_hours: u32,
@@ -361,6 +373,12 @@ impl Default for RouterConfig {
             i2cp_enabled: false,
             i2cp_address: IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
             i2cp_port: 7654,
+            i2pcontrol_enabled: false,
+            i2pcontrol_address: IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+            i2pcontrol_port: 7650,
+            i2pcontrol_password: "itoopie".to_owned(),
+            i2pcontrol_cert: PathBuf::from("i2pcontrol.crt.pem"),
+            i2pcontrol_key: PathBuf::from("i2pcontrol.key.pem"),
             bandwidth: Bandwidth::Limited(32),
             share: 100,
             ntp_interval_hours: 72,
@@ -456,7 +474,23 @@ impl RouterConfig {
                 (arg, args[index])
             } else if matches!(
                 arg,
-                "ipv4" | "ipv6" | "reseed.verify" | "nettime.enabled" | "nettime.frompeers"
+                "ipv4"
+                    | "ipv6"
+                    | "reseed.verify"
+                    | "reseed.followredirect"
+                    | "nettime.enabled"
+                    | "nettime.frompeers"
+                    | "upnp.enabled"
+                    | "addressbook.enabled"
+                    | "sam.enabled"
+                    | "i2cp.enabled"
+                    | "i2pcontrol.enabled"
+                    | "logclftime"
+                    | "notransit"
+                    | "persist.profiles"
+                    | "persist.addressbook"
+                    | "trust.enabled"
+                    | "trust.hidden"
             ) {
                 (arg, "true")
             } else {
@@ -575,6 +609,35 @@ impl RouterConfig {
                         .map_err(|_| ConfigError::InvalidValue)?
                 }
                 "i2cp.port" => config.i2cp_port = number(value)?,
+                "i2pcontrol.enabled" => config.i2pcontrol_enabled = boolean(value)?,
+                "i2pcontrol.address" => {
+                    config.i2pcontrol_address = value
+                        .parse::<IpAddr>()
+                        .map_err(|_| ConfigError::InvalidValue)?
+                }
+                "i2pcontrol.port" => config.i2pcontrol_port = number(value)?,
+                "i2pcontrol.password" => {
+                    if value.is_empty()
+                        || value.len() > 256
+                        || value.trim() != value
+                        || value.chars().any(char::is_control)
+                    {
+                        return Err(ConfigError::InvalidValue);
+                    }
+                    config.i2pcontrol_password = value.clone();
+                }
+                "i2pcontrol.cert" => {
+                    if value.is_empty() {
+                        return Err(ConfigError::InvalidValue);
+                    }
+                    config.i2pcontrol_cert = PathBuf::from(value);
+                }
+                "i2pcontrol.key" => {
+                    if value.is_empty() {
+                        return Err(ConfigError::InvalidValue);
+                    }
+                    config.i2pcontrol_key = PathBuf::from(value);
+                }
                 "upnp.enabled" => config.upnp_enabled = boolean(value)?,
                 "upnp.name" => {
                     if value.is_empty()
@@ -712,6 +775,12 @@ impl RouterConfig {
             || self.i2cp_enabled != replacement.i2cp_enabled
             || self.i2cp_address != replacement.i2cp_address
             || self.i2cp_port != replacement.i2cp_port
+            || self.i2pcontrol_enabled != replacement.i2pcontrol_enabled
+            || self.i2pcontrol_address != replacement.i2pcontrol_address
+            || self.i2pcontrol_port != replacement.i2pcontrol_port
+            || self.i2pcontrol_password != replacement.i2pcontrol_password
+            || self.i2pcontrol_cert != replacement.i2pcontrol_cert
+            || self.i2pcontrol_key != replacement.i2pcontrol_key
             || self.network_id != replacement.network_id
             || self.ipv4 != replacement.ipv4
             || self.ipv6 != replacement.ipv6

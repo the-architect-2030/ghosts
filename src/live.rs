@@ -546,6 +546,27 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     out.push_str(&format!("i2cp.enabled={}\n", config.i2cp_enabled));
     out.push_str(&format!("i2cp.address={}\n", config.i2cp_address));
     out.push_str(&format!("i2cp.port={}\n", config.i2cp_port));
+    out.push_str(&format!(
+        "i2pcontrol.enabled={}\n",
+        config.i2pcontrol_enabled
+    ));
+    out.push_str(&format!(
+        "i2pcontrol.address={}\n",
+        config.i2pcontrol_address
+    ));
+    out.push_str(&format!("i2pcontrol.port={}\n", config.i2pcontrol_port));
+    out.push_str(&format!(
+        "i2pcontrol.password={}\n",
+        config.i2pcontrol_password
+    ));
+    out.push_str(&format!(
+        "i2pcontrol.cert={}\n",
+        config.i2pcontrol_cert.to_str()?
+    ));
+    out.push_str(&format!(
+        "i2pcontrol.key={}\n",
+        config.i2pcontrol_key.to_str()?
+    ));
     out.push_str(&format!("bandwidth={}\n", bandwidth_kbps(config)));
     out.push_str(&format!("share={}\n", config.share));
     out.push_str(&format!("notransit={}\n", config.notransit));
@@ -642,6 +663,12 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.i2cp_enabled == config.i2cp_enabled
                 && parsed.i2cp_address == config.i2cp_address
                 && parsed.i2cp_port == config.i2cp_port
+                && parsed.i2pcontrol_enabled == config.i2pcontrol_enabled
+                && parsed.i2pcontrol_address == config.i2pcontrol_address
+                && parsed.i2pcontrol_port == config.i2pcontrol_port
+                && parsed.i2pcontrol_password == config.i2pcontrol_password
+                && parsed.i2pcontrol_cert == config.i2pcontrol_cert
+                && parsed.i2pcontrol_key == config.i2pcontrol_key
                 && parsed.bandwidth == config.bandwidth
                 && parsed.share == config.share
                 && parsed.notransit == config.notransit
@@ -5784,7 +5811,7 @@ impl LiveNode {
         let mut restart = false;
         if let Some(control) = self.control.as_mut() {
             for line in lines {
-                let response = control.handle(&line, wall.seconds());
+                let response = control.handle_local(&line, wall.seconds());
                 if connection.write_buf.len() - connection.write_offset + response.len() + 1
                     > MAX_WRITE_BUFFER
                 {
@@ -6796,7 +6823,7 @@ mod config_format_tests {
     #[test]
     fn config_serialization_preserves_reseed_settings() {
         let config = RouterConfig::load(
-            "certsdir=/tmp/ghosts-certs\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\npidfile=/tmp/ghosts.pid\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655",
+            "certsdir=/tmp/ghosts-certs\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\npidfile=/tmp/ghosts.pid\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem",
             &[],
             ParseLimits::default(),
         )
@@ -6818,6 +6845,9 @@ mod config_format_tests {
             "sam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\n"
         ));
         assert!(text.contains("i2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\n"));
+        assert!(text.contains(
+            "i2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\n"
+        ));
         let parsed = RouterConfig::load(&text, &[], ParseLimits::default()).unwrap();
         assert_eq!(parsed.certs_dir, config.certs_dir);
         assert_eq!(parsed.reseed_file, config.reseed_file);
@@ -6837,6 +6867,12 @@ mod config_format_tests {
         assert_eq!(parsed.i2cp_enabled, config.i2cp_enabled);
         assert_eq!(parsed.i2cp_address, config.i2cp_address);
         assert_eq!(parsed.i2cp_port, config.i2cp_port);
+        assert_eq!(parsed.i2pcontrol_enabled, config.i2pcontrol_enabled);
+        assert_eq!(parsed.i2pcontrol_address, config.i2pcontrol_address);
+        assert_eq!(parsed.i2pcontrol_port, config.i2pcontrol_port);
+        assert_eq!(parsed.i2pcontrol_password, config.i2pcontrol_password);
+        assert_eq!(parsed.i2pcontrol_cert, config.i2pcontrol_cert);
+        assert_eq!(parsed.i2pcontrol_key, config.i2pcontrol_key);
         assert_eq!(
             parsed.reseed_follow_redirects,
             config.reseed_follow_redirects
