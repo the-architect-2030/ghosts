@@ -33,8 +33,9 @@ ghosts --daemon-live /abs/store --listen 0.0.0.0:4567 \
 `--advertise` is required on first init (RouterInfo address validation rejects
 private/loopback addresses); tests dial a real loopback listener while
 publishing a synthetic public address. Config files use the existing bounded
-`RouterConfig` parser. `certsdir` and `reseed.file` provide the same trusted
-SU3 bootstrap without CLI flags; CLI `--reseed`/`--reseed-url` take precedence.
+`RouterConfig` parser. `certsdir`, `reseed.file`, `reseed.urls` and
+`reseed.followredirect` provide trusted SU3 bootstrap without CLI flags; CLI
+`--reseed`/`--reseed-url` take precedence.
 
 ## Evidence
 

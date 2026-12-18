@@ -651,6 +651,18 @@ fn offline(_: Action, _: &std::path::Path) -> Result<String, &'static str> {
     Err("offline storage requires Linux x86_64")
 }
 
+fn reseed_fetch_policy(follow_redirects: bool) -> ghosts_netdb::reseed::FetchPolicy {
+    let mut policy = ghosts_netdb::reseed::FetchPolicy::default();
+    if follow_redirects {
+        policy.max_redirects = 3;
+        policy.allow_cross_host_redirects = true;
+    } else {
+        policy.max_redirects = 0;
+        policy.allow_cross_host_redirects = false;
+    }
+    policy
+}
+
 fn main() -> ExitCode {
     let command = match parse_command(std::env::args_os().skip(1)) {
         Ok(command) => command,
@@ -1112,6 +1124,7 @@ fn main() -> ExitCode {
                     None => Control::local(),
                 };
                 let effective_certs = certs.clone().or_else(|| config.certs_dir.clone());
+                let reseed_policy = reseed_fetch_policy(config.reseed_follow_redirects);
                 let settings = LiveSettings {
                     listen,
                     advertised: advertise,
@@ -1263,7 +1276,7 @@ fn main() -> ExitCode {
                         &url,
                         &trust,
                         &ghosts_netdb::reseed::ReseedLimits::default(),
-                        &ghosts_netdb::reseed::FetchPolicy::default(),
+                        &reseed_policy,
                     ) {
                         node.shutdown();
                         let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
@@ -1342,7 +1355,7 @@ fn main() -> ExitCode {
                             &reseed_source,
                             &trust,
                             &ghosts_netdb::reseed::ReseedLimits::default(),
-                            &ghosts_netdb::reseed::FetchPolicy::default(),
+                            &reseed_policy,
                         )
                         .map(|_| ())
                     } else {
@@ -1379,6 +1392,52 @@ fn main() -> ExitCode {
                     if let Err(error) = imported {
                         node.shutdown();
                         let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                    if let Err(error) = node.connect_known_peers(dial_peers) {
+                        node.shutdown();
+                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                } else if !config.reseed_urls.is_empty() {
+                    let Some(certs_path) = effective_certs.clone() else {
+                        node.shutdown();
+                        let _ = writeln!(
+                            io::stderr().lock(),
+                            "ghosts: certsdir or --certs required with reseed.urls"
+                        );
+                        return ExitCode::FAILURE;
+                    };
+                    let trust = match ghosts_netdb::reseed::TrustStore::load_directory(&certs_path)
+                    {
+                        Ok(trust) => trust,
+                        Err(error) => {
+                            node.shutdown();
+                            let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                            return ExitCode::FAILURE;
+                        }
+                    };
+                    let mut imported = false;
+                    for url in &config.reseed_urls {
+                        if node
+                            .import_reseed_url(
+                                url,
+                                &trust,
+                                &ghosts_netdb::reseed::ReseedLimits::default(),
+                                &reseed_policy,
+                            )
+                            .is_ok()
+                        {
+                            imported = true;
+                            break;
+                        }
+                    }
+                    if !imported {
+                        node.shutdown();
+                        let _ = writeln!(
+                            io::stderr().lock(),
+                            "ghosts: all configured reseed URLs failed"
+                        );
                         return ExitCode::FAILURE;
                     }
                     if let Err(error) = node.connect_known_peers(dial_peers) {
@@ -1462,11 +1521,21 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{Command, LiveServices, parse_command};
+    use super::{Command, LiveServices, parse_command, reseed_fetch_policy};
     use std::ffi::OsString;
 
     fn parse(args: &[&str]) -> Result<Command, &'static str> {
         parse_command(args.iter().map(OsString::from))
+    }
+
+    #[test]
+    fn reseed_follow_redirect_policy_is_explicit() {
+        let strict = reseed_fetch_policy(false);
+        assert_eq!(strict.max_redirects, 0);
+        assert!(!strict.allow_cross_host_redirects);
+        let follow = reseed_fetch_policy(true);
+        assert_eq!(follow.max_redirects, 3);
+        assert!(follow.allow_cross_host_redirects);
     }
 
     #[test]

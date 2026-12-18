@@ -20,13 +20,13 @@ Validate a config file before starting:
 
 ## Supported main options
 
-The current supported set (27 keys) is grouped by purpose:
+The current supported set (29 keys) is grouped by purpose:
 
 | Group | Keys |
 | --- | --- |
 | Router identity/network | `datadir`, `netid`, `ipv4`, `ipv6`, `port` |
 | Operation | `loglevel`, `bandwidth`, `share`, `notransit`, `limits.transittunnels` |
-| Reseed | `reseed.verify`, `certsdir`, `reseed.file` |
+| Reseed | `reseed.verify`, `certsdir`, `reseed.file`, `reseed.urls`, `reseed.followredirect` |
 | Time/SNTP | `nettime.enabled`, `nettime.frompeers`, `nettime.ntpsyncinterval`, `nettime.ntpservers` |
 | Persistence | `persist.profiles`, `persist.addressbook`, `persist.netdbinterval` |
 | Trust policy | `trust.enabled`, `trust.routers`, `trust.hidden` |
@@ -42,6 +42,10 @@ Key behavior:
   local signed SU3 path or an `https://` URL and is imported during live startup
   when CLI `--reseed`/`--reseed-url` is absent. Non-HTTPS URL schemes are
   rejected, and a configured `reseed.file` requires `--certs` or `certsdir`.
+- `reseed.urls` supplies up to 16 unique comma-separated `https://` URLs tried
+  in order when no CLI/file source is configured; all share the certificate
+  trust directory. `reseed.followredirect` defaults `false` (reject redirects);
+  `true` permits up to three HTTPS hops with redirect targets revalidated.
 - `persist.*` flags default to enabled where documented; `persist.netdbinterval`
   is bounded to `15..=1800` seconds (default 60).
 - `nettime.frompeers` enables bounded SSU2 peer-derived time consensus when
@@ -67,7 +71,8 @@ The running daemon can reload live-editable settings through
 - `persist.profiles`, `persist.addressbook`, `persist.netdbinterval`.
 
 Changing the data directory, network id, listen ports/address families, trust
-policy, `nettime.frompeers`, `certsdir` or `reseed.file` requires a restart. Validation reports
+policy, `nettime.frompeers`, `certsdir`, `reseed.file`, `reseed.urls` or
+`reseed.followredirect` requires a restart. Validation reports
 `RestartRequired` and changed field names before applying; invalid proposals
 never mutate runtime state.
 

@@ -20,6 +20,8 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(defaults.trust_routers.is_empty());
     assert!(defaults.certs_dir.is_none());
     assert!(defaults.reseed_file.is_none());
+    assert!(defaults.reseed_urls.is_empty());
+    assert!(!defaults.reseed_follow_redirects);
     assert!(!defaults.notransit);
     assert_eq!(defaults.max_transit_tunnels, 25_000);
     assert_eq!(
@@ -111,6 +113,12 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "reseed.file=ftp://example.org/i2pseeds.su3",
         "reseed.file=https://",
         "reseed.file=https://example.org/a b.su3",
+        "reseed.followredirect=yes",
+        "reseed.urls=http://example.org/i2pseeds.su3",
+        "reseed.urls=https://a.example/x,http://b.example/y",
+        "reseed.urls=https://a.example/x,https://a.example/x",
+        "reseed.urls=https://a.example/x,,https://b.example/y",
+        "reseed.urls=https://",
     ] {
         assert_eq!(load(text, &[]).unwrap_err(), ConfigError::InvalidValue);
     }
@@ -154,6 +162,23 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     assert!(local.certs_dir.is_none());
     assert_eq!(local.reseed_file.as_deref(), Some("/tmp/local.su3"));
     assert!(!load("reseed.file=", &[]).unwrap().reseed_file.is_some());
+    let urls = load(
+        "reseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3",
+        &[],
+    )
+    .unwrap();
+    assert!(urls.reseed_follow_redirects);
+    assert_eq!(
+        urls.reseed_urls,
+        vec![
+            "https://a.example/x.su3".to_owned(),
+            "https://b.example/y.su3".to_owned()
+        ]
+    );
+    assert!(load("", &[]).unwrap().reload_requires_restart(&urls));
+    let cleared = load("reseed.urls=\nreseed.followredirect=false", &[]).unwrap();
+    assert!(cleared.reseed_urls.is_empty());
+    assert!(!cleared.reseed_follow_redirects);
 }
 
 #[test]

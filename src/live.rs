@@ -549,6 +549,13 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     if let Some(file) = &config.reseed_file {
         out.push_str(&format!("reseed.file={}\n", file));
     }
+    out.push_str(&format!(
+        "reseed.followredirect={}\n",
+        config.reseed_follow_redirects
+    ));
+    if !config.reseed_urls.is_empty() {
+        out.push_str(&format!("reseed.urls={}\n", config.reseed_urls.join(",")));
+    }
     out.push_str(&format!("persist.profiles={}\n", config.persist_profiles));
     out.push_str(&format!(
         "persist.addressbook={}\n",
@@ -585,6 +592,8 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
             parsed.data_dir == config.data_dir
                 && parsed.certs_dir == config.certs_dir
                 && parsed.reseed_file == config.reseed_file
+                && parsed.reseed_urls == config.reseed_urls
+                && parsed.reseed_follow_redirects == config.reseed_follow_redirects
                 && parsed.network_id == config.network_id
                 && parsed.ipv4 == config.ipv4
                 && parsed.ipv6 == config.ipv6
@@ -6674,7 +6683,7 @@ mod config_format_tests {
     #[test]
     fn config_serialization_preserves_reseed_settings() {
         let config = RouterConfig::load(
-            "certsdir=/tmp/ghosts-certs\nreseed.file=https://reseed.example/i2pseeds.su3",
+            "certsdir=/tmp/ghosts-certs\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3",
             &[],
             ParseLimits::default(),
         )
@@ -6682,8 +6691,15 @@ mod config_format_tests {
         let text = format_config_file(&config).unwrap();
         assert!(text.contains("certsdir=/tmp/ghosts-certs\n"));
         assert!(text.contains("reseed.file=https://reseed.example/i2pseeds.su3\n"));
+        assert!(text.contains("reseed.followredirect=true\n"));
+        assert!(text.contains("reseed.urls=https://a.example/x.su3,https://b.example/y.su3\n"));
         let parsed = RouterConfig::load(&text, &[], ParseLimits::default()).unwrap();
         assert_eq!(parsed.certs_dir, config.certs_dir);
         assert_eq!(parsed.reseed_file, config.reseed_file);
+        assert_eq!(parsed.reseed_urls, config.reseed_urls);
+        assert_eq!(
+            parsed.reseed_follow_redirects,
+            config.reseed_follow_redirects
+        );
     }
 }

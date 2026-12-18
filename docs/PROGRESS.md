@@ -2706,6 +2706,21 @@ Java I2P comparison remain external gates pending explicit network authorization
 - Workspace tests: 602 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
   release build pass. Packages not rebuilt.
 
+## 2026-12-18 — reseed URL list and redirect policy configuration
+
+- Added supported `reseed.urls` (up to 16 unique comma-separated HTTPS URLs,
+  each bounded/validated, empty clears) and `reseed.followredirect` (boolean,
+  default false) options; configuration is now 29 supported / 147 deferred.
+- Live startup now uses `reseed.urls` in order when no CLI or `reseed.file`
+  source is configured (requiring `certsdir`/`--certs`), failing closed if all
+  URLs fail. `reseed.followredirect=false` rejects redirects; `true` permits up
+  to three bounded HTTPS hops with redirect/SSRF revalidation through the
+  existing FetchPolicy. CLI and config URL sources share the policy.
+- Added parser defaults/bounds/duplicate/error/restart tests plus main policy
+  unit test and config serialization round-trip coverage.
+- Workspace tests: 603 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
+  release build pass. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

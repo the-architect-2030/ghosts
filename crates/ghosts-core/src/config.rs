@@ -193,6 +193,8 @@ pub fn option_status(key: &str) -> OptionStatus {
         "datadir"
             | "certsdir"
             | "reseed.file"
+            | "reseed.urls"
+            | "reseed.followredirect"
             | "netid"
             | "ipv4"
             | "ipv6"
@@ -267,6 +269,8 @@ pub struct RouterConfig {
     pub data_dir: PathBuf,
     pub certs_dir: Option<PathBuf>,
     pub reseed_file: Option<String>,
+    pub reseed_urls: Vec<String>,
+    pub reseed_follow_redirects: bool,
     pub network_id: u8,
     pub ipv4: bool,
     pub ipv6: bool,
@@ -302,6 +306,8 @@ impl Default for RouterConfig {
             data_dir: PathBuf::from("ghosts-data"),
             certs_dir: None,
             reseed_file: None,
+            reseed_urls: Vec::new(),
+            reseed_follow_redirects: false,
             network_id: 2,
             ipv4: true,
             ipv6: false,
@@ -341,6 +347,11 @@ fn number<T: std::str::FromStr>(value: &str) -> Result<T, ConfigError> {
         return Err(ConfigError::InvalidValue);
     }
     value.parse().map_err(|_| ConfigError::InvalidValue)
+}
+fn valid_https_url(value: &str) -> bool {
+    value.strip_prefix("https://").is_some_and(|rest| {
+        !rest.is_empty() && !rest.bytes().any(|byte| byte.is_ascii_whitespace())
+    })
 }
 
 impl RouterConfig {
@@ -440,8 +451,8 @@ impl RouterConfig {
                 "reseed.file" => {
                     if value.is_empty() {
                         config.reseed_file = None;
-                    } else if let Some(rest) = value.strip_prefix("https://") {
-                        if rest.is_empty() || rest.bytes().any(|byte| byte.is_ascii_whitespace()) {
+                    } else if value.starts_with("https://") {
+                        if !valid_https_url(value) {
                             return Err(ConfigError::InvalidValue);
                         }
                         config.reseed_file = Some(value.clone());
@@ -451,6 +462,26 @@ impl RouterConfig {
                         }
                         config.reseed_file = Some(value.clone());
                     }
+                }
+                "reseed.urls" => {
+                    config.reseed_urls.clear();
+                    if !value.is_empty() {
+                        for entry in value.split(',') {
+                            let entry = entry.trim();
+                            if entry.is_empty()
+                                || entry.len() > 2048
+                                || config.reseed_urls.len() == 16
+                                || !valid_https_url(entry)
+                                || config.reseed_urls.iter().any(|existing| existing == entry)
+                            {
+                                return Err(ConfigError::InvalidValue);
+                            }
+                            config.reseed_urls.push(entry.to_owned());
+                        }
+                    }
+                }
+                "reseed.followredirect" => {
+                    config.reseed_follow_redirects = boolean(value)?;
                 }
                 "netid" => config.network_id = number(value)?,
                 "ipv4" => config.ipv4 = boolean(value)?,
@@ -576,6 +607,8 @@ impl RouterConfig {
         self.data_dir != replacement.data_dir
             || self.certs_dir != replacement.certs_dir
             || self.reseed_file != replacement.reseed_file
+            || self.reseed_urls != replacement.reseed_urls
+            || self.reseed_follow_redirects != replacement.reseed_follow_redirects
             || self.network_id != replacement.network_id
             || self.ipv4 != replacement.ipv4
             || self.ipv6 != replacement.ipv6
