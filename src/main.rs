@@ -1204,6 +1204,7 @@ fn main() -> ExitCode {
                     && !config.stan
                     && config.ntcp2_enabled
                     && config.ntcp2_published
+                    && config.ntcp2_proxy.is_none()
                     && advertise.is_none()
                 {
                     let _ = writeln!(
@@ -1349,7 +1350,9 @@ fn main() -> ExitCode {
                     listen,
                     advertised: advertise,
                     ntcp_enabled,
-                    ntcp_published: config.ntcp2_published && !config.stan,
+                    ntcp_published: config.ntcp2_published
+                        && !config.stan
+                        && config.ntcp2_proxy.is_none(),
                     geoip_dir: geoip,
                     ssu2_listen,
                     ssu2_advertised: ssu2_advertise,

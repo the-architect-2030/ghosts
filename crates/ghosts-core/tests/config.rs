@@ -93,6 +93,7 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert_eq!(defaults.ntcp2_port, 0);
     assert!(defaults.ntcp2_addressv6.is_unspecified());
     assert_eq!(defaults.ntcp2_version, 2);
+    assert!(defaults.ntcp2_proxy.is_none());
     assert!(!defaults.ssu2_enabled && defaults.ssu2_published);
     assert_eq!(
         (defaults.ssu2_port, defaults.ssu2_mtu4, defaults.ssu2_mtu6),
@@ -314,6 +315,9 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "ntcp2.addressv6=gg::1",
         "ntcp2.version=1",
         "ntcp2.version=6",
+        "ntcp2.proxy=ftp://127.0.0.1:21",
+        "ntcp2.proxy=socks://user:pass@127.0.0.1:1080",
+        "ntcp2.proxy=http://127.0.0.1/path",
         "ssu2.enabled=yes",
         "ssu2.published=yes",
         "ssu2.port=-1",
@@ -608,6 +612,13 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     assert_eq!(transport.ntcp2_port, 14567);
     assert_eq!(transport.ntcp2_addressv6.to_string(), "2001:db8::1");
     assert_eq!(transport.ntcp2_version, 2);
+    let proxied = load("ntcp2.proxy=socks5://127.0.0.9:1080", &[]).unwrap();
+    assert_eq!(
+        proxied.ntcp2_proxy.as_deref(),
+        Some("socks5://127.0.0.9:1080")
+    );
+    assert!(load("", &[]).unwrap().reload_requires_restart(&proxied));
+    assert!(load("ntcp2.proxy=", &[]).unwrap().ntcp2_proxy.is_none());
     assert!(transport.ssu2_enabled && !transport.ssu2_published);
     assert_eq!(transport.ssu2_port, 14568);
     assert_eq!((transport.ssu2_mtu4, transport.ssu2_mtu6), (1400, 1420));

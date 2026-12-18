@@ -3100,6 +3100,17 @@ Java I2P comparison remain external gates pending explicit network authorization
   3 ignored. This explains the GitHub Actions "Run workspace tests" failures and
   Dependabot PR CI failures; packages unchanged.
 
+## 2026-12-18 — NTCP2 outbound proxy configuration
+
+- Added supported `ntcp2.proxy` (106 supported / 68 deferred / 16 rejected).
+  Validated HTTP CONNECT and unauthenticated SOCKS5 URLs tunnel outbound NTCP2
+  TCP through the proxy using shared proxy-open logic; configuring a proxy
+  suppresses NTCP2 publication and changes require restart. `ssu2.proxy`
+  remains deferred.
+- Added config validation/default/restart/serialization coverage. Workspace
+  tests remain 617 passed, 3 ignored; 6 doctests; strict Clippy, fmt and release
+  build pass. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

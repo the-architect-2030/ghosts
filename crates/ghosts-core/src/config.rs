@@ -279,6 +279,7 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "ntcp2.published"
             | "ntcp2.port"
             | "ntcp2.addressv6"
+            | "ntcp2.proxy"
             | "ntcp2.version"
             | "ssu2.enabled"
             | "ssu2.published"
@@ -429,6 +430,7 @@ pub struct RouterConfig {
     pub ntcp2_published: bool,
     pub ntcp2_port: u16,
     pub ntcp2_addressv6: std::net::Ipv6Addr,
+    pub ntcp2_proxy: Option<String>,
     pub ntcp2_version: u8,
     pub ssu2_enabled: bool,
     pub ssu2_published: bool,
@@ -542,6 +544,7 @@ impl Default for RouterConfig {
             ntcp2_published: true,
             ntcp2_port: 0,
             ntcp2_addressv6: std::net::Ipv6Addr::UNSPECIFIED,
+            ntcp2_proxy: None,
             ntcp2_version: 2,
             ssu2_enabled: false,
             ssu2_published: true,
@@ -588,6 +591,28 @@ fn number<T: std::str::FromStr>(value: &str) -> Result<T, ConfigError> {
     }
     value.parse().map_err(|_| ConfigError::InvalidValue)
 }
+fn valid_proxy_url(value: &str) -> bool {
+    if value.is_empty()
+        || value.len() > 2048
+        || value
+            .bytes()
+            .any(|byte| byte.is_ascii_control() || byte == b' ')
+    {
+        return false;
+    }
+    let mut url = crate::http::Url::default();
+    url.parse(value)
+        && matches!(url.schema.as_str(), "http" | "socks" | "socks5")
+        && !url.host.is_empty()
+        && url.host.len() <= 253
+        && (url.path.is_empty() || url.path == "/")
+        && !url.has_query
+        && url.frag.is_empty()
+        && url.user.len() <= 255
+        && url.pass.len() <= 255
+        && (url.schema == "http" || (url.user.is_empty() && url.pass.is_empty()))
+}
+
 fn valid_lease_set_enc_type(value: &str) -> bool {
     let mut entries = Vec::new();
     for entry in value.split(',') {
@@ -797,23 +822,9 @@ impl RouterConfig {
                 "reseed.proxy" => {
                     if value.is_empty() {
                         config.reseed_proxy = None;
+                    } else if !valid_proxy_url(value) {
+                        return Err(ConfigError::InvalidValue);
                     } else {
-                        let mut url = crate::http::Url::default();
-                        if !url.parse(value)
-                            || !matches!(url.schema.as_str(), "http" | "socks" | "socks5")
-                            || url.host.is_empty()
-                            || url.host.len() > 253
-                            || (!url.path.is_empty() && url.path != "/")
-                            || url.has_query
-                            || !url.frag.is_empty()
-                            || url.user.len() > 255
-                            || url.pass.len() > 255
-                            || value.len() > 2048
-                            || (url.schema != "http"
-                                && (!url.user.is_empty() || !url.pass.is_empty()))
-                        {
-                            return Err(ConfigError::InvalidValue);
-                        }
                         config.reseed_proxy = Some(value.clone());
                     }
                 }
@@ -1049,6 +1060,15 @@ impl RouterConfig {
                         .parse::<std::net::Ipv6Addr>()
                         .map_err(|_| ConfigError::InvalidValue)?
                 }
+                "ntcp2.proxy" => {
+                    if value.is_empty() {
+                        config.ntcp2_proxy = None;
+                    } else if !valid_proxy_url(value) {
+                        return Err(ConfigError::InvalidValue);
+                    } else {
+                        config.ntcp2_proxy = Some(value.clone());
+                    }
+                }
                 "ntcp2.version" => {
                     let version = number::<u8>(value)?;
                     if version != 2 {
@@ -1281,6 +1301,7 @@ impl RouterConfig {
             || self.ntcp2_published != replacement.ntcp2_published
             || self.ntcp2_port != replacement.ntcp2_port
             || self.ntcp2_addressv6 != replacement.ntcp2_addressv6
+            || self.ntcp2_proxy != replacement.ntcp2_proxy
             || self.ntcp2_version != replacement.ntcp2_version
             || self.ssu2_enabled != replacement.ssu2_enabled
             || self.ssu2_published != replacement.ssu2_published

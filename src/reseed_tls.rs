@@ -1616,6 +1616,37 @@ impl ReseedTransport for TlsReseedTransport {
     }
 }
 
+/// Open one outbound TCP tunnel through a validated HTTP CONNECT or
+/// unauthenticated SOCKS5 proxy. Intended for transport proxying.
+pub(crate) fn open_proxy_tcp(
+    proxy_url: &str,
+    host: &str,
+    port: u16,
+) -> Result<TcpStream, ReseedError> {
+    if host.is_empty()
+        || host.len() > 253
+        || host.bytes().any(|b| b.is_ascii_control() || b == b' ')
+        || port == 0
+    {
+        return Err(ReseedError::Url);
+    }
+    let proxy = parse_reseed_proxy(proxy_url)?;
+    let mut stream = TcpStream::connect((proxy.host.as_str(), proxy.port))
+        .map_err(|_| ReseedError::Transport)?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(20)));
+    match proxy.kind {
+        ReseedProxyKind::Http => {
+            let leftover = proxy.http_connect(&mut stream, host, port)?;
+            if !leftover.is_empty() {
+                return Err(ReseedError::Transport);
+            }
+        }
+        ReseedProxyKind::Socks5 => proxy.socks5_connect(&mut stream, host, port)?,
+    }
+    Ok(stream)
+}
+
 /// Fetch a SU3 reseed archive over verified pure-Rust TLS, optionally through
 /// an HTTP CONNECT or unauthenticated SOCKS5 proxy.
 pub fn fetch_https_su3_verified(

@@ -20,13 +20,13 @@ Validate a config file before starting:
 
 ## Supported main options
 
-The current supported set (105 keys) is grouped by purpose:
+The current supported set (106 keys) is grouped by purpose:
 
 | Group | Keys |
 | --- | --- |
 | Router identity/network | `datadir`, `host`, `address4`, `address6`, `nat`, `stan`, `netid`, `ipv4`, `ipv6`, `port` |
 | Tunnel config | `tunconf`, `tunnelsdir` |
-| Transports | `ntcp2.enabled`, `ntcp2.published`, `ntcp2.port`, `ntcp2.addressv6`, `ntcp2.version`, `ssu2.enabled`, `ssu2.published`, `ssu2.port`, `ssu2.mtu4`, `ssu2.mtu6`, `ssu2.firewalled4`, `ssu2.firewalled6`, `ssu2.version` |
+| Transports | `ntcp2.enabled`, `ntcp2.published`, `ntcp2.port`, `ntcp2.addressv6`, `ntcp2.proxy`, `ntcp2.version`, `ssu2.enabled`, `ssu2.published`, `ssu2.port`, `ssu2.mtu4`, `ssu2.mtu6`, `ssu2.firewalled4`, `ssu2.firewalled6`, `ssu2.version` |
 | Logging/process | `loglevel`, `log`, `logfile`, `logclftime`, `pidfile` |
 | NAT | `upnp.enabled`, `upnp.name` |
 | Address book | `addressbook.enabled`, `addressbook.hostsfile` |
@@ -77,9 +77,11 @@ Key behavior:
   full date/time lines instead of `HH:MM:SS`. `pidfile` writes the live daemon
   PID to a private 0600 regular file and cleans it up on exit (symlink/non-
   regular targets rejected).
-- `ntcp2.enabled=false` disables the NTCP2 TCP listener; `ntcp2.published=false`
-  removes NTCP2 from the local RouterInfo; `ntcp2.port` overrides `port` for
-  NTCP2. `ntcp2.addressv6` replaces the advertised IPv6 host literal, and
+- `ntcp2.enabled=false` disables the NTCP2 TCP listener; `ntcp2.proxy` routes
+  outbound NTCP2 through a validated HTTP CONNECT or unauthenticated SOCKS5
+  proxy and suppresses publication; `ntcp2.published=false` removes NTCP2 from
+  the local RouterInfo; `ntcp2.port` overrides `port` for NTCP2.
+  `ntcp2.addressv6` replaces the advertised IPv6 host literal, and
   `ntcp2.version` accepts only standard version 2 (PQ 3–5 fail closed).
 - `ssu2.enabled=true` (default false; explicit opt-in) starts SSU2 UDP using
   `ssu2.port` or the standard port fallback. `ssu2.published=false` suppresses
