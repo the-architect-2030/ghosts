@@ -4,6 +4,11 @@ Ghosts targets Linux x86_64 with Rust 1.89 or newer (edition 2024). It can be
 built and run directly from the workspace or installed per-user from the built
 binary. Native packages are generated on demand by `xtask`.
 
+## Build and package quick reference
+
+For the complete step-by-step build, package, install and troubleshooting
+instructions see [Building and packaging](build-and-package.md).
+
 ## Build from source
 
 From the repository root:
@@ -32,6 +37,11 @@ for public reachability or `--geoip` for offline country attribution. Use
 service.
 
 ## Native packages
+
+See [Building and packaging](build-and-package.md) for individual `package-arch`,
+`package-deb`, `package-rpm` and `package-tar` commands, `--skip-build`,
+`--pkgrel`, `--out`, `SOURCE_DATE_EPOCH` reproducibility and package validation
+notes.
 
 Package generation is provided by the Rust `xtask`:
 

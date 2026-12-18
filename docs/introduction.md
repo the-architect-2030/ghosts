@@ -27,7 +27,10 @@ cryptography.
   daemon, event loop, storage, transports, tunnels, destinations, client
   services, control socket and Slint client solve the engineering problems.
 - [User guide](guide/installation.md) covers build/install, configuration,
-  running locally, client services, packaging and troubleshooting.
+  running locally, client services, packaging and troubleshooting. The
+  [building and packaging quick reference](guide/build-and-package.md) gives
+  copy-ready commands for building both binaries and creating Arch/Debian/RPM/
+  tarball packages.
 - [Development and security](development/security-model.md) records the
   pure-Rust boundary, testing workflow, limitations and threat assumptions.
 - [Reference](reference.md) links the complete module specifications, progress
@@ -43,10 +46,30 @@ As recorded in the [progress ledger](PROGRESS.md):
 - The configuration inventory currently supports **44** schema keys, defers
   **109**, and explicitly rejects **37** retired/deprecated keys rather than
   silently ignoring them.
-- Offline workspace tests: **599 passed, 3 ignored**, plus **6 doctests**.
+- Offline workspace tests: **607 passed, 3 ignored**, plus **6 doctests**.
   Strict Clippy, formatting and release workspace builds pass.
 
 These numbers are a snapshot. `docs/PROGRESS.md` is the canonical ledger.
+
+## Build and package in one look
+
+```bash
+# Build both release binaries
+cargo build --locked --offline --release --workspace
+
+# Build all Linux package formats under target/package/
+cargo run --locked --offline -p xtask -- package-all
+
+# Or build a single format
+cargo run --locked --offline -p xtask -- package-arch
+cargo run --locked --offline -p xtask -- package-deb
+cargo run --locked --offline -p xtask -- package-rpm
+cargo run --locked --offline -p xtask -- package-tar
+```
+
+Packages are not built automatically by tests or workspace builds. See
+[Building and packaging](guide/build-and-package.md) for prerequisites, output
+names, installation commands, reproducible builds and limitations.
 
 ## Important warnings
 

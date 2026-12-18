@@ -32,6 +32,7 @@
 # User guide
 
 - [Installation](guide/installation.md)
+- [Building and packaging](guide/build-and-package.md)
 - [Configuration](guide/configuration.md)
 - [Running Ghosts](guide/running.md)
 - [Client services](guide/client-services.md)

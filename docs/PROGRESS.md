@@ -2835,6 +2835,19 @@ Java I2P comparison remain external gates pending explicit network authorization
 - Workspace tests: 607 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
   release build pass. Packages not rebuilt.
 
+## 2026-12-18 — book build and packaging quick reference
+
+- Added `guide/build-and-package.md` covering prerequisites, release and debug
+  builds, binary paths, smoke checks, local daemon startup, verification,
+  `package-all` and per-format packaging commands, packaging options,
+  reproducible builds, package payload/install steps, XDG install, glibc and
+  signing limits.
+- Linked the guide from the book summary, introduction quick-look block,
+  installation/packaging pages, testing guide and reference map; refreshed the
+  book test-count snapshot to 607 passed / 3 ignored.
+- Verified documentation links and `mdbook build .`. Packaging artifacts were
+  not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

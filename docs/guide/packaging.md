@@ -7,6 +7,11 @@ built deliberately by the operator.
 
 ## Commands
 
+For build prerequisites, individual format commands, install steps and
+reproducible build options, see
+[Building and packaging](build-and-package.md) or the detailed
+[PACKAGING.md](../PACKAGING.md) reference.
+
 From the repository root:
 
 ```bash

@@ -25,7 +25,7 @@ cargo clippy --locked --offline --workspace --all-targets -- -D warnings
 cargo build --locked --offline --release --workspace
 ```
 
-The current ledger records **599 passed, 3 ignored** workspace tests and
+The current ledger records **607 passed, 3 ignored** workspace tests and
 **6 doctests**, with strict Clippy, formatting and release build passing.
 
 ### Test layers
@@ -54,7 +54,9 @@ GHOSTS_RUN_REFERENCE_TESTS=1 cargo test --locked --offline --test reseed_tls
 
 ### Packaging and documentation
 
-Packages are generated explicitly with `xtask`, separate from ordinary builds:
+See [Building and packaging](../guide/build-and-package.md) for complete build
+and per-format packaging instructions. Packages are generated explicitly with
+`xtask`, separate from ordinary builds:
 
 ```bash
 cargo run --locked --offline -p xtask -- package-all

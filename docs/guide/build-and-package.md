@@ -1,0 +1,175 @@
+# Building and packaging Ghosts
+
+## The problem
+
+Ghosts is a Linux desktop/router project with two binaries, a headless daemon
+and a separate Slint client. Developers and release operators need a predictable
+way to:
+
+1. Build both binaries offline from the pinned dependency lockfile.
+2. Verify the workspace before distributing anything.
+3. Produce installable Linux packages for the distribution they actually use.
+4. Keep the router independent from the UI and avoid silently publishing
+   unsigned or host-incompatible packages.
+
+## Build from source
+
+### Prerequisites
+
+- Linux x86_64.
+- Rust 1.89 or newer (edition 2024).
+- Cargo's locked dependency set available in the local registry/cache for
+  `--offline` builds. Ordinary workspace checks do not contact the network.
+- `mdbook` only if you want to build or preview this book.
+
+Run commands from the repository root (`~/Projects/i2pd/ghosts` in the example
+workspace):
+
+```bash
+cd ~/Projects/i2pd/ghosts
+cargo fmt --all -- --check
+cargo build --locked --offline --release --workspace
+```
+
+The release workspace build creates:
+
+- `target/release/ghosts` — daemon, CLI, control API and reseed/install tools.
+- `target/release/ghosts-ui` — separate Slint desktop client.
+
+A debug build is also available with:
+
+```bash
+cargo build --locked --offline --workspace
+# binaries: target/debug/ghosts and target/debug/ghosts-ui
+```
+
+Quick smoke checks:
+
+```bash
+./target/release/ghosts --version
+./target/release/ghosts --help
+./target/release/ghosts-ui --version
+./target/release/ghosts-ui --help
+```
+
+For a local daemon test, use a private parent directory (never create the store
+directly in `/tmp`):
+
+```bash
+install -d -m 700 /tmp/ghosts-dev
+./target/release/ghosts --daemon-init-live /tmp/ghosts-dev/live \
+  --listen 127.0.0.1:14567 --advertise 8.8.8.8:4567 --dial-peers 0
+```
+
+See [Running Ghosts](running.md) for the full local and public-network command
+lines and `--status`/`--stop` usage.
+
+## Verify before packaging
+
+```bash
+cargo test --locked --offline --workspace --all-targets
+cargo test --locked --offline --workspace --doc
+cargo clippy --locked --offline --workspace --all-targets -- -D warnings
+cargo build --locked --offline --release --workspace
+```
+
+Optional local reference tests (loopback only, never public internet) are
+behind explicit environment gates; see
+[Building and testing](../development/building-and-testing.md).
+
+## Build native packages
+
+Packaging is implemented by the Rust `xtask` crate. It is separate from the
+normal workspace build: running tests or `cargo build` does not generate or
+modify files under `target/package/`.
+
+Build all four formats in one command:
+
+```bash
+cargo run --locked --offline -p xtask -- package-all
+```
+
+Or choose one format:
+
+| Format | Command | Typical output under `target/package/` | Install |
+| --- | --- | --- | --- |
+| Arch/CachyOS | `cargo run --locked --offline -p xtask -- package-arch` | `ghosts-<ver>_<rel>-x86_64.pkg.tar.zst` | `sudo pacman -U FILE` |
+| Debian/Ubuntu | `cargo run --locked --offline -p xtask -- package-deb` | `ghosts_<rawver>-<rel>_amd64.deb` | `sudo apt install ./FILE` |
+| Fedora/RHEL/openSUSE | `cargo run --locked --offline -p xtask -- package-rpm` | `ghosts-<normver>-<rel>.x86_64.rpm` | `sudo dnf install ./FILE` or `sudo zypper install ./FILE` |
+| Generic glibc x86_64 | `cargo run --locked --offline -p xtask -- package-tar` | `ghosts-<rawver>-linux-x86_64.tar.gz` | extract and run `bin/ghosts --install-user` |
+
+`package-all` performs one release build and then invokes all four packagers.
+Every packaging command accepts:
+
+- `--skip-build` — reuse existing `target/release/ghosts` and
+  `target/release/ghosts-ui` instead of rebuilding.
+- `--pkgrel N` — package release number (default `1`).
+- `--out DIR` — output directory (default `target/package`).
+- `SOURCE_DATE_EPOCH=<unix-seconds>` — normalize timestamps for reproducible
+  package hashes.
+
+Example reproducible release build:
+
+```bash
+SOURCE_DATE_EPOCH=1700000000 \
+cargo run --locked --offline -p xtask -- package-all --pkgrel 1 --out target/package
+```
+
+## What the packages contain
+
+Packages install the daemon, Slint UI, systemd user unit, desktop launcher,
+icon and documentation:
+
+- `/usr/bin/ghosts`
+- `/usr/bin/ghosts-ui`
+- `/usr/lib/systemd/user/ghosts.service`
+- `/usr/share/applications/ghosts-ui.desktop`
+- `/usr/share/icons/hicolor/128x128/apps/ghosts.png`
+- `/usr/share/doc/ghosts/`
+
+The packaged user service creates `~/.config/ghosts/ghosts.conf` and the private
+identity store under `~/.local/share/ghosts/router` on first start. Its default
+mode is unpublished/local UI operation; add `--advertise` or `--geoip` through
+`systemctl --user edit ghosts.service` when needed.
+
+After installing a package:
+
+```bash
+systemctl --user enable --now ghosts.service
+ghosts-ui
+```
+
+The UI can be closed or restarted independently; the daemon owns identities,
+sockets, routing and timers.
+
+## Alternative: per-user XDG install
+
+Without building a package, the release binary can install user-level files:
+
+```bash
+./target/release/ghosts --install-user \
+  [--advertise PUBLIC_IP:4567] [--geoip DIR] [--no-enable]
+```
+
+Use `--no-enable` to skip `systemctl --user enable --now ghosts.service`.
+Existing config and identity stores are kept on re-run.
+
+## Packaging limits and troubleshooting
+
+- **Host glibc:** binaries link the build host's glibc. Build on the oldest
+  distribution/container you support for wider compatibility; newer-glibc
+  packages may refuse to install on older systems.
+- **Host tools:** Arch packaging needs `bsdtar`, `gzip` and `zstd`; Debian needs
+  GNU `tar`, `gzip`, `xz` and `md5sum`; RPM packaging is pure Rust via the
+  reviewed `xtask`-only `rpm` crate; generic tarball needs GNU `tar` and `gzip`.
+- **Signing:** generated packages are unsigned local artifacts. Sign them with
+  distribution/repository tooling before publishing; signing and repository
+  publication are not performed by `xtask`.
+- **Deployment validation:** source-tree packaging tests do not replace a real
+  installation on the target distribution. Install and start the package on a
+  test machine/VM before release.
+- **Book preview:** `mdbook build .` or `mdbook serve . --open` builds this
+  documentation; generated HTML goes to the ignored `book/` directory.
+
+See [PACKAGING.md](../PACKAGING.md) for package metadata, portability details
+and prior validation evidence.
