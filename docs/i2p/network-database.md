@@ -69,8 +69,8 @@ an unsigned or bad archive is useless.
 - **M25 reseed** verifies SU3 RSA signatures against trusted signer CN/key
   stores, safely extracts bounded ZIP archives and RouterInfo records, applies
   HTTPS URL/SSRF/redirect/retry policy, and performs online fetch through a
-  pure-Rust TLS 1.3 adapter (`rustls` custom provider with certificate
-  verification). TLS 1.2 fails closed.
+  pure-Rust TLS 1.3/1.2 adapter (`rustls` custom provider with certificate
+  verification). Unsupported cipher suites and curves fail closed.
 - **Live direct and encrypted tunneled lookups/publication** send
   DatabaseLookup/DatabaseStore messages to connected peers, answer direct and
   tunneled queries from the local store or a bounded SearchReply (reply delivery

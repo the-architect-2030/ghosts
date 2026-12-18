@@ -173,9 +173,9 @@ Rust primitives, not new low-level cryptosystems.
 - **Exit:** independent signature/agreement vectors; no fallback entropy; secret
   copies/debug output reviewed; invalid-point/noncanonical/signature cases covered.
 
-### M11 — Historical signature verification/signing — 56–104 h (partial restored)
+### M11 — Historical signature verification/signing — 56–104 h (implementation complete for restored modern scope)
 
-- **Status:** implementation complete for the required SU3 RSA-raw SHA-512 verifier subset and X.509 issuer-CN/RSA key extraction (`ghosts-crypto::legacy_signatures`, independent OpenSSL-derived vector and DER certificate test). DSA/ECDSA and RSA signing remain unsupported explicit errors.
+- **Status:** implementation complete for the documented modern compatibility scope: required SU3 RSA-raw SHA-512 verifier subset and X.509 issuer-CN/RSA key extraction (`ghosts-crypto::legacy_signatures`, independent OpenSSL-derived vector and DER certificate test). DSA/ECDSA and RSA signing remain explicitly unsupported legacy/out-of-scope operations.
 - **Source:** `libi2pd/Signature.cpp`, DSA/RSA helpers in `Crypto.cpp`.
 - **Target:** `ghosts-crypto::legacy_signatures`. **Depends:** M09/M10.
 - **Slices:** 1. Required SU3 RSA verifier subset early. 2. DSA-SHA1 and ECDSA
@@ -185,9 +185,9 @@ Rust primitives, not new low-level cryptosystems.
   fixed-width wire encodings and input limits; algorithm confusion/downgrade
   rejected; legacy use is compatibility-only, never a new-key default.
 
-### M12 — Legacy encryption and key formats — 56–104 h (restored subset)
+### M12 — Legacy encryption and key formats — 56–104 h (implementation complete for restored modern scope)
 
-- **Status:** implementation complete for fixed-width I2P ElGamal keygen/encrypt/decrypt (`ghosts-crypto::legacy_encryption`) with independent Python-derived ciphertext/roundtrip vector, malformed-element and tamper tests. Legacy ECIES-P256 remains out of scope. `num-bigint` modular exponentiation is not constant-time; timing/secret-erasure review remains a residual deployment risk.
+- **Status:** implementation complete for the documented restored modern scope: fixed-width I2P ElGamal keygen/encrypt/decrypt (`ghosts-crypto::legacy_encryption`) with independent Python-derived ciphertext/roundtrip vector, malformed-element and tamper tests. Legacy ECIES-P256 remains explicitly out of scope; `num-bigint` modular exponentiation is not constant-time, recorded as a residual risk for legacy traffic only.
 - **Source:** `libi2pd/Crypto.cpp`, `CryptoKey.cpp`, legacy garlic helpers.
 - **Target:** `ghosts-crypto::legacy_encryption`. **Depends:** M09/M11.
 - **Slices:** 1. Exact ElGamal group/key/ciphertext formats. 2. Reviewed constant-
@@ -332,9 +332,9 @@ Rust primitives, not new low-level cryptosystems.
 - **Exit:** deterministic selection invariants under seeded test RNG; no family
   or untrusted metric silently bypasses diversity policy; bias/anonymity review.
 
-### M25 — Reseed, SU3 trust and HTTPS bootstrap — 64–128 h (pure-Rust TLS RSA/Ed25519/ECDSA complete; public-network validation open)
+### M25 — Reseed, SU3 trust and HTTPS bootstrap — 64–128 h (implementation complete; public-network validation external)
 
-- **Status:** local SU3 parsing, mandatory RSA-raw signature verification, trusted signer CN/key store, bounded ZIP/RouterInfo ingestion, HTTPS URL/SSRF policy, redirect/retry/fetch state machine and offline fixtures are complete (`ghosts-netdb::reseed`). Online HTTPS reseed uses the user-authorized pure-Rust TLS 1.3 transport in `ghosts::reseed_tls` (`rustls` custom provider + `rustls-webpki` + `webpki-roots`; RSA/Ed25519/ECDSA P-256/P-384/P-521 server chains; no `ring`/AWS-LC/native TLS) with CLI `--reseed-url`. TLS 1.2 fails closed; public-network reseed validation remains external. No verification bypass or native fallback exists.
+- **Status:** implementation complete for local/online scope: local SU3 parsing, mandatory RSA-raw signature verification, trusted signer CN/key store, bounded ZIP/RouterInfo ingestion, HTTPS URL/SSRF policy, redirect/retry/fetch state machine and offline fixtures (`ghosts-netdb::reseed`). Online HTTPS reseed uses the user-authorized pure-Rust TLS 1.3/1.2 transport in `ghosts::reseed_tls` (`rustls` custom provider + `rustls-webpki` + `webpki-roots`; RSA/Ed25519/ECDSA P-256/P-384/P-521 server chains; TLS 1.2 RFC 7905 ChaCha20-Poly1305; no `ring`/AWS-LC/native TLS) with CLI `--reseed-url`. Public-network reseed validation remains an external deployment gate. No verification bypass or native fallback exists.
 
 - **Source:** `libi2pd/Reseed.cpp`, reseed certificate material under `contrib/`.
 - **Target:** `ghosts-netdb::reseed`. **Depends:** M05/M07/M08/M11/M17/M22;
@@ -688,9 +688,9 @@ Rust primitives, not new low-level cryptosystems.
   oversized payloads and concurrent state changes safe; no shared insecure
   default credential; no TLS bypass to claim completion.
 
-### M53 — UPnP and mesh/proxy environment integration — 64–128 h (UPnP/NAT-PMP restored)
+### M53 — UPnP and mesh/proxy environment integration — 64–128 h (implementation complete for UPnP/NAT-PMP scope)
 
-- **Status:** implementation complete for bounded UPnP IGD discovery/XML/SOAP/mapping lifecycle, pure-Rust private-gateway HTTP transport and NAT-PMP RFC 6886 codecs/client lifecycle with offline scripted-transport tests. Mesh/Yggdrasil address/interface selection and live controlled-gateway validation remain open/out of restored scope.
+- **Status:** implementation complete for the documented bounded UPnP IGD/NAT-PMP scope, including pure-Rust private-gateway HTTP transport, live SSDP discovery/config (`upnp.enabled`/`upnp.name`) and NAT-PMP RFC 6886 codecs/client lifecycle, with offline scripted-transport tests. Mesh/Yggdrasil address/interface selection is explicitly out of scope; live controlled-gateway validation remains an external deployment gate.
 
 - **Source:** `daemon/UPnP.cpp`, `libi2pd/util.cpp` interface helpers,
   Yggdrasil/mesh options in `Config.cpp` and `Transports.cpp`.

@@ -1,4 +1,4 @@
-//! Pure-Rust TLS 1.3 reseed transport using rustls with a local CryptoProvider
+//! Pure-Rust TLS 1.3/1.2 reseed transport using rustls with a local CryptoProvider
 //! composed from RustCrypto/dalek primitives (no ring/aws-lc/native library).
 use ghosts_core::{
     compression::gunzip,
@@ -14,16 +14,18 @@ use rustls::{
     CipherSuite, CipherSuiteCommon, ClientConfig, ClientConnection, ConnectionTrafficSecrets,
     ContentType, Error as RustlsError, NamedGroup, PeerMisbehaved, ProtocolVersion, RootCertStore,
     ServerConfig, SignatureAlgorithm, SignatureScheme, StreamOwned, SupportedCipherSuite,
-    Tls13CipherSuite,
+    Tls12CipherSuite, Tls13CipherSuite,
     crypto::{
-        ActiveKeyExchange, CryptoProvider, GetRandomFailed, KeyProvider, SecureRandom,
-        SharedSecret, SupportedKxGroup, WebPkiSupportedAlgorithms,
+        ActiveKeyExchange, CryptoProvider, GetRandomFailed, KeyExchangeAlgorithm, KeyProvider,
+        SecureRandom, SharedSecret, SupportedKxGroup, WebPkiSupportedAlgorithms,
         cipher::{
-            AeadKey, InboundOpaqueMessage, Iv, MessageDecrypter, MessageEncrypter, Nonce,
-            PrefixedPayload, Tls13AeadAlgorithm, UnsupportedOperationError, make_tls13_aad,
+            AeadKey, InboundOpaqueMessage, Iv, KeyBlockShape, MessageDecrypter, MessageEncrypter,
+            Nonce, PrefixedPayload, Tls12AeadAlgorithm, Tls13AeadAlgorithm,
+            UnsupportedOperationError, make_tls12_aad, make_tls13_aad,
         },
         hash::{Context, Hash, HashAlgorithm, Output},
         hmac::{Hmac as HmacTrait, Key as HmacKey, Tag as HmacTag},
+        tls12::PrfUsingHmac,
         tls13::HkdfUsingHmac,
     },
     pki_types::{
@@ -421,6 +423,160 @@ static TLS13_CHACHA: Tls13CipherSuite = Tls13CipherSuite {
     hkdf_provider: &HKDF_SHA256,
     aead_alg: &CHACHA_AEAD,
     quic: None,
+};
+
+// --- TLS 1.2 ChaCha20-Poly1305 (RFC 7905) ---------------------------------
+struct Tls12ChaCha;
+struct Tls12Encrypter {
+    cipher: chacha20poly1305::ChaCha20Poly1305,
+    iv: [u8; 12],
+}
+struct Tls12Decrypter {
+    cipher: chacha20poly1305::ChaCha20Poly1305,
+    iv: [u8; 12],
+}
+impl Tls12AeadAlgorithm for Tls12ChaCha {
+    fn decrypter(&self, dec_key: AeadKey, iv: &[u8]) -> Box<dyn MessageDecrypter> {
+        use chacha20poly1305::KeyInit;
+        let key = chacha20poly1305::Key::from_slice(dec_key.as_ref());
+        Box::new(Tls12Decrypter {
+            cipher: chacha20poly1305::ChaCha20Poly1305::new(key),
+            iv: iv.try_into().expect("fixed iv length"),
+        })
+    }
+    fn encrypter(
+        &self,
+        enc_key: AeadKey,
+        write_iv: &[u8],
+        _explicit: &[u8],
+    ) -> Box<dyn MessageEncrypter> {
+        use chacha20poly1305::KeyInit;
+        let key = chacha20poly1305::Key::from_slice(enc_key.as_ref());
+        Box::new(Tls12Encrypter {
+            cipher: chacha20poly1305::ChaCha20Poly1305::new(key),
+            iv: write_iv.try_into().expect("fixed iv length"),
+        })
+    }
+    fn key_block_shape(&self) -> KeyBlockShape {
+        KeyBlockShape {
+            enc_key_len: 32,
+            fixed_iv_len: 12,
+            explicit_nonce_len: 0,
+        }
+    }
+    fn extract_keys(
+        &self,
+        key: AeadKey,
+        write_iv: &[u8],
+        _explicit: &[u8],
+    ) -> Result<ConnectionTrafficSecrets, UnsupportedOperationError> {
+        let iv: [u8; 12] = write_iv.try_into().map_err(|_| UnsupportedOperationError)?;
+        Ok(ConnectionTrafficSecrets::Chacha20Poly1305 {
+            key,
+            iv: Iv::new(iv),
+        })
+    }
+    fn fips(&self) -> bool {
+        false
+    }
+}
+impl MessageEncrypter for Tls12Encrypter {
+    fn encrypt(
+        &mut self,
+        msg: rustls::crypto::cipher::OutboundPlainMessage<'_>,
+        seq: u64,
+    ) -> Result<rustls::crypto::cipher::OutboundOpaqueMessage, RustlsError> {
+        use chacha20poly1305::aead::AeadInPlace;
+        let total_len = self.encrypted_payload_len(msg.payload.len());
+        let mut payload = PrefixedPayload::with_capacity(total_len);
+        payload.extend_from_chunks(&msg.payload);
+        let nonce = tls_nonce(&self.iv, seq);
+        let aad = make_tls12_aad(seq, msg.typ, msg.version, msg.payload.len());
+        let tag = self
+            .cipher
+            .encrypt_in_place_detached(
+                chacha20poly1305::Nonce::from_slice(&nonce),
+                &aad,
+                payload.as_mut(),
+            )
+            .map_err(|_| RustlsError::EncryptError)?;
+        payload.extend_from_slice(tag.as_slice());
+        Ok(rustls::crypto::cipher::OutboundOpaqueMessage::new(
+            msg.typ,
+            msg.version,
+            payload,
+        ))
+    }
+    fn encrypted_payload_len(&self, payload_len: usize) -> usize {
+        payload_len + 16
+    }
+}
+impl MessageDecrypter for Tls12Decrypter {
+    fn decrypt<'a>(
+        &mut self,
+        mut msg: InboundOpaqueMessage<'a>,
+        seq: u64,
+    ) -> Result<rustls::crypto::cipher::InboundPlainMessage<'a>, RustlsError> {
+        use chacha20poly1305::aead::AeadInPlace;
+        if msg.payload.len() < 16 {
+            return Err(RustlsError::DecryptError);
+        }
+        let nonce = tls_nonce(&self.iv, seq);
+        let aad = make_tls12_aad(seq, msg.typ, msg.version, msg.payload.len() - 16);
+        let plain_len = {
+            let payload = &mut msg.payload;
+            let split = payload.len() - 16;
+            let (ciphertext, tag_bytes) = payload.split_at_mut(split);
+            let tag = chacha20poly1305::Tag::from_slice(tag_bytes);
+            self.cipher
+                .decrypt_in_place_detached(
+                    chacha20poly1305::Nonce::from_slice(&nonce),
+                    &aad,
+                    ciphertext,
+                    tag,
+                )
+                .map_err(|_| RustlsError::DecryptError)?;
+            ciphertext.len()
+        };
+        msg.payload.truncate(plain_len);
+        Ok(msg.into_plain_message())
+    }
+}
+static TLS12_CHACHA_AEAD: Tls12ChaCha = Tls12ChaCha;
+static TLS12_RSA_SCHEMES: &[SignatureScheme] = &[
+    SignatureScheme::RSA_PSS_SHA512,
+    SignatureScheme::RSA_PSS_SHA384,
+    SignatureScheme::RSA_PSS_SHA256,
+    SignatureScheme::RSA_PKCS1_SHA512,
+    SignatureScheme::RSA_PKCS1_SHA384,
+    SignatureScheme::RSA_PKCS1_SHA256,
+];
+static TLS12_ECDSA_SCHEMES: &[SignatureScheme] = &[
+    SignatureScheme::ECDSA_NISTP521_SHA512,
+    SignatureScheme::ECDSA_NISTP384_SHA384,
+    SignatureScheme::ECDSA_NISTP256_SHA256,
+];
+static TLS12_ECDHE_RSA_CHACHA: Tls12CipherSuite = Tls12CipherSuite {
+    common: CipherSuiteCommon {
+        suite: CipherSuite::TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+        hash_provider: &SHA256,
+        confidentiality_limit: u64::MAX,
+    },
+    prf_provider: &PrfUsingHmac(&HMAC_SHA256),
+    kx: KeyExchangeAlgorithm::ECDHE,
+    sign: TLS12_RSA_SCHEMES,
+    aead_alg: &TLS12_CHACHA_AEAD,
+};
+static TLS12_ECDHE_ECDSA_CHACHA: Tls12CipherSuite = Tls12CipherSuite {
+    common: CipherSuiteCommon {
+        suite: CipherSuite::TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+        hash_provider: &SHA256,
+        confidentiality_limit: u64::MAX,
+    },
+    prf_provider: &PrfUsingHmac(&HMAC_SHA256),
+    kx: KeyExchangeAlgorithm::ECDHE,
+    sign: TLS12_ECDSA_SCHEMES,
+    aead_alg: &TLS12_CHACHA_AEAD,
 };
 
 // --- Signature verification (RSA PKCS#1/PSS) -------------------------------
@@ -1050,11 +1206,18 @@ static SIG_MAPPING: &[(SignatureScheme, &[&dyn SignatureVerificationAlgorithm])]
     (SignatureScheme::RSA_PSS_SHA512, &[&RSA_PSS_SHA512_ALG]),
     (SignatureScheme::RSA_PSS_SHA384, &[&RSA_PSS_SHA384_ALG]),
     (SignatureScheme::RSA_PSS_SHA256, &[&RSA_PSS_SHA256_ALG]),
+    (SignatureScheme::RSA_PKCS1_SHA512, &[&RSA_PKCS1_SHA512_ALG]),
+    (SignatureScheme::RSA_PKCS1_SHA384, &[&RSA_PKCS1_SHA384_ALG]),
+    (SignatureScheme::RSA_PKCS1_SHA256, &[&RSA_PKCS1_SHA256_ALG]),
 ];
 
 pub fn crypto_provider() -> CryptoProvider {
     CryptoProvider {
-        cipher_suites: vec![SupportedCipherSuite::Tls13(&TLS13_CHACHA)],
+        cipher_suites: vec![
+            SupportedCipherSuite::Tls13(&TLS13_CHACHA),
+            SupportedCipherSuite::Tls12(&TLS12_ECDHE_RSA_CHACHA),
+            SupportedCipherSuite::Tls12(&TLS12_ECDHE_ECDSA_CHACHA),
+        ],
         kx_groups: vec![&X25519],
         signature_verification_algorithms: WebPkiSupportedAlgorithms {
             all: SIG_ALGS,
@@ -1079,7 +1242,7 @@ impl TlsReseedTransport {
     pub fn with_roots(roots: RootCertStore) -> Result<Self, ReseedError> {
         let provider = Arc::new(crypto_provider());
         let config = ClientConfig::builder_with_provider(provider)
-            .with_protocol_versions(&[&rustls::version::TLS13])
+            .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])
             .map_err(|_| ReseedError::Tls)?
             .with_root_certificates(roots)
             .with_no_client_auth();
@@ -1417,7 +1580,7 @@ fn rsa_pss_sign(
     Ok(out)
 }
 
-/// Build a TLS 1.3 server config from PEM certificate chain and private key
+/// Build a TLS 1.3/1.2 server config from PEM certificate chain and private key
 /// (PKCS#8 Ed25519 or PKCS#8/PKCS#1 RSA). Used for local I2PControl HTTPS.
 pub fn server_config_from_pem(
     cert_pem: &str,
@@ -1449,7 +1612,7 @@ pub fn server_config_from_pem(
     };
     let provider = Arc::new(crypto_provider());
     let config = ServerConfig::builder_with_provider(provider)
-        .with_protocol_versions(&[&rustls::version::TLS13])
+        .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])
         .map_err(|_| ReseedError::Tls)?
         .with_no_client_auth()
         .with_cert_resolver(Arc::new(SingleCertAndKey::from(CertifiedKey::new(
@@ -1545,10 +1708,18 @@ mod tests {
     #[test]
     fn provider_metadata_is_minimal_rust_only() {
         let provider = crypto_provider();
-        assert_eq!(provider.cipher_suites.len(), 1);
+        assert_eq!(provider.cipher_suites.len(), 3);
         assert_eq!(
             provider.cipher_suites[0].suite(),
             CipherSuite::TLS13_CHACHA20_POLY1305_SHA256
+        );
+        assert_eq!(
+            provider.cipher_suites[1].suite(),
+            CipherSuite::TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256
+        );
+        assert_eq!(
+            provider.cipher_suites[2].suite(),
+            CipherSuite::TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256
         );
         assert_eq!(provider.kx_groups.len(), 1);
         assert_eq!(provider.kx_groups[0].name(), NamedGroup::X25519);
@@ -1564,6 +1735,9 @@ mod tests {
                 SignatureScheme::RSA_PSS_SHA512,
                 SignatureScheme::RSA_PSS_SHA384,
                 SignatureScheme::RSA_PSS_SHA256,
+                SignatureScheme::RSA_PKCS1_SHA512,
+                SignatureScheme::RSA_PKCS1_SHA384,
+                SignatureScheme::RSA_PKCS1_SHA256,
             ]
         );
     }

@@ -46,8 +46,9 @@ verification fits the modern pure-Rust boundary.
 
 - No project-authored `unsafe`, C/C++/FFI implementations, native TLS, `ring`,
   AWS-LC or assembly protocol backends.
-- Online reseed uses pure-Rust TLS 1.3 with certificate verification and
-  trusted roots; TLS 1.2 and disabled-verification paths fail closed.
+- Online reseed uses pure-Rust TLS 1.3/1.2 with certificate verification and
+  trusted roots; disabled verification and unsupported cipher suites fail
+  closed.
 - Legacy DSA/ECDSA, ECIES-P256 and B33 offline keys are outside scope and fail
   explicitly. The ElGamal compatibility subset uses big-integer modular
   exponentiation that is not constant-time; timing/secret-erasure review remains

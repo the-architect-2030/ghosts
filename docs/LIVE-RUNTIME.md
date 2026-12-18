@@ -382,7 +382,7 @@ and serves bounded Unix control requests inside the poll loop.
   generated RouterInfo properties, and fixed the SSU2 Noise transcript order so
   `MixHash` receives the packet header concatenated with the first 16 bytes of
   decrypted `headerX` before the ephemeral key, matching i2pd.
-- Added pure-Rust TLS 1.3 reseed transport (`src/reseed_tls.rs`): `rustls`
+- Added pure-Rust TLS 1.3/1.2 reseed transport (`src/reseed_tls.rs`): `rustls`
   0.23.43 with a local `CryptoProvider` (X25519, ChaCha20-Poly1305/SHA-256,
   SHA-256/HMAC/HKDF from reviewed RustCrypto/dalek crates), `rustls-webpki` +
   `webpki-roots` for X.509 chain/hostname/validity verification, and
@@ -403,7 +403,8 @@ and serves bounded Unix control requests inside the poll loop.
 - Local loopback i2pd interop is automated; external Java I2P/i2pd public
   network interoperability requires explicit network authorization and is not
   run in offline tests.
-- Public-network HTTPS reseed validation and TLS 1.2 remain open; ECDSA
+- Public-network HTTPS reseed validation remains external; TLS 1.2 ChaCha20-Poly1305
+  RSA local OpenSSL interop is covered; ECDSA
   P-256/P-384/P-521 certificate verification/signing is supported by the
   pure-Rust provider.
 - Richer I2CP/HTTP option matrices, actual systemd/KDE user-session installation

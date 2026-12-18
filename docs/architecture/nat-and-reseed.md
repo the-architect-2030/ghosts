@@ -36,7 +36,7 @@ compromise the host or block the poll loop.
   hole punching, and path challenges confirm/promote reachability. These are
   bounded and expire with their pending tables.
 
-### Signed reseed and TLS 1.3 (M25)
+### Signed reseed and TLS 1.3/1.2 (M25)
 
 `ghosts-netdb::reseed` and `src/reseed_tls.rs` solve bootstrap:
 
@@ -45,7 +45,7 @@ compromise the host or block the poll loop.
   certificates; reject missing/unknown signers.
 - Validate HTTPS URLs against SSRF rules (scheme/host/address policy),
   redirect/retry limits and response size caps.
-- Fetch with a pure-Rust TLS 1.3 provider using verified certificate chains
+- Fetch with a pure-Rust TLS 1.3/1.2 provider using verified certificate chains
   and trusted roots (`rustls-webpki`/`webpki-roots`), with no `ring`, AWS-LC or
   native TLS fallback.
 - Require `--certs DIR` for `--reseed FILE` or `--reseed-url URL`; imported
@@ -60,8 +60,9 @@ snapshots attach country codes only from that offline data.
 
 ## Failure modes and limits
 
-- TLS 1.2, HTTP URLs, disabled verification, bad certificates, forged SU3,
-  wrong signer CN/key, archive traversal and decompression bombs fail closed.
+- Unsupported TLS cipher suites/curves, HTTP URLs, disabled verification, bad
+  certificates, forged SU3, wrong signer CN/key, archive traversal and
+  decompression bombs fail closed.
 - NAT mappings are bounded/renewed/cleaned up; gateway/XML/SOAP/SSRF attacks
   are rejected with limits. Live controlled-gateway and real router NAT
   behavior remain external validation gates because they require real network

@@ -8,20 +8,15 @@ scaffolding as completed protocol support.
 ## Implemented scope
 
 The active Linux modern core contains 49 module IDs. The current ledger marks
-**45 complete** and **4 partial or restricted**:
+**49 / 49 implementation-complete** within documented modern Linux scopes.
+Explicit out-of-scope legacy/mesh features remain unsupported and fail closed:
+DSA/ECDSA legacy identities, legacy ECIES-P256, B33 offline keys and
+mesh/Yggdrasil interface selection. Public-network reseed/interoperability and
+live controlled-gateway validation remain external deployment gates.
 
-| Module | Status | Remaining boundary |
-| --- | --- | --- |
-| M11 | RSA-SU3 verifier subset complete | DSA/ECDSA legacy verification and signing out of scope |
-| M12 | ElGamal subset complete | Legacy ECIES-P256 out of scope |
-| M25 | Local SU3/ZIP and pure-Rust TLS 1.3 HTTPS reseed complete | TLS 1.2 and public-network reseed validation remain external |
-| M53 | UPnP IGD/NAT-PMP complete including live SSDP discovery/config | Mesh/interface selection out of scope; live controlled-gateway validation external |
-
-The remaining 45 module scopes cover wire primitives, cryptography, NetDb,
-transports, tunnels, destinations, streaming, datagrams, client interfaces,
-the daemon and the desktop client. “Complete” means the documented offline and
-loopback tests pass within the stated scope; it does not replace independent
-security review or public interoperability testing.
+“Complete” means the documented offline and loopback tests pass within the
+stated scope; it does not replace independent security review or public
+interoperability testing.
 
 ## Configuration compatibility
 
@@ -45,14 +40,14 @@ The project deliberately excludes:
 - Post-quantum cryptography, GOST, BOB, the web console and torrent support.
 - Legacy DSA/ECDSA identities, legacy ECIES-P256 and B33 offline keys.
 - Mesh/Yggdrasil interface selection and native library fallbacks.
-- TLS 1.2 support and any verification bypass for online reseed.
+- Any verification bypass for online reseed (TLS 1.2 and TLS 1.3 are supported).
 
 ## External validation gates
 
 Several things are implemented but cannot be proven by offline tests alone:
 
 - Public-network interoperability with Java I2P and i2pd peers.
-- Public SU3 reseed over TLS 1.3 and certificate trust distribution.
+- Public SU3 reseed over TLS 1.3/1.2 and certificate trust distribution.
 - Real systemd/KDE user-session and cross-distro package installation tests.
 - Package signing and repository publication.
 - Production GPU/frame benchmarking and remaining UI polish.

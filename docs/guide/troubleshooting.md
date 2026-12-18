@@ -60,7 +60,7 @@ trust and invalid tunnel limits are not used.
 ## Reseed fails
 
 Online reseed requires an HTTPS URL, verified certificate chains and trusted
-SU3 signer certificates passed with `--certs DIR`. TLS 1.2 URLs and HTTP URLs
+SU3 signer certificates passed with `--certs DIR`. HTTP URLs and unsupported TLS cipher suites/curves
 fail closed. For offline testing use a signed local archive with `--reseed FILE`.
 Check file permissions and that the archive signature/signer CN is trusted.
 

@@ -183,16 +183,23 @@ fn write_ca_and_leaf(dir: &Path, key_kind: &str) -> (std::path::PathBuf, std::pa
     (ca_crt, crt)
 }
 
-fn start_server(crt: &Path, key: &Path) -> (u16, Server) {
+fn start_server(crt: &Path, key: &Path, tls12: bool) -> (u16, Server) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     drop(listener);
+    let version = if tls12 { "-tls1_2" } else { "-tls1_3" };
+    let cipher_arg = if tls12 { "-cipher" } else { "-ciphersuites" };
+    let cipher = if tls12 {
+        "ECDHE-RSA-CHACHA20-POLY1305"
+    } else {
+        "TLS_CHACHA20_POLY1305_SHA256"
+    };
     let server = Command::new("openssl")
         .args([
             "s_server",
-            "-tls1_3",
-            "-ciphersuites",
-            "TLS_CHACHA20_POLY1305_SHA256",
+            version,
+            cipher_arg,
+            cipher,
             "-groups",
             "X25519",
             "-accept",
@@ -228,7 +235,7 @@ fn transport_for(ca_crt: &Path) -> TlsReseedTransport {
     TlsReseedTransport::with_roots(roots).unwrap()
 }
 
-fn assert_https_interop(key_kind: &str) {
+fn assert_https_interop(key_kind: &str, tls12: bool) {
     let dir = std::env::current_dir().unwrap().join(format!(
         "target/ghosts-tls-ref-{key_kind}-{}",
         std::process::id()
@@ -237,7 +244,7 @@ fn assert_https_interop(key_kind: &str) {
     std::fs::create_dir_all(&dir).unwrap();
     let (ca_crt, crt) = write_ca_and_leaf(&dir, key_kind);
     let key = dir.join("server.key");
-    let (port, _guard) = start_server(&crt, &key);
+    let (port, _guard) = start_server(&crt, &key, tls12);
 
     let mut transport = transport_for(&ca_crt);
     let response = transport.get("127.0.0.1", port, "/").unwrap();
@@ -256,7 +263,7 @@ fn tls_reseed_transport_local_openssl_rsa_interop() {
     if std::env::var_os("GHOSTS_RUN_REFERENCE_TESTS").is_none() {
         return;
     }
-    assert_https_interop("rsa");
+    assert_https_interop("rsa", false);
 }
 
 #[test]
@@ -264,7 +271,7 @@ fn tls_reseed_transport_local_openssl_ed25519_interop() {
     if std::env::var_os("GHOSTS_RUN_REFERENCE_TESTS").is_none() {
         return;
     }
-    assert_https_interop("ed25519");
+    assert_https_interop("ed25519", false);
 }
 
 #[test]
@@ -272,7 +279,7 @@ fn tls_reseed_transport_local_openssl_ecdsa_p256_interop() {
     if std::env::var_os("GHOSTS_RUN_REFERENCE_TESTS").is_none() {
         return;
     }
-    assert_https_interop("ecdsa-p256");
+    assert_https_interop("ecdsa-p256", false);
 }
 
 #[test]
@@ -280,7 +287,7 @@ fn tls_reseed_transport_local_openssl_ecdsa_p384_interop() {
     if std::env::var_os("GHOSTS_RUN_REFERENCE_TESTS").is_none() {
         return;
     }
-    assert_https_interop("ecdsa-p384");
+    assert_https_interop("ecdsa-p384", false);
 }
 
 #[test]
@@ -288,5 +295,13 @@ fn tls_reseed_transport_local_openssl_ecdsa_p521_interop() {
     if std::env::var_os("GHOSTS_RUN_REFERENCE_TESTS").is_none() {
         return;
     }
-    assert_https_interop("ecdsa-p521");
+    assert_https_interop("ecdsa-p521", false);
+}
+
+#[test]
+fn tls_reseed_transport_local_openssl_tls12_rsa_interop() {
+    if std::env::var_os("GHOSTS_RUN_REFERENCE_TESTS").is_none() {
+        return;
+    }
+    assert_https_interop("rsa", true);
 }

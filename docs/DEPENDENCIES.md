@@ -252,7 +252,7 @@ the user decision, and public-network reseed validation remains open.
 
 | Crate | Resolved version | License | Reason / selected features |
 | --- | --- | --- | --- |
-| `rustls` | 0.23.43 (manifest `0.23.40`) | Apache-2.0 OR ISC OR MIT | TLS 1.3 record/key-schedule engine with custom provider; `default-features=false`, `std`, `custom-provider` |
+| `rustls` | 0.23.43 (manifest `0.23.40`) | Apache-2.0 OR ISC OR MIT | TLS 1.3/1.2 record/key-schedule engine with custom provider; `default-features=false`, `std`, `custom-provider`, `tls12` |
 | `rustls-webpki` | 0.103.15 | ISC | Pure-Rust X.509 path, validity, name and usage verification; default `std` only via rustls |
 | `rustls-pki-types` | 1.15.1 | MIT OR Apache-2.0 | TLS/X.509 value types and algorithm identifiers |
 | `untrusted` | 0.9.0 | ISC | Bounds-checked parser primitives used by webpki |
@@ -290,8 +290,9 @@ introduced by those direct edges.
 
 ### Provider composition, tests and limits
 
-- `CryptoProvider` supplies only `TLS13_CHACHA20_POLY1305_SHA256`, X25519 and
-  Ed25519/RSA-PSS TLS 1.3 signature schemes. Primitives are composed from
+- `CryptoProvider` supplies `TLS13_CHACHA20_POLY1305_SHA256` plus TLS 1.2
+  `ECDHE_RSA/ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256`, X25519 and
+  Ed25519/ECDSA/RSA-PSS/RSA-PKCS1 signature schemes. Primitives are composed from
   existing reviewed RustCrypto/dalek adapters (`sha2`, `hmac`, `chacha20poly1305`,
   `x25519-dalek`, `ed25519-dalek`, `getrandom`). RSA PKCS#1 v1.5 and RSA-PSS
   verification is project-authored public-key-only padding/`num-bigint`
@@ -305,12 +306,14 @@ introduced by those direct edges.
   (`GHOSTS_RUN_REFERENCE_TESTS=1`) run OpenSSL TLS 1.3 servers with RSA,
   Ed25519 and ECDSA P-256/P-384/P-521 certificate chains, verify HTTP response
   retrieval, and assert an untrusted root fails closed. No public network is used.
-- Supported: TLS 1.3, X25519, ChaCha20-Poly1305/SHA-256, RSA 2048–8192-bit
+- Supported: TLS 1.3 and TLS 1.2 (TLS 1.2 uses RFC 7905
+  ChaCha20-Poly1305/SHA-256 with ECDHE-RSA/ECDSA), X25519, RSA 2048–8192-bit
   `rsaEncryption` keys, Ed25519 keys and NIST P-256/P-384/P-521 uncompressed EC
   keys, certificate signatures RSA PKCS#1/PSS SHA-256/384/512, Ed25519 and
-  ECDSA SHA-256/384/512, CertificateVerify Ed25519/ECDSA-NISTP*/RSA-PSS.
+  ECDSA SHA-256/384/512, CertificateVerify Ed25519/ECDSA-NISTP*/RSA-PSS/PKCS1.
   Unsupported and fail-closed: RSA-PSS SPKI keys, RSA <2048 bits, compressed or
-  other EC curves, TLS 1.2 and all other cipher suites. Online reseed traffic is
+  other EC curves, AES-GCM/CBC suites and all other cipher suites. Local OpenSSL
+  TLS 1.2 RSA + ChaCha20-Poly1305 interop is covered by an opt-in loopback test. Online reseed traffic is
   not validated against public endpoints yet. ECDSA verification is
   project-authored public-key-only arithmetic over `num-bigint` (same residual
   timing/review posture as RSA padding, no secret exponents). HTTPS I2PControl

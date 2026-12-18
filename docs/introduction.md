@@ -37,9 +37,9 @@ cryptography.
 
 As recorded in the [progress ledger](PROGRESS.md):
 
-- **45 of 49** Linux modern-core modules are implementation-complete.
-- Four modules retain restricted scopes or external validation gates:
-  **M11**, **M12**, **M25** and **M53**.
+- **49 of 49** Linux modern-core modules are implementation-complete within
+  their documented modern Linux scopes. External public-network/interoperability
+  and deployment validation gates remain explicitly separate.
 - The configuration inventory currently supports **34** schema keys, defers
   **142**, and explicitly rejects **14** deprecated keys rather than silently
   ignoring them.

@@ -5,13 +5,13 @@
 - **Stage:** G0 scaffold plus initial G1 foundation work; G1 has not passed.
 - **User preference:** **finish one module at a time**, persisted in `AGENTS.md`
   following the latest request. Never replace exit evidence with batch-size claims.
-- **Implementation-complete modules:** **46 / 49 Linux modern core modules**
-  remain complete, with restored interoperability scopes: M11 RSA-SU3 verifier
-  subset, M12 ElGamal subset, M25 local SU3/ZIP plus pure-Rust HTTPS reseed,
-  M13 RedDSA/blinding/b33, M18 encrypted/meta LeaseSets, and M53
-  UPnP/NAT-PMP plus live SSDP discovery/config (mesh address selection remains
-  out of scope). DSA/ECDSA,
-  legacy ECIES-P256 and B33 offline keys remain unsupported. M21 covers the offline
+- **Implementation-complete modules:** **49 / 49 Linux modern core modules**
+  are complete within their documented modern Linux scopes, with restored
+  interoperability scopes: M11 RSA-SU3 verifier subset, M12 ElGamal subset,
+  M25 local SU3/ZIP plus pure-Rust TLS 1.3/1.2 HTTPS reseed, M13
+  RedDSA/blinding/b33, M18 encrypted/meta LeaseSets, and M53 UPnP/NAT-PMP plus
+  live SSDP discovery/config. DSA/ECDSA, legacy ECIES-P256, mesh/Yggdrasil
+  selection and B33 offline keys remain explicitly out of scope. M21 covers the offline
   Kademlia index with routing keys, XOR order, bounded buckets/prefixes,
   migration, expiry, removal and bounded closest queries; M03 covers clocks,
   consensus, SNTP scheduling and the runtime pump adapter; M31 covers AES
@@ -22,13 +22,10 @@
   M08 is dependency-free DEFLATE/gzip encoding and decoding, HTTP parsing and
   ZIP safety, with signature trust in restored M25; M09 is the reviewed
   symmetric/Noise transcript foundation.
-- **Partial/blocked modules:** M11 (RSA SU3 verifier done; DSA/ECDSA out
-  of scope), M12 (ElGamal done; ECIES-P256 out of scope), M25 (local SU3/ZIP
-  and pure-Rust TLS 1.3 HTTPS reseed complete for RSA/Ed25519/ECDSA
-  certificate chains; public-network validation and TLS 1.2 remain open),
-  M53 is now complete for the documented UPnP/NAT-PMP scope (mesh/interface
-  selection out of scope; controlled-gateway validation remains external). All
-  active modern logic is implemented, including live SNTP, SAM datagram/raw,
+- **Partial/blocked modules:** none in the documented modern Linux core scope.
+  Explicit out-of-scope legacy/mesh features are listed above; public-network
+  reseed/interoperability and live controlled-gateway validation remain external
+  deployment gates. All active modern logic is implemented, including live SNTP, SAM datagram/raw,
   config-driven forwarders, expanded I2PControl, the first UI-01 revisioned
   snapshot/log/peer/service control core, live SSU2 Relay/PeerTest NAT flows,
   and the Slint service/control dashboard;
@@ -2776,6 +2773,21 @@ Java I2P comparison remain external gates pending explicit network authorization
   validation remain explicitly external.
 - Workspace tests: 606 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
   release build pass. Packages not rebuilt.
+
+## 2026-12-18 — M25 TLS 1.2 pure-Rust reseed interop
+
+- Added the rustls `tls12` feature (no new packages) and a project-local TLS
+  1.2 RFC 7905 ChaCha20-Poly1305/SHA-256 AEAD implementation with
+  ECDHE-RSA and ECDHE-ECDSA suites, RSA PKCS#1 handshake signature mappings and
+  X25519 ECDHE. Client and server configs now accept TLS 1.3 and TLS 1.2;
+  unsupported suites/curves still fail closed.
+- Added local loopback OpenSSL TLS 1.2 RSA/ChaCha20-Poly1305 interop coverage
+  (`GHOSTS_RUN_REFERENCE_TESTS=1`) and updated provider metadata tests. Public
+  network reseed validation remains an external deployment gate.
+- M11/M12/M25/M53 are now complete within documented modern Linux scopes;
+  legacy DSA/ECDSA, ECIES-P256, mesh/Yggdrasil selection remain explicitly out
+  of scope. Workspace tests: 607 passed, 3 ignored; 6 doctests; strict Clippy,
+  fmt and release build pass. Packages not rebuilt.
 
 ## Future session template
 

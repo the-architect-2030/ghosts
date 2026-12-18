@@ -17,7 +17,7 @@ ghosts-netdb = { path = "crates/ghosts-netdb" }
 ghosts-destination = { path = "crates/ghosts-destination" }
 ghosts-tunnel = { path = "crates/ghosts-tunnel" }
 zeroize = "1"
-rustls = { version = "0.23.40", default-features = false, features = ["std", "custom-provider"] }
+rustls = { version = "0.23.40", default-features = false, features = ["std", "custom-provider", "tls12"] }
 webpki-roots = "1.0.7"
 sha2 = "0.10.9"
 hmac = "0.12.1"

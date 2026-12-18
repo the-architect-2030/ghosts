@@ -70,11 +70,11 @@ TLS, OpenSSL, or reqwest defaults must not slip in through HTTP clients either.
 
 The user authorized adopting a reviewed pure-Rust TLS provider for online
 HTTPS reseed after dependency/backend review. Online reseed now uses
-`ghosts::reseed_tls::TlsReseedTransport`, a thin pure-Rust TLS 1.3 client built
-on `rustls` 0.23.43 with a project-local `CryptoProvider`. Default rustls
-features (including `aws_lc_rs`, `ring`, `tls12`, `logging` and
-`prefer-post-quantum`) are disabled; only `std` and the empty
-`custom-provider` marker are enabled. `rustls-webpki` 0.103.15 (with
+`ghosts::reseed_tls::TlsReseedTransport`, a thin pure-Rust TLS 1.3/1.2 client
+built on `rustls` 0.23.43 with a project-local `CryptoProvider`. Default rustls
+features (including `aws_lc_rs`, `ring`, `logging` and `prefer-post-quantum`)
+are disabled; only `std`, the empty `custom-provider` marker and `tls12` (for
+the local TLS 1.2 ChaCha20-Poly1305 suite) are enabled. `rustls-webpki` 0.103.15 (with
 `rustls-pki-types` 1.15.1 and `untrusted` 0.9.0) verifies X.509 chains,
 validity, hostnames/SNI and server-auth usage; `webpki-roots` 1.0.9 supplies
 the built-in CA roots. No native TLS, `ring` or AWS-LC code is enabled or
@@ -86,7 +86,8 @@ The custom provider composes reviewed workspace primitives:
 - X25519 ephemeral key exchange via `ghosts-crypto::modern::x25519`
   (`x25519-dalek`), rejecting low-order shared secrets.
 - `TLS_CHACHA20_POLY1305_SHA256` via `chacha20poly1305` and SHA-256/HMAC/HKDF
-  via `sha2`/`hmac`, with rustls TLS 1.3 key schedule and record framing.
+  via `sha2`/`hmac`, with rustls TLS 1.3 key schedule/record framing and
+  RFC 7905 TLS 1.2 ChaCha20-Poly1305 record framing.
 - Ed25519 certificate and CertificateVerify signatures via `ed25519-dalek`
   strict verification.
 - RSA certificate verification via `num-bigint` public modular exponentiation
@@ -102,10 +103,11 @@ The custom provider composes reviewed workspace primitives:
   `num-bigint` public/private modular exponentiation for operator-provided certs.
 
 Supported TLS scope is intentionally narrow and fails closed otherwise: TLS
-1.3 only, X25519 only, ChaCha20-Poly1305/SHA-256 only, `rsaEncryption`, Ed25519
-or NIST P-256/P-384/P-521 EC leaf/issuer keys, and Ed25519, ECDSA or RSA-PSS
-TLS 1.3 CertificateVerify schemes. RSA-PSS SPKI keys, RSA keys under 2048 bits,
-TLS 1.2 and all other cipher suites are unsupported. Certificate and hostname
+1.3 and TLS 1.2 (ECDHE-RSA/ECDHE-ECDSA ChaCha20-Poly1305/SHA-256), X25519 only,
+ChaCha20-Poly1305/SHA-256 only, `rsaEncryption`, Ed25519 or NIST
+P-256/P-384/P-521 EC leaf/issuer keys, and Ed25519, ECDSA, RSA-PSS or RSA-PKCS1
+CertificateVerify schemes. RSA-PSS SPKI keys, RSA keys under 2048 bits, other
+TLS 1.2 cipher suites and all other cipher suites are unsupported. Certificate and hostname
 verification are mandatory; there is no insecure verifier, plaintext fallback,
 skipped hostname check, native TLS or foreign crypto backend.
 
@@ -115,8 +117,9 @@ generic big-integer secret exponentiation without a constant-time claim, and
 independent specialist review is not required by the user's test-based
 acceptance policy but remains a documented residual risk. Known-answer tests cover RSA
 PKCS#1/PSS and Ed25519; opt-in local OpenSSL TLS 1.3 interop tests cover RSA,
-Ed25519 and ECDSA P-256/P-384/P-521 server chains and untrusted-root rejection.
-Public-network reseed validation remains open. Future TLS-enabled features must
+Ed25519 and ECDSA P-256/P-384/P-521 server chains, and local OpenSSL TLS 1.2
+RSA/ChaCha20-Poly1305 interop covers the TLS 1.2 suite, including untrusted-root
+rejection. Public-network reseed validation remains open. Future TLS-enabled features must
 reuse this reviewed provider path rather than add a foreign backend.
 
 If a future requirement needs an unsupported algorithm:

@@ -73,7 +73,7 @@ local names and persists aliases only when `persist.addressbook` is enabled.
 `ghosts-netdb::reseed` is the offline policy engine: SU3 parser/signature
 verification, trusted signer CN/key store, bounded ZIP/RouterInfo ingestion,
 URL/SSRF checks, redirect and retry policy. `src/reseed_tls.rs` supplies the
-pure-Rust TLS 1.3 HTTP fetch path when `--reseed-url` is used. `--reseed FILE`
+pure-Rust TLS 1.3/1.2 HTTP fetch path when `--reseed-url` is used. `--reseed FILE`
 and `--reseed-url URL` require `--certs DIR`; malformed/unsigned/untrusted
 archives fail closed.
 
@@ -84,8 +84,8 @@ archives fail closed.
 - A direct lookup response is bounded; SearchReply hints cannot cause unbounded
   recursion or bypass trust policy.
 - Reseed fetch enforces HTTPS, certificate verification, URL/SSRF restrictions,
-  redirect/retry bounds and TLS 1.3 only. TLS 1.2 and no-verify modes are
-  rejected.
+  redirect/retry bounds and supported TLS 1.3/1.2 ChaCha20 suites. Unsupported
+  TLS suites/curves and no-verify modes are rejected.
 - Unauthenticated tunneled SearchReply hints and public-network reseed
   validation remain tracked gaps; encrypted live tunneled RouterInfo lookups
   with authenticated reply hints/stores are implemented and loopback-tested.
