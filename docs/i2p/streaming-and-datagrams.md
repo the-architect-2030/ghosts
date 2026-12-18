@@ -37,7 +37,9 @@ connection:
 
 - raw/v1/v2/v3 datagram formats with optional repliable/anonymous semantics,
 - authentication labels and size limits,
-- shared **Data envelope** carrying ports and a protocol selector,
+- shared **Data envelope** carrying ports and a protocol selector; live
+  streaming uses protocol 6, datagrams use protocols 17–20, and malformed or
+  unknown envelopes fail closed,
 - bounded gzip/DEFLATE handling where compression is used.
 
 UDP and SAM-UDP adapters map local datagram flows onto destination datagrams.

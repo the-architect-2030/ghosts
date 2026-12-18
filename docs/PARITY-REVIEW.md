@@ -77,7 +77,7 @@ These are recommendations, not new module IDs.
 | Owners | Evidence and gap | Completion check to add |
 | --- | --- | --- |
 | M04/M20/M23/M24/M26/M34 | daemon/Daemon.cpp:432–462, Transports.cpp:508,836,995,1374 and NetDb.cpp:800 tie trust settings and limited connectivity to runtime decisions. Ghosts catalogs trust.* and stan; M24 family metadata alone does not enforce policy. | Test inbound/outbound admission, direct vs tunneled lookup, first-hop selection, hidden publication and reload. Unsupported settings must not silently relax policy. |
-| M08/M19/M38–M40 | Streaming.cpp:2540–2562 and Destination.cpp:1260–1302 share a gzip Data envelope carrying two ports and a protocol selector. Rust i2np.rs:233–237 returns an opaque body. | Give M38 a shared dispatcher. Test port byte order, size caps, unknown selectors, streaming, raw, repliable, Datagram2 and Datagram3 with independent fixtures. |
+| M08/M19/M38–M40 | Streaming.cpp:2540–2562 and Destination.cpp:1260–1302 share a gzip Data envelope carrying two ports and a protocol selector. Ghosts M40 now provides the bounded codec and the live destination dispatcher routes protocol 6 streaming, protocol 17–20 datagrams/raw, rejects malformed envelopes/unknown selectors, and preserves raw I2CP payload handling. | Envelope port byte order, caps, unknown selectors, streaming, raw, repliable, Datagram2 and Datagram3 are covered by M40 offline vectors plus live loopback tests; independent reference fixtures remain external. |
 | M08/M19/M28/M39/M40 | SSU2Session.cpp:2976, I2NPProtocol.cpp:293 and Streaming.cpp:2548 use actual compression. M08 now provides a bounded compressor and M19 follows the 940-byte stored/deflected rule with a short-message budget. | Remaining: keep packet-fit budgets aligned when M38–M40 share the gzip Data envelope; test those separately. |
 | M19/M20/M23/M26/M27/M50 | daemon/Daemon.cpp starts NetDb, transports, tunnels, context and clients. Root composition is now implemented offline (`engine::RouterEngine`, `tests/integration.rs`: two identities, signed RouterInfo exchange, lookup completion, transport frame handoff, shutdown/restart); live transport sockets/reference interop remain separate. | Keep live socket adapters and reference G2 interop separate; extend integration with destination/tunnel engines as they go live. |
 | M04/M22/M34/M38 | TunnelPool.cpp:252,343,537,547 measures and filters latency. NetDb.cpp:660 reads limits.zombies. Ghosts validates latency settings; M34 is an offline outbound pool. | Test samples, thresholds, unknown latency, paired inbound/outbound probes and recovery. Test NetDb cleanup under low build success separately. |
@@ -109,9 +109,10 @@ Corrected planning details:
 - `Transports.cpp` contains listener/session adapters and proxy/environment
   helpers beyond M26's deterministic supervisor; its socket adapters are
   integration consumers of M27/M28/M30/M53 rather than a missing module.
-- The shared gzip Data envelope dispatcher (`Destination.cpp`/`Streaming.cpp`)
-  and trust/hidden-routing policy remain cross-module acceptance gaps already
-  listed above, not missing C++ file assignments.
+- The shared gzip Data envelope dispatcher is wired into live streaming,
+  datagram/SAM/forwarder delivery and malformed/unknown-filter rejection; trust/
+  hidden-routing policy is also enforced. Remaining packet-fit budget alignment
+  with reference peers stays tracked above, not as a missing C++ assignment.
 
 ## Scope and bookkeeping
 

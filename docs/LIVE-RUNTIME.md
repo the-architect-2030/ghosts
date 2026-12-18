@@ -35,7 +35,8 @@ private/loopback addresses); tests dial a real loopback listener while
 publishing a synthetic public address. Config files use the existing bounded
 `RouterConfig` parser. `certsdir`, `reseed.file`, `reseed.urls` and
 `reseed.followredirect` provide trusted SU3 bootstrap without CLI flags; CLI
-`--reseed`/`--reseed-url` take precedence.
+`--reseed`/`--reseed-url` take precedence. `logfile`/`logclftime` optionally
+append redacted daemon log entries to a private regular file.
 
 ## Evidence
 
@@ -124,6 +125,11 @@ and serves bounded Unix control requests inside the poll loop.
 - Added `Requests::direct_lease_set_query` and `LiveNode::lookup_leaseset`:
   direct DatabaseLookup LeaseSet queries are answered from the live store or a
   bounded SearchReply, and DatabaseStore LeaseSet replies complete the lookup.
+- Live destination `Kind::Data` dispatch now uses the shared M40 gzip Data
+  envelope: streaming packets carry protocol 6, datagram protocols 17–20 route
+  to signed/raw/SAM/UDP-forward handlers, malformed gzip envelopes and unknown
+  selectors are dropped, and raw I2CP-style payloads remain supported. Streaming
+  SYN/data/ACK and NSR replies all use the envelope.
 - Added `LiveNode::lookup_router_tunneled`: each RouterInfo query is sealed
   with `ratchet::oneway::lookup::Query` (fresh ECIES session key/tag in the
   lookup plus a router-addressed one-way Noise N Garlic envelope) and sent

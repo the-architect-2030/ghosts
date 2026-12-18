@@ -37,6 +37,10 @@ use ghosts_core::{
 };
 use ghosts_crypto::modern::x25519::{X25519Private, X25519Public};
 use ghosts_destination::{
+    datagram::{
+        MAX_DATAGRAM_SIZE, PROTOCOL_DATAGRAM, PROTOCOL_DATAGRAM2, PROTOCOL_DATAGRAM3, PROTOCOL_RAW,
+        PROTOCOL_STREAMING, decode_data_message, encode_data_message,
+    },
     garlic::{Clove, Delivery as GarlicDelivery},
     ratchet::{
         existing::handshake::{self, Initiation, Listener, Reply, Waiting},
@@ -519,6 +523,10 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
             ghosts_core::config::LogLevel::None => "none",
         }
     ));
+    if let Some(path) = &config.log_file {
+        out.push_str(&format!("logfile={}\n", path.to_str()?));
+    }
+    out.push_str(&format!("logclftime={}\n", config.log_clftime));
     out.push_str(&format!("bandwidth={}\n", bandwidth_kbps(config)));
     out.push_str(&format!("share={}\n", config.share));
     out.push_str(&format!("notransit={}\n", config.notransit));
@@ -599,6 +607,8 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.ipv6 == config.ipv6
                 && parsed.port == config.port
                 && parsed.log_level == config.log_level
+                && parsed.log_file == config.log_file
+                && parsed.log_clftime == config.log_clftime
                 && parsed.bandwidth == config.bandwidth
                 && parsed.share == config.share
                 && parsed.notransit == config.notransit
@@ -2733,7 +2743,12 @@ impl LiveNode {
         let id = self.allocate_stream_id()?;
         let mut connection = StreamConnection::new(id);
         let syn = connection.connect()?;
-        let wire = syn.encode(STREAM_MAX_PACKET_SIZE)?;
+        let wire = encode_data_message(
+            0,
+            0,
+            PROTOCOL_STREAMING,
+            &syn.encode(STREAM_MAX_PACKET_SIZE)?,
+        )?;
         let now = Instant::now();
         let stream = LiveStream {
             destination: local_destination,
@@ -2823,7 +2838,12 @@ impl LiveNode {
         remote_destination: Hash32,
         packet: &StreamPacket,
     ) -> Result<(), LiveError> {
-        let wire = packet.encode(STREAM_MAX_PACKET_SIZE)?;
+        let wire = encode_data_message(
+            0,
+            0,
+            PROTOCOL_STREAMING,
+            &packet.encode(STREAM_MAX_PACKET_SIZE)?,
+        )?;
         let wall = self.wall()?;
         let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
         let message = Message::new(Kind::Data, Self::random_message_id()?, expires, &wire)?;
@@ -2964,28 +2984,45 @@ impl LiveNode {
         events: Vec<DestinationReceived>,
     ) -> Result<(), LiveError> {
         for event in events {
-            if event.kind == Kind::Data
-                && self.handle_incoming_udp_datagram(
-                    event.destination,
-                    event.remote,
-                    &event.payload,
-                )?
-            {
-                continue;
-            }
-            if event.kind == Kind::Data
-                && self.handle_incoming_stream_packet(
-                    event.destination,
-                    event.remote,
-                    &event.payload,
-                )?
-            {
-                continue;
-            }
-            if event.kind == Kind::Data
-                && self.deliver_i2cp_payload(event.destination, &event.payload)?
-            {
-                continue;
+            if event.kind == Kind::Data {
+                let gzip_envelope = event.payload.len() >= 6
+                    && event.payload[4] == 0x1f
+                    && event.payload[5] == 0x8b;
+                match decode_data_message(&event.payload, MAX_DATAGRAM_SIZE) {
+                    Ok(data) => {
+                        match data.protocol {
+                            PROTOCOL_STREAMING => {
+                                let handled = self.handle_incoming_stream_packet(
+                                    event.destination,
+                                    event.remote,
+                                    &data.payload,
+                                )?;
+                                if handled {
+                                    continue;
+                                }
+                            }
+                            PROTOCOL_DATAGRAM | PROTOCOL_DATAGRAM2 | PROTOCOL_DATAGRAM3
+                            | PROTOCOL_RAW => {
+                                let handled = self.handle_incoming_data_message(
+                                    event.destination,
+                                    event.remote,
+                                    &data,
+                                )?;
+                                if handled {
+                                    continue;
+                                }
+                            }
+                            _ => {}
+                        }
+                        self.destination_received.push(event);
+                        continue;
+                    }
+                    Err(_) if gzip_envelope => continue,
+                    Err(_) => {}
+                }
+                if self.deliver_i2cp_payload(event.destination, &event.payload)? {
+                    continue;
+                }
             }
             self.destination_received.push(event);
         }
@@ -3255,11 +3292,19 @@ impl LiveNode {
                         continue;
                     };
                     let mut stream_consumed = None;
-                    let response_payload = if kind == Kind::Data {
-                        match self.accept_stream_syn(*local_hash, *remote_hash, &payload)? {
+                    let response_payload = if kind == Kind::Data
+                        && let Ok(data) = decode_data_message(&payload, MAX_DATAGRAM_SIZE)
+                        && data.protocol == PROTOCOL_STREAMING
+                    {
+                        match self.accept_stream_syn(*local_hash, *remote_hash, &data.payload)? {
                             Some((stream_id, reply)) => {
                                 stream_consumed = Some(stream_id);
-                                reply.encode(STREAM_MAX_PACKET_SIZE)?
+                                encode_data_message(
+                                    0,
+                                    0,
+                                    PROTOCOL_STREAMING,
+                                    &reply.encode(STREAM_MAX_PACKET_SIZE)?,
+                                )?
                             }
                             None => Vec::new(),
                         }
@@ -6683,7 +6728,7 @@ mod config_format_tests {
     #[test]
     fn config_serialization_preserves_reseed_settings() {
         let config = RouterConfig::load(
-            "certsdir=/tmp/ghosts-certs\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3",
+            "certsdir=/tmp/ghosts-certs\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true",
             &[],
             ParseLimits::default(),
         )
@@ -6693,10 +6738,14 @@ mod config_format_tests {
         assert!(text.contains("reseed.file=https://reseed.example/i2pseeds.su3\n"));
         assert!(text.contains("reseed.followredirect=true\n"));
         assert!(text.contains("reseed.urls=https://a.example/x.su3,https://b.example/y.su3\n"));
+        assert!(text.contains("logfile=/tmp/ghosts.log\n"));
+        assert!(text.contains("logclftime=true\n"));
         let parsed = RouterConfig::load(&text, &[], ParseLimits::default()).unwrap();
         assert_eq!(parsed.certs_dir, config.certs_dir);
         assert_eq!(parsed.reseed_file, config.reseed_file);
         assert_eq!(parsed.reseed_urls, config.reseed_urls);
+        assert_eq!(parsed.log_file, config.log_file);
+        assert_eq!(parsed.log_clftime, config.log_clftime);
         assert_eq!(
             parsed.reseed_follow_redirects,
             config.reseed_follow_redirects

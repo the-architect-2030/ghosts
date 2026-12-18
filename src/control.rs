@@ -1,9 +1,18 @@
 //! Bounded I2PControl JSON-RPC offline engine (Linux HTTP loopback scope).
 //! Supports Authenticate, Echo, RouterInfo, I2PControl password change and
 //! RouterManager Shutdown with OS-random expiring tokens; unknown methods fail.
-use ghosts_core::encoding::{Limits, base64_decode};
+use ghosts_core::{
+    encoding::{Limits, base64_decode},
+    time::Timestamp,
+};
 use ghosts_crypto::modern::rng::random_array;
-use std::collections::{BTreeMap, VecDeque};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    fs::{File, OpenOptions, Permissions},
+    io::Write,
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    path::Path,
+};
 
 pub const MAX_REQUEST: usize = 64 * 1024;
 pub const TOKEN_LIFETIME: u64 = 600;
@@ -409,6 +418,40 @@ pub struct ConfigView {
     pub ipv6: bool,
 }
 
+struct LogSink {
+    file: File,
+    clftime: bool,
+}
+
+fn log_timestamp(time: u64, clftime: bool) -> String {
+    let seconds = time % 86_400;
+    let hms = format!(
+        "{:02}:{:02}:{:02}",
+        seconds / 3600,
+        (seconds % 3600) / 60,
+        seconds % 60
+    );
+    if !clftime {
+        return hms;
+    }
+    let date = Timestamp::from_seconds(time)
+        .and_then(|stamp| stamp.date())
+        .unwrap_or_else(|_| "00000000".to_owned());
+    if date.len() != 8 {
+        return format!("[{hms} +0000]");
+    }
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let month = date[4..6].parse::<usize>().unwrap_or(1).clamp(1, 12);
+    format!(
+        "[{}/{}/{}:{hms} +0000]",
+        &date[6..8],
+        MONTHS[month - 1],
+        &date[..4]
+    )
+}
+
 pub struct Control {
     password: String,
     tokens: BTreeMap<String, u64>,
@@ -442,6 +485,7 @@ pub struct Control {
     reload_result: Option<(bool, String)>,
     config_proposal: Option<ConfigProposal>,
     apply_result: Option<(bool, String)>,
+    log_sink: Option<LogSink>,
 }
 impl Control {
     pub fn new(password: impl Into<String>) -> Self {
@@ -478,6 +522,7 @@ impl Control {
             reload_result: None,
             config_proposal: None,
             apply_result: None,
+            log_sink: None,
         }
     }
     /// Same-user local transport mode: the caller has already enforced
@@ -487,6 +532,32 @@ impl Control {
         let mut control = Self::new(String::new());
         control.require_auth = false;
         control
+    }
+    /// Append redacted daemon logs to a private regular file. The file is
+    /// created mode 0600 and symlinks/non-regular targets are rejected.
+    pub fn set_log_file(&mut self, path: &Path, clftime: bool) -> Result<(), &'static str> {
+        if path.as_os_str().is_empty() || path.file_name().is_none() {
+            return Err("invalid logfile path");
+        }
+        if let Ok(metadata) = std::fs::symlink_metadata(path)
+            && !metadata.file_type().is_file()
+        {
+            return Err("invalid logfile path");
+        }
+        let file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .mode(0o600)
+            .custom_flags(0x20000)
+            .open(path)
+            .map_err(|_| "cannot open logfile")?;
+        let metadata = file.metadata().map_err(|_| "cannot open logfile")?;
+        if !metadata.is_file() {
+            return Err("invalid logfile path");
+        }
+        let _ = std::fs::set_permissions(path, Permissions::from_mode(0o600));
+        self.log_sink = Some(LogSink { file, clftime });
+        Ok(())
     }
     pub fn shutdown_requested(&self) -> bool {
         self.shutdown_requested
@@ -662,6 +733,22 @@ impl Control {
                 end -= 1;
             }
             source.truncate(end);
+        }
+        let mut sink_failed = false;
+        if let Some(sink) = self.log_sink.as_mut() {
+            let line = format!(
+                "{} {} {} {}\n",
+                log_timestamp(time, sink.clftime),
+                level,
+                source.replace(['\n', '\r'], " "),
+                message.replace(['\n', '\r'], " ")
+            );
+            if sink.file.write_all(line.as_bytes()).is_err() {
+                sink_failed = true;
+            }
+        }
+        if sink_failed {
+            self.log_sink = None;
         }
         if self.logs.len() >= MAX_LOG_ENTRIES {
             self.logs.pop_front();

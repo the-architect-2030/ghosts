@@ -213,6 +213,8 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "trust.enabled"
             | "trust.hidden"
             | "trust.routers"
+            | "logfile"
+            | "logclftime"
             | "notransit"
             | "limits.transittunnels"
             | "exploratory.inbound.length"
@@ -276,6 +278,8 @@ pub struct RouterConfig {
     pub ipv6: bool,
     pub port: u16,
     pub log_level: LogLevel,
+    pub log_file: Option<PathBuf>,
+    pub log_clftime: bool,
     pub bandwidth: Bandwidth,
     pub share: u8,
     pub ntp_interval_hours: u32,
@@ -313,6 +317,8 @@ impl Default for RouterConfig {
             ipv6: false,
             port: 0,
             log_level: LogLevel::Warn,
+            log_file: None,
+            log_clftime: false,
             bandwidth: Bandwidth::Limited(32),
             share: 100,
             ntp_interval_hours: 72,
@@ -499,6 +505,10 @@ impl RouterConfig {
                         _ => return Err(ConfigError::InvalidValue),
                     }
                 }
+                "logfile" => {
+                    config.log_file = (!value.is_empty()).then(|| PathBuf::from(value));
+                }
+                "logclftime" => config.log_clftime = boolean(value)?,
                 "bandwidth" => {
                     config.bandwidth = match value.as_str() {
                         "L" => Bandwidth::Limited(32),
@@ -609,6 +619,8 @@ impl RouterConfig {
             || self.reseed_file != replacement.reseed_file
             || self.reseed_urls != replacement.reseed_urls
             || self.reseed_follow_redirects != replacement.reseed_follow_redirects
+            || self.log_file != replacement.log_file
+            || self.log_clftime != replacement.log_clftime
             || self.network_id != replacement.network_id
             || self.ipv4 != replacement.ipv4
             || self.ipv6 != replacement.ipv6

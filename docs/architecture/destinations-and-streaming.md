@@ -59,9 +59,12 @@ SYN/SYN-ACK/ACK establish, data/ACK relaying and close/reset, and wakes local
 client listeners when bytes are ready. Datagram/Data envelopes carry bounded
 port/selector payloads to SAM-UDP/UDP forwarders.
 
-The shared gzip/Data-envelope and packet-size rules are documented in
-[M08](../M08.md)/[M39](../M39.md)/[M40](../M40.md); compression output is capped
-before allocation.
+The shared gzip/Data-envelope dispatcher is now used live: streaming packets
+are encoded with protocol 6, datagram protocols 17–20 route to signed/raw/SAM/
+UDP-forward handlers, malformed envelopes and unknown selectors are dropped, and
+raw I2CP-style payloads without a gzip envelope remain accepted. Packet-size and
+bounded compression rules are documented in [M08](../M08.md)/[M39](../M39.md)/
+[M40](../M40.md); compression output is capped before allocation.
 
 ## Failure modes and limits
 

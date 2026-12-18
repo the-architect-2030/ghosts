@@ -2721,6 +2721,34 @@ Java I2P comparison remain external gates pending explicit network authorization
 - Workspace tests: 603 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
   release build pass. Packages not rebuilt.
 
+## 2026-12-18 — live shared Data envelope dispatcher
+
+- Wired the M40 gzip Data envelope into live destination delivery and outgoing
+  streaming: streaming SYN/data/ACK and NSR replies use protocol 6; datagram
+  protocols 17–20 dispatch through the existing signed/raw/SAM/UDP-forward
+  handlers; malformed gzip envelopes and unknown selectors are dropped; raw
+  I2CP-style `Kind::Data` payloads without an envelope remain supported.
+- Refactored the UDP datagram handler to consume the decoded DataMessage once,
+  avoiding duplicate decompression, and preserved the public destination-event
+  fallback for unhandled payloads.
+- Added a live loopback test for malformed and unknown-protocol envelope
+  rejection; existing streaming, SAM, HTTP, SOCKS, TCP/UDP forwarder, I2CP and
+  garlic destination tests pass.
+- Workspace tests: 604 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
+  release build pass. Packages not rebuilt.
+
+## 2026-12-18 — config-driven private logfile sink
+
+- Added supported `logfile` and `logclftime` options (31 supported / 145
+  deferred). Live startup opens `logfile` as a private 0600 regular file
+  (rejecting symlinks/non-regular targets) and appends redacted control logs
+  with UTC `HH:MM:SS` or full CLF-style timestamps when `logclftime=true`;
+  empty logfile clears it and changes require restart.
+- Added validation/restart/config-roundtrip tests plus a control test for
+  private permissions, newline sanitization and plain/CLF timestamp formatting.
+- Workspace tests: 605 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
+  release build pass. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

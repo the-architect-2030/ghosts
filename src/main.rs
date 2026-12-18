@@ -1119,10 +1119,16 @@ fn main() -> ExitCode {
                         std::net::SocketAddr::from(([0u16; 8], port))
                     }
                 });
-                let control = match std::env::var("GHOSTS_CONTROL_PASSWORD").ok().as_deref() {
+                let mut control = match std::env::var("GHOSTS_CONTROL_PASSWORD").ok().as_deref() {
                     Some(password) => Control::new(password),
                     None => Control::local(),
                 };
+                if let Some(logfile) = config.log_file.clone()
+                    && let Err(error) = control.set_log_file(&logfile, config.log_clftime)
+                {
+                    let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                    return ExitCode::FAILURE;
+                }
                 let effective_certs = certs.clone().or_else(|| config.certs_dir.clone());
                 let reseed_policy = reseed_fetch_policy(config.reseed_follow_redirects);
                 let settings = LiveSettings {

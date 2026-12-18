@@ -40,8 +40,8 @@ As recorded in the [progress ledger](PROGRESS.md):
 - **45 of 49** Linux modern-core modules are implementation-complete.
 - Four modules retain restricted scopes or external validation gates:
   **M11**, **M12**, **M25** and **M53**.
-- The configuration inventory currently supports **29** schema keys, defers
-  **147**, and explicitly rejects **14** deprecated keys rather than silently
+- The configuration inventory currently supports **31** schema keys, defers
+  **145**, and explicitly rejects **14** deprecated keys rather than silently
   ignoring them.
 - Offline workspace tests: **599 passed, 3 ignored**, plus **6 doctests**.
   Strict Clippy, formatting and release workspace builds pass.

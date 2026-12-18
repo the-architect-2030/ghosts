@@ -1152,3 +1152,36 @@ fn control_reseed_actions_validate_and_queue() {
     assert!(full.contains("Reseed action queue is full"), "{full}");
     assert_eq!(control.take_reseed_actions().len(), 4);
 }
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn control_logfile_writes_private_plain_and_clf_lines() {
+    use ghosts::control::Control;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    let base = std::env::temp_dir().join(format!(
+        "ghosts-log-control-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&base).unwrap();
+    let plain = base.join("plain.log");
+    let clf = base.join("clf.log");
+    let mut control = Control::local();
+    control.set_log_file(&plain, false).unwrap();
+    control.push_log(3661, "info", "router", "hello\nworld");
+    let text = fs::read_to_string(&plain).unwrap();
+    assert_eq!(text, "01:01:01 info router hello world\n");
+    let mode = fs::metadata(&plain).unwrap().permissions();
+    assert_eq!(mode.mode() & 0o777, 0o600);
+    let mut control = Control::local();
+    control.set_log_file(&clf, true).unwrap();
+    control.push_log(3661, "warn", "peers", "line");
+    let text = fs::read_to_string(&clf).unwrap();
+    assert_eq!(text, "[01/Jan/1970:01:01:01 +0000] warn peers line\n");
+    assert!(control.set_log_file(&base, false).is_err());
+    let _ = fs::remove_dir_all(&base);
+}

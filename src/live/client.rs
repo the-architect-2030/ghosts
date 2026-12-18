@@ -20,8 +20,8 @@ use ghosts_core::{
     wire::DestinationHash,
 };
 use ghosts_destination::datagram::{
-    MAX_DATAGRAM_SIZE, PROTOCOL_DATAGRAM, PROTOCOL_DATAGRAM2, PROTOCOL_DATAGRAM3, PROTOCOL_RAW,
-    decode_data_message, decode_datagram1, decode_datagram2, decode_datagram3, encode_data_message,
+    DataMessage, MAX_DATAGRAM_SIZE, PROTOCOL_DATAGRAM, PROTOCOL_DATAGRAM2, PROTOCOL_DATAGRAM3,
+    PROTOCOL_RAW, decode_datagram1, decode_datagram2, decode_datagram3, encode_data_message,
     encode_datagram1, encode_datagram2, encode_datagram3,
 };
 use ghosts_protocol::identity::IdentityEx;
@@ -664,15 +664,12 @@ impl LiveNode {
         result
     }
 
-    pub(super) fn handle_incoming_udp_datagram(
+    pub(super) fn handle_incoming_data_message(
         &mut self,
         local_destination: Hash32,
         remote: Hash32,
-        payload: &[u8],
+        message: &DataMessage,
     ) -> Result<bool, LiveError> {
-        let Ok(message) = decode_data_message(payload, MAX_DATAGRAM_SIZE) else {
-            return Ok(false);
-        };
         let mono = self.mono()?;
         let peer = DestinationHash::from_bytes(*remote.as_bytes());
         match message.protocol {

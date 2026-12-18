@@ -2428,6 +2428,47 @@ fn b32_name(hash: Hash32) -> String {
 }
 
 #[test]
+fn live_destination_rejects_malformed_data_envelopes() {
+    use ghosts_destination::datagram::{PROTOCOL_RAW, encode_data_message};
+    let (_tmp, mut a, mut b, mut x, da, db) = setup_destination_pair("envelope");
+    let wall = SystemClock::default().wall().unwrap();
+    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis().saturating_add(60_000));
+    let mut malformed = encode_data_message(0, 0, PROTOCOL_RAW, b"x").unwrap();
+    malformed.pop();
+    let first = Message::new(Kind::Data, MessageId::new(1201), expires, &malformed).unwrap();
+    a.start_destination_message(da, db, &first).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !a.destination_session_ready(da, db) {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        assert!(
+            Instant::now() < deadline,
+            "destination session did not open"
+        );
+    }
+    let mut unknown_protocol = encode_data_message(0, 0, PROTOCOL_RAW, b"x").unwrap();
+    unknown_protocol[4 + 9] = 99;
+    let second =
+        Message::new(Kind::Data, MessageId::new(1202), expires, &unknown_protocol).unwrap();
+    a.send_destination_message(da, db, &second).unwrap();
+    let mut received = Vec::new();
+    for _ in 0..100 {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        received.extend(b.take_destination_received());
+    }
+    assert!(
+        received.is_empty(),
+        "malformed or unknown-protocol data envelope was delivered"
+    );
+    a.shutdown();
+    b.shutdown();
+    x.shutdown();
+}
+
+#[test]
 fn live_socks5_proxy_relays_bytes_over_destination_stream() {
     use std::{
         io::{Read, Write},
