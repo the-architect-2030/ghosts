@@ -10,8 +10,8 @@ pub struct Fixture(PathBuf);
 impl Fixture {
     pub fn new() -> Self {
         for _ in 0..32 {
-            let path = PathBuf::from(format!(
-                "/tmp/opencode/ghosts-storage-test-{}-{}",
+            let path = std::env::temp_dir().join(format!(
+                "ghosts-storage-test-{}-{}",
                 std::process::id(),
                 SEQUENCE.fetch_add(1, Ordering::Relaxed)
             ));

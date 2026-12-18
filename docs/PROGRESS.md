@@ -3090,6 +3090,16 @@ Java I2P comparison remain external gates pending explicit network authorization
   coverage. Workspace tests: 617 passed, 3 ignored; 6 doctests; strict Clippy,
   fmt and release build pass. Packages not rebuilt.
 
+## 2026-12-18 — CI temp-directory portability fix
+
+- Fixed workspace test fixtures to create private directories under the OS
+  temporary directory (`std::env::temp_dir()`) instead of the developer-only
+  `/tmp/opencode` path. Updated the storage fault-injection test, client missing
+  socket test and M05 documentation. Verified the full workspace test suite with
+  a fresh `TMPDIR` containing no pre-created `opencode` directory: 617 passed,
+  3 ignored. This explains the GitHub Actions "Run workspace tests" failures and
+  Dependabot PR CI failures; packages unchanged.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

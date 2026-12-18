@@ -419,8 +419,8 @@ mod tests {
     use super::*;
     #[test]
     fn injected_write_failures_preserve_old_record_and_cleanup_only_own_temp() {
-        let fixture = PathBuf::from(format!(
-            "/tmp/opencode/ghosts-fault-{}-{}",
+        let fixture = std::env::temp_dir().join(format!(
+            "ghosts-fault-{}-{}",
             std::process::id(),
             TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
         ));

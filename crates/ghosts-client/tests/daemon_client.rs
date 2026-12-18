@@ -39,7 +39,8 @@ fn daemon_client_parses_router_info_and_shutdown() {
 
 #[test]
 fn daemon_client_reports_unavailable_socket() {
-    let client = DaemonClient::new("/tmp/opencode/definitely-missing-ghosts.sock");
+    let missing = std::env::temp_dir().join("definitely-missing-ghosts.sock");
+    let client = DaemonClient::new(&missing);
     assert!(client.router_info().is_err());
 }
 
