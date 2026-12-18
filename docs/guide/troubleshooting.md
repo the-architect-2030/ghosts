@@ -51,7 +51,7 @@ same store. Do not delete `.ghosts-lock` while a process is running.
 
 ## Config validation fails
 
-Unsupported/deferred options fail closed rather than being ignored. Run
+Unsupported or retired options fail closed rather than being ignored. Run
 `ghosts --check-config < FILE` and compare against the supported subset in
 [M04](../M04.md). Check that changing restart-required fields is followed by a
 restart, and that `reseed.verify=false`, empty trust lists, hidden mode without

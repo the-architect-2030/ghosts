@@ -10,7 +10,7 @@ workstream is intentionally deferred until router/daemon parity is solid.
 ## Previously retired/out-of-scope areas now planned
 
 - Full configuration catalog compatibility (all 190 catalog keys; currently
-  172 supported, 2 deferred, 16 rejected runtime/legacy aliases)
+  174 supported, 0 deferred, 16 rejected runtime/legacy aliases)
 - Web console and i18n (`http.*`) in pure Rust
 - Torrent support and BOB
 - GOST and post-quantum features (requires approved pure-Rust providers and
@@ -20,7 +20,7 @@ workstream is intentionally deferred until router/daemon parity is solid.
 - Mesh/Yggdrasil interface/address handling and OpenBSD/platform option
   compatibility where applicable
 - Remaining client/proxy/shared-destination schemas, I2PControl configuration,
-  NTCP2/SSU2 options, address-book subscriptions, reseed ZIP/proxy and limits
+  NTCP2/SSU2 options, reseed ZIP/proxy and limits
 
 Legacy/crypto additions must first pass `docs/PURE_RUST.md` provider review;
 until implemented those keys remain fail-closed (`UnsupportedOption`).
@@ -30,7 +30,8 @@ until implemented those keys remain fail-closed (`UnsupportedOption`).
 1. Catalog/roadmap restoration and retired-key re-enablement as deferred work.
 2. Transport and listener configuration (`ntcp2.*`, `ssu2.*`, `i2pcontrol.*`).
 3. Complete `httpproxy.*`, `socksproxy.*`, `shareddest.*` schemas and remaining
-   SAM/I2CP options.
+   SAM/I2CP options (catalog schema complete: 174 supported, 0 deferred, 16
+   rejected aliases; deeper runtime feature work continues per phase).
 4. Web console/i18n, torrents, BOB and remaining top-level/network options.
 5. Provider-reviewed pure-Rust PQ/GOST and legacy crypto/identity/B33 support.
 6. Mesh/Yggdrasil, remaining limits/platform options and full config/section

@@ -20,7 +20,7 @@ Validate a config file before starting:
 
 ## Supported main options
 
-The current supported set (172 keys) is grouped by purpose:
+The current supported set (174 keys) is grouped by purpose:
 
 | Group | Keys |
 | --- | --- |
@@ -29,7 +29,7 @@ The current supported set (172 keys) is grouped by purpose:
 | Transports | `ntcp2.enabled`, `ntcp2.published`, `ntcp2.port`, `ntcp2.addressv6`, `ntcp2.proxy`, `ntcp2.version`, `ssu2.enabled`, `ssu2.published`, `ssu2.port`, `ssu2.mtu4`, `ssu2.mtu6`, `ssu2.firewalled4`, `ssu2.firewalled6`, `ssu2.version` |
 | Logging/process | `loglevel`, `log`, `logfile`, `logclftime`, `pidfile` |
 | NAT | `upnp.enabled`, `upnp.name` |
-| Address book | `addressbook.enabled`, `addressbook.hostsfile` |
+| Address book | `addressbook.enabled`, `addressbook.defaulturl`, `addressbook.subscriptions`, `addressbook.hostsfile` |
 | Client listeners | `sam.enabled`, `sam.address`, `sam.port`, `sam.portudp`, `sam.singlethread`, `i2cp.enabled`, `i2cp.address`, `i2cp.port`, `i2cp.singlethread`, `i2cp.inboundlimit`, `i2cp.outboundlimit` |
 | I2PControl | `i2pcontrol.enabled`, `i2pcontrol.address`, `i2pcontrol.port`, `i2pcontrol.password`, `i2pcontrol.cert`, `i2pcontrol.key` |
 | Proxy listeners | `httpproxy.enabled`, `httpproxy.address`, `httpproxy.port`, `socksproxy.enabled`, `socksproxy.address`, `socksproxy.port` |
@@ -138,7 +138,12 @@ Key behavior:
   `GHOSTS_CONTROL_PASSWORD` overrides the password.
 - `addressbook.enabled=false` keeps the local address book empty (b32/literal
   destinations still work); `addressbook.hostsfile` loads a bounded local hosts
-  file at live startup unless `--hosts` is given.
+  file at live startup unless `--hosts` is given. `addressbook.defaulturl`
+  (optional) and `addressbook.subscriptions` (up to 16 unique comma-separated
+  `http://*.i2p[:port]/path` URLs) schedule bounded I2P-streaming HTTP fetches
+  over the shared persistent destination; responses are parsed as untrusted
+  hosts updates (1 MiB host text max, gzip/chunked supported), persist when
+  `persist.addressbook=true`, retry after failed attempts and refresh hourly.
 - `upnp.enabled=true` runs bounded SSDP discovery and maps the TCP listener
   through a validated private UPnP gateway; `upnp.name` sets the mapping
   description (default `I2Pd`).
@@ -207,6 +212,7 @@ policy, `nettime.frompeers`, `certsdir`, `reseed.file`, `reseed.urls`,
 `reseed.threshold`, `reseed.zipfile`, `reseed.proxy`, `reseed.yggurls`,
 `reseed.followredirect`, `ifname`, `ifname4`, `ifname6`, `conf`, `service`,
 `reservedrange`, `openbsd.*`, `socksproxy.outproxy*`,
+`addressbook.defaulturl`, `addressbook.subscriptions`,
 `host`, `address4`, `address6`, `nat`, `stan`, `tunconf`, `tunnelsdir`,
 `limits.coresize`, `limits.openfiles`, `log`, `logfile`,
 `logclftime`, `pidfile`, `upnp.enabled`,

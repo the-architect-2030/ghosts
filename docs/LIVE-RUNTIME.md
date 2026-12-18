@@ -379,8 +379,14 @@ and serves bounded Unix control requests inside the poll loop.
   profile record on startup and saves it on each checkpoint and shutdown.
 - With `persist.addressbook` (default true) `LiveNode` restores the M41
   address-book record on startup and saves after hosts-file loading, local
-  alias removal, checkpoints and shutdown. Disabled persistence neither restores
-  nor writes these records; corrupt existing records fail startup closed.
+  alias removal, subscription updates, checkpoints and shutdown. Disabled
+  persistence neither restores nor writes these records; corrupt existing
+  records fail startup closed.
+- Configured `addressbook.defaulturl`/`addressbook.subscriptions` schedule
+  bounded I2P-streaming HTTP fetches on the live loop (`Content-Length`,
+  chunked or close framing, gzip/`x-i2p-gzip`, 1 MiB host text/2 MiB raw cap),
+  apply untrusted hosts entries transactionally, retry failed attempts after 5
+  minutes and refresh successes hourly; config changes require restart.
 - Config reload hot-applies `persist.profiles`, `persist.addressbook` and
   `persist.netdbinterval`; `ConfigGet` reports all three values.
 - `LiveNode` now updates the Unix control `RouterInfo` response with live

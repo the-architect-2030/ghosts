@@ -22,10 +22,10 @@ interoperability testing.
 ## Configuration compatibility
 
 The main i2pd configuration catalog is tracked in [M04](M04.md). Ghosts does
-not accept unknown or deferred options silently:
+not accept unknown or retired/unsupported options silently:
 
-- **172 supported** options are parsed, validated and exposed where applicable.
-- **2 deferred** options fail closed as unsupported.
+- **174 supported** options are parsed, validated and exposed where applicable.
+- **0 deferred** options remain; all non-rejected catalog keys are supported.
 - **16 rejected/aliases** options are explicitly rejected.
 
 `reseed.verify=false` and similar security downgrades are rejected outright.

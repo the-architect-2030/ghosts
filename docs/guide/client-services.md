@@ -10,7 +10,8 @@ add, update, start/stop and remove them through the control API.
   proxy with I2P-only destination policy, bounded handshakes and reply codes.
   Destination key selection, tunnel/streaming policy and shared-destination
   options are validated and applied as destination policy; upstream SOCKS
-  outproxy relay options remain deferred/fail-closed.
+  outproxy relay activation remains fail-closed (`outproxy.enabled=true`
+  returns `UnsupportedOption`).
 - **HTTP proxy** (`--http ADDR` or `httpproxy.*` config): local HTTP CONNECT
   proxy with privacy filtering and explicit error responses; non-I2P targets are
   rejected unless an I2P HTTP outproxy is configured. Destination key selection,

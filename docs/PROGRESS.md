@@ -4,7 +4,7 @@
 
 - **Stage:** Linux modern-core implementation complete (49/49 within documented
   scopes); active development is full pure-Rust i2pd router parity. Current
-  configuration inventory: **172 supported / 2 deferred / 16 rejected**.
+  configuration inventory: **174 supported / 0 deferred / 16 rejected**.
 - **User preference:** **finish one module at a time**, persisted in `AGENTS.md`
   following the latest request. Never replace exit evidence with batch-size claims.
 - **Scope expansion 2026-12-18:** full pure-Rust i2pd router parity is planned
@@ -3227,6 +3227,24 @@ Java I2P comparison remain external gates pending explicit network authorization
 - Added config defaults/validation/CLI/restart/serialization coverage.
   Workspace tests: 620 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
   release build pass. Packages not rebuilt.
+
+## 2026-12-18 — address-book subscription configuration and live fetch
+
+- Added supported `addressbook.defaulturl` and `addressbook.subscriptions`
+  (up to 16 unique comma-separated bounded `http://*.i2p[:port]/path` URLs;
+  opt-in defaults unset): **174 supported / 0 deferred / 16 rejected**, so every
+  non-rejected catalog key now has an explicit supported classification.
+- Live `LiveNode` polls configured subscription URLs over the shared persistent
+  local destination using I2P streaming: bounded HTTP/1.1 response parsing
+  (`Content-Length`, chunked, close framing; gzip/`x-i2p-gzip`; 2 MiB raw /
+  1 MiB decompressed limits), transactional untrusted address-book updates,
+  persistence when enabled, 60 s timeout, 5-minute retry and hourly refresh.
+  Address-book `load_text` now applies updates atomically on parse/conflict
+  errors.
+- Added config defaults/validation/restart/serialization, HTTP response parsing
+  (plain/chunked/gzip/304/error/oversize) tests. Workspace tests: 621 passed,
+  3 ignored; 6 doctests; strict Clippy, fmt and release build pass. Packages not
+  rebuilt.
 
 ## Future session template
 

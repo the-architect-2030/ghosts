@@ -82,7 +82,7 @@ pub fn decode_destination(text: &str) -> Result<DestinationHash, Error> {
     ))
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct AddressBook {
     local: BTreeMap<String, DestinationHash>,
     subscriptions: BTreeMap<String, DestinationHash>,
@@ -135,6 +135,7 @@ impl AddressBook {
         if text.len() > MAX_SUBSCRIPTION_BYTES {
             return Err(Error::TooMany);
         }
+        let mut next = self.clone();
         let mut added = 0;
         for line in text.lines() {
             let line = line.trim();
@@ -144,12 +145,13 @@ impl AddressBook {
             let (name, destination) = line.split_once('=').ok_or(Error::InvalidName)?;
             let name = normalize(name)?;
             let hash = decode_destination(destination)?;
-            let before = self.local.len() + self.subscriptions.len();
-            self.insert_into(trusted, name, hash)?;
-            if self.local.len() + self.subscriptions.len() > before {
+            let before = next.local.len() + next.subscriptions.len();
+            next.insert_into(trusted, name, hash)?;
+            if next.local.len() + next.subscriptions.len() > before {
                 added += 1;
             }
         }
+        *self = next;
         Ok(added)
     }
     /// Resolve a canonical `.b32.i2p`, trusted local entry, or subscription.

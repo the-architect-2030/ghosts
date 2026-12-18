@@ -22,11 +22,15 @@ use crate::{
     router::{Error as RouterError, Router},
 };
 use ghosts_client::{
-    address_book::AddressBook, tcp_tunnel::TcpForwarder, udp_tunnel::UdpForwarder,
+    address_book::{AddressBook, MAX_SUBSCRIPTION_BYTES},
+    tcp_tunnel::TcpForwarder,
+    udp_tunnel::UdpForwarder,
 };
 use ghosts_core::{
+    compression::gunzip,
     config::{DestinationOptions, RouterConfig},
     encoding::{Limits, base64_decode, base64_encode, base64_encoded_len, format_destination},
+    http::{BodyFraming, HttpError, HttpLimits, Response, Url, merge_chunked},
     time::{
         AdjustmentPolicy, Clock, Monotonic, SystemClock, TimeAdjuster, Timestamp,
         sync::{
@@ -136,6 +140,10 @@ const MAX_PADDING: usize = MAX_HANDSHAKE - 64;
 const MAX_READ_BUFFER: usize = 128 * 1024;
 const MAX_WRITE_BUFFER: usize = 512 * 1024;
 const MAX_CONTROL_CONNECTIONS: usize = 16;
+const SUBSCRIPTION_TIMEOUT: Duration = Duration::from_secs(60);
+const SUBSCRIPTION_RETRY: Duration = Duration::from_secs(300);
+const SUBSCRIPTION_REFRESH: Duration = Duration::from_secs(3600);
+const MAX_SUBSCRIPTION_RESPONSE: usize = MAX_SUBSCRIPTION_BYTES * 2;
 const DESTINATIONS_RECORD: &str = "destinations";
 const DESTINATIONS_KIND: u16 = 0x2002;
 const MAX_DESTINATIONS: usize = 64;
@@ -638,6 +646,15 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
         "addressbook.enabled={}\n",
         config.addressbook_enabled
     ));
+    if let Some(url) = &config.addressbook_default_url {
+        out.push_str(&format!("addressbook.defaulturl={url}\n"));
+    }
+    if !config.addressbook_subscriptions.is_empty() {
+        out.push_str(&format!(
+            "addressbook.subscriptions={}\n",
+            config.addressbook_subscriptions.join(",")
+        ));
+    }
     if let Some(path) = &config.addressbook_hostsfile {
         out.push_str(&format!("addressbook.hostsfile={}\n", path.to_str()?));
     }
@@ -1015,6 +1032,8 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.upnp_enabled == config.upnp_enabled
                 && parsed.upnp_name == config.upnp_name
                 && parsed.addressbook_enabled == config.addressbook_enabled
+                && parsed.addressbook_default_url == config.addressbook_default_url
+                && parsed.addressbook_subscriptions == config.addressbook_subscriptions
                 && parsed.addressbook_hostsfile == config.addressbook_hostsfile
                 && parsed.sam_enabled == config.sam_enabled
                 && parsed.sam_address == config.sam_address
@@ -1613,6 +1632,68 @@ struct SamUdpListener {
     local_destination: Hash32,
 }
 
+struct SubscriptionJob {
+    host: String,
+    port: u16,
+    path: String,
+    local_destination: Hash32,
+    target: Hash32,
+    stream_id: Option<u32>,
+    request_sent: bool,
+    buffer: Vec<u8>,
+    deadline: Instant,
+}
+
+fn subscription_response_body(input: &[u8], closed: bool) -> Result<Option<Vec<u8>>, LiveError> {
+    let Some((response, header_len)) =
+        Response::parse(input, &HttpLimits::default()).map_err(|_| LiveError::Config)?
+    else {
+        return Ok(None);
+    };
+    if response.code == 304 {
+        return Ok(Some(Vec::new()));
+    }
+    if response.code != 200 {
+        return Err(LiveError::Config);
+    }
+    let body = &input[header_len..];
+    let raw = match response.framing().map_err(|_| LiveError::Config)? {
+        BodyFraming::Length(length) => {
+            let length = usize::try_from(length).map_err(|_| LiveError::Oversized)?;
+            if length > MAX_SUBSCRIPTION_BYTES {
+                return Err(LiveError::Oversized);
+            }
+            if body.len() < length {
+                return Ok(None);
+            }
+            body[..length].to_vec()
+        }
+        BodyFraming::Chunked => match merge_chunked(body, &HttpLimits::default()) {
+            Ok(body) => body,
+            Err(HttpError::Incomplete) => return Ok(None),
+            Err(_) => return Err(LiveError::Config),
+        },
+        BodyFraming::None => {
+            if !closed {
+                return Ok(None);
+            }
+            body.to_vec()
+        }
+    };
+    if raw.len() > MAX_SUBSCRIPTION_BYTES {
+        return Err(LiveError::Oversized);
+    }
+    let body = if response.is_gzipped(true) {
+        gunzip(&raw, MAX_SUBSCRIPTION_BYTES).map_err(|_| LiveError::Config)?
+    } else {
+        raw
+    };
+    if body.len() > MAX_SUBSCRIPTION_BYTES {
+        return Err(LiveError::Oversized);
+    }
+    Ok(Some(body))
+}
+
 pub struct LiveNode {
     engine: RouterEngine,
     router_receiver: RouterReceiver,
@@ -1672,6 +1753,10 @@ pub struct LiveNode {
     config: RouterConfig,
     config_path: Option<std::path::PathBuf>,
     address_book: AddressBook,
+    addressbook_subscription_urls: Vec<String>,
+    addressbook_subscription_index: usize,
+    addressbook_subscription: Option<SubscriptionJob>,
+    addressbook_subscription_next_attempt: Instant,
     socks_listener: Option<ServiceListener>,
     http_listener: Option<ServiceListener>,
     sam_listener: Option<ServiceListener>,
@@ -1733,6 +1818,20 @@ impl LiveNode {
             return Err(LiveError::Config);
         }
         let config_state = config.clone();
+        let addressbook_subscription_urls = if config.addressbook_enabled {
+            let mut urls = Vec::new();
+            if let Some(url) = &config.addressbook_default_url {
+                urls.push(url.clone());
+            }
+            for url in &config.addressbook_subscriptions {
+                if !urls.contains(url) && urls.len() < 16 {
+                    urls.push(url.clone());
+                }
+            }
+            urls
+        } else {
+            Vec::new()
+        };
         let config_path = settings.config_path.clone();
         let clock = SystemClock::default();
         let wall = clock.wall().map_err(|_| LiveError::Config)?;
@@ -2065,6 +2164,10 @@ impl LiveNode {
             config: config_state,
             config_path,
             address_book,
+            addressbook_subscription_urls,
+            addressbook_subscription_index: 0,
+            addressbook_subscription: None,
+            addressbook_subscription_next_attempt: Instant::now(),
             socks_listener: None,
             http_listener: None,
             sam_listener: None,
@@ -3236,6 +3339,198 @@ impl LiveNode {
                 }
             })
             .collect()
+    }
+
+    fn subscription_log(&mut self, level: &str, message: String) {
+        let now = self.wall().map(|wall| wall.seconds()).unwrap_or(0);
+        if let Some(control) = self.control.as_mut() {
+            control.push_log(now, level, "addressbook", message);
+        }
+    }
+
+    fn start_addressbook_subscription(
+        &mut self,
+        url: String,
+        now: Instant,
+    ) -> Result<SubscriptionJob, LiveError> {
+        let mut parsed = Url::default();
+        if !parsed.parse(&url)
+            || parsed.schema != "http"
+            || !parsed.host.ends_with(".i2p")
+            || !parsed.user.is_empty()
+            || !parsed.pass.is_empty()
+        {
+            return Err(LiveError::Config);
+        }
+        let host = parsed.host.to_ascii_lowercase();
+        let target = self
+            .resolve_endpoint_destination(&host)
+            .ok_or(LiveError::Address)?;
+        let local_destination = self.ensure_local_destination()?;
+        let path = if parsed.path.is_empty() {
+            "/".to_owned()
+        } else {
+            parsed.path
+        };
+        let port = if parsed.port == 0 { 80 } else { parsed.port };
+        Ok(SubscriptionJob {
+            host,
+            port,
+            path,
+            local_destination,
+            target,
+            stream_id: None,
+            request_sent: false,
+            buffer: Vec::new(),
+            deadline: now + SUBSCRIPTION_TIMEOUT,
+        })
+    }
+
+    fn cleanup_subscription_stream(&mut self, job: &mut SubscriptionJob) {
+        if let Some(stream_id) = job.stream_id.take() {
+            if self.stream_state(stream_id) == Some(StreamState::Established) {
+                let _ = self.stream_close(stream_id);
+            }
+            self.remove_stream(stream_id);
+        }
+    }
+
+    fn advance_addressbook_subscription(
+        &mut self,
+        job: &mut SubscriptionJob,
+    ) -> Result<Option<Vec<u8>>, LiveError> {
+        if job.stream_id.is_none() {
+            if !self.remote_destinations.contains_key(&job.target) {
+                let _ = self.lookup_leaseset(job.target);
+                return Ok(None);
+            }
+            let stream_id = self.stream_connect(job.local_destination, job.target)?;
+            job.stream_id = Some(stream_id);
+        }
+        let stream_id = job.stream_id.ok_or(LiveError::Config)?;
+        let state = self.stream_state(stream_id).ok_or(LiveError::Config)?;
+        if state == StreamState::Established && !job.request_sent {
+            let host_header = if job.port == 80 {
+                job.host.clone()
+            } else {
+                format!("{}:{}", job.host, job.port)
+            };
+            let request = format!(
+                "GET {} HTTP/1.1\r\nHost: {host_header}\r\nUser-Agent: ghosts\r\nAccept-Encoding: gzip\r\nX-Accept-Encoding: x-i2p-gzip, gzip\r\nConnection: close\r\n\r\n",
+                job.path
+            );
+            self.stream_write(stream_id, request.as_bytes())?;
+            job.request_sent = true;
+        }
+        if state != StreamState::Established && state != StreamState::Closed {
+            return Ok(None);
+        }
+        let data = self.stream_read(stream_id)?;
+        if !data.is_empty() {
+            if job.buffer.len().saturating_add(data.len()) > MAX_SUBSCRIPTION_RESPONSE {
+                return Err(LiveError::Oversized);
+            }
+            job.buffer.extend_from_slice(&data);
+        }
+        let closed = self.stream_state(stream_id) != Some(StreamState::Established);
+        if (job.request_sent || !job.buffer.is_empty())
+            && let Some(body) = subscription_response_body(&job.buffer, closed)?
+        {
+            return Ok(Some(body));
+        }
+        if closed {
+            return Err(LiveError::Config);
+        }
+        Ok(None)
+    }
+
+    fn addressbook_subscription_tick(&mut self) {
+        if self.addressbook_subscription_urls.is_empty() {
+            return;
+        }
+        let now = Instant::now();
+        if self.addressbook_subscription.is_none() {
+            if now < self.addressbook_subscription_next_attempt {
+                return;
+            }
+            let index =
+                self.addressbook_subscription_index % self.addressbook_subscription_urls.len();
+            self.addressbook_subscription_index =
+                (index + 1) % self.addressbook_subscription_urls.len();
+            let url = self.addressbook_subscription_urls[index].clone();
+            match self.start_addressbook_subscription(url, now) {
+                Ok(job) => self.addressbook_subscription = Some(job),
+                Err(_) => {
+                    self.addressbook_subscription_next_attempt = now + SUBSCRIPTION_RETRY;
+                    self.subscription_log(
+                        "warn",
+                        "addressbook subscription could not start".to_owned(),
+                    );
+                    return;
+                }
+            }
+        }
+        let Some(mut job) = self.addressbook_subscription.take() else {
+            return;
+        };
+        if now >= job.deadline {
+            self.cleanup_subscription_stream(&mut job);
+            self.addressbook_subscription_next_attempt = now + SUBSCRIPTION_RETRY;
+            self.subscription_log("warn", "addressbook subscription timed out".to_owned());
+            return;
+        }
+        let host = job.host.clone();
+        match self.advance_addressbook_subscription(&mut job) {
+            Ok(Some(body)) => {
+                let applied = if let Ok(text) = std::str::from_utf8(&body) {
+                    self.address_book
+                        .load_text(text, false)
+                        .map_err(|_| LiveError::Config)
+                } else {
+                    Err(LiveError::Config)
+                };
+                let applied = match applied {
+                    Ok(added) if self.config.persist_addressbook => {
+                        if self.save_address_book().is_ok() {
+                            Ok(added)
+                        } else {
+                            Err(LiveError::Config)
+                        }
+                    }
+                    other => other,
+                };
+                self.cleanup_subscription_stream(&mut job);
+                match applied {
+                    Ok(added) => {
+                        self.addressbook_subscription_next_attempt = now + SUBSCRIPTION_REFRESH;
+                        if added > 0 {
+                            self.subscription_log(
+                                "info",
+                                format!("addressbook subscription updated from {host}"),
+                            );
+                        }
+                    }
+                    Err(_) => {
+                        self.addressbook_subscription_next_attempt = now + SUBSCRIPTION_RETRY;
+                        self.subscription_log(
+                            "warn",
+                            format!("addressbook subscription rejected from {host}"),
+                        );
+                    }
+                }
+            }
+            Ok(None) => {
+                self.addressbook_subscription = Some(job);
+            }
+            Err(_) => {
+                self.cleanup_subscription_stream(&mut job);
+                self.addressbook_subscription_next_attempt = now + SUBSCRIPTION_RETRY;
+                self.subscription_log(
+                    "warn",
+                    format!("addressbook subscription failed from {host}"),
+                );
+            }
+        }
     }
 
     pub fn address_book_mut(&mut self) -> &mut AddressBook {
@@ -7190,6 +7485,7 @@ impl LiveNode {
         self.tunnel_tick()?;
         self.stream_tick()?;
         self.client_tick()?;
+        self.addressbook_subscription_tick();
         self.tls_control_tick();
         self.web_tick();
         self.ssu2_tick()?;
@@ -7536,14 +7832,17 @@ impl LiveNode {
 
 #[cfg(test)]
 mod config_format_tests {
-    use super::{format_config_file, refill_stream_budget, zombie_cleanup_allowed};
+    use super::{
+        format_config_file, refill_stream_budget, subscription_response_body,
+        zombie_cleanup_allowed,
+    };
     use ghosts_core::config::{ParseLimits, RouterConfig};
     use std::time::Duration;
 
     #[test]
     fn config_serialization_preserves_reseed_settings() {
         let config = RouterConfig::load(
-            "certsdir=/tmp/ghosts-certs\nconf=/tmp/ghosts-main.conf\nfamily=\nservice=true\nreservedrange=true\ninsomnia=true\nclose=minimize\nopenbsd.pledge_file=/tmp/pledge\nopenbsd.unveil_file=/tmp/unveil\nopenbsd.unveil_enabled=false\nopenbsd.pledge_enabled=false\nunix.handle_sigtstp=false\nfloodfill=false\nhost=8.8.8.8\naddress4=127.0.0.1\nifname=eth0\nifname4=eth0\nifname6=eth1\nnat=false\nstan=true\ndaemon=false\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nreseed.yggurls=http://[324:71e:281a:9ed3::ace]:7070/,http://[301:65b9:c7cd:9a36::1]:18801/\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nlimits.coresize=1024\nlimits.openfiles=4096\nlimits.zombies=12.5\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nhttpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\nhttp.enabled=true\nhttp.address=127.0.0.7\nhttp.port=7071\nhttp.auth=true\nhttp.user=console-user\nhttp.pass=console-password\nhttp.strictheaders=true\nhttp.hostname=console.local\nhttp.webroot=/console\nhttp.lang=english\nhttp.showTotalTCSR=true\nhttp.theme=dark\nhttpproxy.signaturetype=7\nhttpproxy.i2cp.leaseSetType=3\nhttpproxy.i2cp.leaseSetEncType=4,0\nhttpproxy.i2cp.leaseSetPrivKey=\nsocksproxy.signaturetype=7\nsocksproxy.i2cp.leaseSetType=3\nsocksproxy.i2cp.leaseSetEncType=4,0\nsocksproxy.i2cp.leaseSetPrivKey=\nhttpproxy.keys=transient-proxy\nhttpproxy.outproxy=http://outproxy.i2p:4444\nsocksproxy.keys=transient-proxy\nsocksproxy.outproxy.enabled=false\nsocksproxy.outproxy=127.0.0.10\nsocksproxy.outproxyport=9055\nhttpproxy.addresshelper=true\nhttpproxy.senduseragent=false\nhttpproxy.inbound.length=3\nhttpproxy.outbound.length=4\nhttpproxy.inbound.quantity=6\nhttpproxy.outbound.quantity=7\nhttpproxy.inbound.lengthVariance=1\nhttpproxy.outbound.lengthVariance=-1\nhttpproxy.latency.min=10\nhttpproxy.latency.max=500\nhttpproxy.i2p.streaming.maxOutboundSpeed=1000000\nhttpproxy.i2p.streaming.maxInboundSpeed=2000000\nhttpproxy.i2p.streaming.profile=2\nhttpproxy.i2p.streaming.maxWindowSize=256\nhttpproxy.i2cp.closeIdleTime=12345\nhttpproxy.i2cp.newDestOnResume=true\nsocksproxy.inbound.length=2\nsocksproxy.outbound.length=5\nsocksproxy.inbound.quantity=4\nsocksproxy.outbound.quantity=5\nsocksproxy.inbound.lengthVariance=0\nsocksproxy.outbound.lengthVariance=1\nsocksproxy.latency.min=0\nsocksproxy.latency.max=1000\nsocksproxy.i2p.streaming.maxOutboundSpeed=3000000\nsocksproxy.i2p.streaming.maxInboundSpeed=4000000\nsocksproxy.i2p.streaming.profile=1\nsocksproxy.i2p.streaming.maxWindowSize=128\nsocksproxy.i2cp.closeIdleTime=99\nsocksproxy.i2cp.newDestOnResume=false\nshareddest.inbound.length=2\nshareddest.outbound.length=3\nshareddest.inbound.quantity=4\nshareddest.outbound.quantity=5\nshareddest.i2cp.leaseSetType=3\nshareddest.i2cp.leaseSetEncType=4\nshareddest.i2p.streaming.profile=2\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nntcp2.proxy=socks5://127.0.0.9:1080\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2\nssu2.proxy=\nprecomputation.elgamal=false\ntrust.family=\nmeshnets.yggdrasil=false\nmeshnets.yggaddress=324::1",
+            "certsdir=/tmp/ghosts-certs\nconf=/tmp/ghosts-main.conf\nfamily=\nservice=true\nreservedrange=true\ninsomnia=true\nclose=minimize\nopenbsd.pledge_file=/tmp/pledge\nopenbsd.unveil_file=/tmp/unveil\nopenbsd.unveil_enabled=false\nopenbsd.pledge_enabled=false\nunix.handle_sigtstp=false\nfloodfill=false\nhost=8.8.8.8\naddress4=127.0.0.1\nifname=eth0\nifname4=eth0\nifname6=eth1\nnat=false\nstan=true\ndaemon=false\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nreseed.yggurls=http://[324:71e:281a:9ed3::ace]:7070/,http://[301:65b9:c7cd:9a36::1]:18801/\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nlimits.coresize=1024\nlimits.openfiles=4096\nlimits.zombies=12.5\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.defaulturl=http://default.i2p/hosts.txt\naddressbook.subscriptions=http://sub1.i2p/hosts.txt,http://sub2.i2p/hosts.txt\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nhttpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\nhttp.enabled=true\nhttp.address=127.0.0.7\nhttp.port=7071\nhttp.auth=true\nhttp.user=console-user\nhttp.pass=console-password\nhttp.strictheaders=true\nhttp.hostname=console.local\nhttp.webroot=/console\nhttp.lang=english\nhttp.showTotalTCSR=true\nhttp.theme=dark\nhttpproxy.signaturetype=7\nhttpproxy.i2cp.leaseSetType=3\nhttpproxy.i2cp.leaseSetEncType=4,0\nhttpproxy.i2cp.leaseSetPrivKey=\nsocksproxy.signaturetype=7\nsocksproxy.i2cp.leaseSetType=3\nsocksproxy.i2cp.leaseSetEncType=4,0\nsocksproxy.i2cp.leaseSetPrivKey=\nhttpproxy.keys=transient-proxy\nhttpproxy.outproxy=http://outproxy.i2p:4444\nsocksproxy.keys=transient-proxy\nsocksproxy.outproxy.enabled=false\nsocksproxy.outproxy=127.0.0.10\nsocksproxy.outproxyport=9055\nhttpproxy.addresshelper=true\nhttpproxy.senduseragent=false\nhttpproxy.inbound.length=3\nhttpproxy.outbound.length=4\nhttpproxy.inbound.quantity=6\nhttpproxy.outbound.quantity=7\nhttpproxy.inbound.lengthVariance=1\nhttpproxy.outbound.lengthVariance=-1\nhttpproxy.latency.min=10\nhttpproxy.latency.max=500\nhttpproxy.i2p.streaming.maxOutboundSpeed=1000000\nhttpproxy.i2p.streaming.maxInboundSpeed=2000000\nhttpproxy.i2p.streaming.profile=2\nhttpproxy.i2p.streaming.maxWindowSize=256\nhttpproxy.i2cp.closeIdleTime=12345\nhttpproxy.i2cp.newDestOnResume=true\nsocksproxy.inbound.length=2\nsocksproxy.outbound.length=5\nsocksproxy.inbound.quantity=4\nsocksproxy.outbound.quantity=5\nsocksproxy.inbound.lengthVariance=0\nsocksproxy.outbound.lengthVariance=1\nsocksproxy.latency.min=0\nsocksproxy.latency.max=1000\nsocksproxy.i2p.streaming.maxOutboundSpeed=3000000\nsocksproxy.i2p.streaming.maxInboundSpeed=4000000\nsocksproxy.i2p.streaming.profile=1\nsocksproxy.i2p.streaming.maxWindowSize=128\nsocksproxy.i2cp.closeIdleTime=99\nsocksproxy.i2cp.newDestOnResume=false\nshareddest.inbound.length=2\nshareddest.outbound.length=3\nshareddest.inbound.quantity=4\nshareddest.outbound.quantity=5\nshareddest.i2cp.leaseSetType=3\nshareddest.i2cp.leaseSetEncType=4\nshareddest.i2p.streaming.profile=2\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nntcp2.proxy=socks5://127.0.0.9:1080\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2\nssu2.proxy=\nprecomputation.elgamal=false\ntrust.family=\nmeshnets.yggdrasil=false\nmeshnets.yggaddress=324::1",
             &[],
             ParseLimits::default(),
         )
@@ -7580,6 +7879,10 @@ mod config_format_tests {
         assert!(text.contains("upnp.enabled=true\n"));
         assert!(text.contains("upnp.name=Ghosts UPnP\n"));
         assert!(text.contains("addressbook.enabled=false\n"));
+        assert!(text.contains("addressbook.defaulturl=http://default.i2p/hosts.txt\n"));
+        assert!(text.contains(
+            "addressbook.subscriptions=http://sub1.i2p/hosts.txt,http://sub2.i2p/hosts.txt\n"
+        ));
         assert!(text.contains("addressbook.hostsfile=/tmp/hosts.txt\n"));
         assert!(text.contains(
             "sam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\n"
@@ -7674,6 +7977,14 @@ mod config_format_tests {
         assert_eq!(parsed.upnp_enabled, config.upnp_enabled);
         assert_eq!(parsed.upnp_name, config.upnp_name);
         assert_eq!(parsed.addressbook_enabled, config.addressbook_enabled);
+        assert_eq!(
+            parsed.addressbook_default_url,
+            config.addressbook_default_url
+        );
+        assert_eq!(
+            parsed.addressbook_subscriptions,
+            config.addressbook_subscriptions
+        );
         assert_eq!(parsed.addressbook_hostsfile, config.addressbook_hostsfile);
         assert_eq!(parsed.sam_enabled, config.sam_enabled);
         assert_eq!(parsed.sam_address, config.sam_address);
@@ -7797,6 +8108,51 @@ mod config_format_tests {
             parsed.reseed_follow_redirects,
             config.reseed_follow_redirects
         );
+    }
+
+    #[test]
+    fn addressbook_subscription_response_parsing_is_bounded() {
+        let body = b"example.i2p=abc\n";
+        let mut plain =
+            format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len()).into_bytes();
+        plain.extend_from_slice(body);
+        assert_eq!(
+            subscription_response_body(&plain, false).unwrap(),
+            Some(body.to_vec())
+        );
+        assert_eq!(
+            subscription_response_body(&plain[..plain.len() - 2], false).unwrap(),
+            None
+        );
+
+        let chunked =
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n";
+        assert_eq!(
+            subscription_response_body(chunked, false).unwrap(),
+            Some(b"hello".to_vec())
+        );
+
+        let compressed = ghosts_core::compression::gzip_stored(b"compressed hosts");
+        let mut gzipped = format!(
+            "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\n\r\n",
+            compressed.len()
+        )
+        .into_bytes();
+        gzipped.extend_from_slice(&compressed);
+        assert_eq!(
+            subscription_response_body(&gzipped, false).unwrap(),
+            Some(b"compressed hosts".to_vec())
+        );
+
+        let not_modified = b"HTTP/1.1 304 Not Modified\r\nContent-Length: 0\r\n\r\n";
+        assert_eq!(
+            subscription_response_body(not_modified, false).unwrap(),
+            Some(Vec::new())
+        );
+        let not_found = b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n";
+        assert!(subscription_response_body(not_found, false).is_err());
+        let oversized = b"HTTP/1.1 200 OK\r\nContent-Length: 1048577\r\n\r\n";
+        assert!(subscription_response_body(oversized, false).is_err());
     }
 
     #[test]

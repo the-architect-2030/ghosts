@@ -252,6 +252,8 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "upnp.enabled"
             | "upnp.name"
             | "addressbook.enabled"
+            | "addressbook.defaulturl"
+            | "addressbook.subscriptions"
             | "addressbook.hostsfile"
             | "sam.enabled"
             | "sam.address"
@@ -465,6 +467,8 @@ pub struct RouterConfig {
     pub upnp_enabled: bool,
     pub upnp_name: String,
     pub addressbook_enabled: bool,
+    pub addressbook_default_url: Option<String>,
+    pub addressbook_subscriptions: Vec<String>,
     pub addressbook_hostsfile: Option<PathBuf>,
     pub sam_enabled: bool,
     pub sam_address: IpAddr,
@@ -627,6 +631,8 @@ impl Default for RouterConfig {
             upnp_enabled: false,
             upnp_name: "I2Pd".to_owned(),
             addressbook_enabled: true,
+            addressbook_default_url: None,
+            addressbook_subscriptions: Vec::new(),
             addressbook_hostsfile: None,
             sam_enabled: false,
             sam_address: IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
@@ -828,6 +834,32 @@ fn valid_lease_set_enc_type(value: &str) -> bool {
         entries.push(entry);
     }
     entries.contains(&"4")
+}
+
+fn valid_subscription_url(value: &str) -> bool {
+    if value.is_empty()
+        || value.len() > 2048
+        || value
+            .bytes()
+            .any(|byte| byte.is_ascii_control() || byte == b' ')
+    {
+        return false;
+    }
+    let mut url = crate::http::Url::default();
+    url.parse(value)
+        && url.schema == "http"
+        && !url.ipv6
+        && url.host.len() <= 255
+        && url.host.ends_with(".i2p")
+        && url
+            .host
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'-')
+        && url.user.is_empty()
+        && url.pass.is_empty()
+        && url.path.starts_with('/')
+        && !url.has_query
+        && url.frag.is_empty()
 }
 
 fn valid_outproxy_host(value: &str) -> bool {
@@ -1228,6 +1260,34 @@ impl RouterConfig {
                     config.pid_file = (!value.is_empty()).then(|| PathBuf::from(value));
                 }
                 "addressbook.enabled" => config.addressbook_enabled = boolean(value)?,
+                "addressbook.defaulturl" => {
+                    if value.is_empty() {
+                        config.addressbook_default_url = None;
+                    } else if !valid_subscription_url(value) {
+                        return Err(ConfigError::InvalidValue);
+                    } else {
+                        config.addressbook_default_url = Some(value.clone());
+                    }
+                }
+                "addressbook.subscriptions" => {
+                    config.addressbook_subscriptions.clear();
+                    if !value.is_empty() {
+                        for entry in value.split(',') {
+                            let entry = entry.trim();
+                            if entry.is_empty()
+                                || config.addressbook_subscriptions.len() == 16
+                                || !valid_subscription_url(entry)
+                                || config
+                                    .addressbook_subscriptions
+                                    .iter()
+                                    .any(|existing| existing == entry)
+                            {
+                                return Err(ConfigError::InvalidValue);
+                            }
+                            config.addressbook_subscriptions.push(entry.to_owned());
+                        }
+                    }
+                }
                 "addressbook.hostsfile" => {
                     config.addressbook_hostsfile =
                         (!value.is_empty()).then(|| PathBuf::from(value));
@@ -1785,6 +1845,8 @@ impl RouterConfig {
             || self.upnp_enabled != replacement.upnp_enabled
             || self.upnp_name != replacement.upnp_name
             || self.addressbook_enabled != replacement.addressbook_enabled
+            || self.addressbook_default_url != replacement.addressbook_default_url
+            || self.addressbook_subscriptions != replacement.addressbook_subscriptions
             || self.addressbook_hostsfile != replacement.addressbook_hostsfile
             || self.sam_enabled != replacement.sam_enabled
             || self.sam_address != replacement.sam_address

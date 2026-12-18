@@ -49,6 +49,8 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(!defaults.upnp_enabled);
     assert_eq!(defaults.upnp_name, "I2Pd");
     assert!(defaults.addressbook_enabled);
+    assert!(defaults.addressbook_default_url.is_none());
+    assert!(defaults.addressbook_subscriptions.is_empty());
     assert!(defaults.addressbook_hostsfile.is_none());
     assert!(!defaults.sam_enabled);
     assert_eq!(defaults.sam_address.to_string(), "127.0.0.1");
@@ -495,6 +497,18 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "upnp.enabled=yes",
         "upnp.name=",
         "addressbook.enabled=yes",
+        "addressbook.defaulturl=http://example.com/hosts.txt",
+        "addressbook.defaulturl=https://reg.i2p/hosts.txt",
+        "addressbook.defaulturl=http://user@reg.i2p/hosts.txt",
+        "addressbook.defaulturl=http://reg.i2p/hosts.txt?x=1",
+        "addressbook.defaulturl=http://reg.i2p/hosts.txt#frag",
+        "addressbook.defaulturl=http://reg.i2p",
+        "addressbook.defaulturl=http://reg.i2p/bad path",
+        "addressbook.defaulturl=reg.i2p",
+        "addressbook.subscriptions=http://reg.i2p/hosts.txt,",
+        "addressbook.subscriptions=http://reg.i2p/hosts.txt,http://reg.i2p/hosts.txt",
+        "addressbook.subscriptions=http://example.com/hosts.txt",
+        "addressbook.subscriptions=http://reg.i2p/hosts.txt,http://bad.example/hosts.txt",
         "sam.enabled=yes",
         "sam.address=not-an-ip",
         "sam.port=65536",
@@ -791,6 +805,31 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         Some(std::path::PathBuf::from("/tmp/ghosts-hosts.txt"))
     );
     assert!(load("", &[]).unwrap().reload_requires_restart(&ab));
+    let subscriptions = load(
+        "addressbook.defaulturl=http://shx5vqsw7usdaunyzr2qmes2fq37oumybpudrd4jjj4e4vk4uusa.b32.i2p/hosts.txt\naddressbook.subscriptions=http://reg.i2p/hosts.txt,http://other.i2p/sub/hosts.txt",
+        &[],
+    )
+    .unwrap();
+    assert_eq!(
+        subscriptions.addressbook_default_url.as_deref(),
+        Some("http://shx5vqsw7usdaunyzr2qmes2fq37oumybpudrd4jjj4e4vk4uusa.b32.i2p/hosts.txt")
+    );
+    assert_eq!(
+        subscriptions.addressbook_subscriptions,
+        vec![
+            "http://reg.i2p/hosts.txt".to_owned(),
+            "http://other.i2p/sub/hosts.txt".to_owned()
+        ]
+    );
+    assert!(
+        load("", &[])
+            .unwrap()
+            .reload_requires_restart(&subscriptions)
+    );
+    let cleared_subscriptions =
+        load("addressbook.defaulturl=\naddressbook.subscriptions=", &[]).unwrap();
+    assert!(cleared_subscriptions.addressbook_default_url.is_none());
+    assert!(cleared_subscriptions.addressbook_subscriptions.is_empty());
     let empty_ab = load("addressbook.hostsfile=", &[]).unwrap();
     assert!(empty_ab.addressbook_hostsfile.is_none());
     assert!(empty_ab.addressbook_enabled);
@@ -1186,6 +1225,8 @@ fn bandwidth_values_and_reload_classification_are_typed() {
         "openbsd.unveil_enabled=false",
         "socksproxy.outproxy=proxy.example",
         "socksproxy.outproxyport=1080",
+        "addressbook.defaulturl=http://reg.i2p/hosts.txt",
+        "addressbook.subscriptions=http://reg.i2p/hosts.txt",
     ] {
         assert!(old.reload_requires_restart(&load(text, &[]).unwrap()));
     }
