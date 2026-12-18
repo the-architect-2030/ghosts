@@ -24,6 +24,7 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(!defaults.reseed_follow_redirects);
     assert!(defaults.log_file.is_none());
     assert!(!defaults.log_clftime);
+    assert!(defaults.pid_file.is_none());
     assert!(!defaults.notransit);
     assert_eq!(defaults.max_transit_tunnels, 25_000);
     assert_eq!(
@@ -182,15 +183,24 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     let cleared = load("reseed.urls=\nreseed.followredirect=false", &[]).unwrap();
     assert!(cleared.reseed_urls.is_empty());
     assert!(!cleared.reseed_follow_redirects);
-    let logging = load("logfile=/tmp/ghosts.log\nlogclftime=true", &[]).unwrap();
+    let logging = load(
+        "logfile=/tmp/ghosts.log\nlogclftime=true\npidfile=/tmp/ghosts.pid",
+        &[],
+    )
+    .unwrap();
     assert_eq!(
         logging.log_file,
         Some(std::path::PathBuf::from("/tmp/ghosts.log"))
     );
+    assert_eq!(
+        logging.pid_file,
+        Some(std::path::PathBuf::from("/tmp/ghosts.pid"))
+    );
     assert!(logging.log_clftime);
     assert!(load("", &[]).unwrap().reload_requires_restart(&logging));
-    let no_logfile = load("logfile=", &[]).unwrap();
+    let no_logfile = load("logfile=\npidfile=", &[]).unwrap();
     assert!(no_logfile.log_file.is_none());
+    assert!(no_logfile.pid_file.is_none());
     assert!(!no_logfile.log_clftime);
 }
 

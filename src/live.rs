@@ -527,6 +527,9 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
         out.push_str(&format!("logfile={}\n", path.to_str()?));
     }
     out.push_str(&format!("logclftime={}\n", config.log_clftime));
+    if let Some(path) = &config.pid_file {
+        out.push_str(&format!("pidfile={}\n", path.to_str()?));
+    }
     out.push_str(&format!("bandwidth={}\n", bandwidth_kbps(config)));
     out.push_str(&format!("share={}\n", config.share));
     out.push_str(&format!("notransit={}\n", config.notransit));
@@ -609,6 +612,7 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.log_level == config.log_level
                 && parsed.log_file == config.log_file
                 && parsed.log_clftime == config.log_clftime
+                && parsed.pid_file == config.pid_file
                 && parsed.bandwidth == config.bandwidth
                 && parsed.share == config.share
                 && parsed.notransit == config.notransit
@@ -6728,7 +6732,7 @@ mod config_format_tests {
     #[test]
     fn config_serialization_preserves_reseed_settings() {
         let config = RouterConfig::load(
-            "certsdir=/tmp/ghosts-certs\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true",
+            "certsdir=/tmp/ghosts-certs\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\npidfile=/tmp/ghosts.pid",
             &[],
             ParseLimits::default(),
         )
@@ -6740,12 +6744,14 @@ mod config_format_tests {
         assert!(text.contains("reseed.urls=https://a.example/x.su3,https://b.example/y.su3\n"));
         assert!(text.contains("logfile=/tmp/ghosts.log\n"));
         assert!(text.contains("logclftime=true\n"));
+        assert!(text.contains("pidfile=/tmp/ghosts.pid\n"));
         let parsed = RouterConfig::load(&text, &[], ParseLimits::default()).unwrap();
         assert_eq!(parsed.certs_dir, config.certs_dir);
         assert_eq!(parsed.reseed_file, config.reseed_file);
         assert_eq!(parsed.reseed_urls, config.reseed_urls);
         assert_eq!(parsed.log_file, config.log_file);
         assert_eq!(parsed.log_clftime, config.log_clftime);
+        assert_eq!(parsed.pid_file, config.pid_file);
         assert_eq!(
             parsed.reseed_follow_redirects,
             config.reseed_follow_redirects

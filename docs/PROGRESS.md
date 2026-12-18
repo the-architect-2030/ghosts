@@ -2749,6 +2749,17 @@ Java I2P comparison remain external gates pending explicit network authorization
 - Workspace tests: 605 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
   release build pass. Packages not rebuilt.
 
+## 2026-12-18 — config-driven private PID file
+
+- Added supported `pidfile` option (32 supported / 144 deferred): live startup
+  writes the current PID to a private 0600 regular file (symlink/non-regular
+  targets rejected) and a RAII guard removes it on normal/error exit only when
+  it still contains this process ID. Empty clears it; changes require restart.
+- Added validation/restart/config-roundtrip coverage and a unit test for private
+  permissions, PID contents and cleanup.
+- Workspace tests: 606 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
+  release build pass. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

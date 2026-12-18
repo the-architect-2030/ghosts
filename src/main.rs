@@ -651,6 +651,50 @@ fn offline(_: Action, _: &std::path::Path) -> Result<String, &'static str> {
     Err("offline storage requires Linux x86_64")
 }
 
+struct PidFile {
+    path: std::path::PathBuf,
+}
+impl PidFile {
+    fn create(path: &std::path::Path) -> Result<Self, &'static str> {
+        use std::io::Write;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        if path.as_os_str().is_empty() || path.file_name().is_none() {
+            return Err("invalid pidfile path");
+        }
+        if let Ok(metadata) = std::fs::symlink_metadata(path)
+            && !metadata.file_type().is_file()
+        {
+            return Err("invalid pidfile path");
+        }
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(true)
+            .write(true)
+            .mode(0o600)
+            .custom_flags(0x20000)
+            .open(path)
+            .map_err(|_| "cannot write pidfile")?;
+        file.write_all(format!("{}\n", std::process::id()).as_bytes())
+            .map_err(|_| "cannot write pidfile")?;
+        let _ = file.sync_all();
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+        Ok(Self {
+            path: path.to_path_buf(),
+        })
+    }
+}
+impl Drop for PidFile {
+    fn drop(&mut self) {
+        let ours = std::fs::read_to_string(&self.path)
+            .ok()
+            .and_then(|text| text.trim().parse::<u32>().ok())
+            == Some(std::process::id());
+        if ours {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
 fn reseed_fetch_policy(follow_redirects: bool) -> ghosts_netdb::reseed::FetchPolicy {
     let mut policy = ghosts_netdb::reseed::FetchPolicy::default();
     if follow_redirects {
@@ -1156,6 +1200,18 @@ fn main() -> ExitCode {
                         return ExitCode::FAILURE;
                     }
                 };
+                let _pidfile = if let Some(path) = config.pid_file.clone() {
+                    match PidFile::create(&path) {
+                        Ok(pidfile) => Some(pidfile),
+                        Err(error) => {
+                            node.shutdown();
+                            let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                            return ExitCode::FAILURE;
+                        }
+                    }
+                } else {
+                    None
+                };
                 if let Some(addr) = i2pcontrol_tls {
                     let loaded = (|| -> Result<(), ghosts::live::LiveError> {
                         let cert_path = i2pcontrol_cert
@@ -1527,11 +1583,36 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{Command, LiveServices, parse_command, reseed_fetch_policy};
+    use super::{Command, LiveServices, PidFile, parse_command, reseed_fetch_policy};
     use std::ffi::OsString;
 
     fn parse(args: &[&str]) -> Result<Command, &'static str> {
         parse_command(args.iter().map(OsString::from))
+    }
+
+    #[test]
+    fn pidfile_is_private_and_removed_on_drop() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::temp_dir().join(format!(
+            "ghosts-pidfile-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let guard = PidFile::create(&path).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap().trim(),
+            std::process::id().to_string()
+        );
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        drop(guard);
+        assert!(!path.exists());
+        assert!(PidFile::create(std::env::temp_dir().as_path()).is_err());
     }
 
     #[test]

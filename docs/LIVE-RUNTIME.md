@@ -36,7 +36,8 @@ publishing a synthetic public address. Config files use the existing bounded
 `RouterConfig` parser. `certsdir`, `reseed.file`, `reseed.urls` and
 `reseed.followredirect` provide trusted SU3 bootstrap without CLI flags; CLI
 `--reseed`/`--reseed-url` take precedence. `logfile`/`logclftime` optionally
-append redacted daemon log entries to a private regular file.
+append redacted daemon log entries to a private regular file; `pidfile`
+optionally writes and cleans up the live daemon PID file.
 
 ## Evidence
 

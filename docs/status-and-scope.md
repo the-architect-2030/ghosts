@@ -28,8 +28,8 @@ security review or public interoperability testing.
 The main i2pd configuration catalog is tracked in [M04](M04.md). Ghosts does
 not accept unknown or deferred options silently:
 
-- **31 supported** options are parsed, validated and exposed where applicable.
-- **145 deferred** options fail closed as unsupported.
+- **32 supported** options are parsed, validated and exposed where applicable.
+- **144 deferred** options fail closed as unsupported.
 - **14 deprecated** options are explicitly rejected.
 
 `reseed.verify=false` and similar security downgrades are rejected outright.

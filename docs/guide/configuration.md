@@ -20,12 +20,12 @@ Validate a config file before starting:
 
 ## Supported main options
 
-The current supported set (31 keys) is grouped by purpose:
+The current supported set (32 keys) is grouped by purpose:
 
 | Group | Keys |
 | --- | --- |
 | Router identity/network | `datadir`, `netid`, `ipv4`, `ipv6`, `port` |
-| Logging | `loglevel`, `logfile`, `logclftime` |
+| Logging/process | `loglevel`, `logfile`, `logclftime`, `pidfile` |
 | Operation | `bandwidth`, `share`, `notransit`, `limits.transittunnels` |
 | Reseed | `reseed.verify`, `certsdir`, `reseed.file`, `reseed.urls`, `reseed.followredirect` |
 | Time/SNTP | `nettime.enabled`, `nettime.frompeers`, `nettime.ntpsyncinterval`, `nettime.ntpservers` |
@@ -37,7 +37,9 @@ Key behavior:
 
 - `logfile` appends redacted daemon logs to a private regular file (0600);
   symlink/non-regular targets are rejected. `logclftime` selects UTC CLF-style
-  full date/time lines instead of `HH:MM:SS`.
+  full date/time lines instead of `HH:MM:SS`. `pidfile` writes the live daemon
+  PID to a private 0600 regular file and cleans it up on exit (symlink/non-
+  regular targets rejected).
 - `share` controls transit participation; `share=0` or `notransit=true`
   disables transit. `limits.transittunnels` bounds active transit tunnels
   (default 25000, range `2..=25000`).
@@ -76,7 +78,8 @@ The running daemon can reload live-editable settings through
 
 Changing the data directory, network id, listen ports/address families, trust
 policy, `nettime.frompeers`, `certsdir`, `reseed.file`, `reseed.urls`,
-`reseed.followredirect`, `logfile` or `logclftime` requires a restart. Validation reports
+`reseed.followredirect`, `logfile`, `logclftime` or `pidfile` requires a
+restart. Validation reports
 `RestartRequired` and changed field names before applying; invalid proposals
 never mutate runtime state.
 
