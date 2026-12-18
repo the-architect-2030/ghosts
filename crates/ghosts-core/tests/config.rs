@@ -21,6 +21,7 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(defaults.certs_dir.is_none());
     assert!(defaults.reseed_file.is_none());
     assert!(defaults.reseed_zipfile.is_none());
+    assert!(defaults.reseed_proxy.is_none());
     assert_eq!(defaults.reseed_threshold, 25);
     assert!(defaults.reseed_urls.is_empty());
     assert!(!defaults.reseed_follow_redirects);
@@ -159,6 +160,12 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "reseed.zipfile=https://example.org/a.zip",
         "reseed.zipfile=file:///tmp/a.zip",
         "reseed.zipfile=http://example.org/a.zip",
+        "reseed.proxy=ftp://127.0.0.1:21",
+        "reseed.proxy=http://",
+        "reseed.proxy=http://127.0.0.1/path",
+        "reseed.proxy=http://127.0.0.1:8080?x=1",
+        "reseed.proxy=socks://user:pass@127.0.0.1:1080",
+        "reseed.proxy=not-a-url",
         "reseed.threshold=65536",
         "reseed.threshold=-1",
         "reseed.threshold=abc",
@@ -292,6 +299,15 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         Some(std::path::PathBuf::from("/tmp/seeds.zip"))
     );
     assert!(load("", &[]).unwrap().reload_requires_restart(&zip));
+    let proxy = load("reseed.proxy=http://127.0.0.7:3128", &[]).unwrap();
+    assert_eq!(proxy.reseed_proxy.as_deref(), Some("http://127.0.0.7:3128"));
+    assert!(load("", &[]).unwrap().reload_requires_restart(&proxy));
+    let socks_proxy = load("reseed.proxy=socks5://127.0.0.8", &[]).unwrap();
+    assert_eq!(
+        socks_proxy.reseed_proxy.as_deref(),
+        Some("socks5://127.0.0.8")
+    );
+    assert!(load("reseed.proxy=", &[]).unwrap().reseed_proxy.is_none());
     assert!(
         load("reseed.zipfile=", &[])
             .unwrap()

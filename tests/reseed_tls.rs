@@ -1,11 +1,13 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use ghosts::reseed_tls::TlsReseedTransport;
+use ghosts::reseed_tls::{TlsReseedTransport, server_config_from_pem};
 use ghosts_netdb::reseed::{ReseedTransport, pem_certificate_der};
-use rustls::RootCertStore;
 use rustls::pki_types::CertificateDer;
-use std::net::TcpListener;
+use rustls::{RootCertStore, ServerConnection, StreamOwned};
+use std::io::{Read, Write};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::thread;
 use std::time::{Duration, Instant};
 
 struct Server(Child);
@@ -225,6 +227,160 @@ fn start_server(crt: &Path, key: &Path, tls12: bool) -> (u16, Server) {
         std::thread::sleep(Duration::from_millis(50));
     }
     (port, guard)
+}
+
+fn spawn_test_https_server() -> (u16, thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let config = server_config_from_pem(
+        include_str!("fixtures/control_tls_ed25519_chain.crt"),
+        include_str!("fixtures/control_tls_ed25519.key"),
+    )
+    .unwrap();
+    let handle = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let connection = ServerConnection::new(config).unwrap();
+        let mut tls = StreamOwned::new(connection, stream);
+        let mut request = Vec::new();
+        let mut buffer = [0u8; 1024];
+        while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+            let n = tls.read(&mut buffer).unwrap();
+            assert!(n > 0);
+            request.extend_from_slice(&buffer[..n]);
+            assert!(request.len() <= 8192);
+        }
+        assert!(
+            String::from_utf8_lossy(&request).starts_with("GET /seed HTTP/1.1"),
+            "{:?}",
+            String::from_utf8_lossy(&request)
+        );
+        tls.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+            .unwrap();
+        tls.flush().unwrap();
+        tls.conn.send_close_notify();
+        let _ = tls.flush();
+    });
+    (port, handle)
+}
+
+fn pipe_tunnel(client: TcpStream, upstream: TcpStream) {
+    let _ = client.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = client.set_write_timeout(Some(Duration::from_secs(5)));
+    let _ = upstream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = upstream.set_write_timeout(Some(Duration::from_secs(5)));
+    let (mut client_read, mut upstream_write) =
+        (client.try_clone().unwrap(), upstream.try_clone().unwrap());
+    let mut upstream_read = upstream;
+    let mut client_write = client;
+    let forward = thread::spawn(move || {
+        let _ = std::io::copy(&mut client_read, &mut upstream_write);
+        let _ = upstream_write.shutdown(Shutdown::Write);
+    });
+    let _ = std::io::copy(&mut upstream_read, &mut client_write);
+    let _ = client_write.shutdown(Shutdown::Write);
+    let _ = forward.join();
+}
+
+fn spawn_http_connect_proxy(target: SocketAddr) -> (u16, thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let handle = thread::spawn(move || {
+        let (mut client, _) = listener.accept().unwrap();
+        let mut request = Vec::new();
+        let mut buffer = [0u8; 512];
+        while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+            let n = client.read(&mut buffer).unwrap();
+            assert!(n > 0);
+            request.extend_from_slice(&buffer[..n]);
+            assert!(request.len() <= 8192);
+        }
+        let head = String::from_utf8(request).unwrap();
+        assert!(head.starts_with("CONNECT 127.0.0.1:"), "{head}");
+        let upstream = TcpStream::connect(target).unwrap();
+        client
+            .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+            .unwrap();
+        pipe_tunnel(client, upstream);
+    });
+    (port, handle)
+}
+
+fn spawn_socks5_proxy(target: SocketAddr) -> (u16, thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let handle = thread::spawn(move || {
+        let (mut client, _) = listener.accept().unwrap();
+        let mut greeting = [0u8; 3];
+        client.read_exact(&mut greeting).unwrap();
+        assert_eq!(greeting, [5, 1, 0]);
+        client.write_all(&[5, 0]).unwrap();
+        let mut head = [0u8; 4];
+        client.read_exact(&mut head).unwrap();
+        assert_eq!(&head[..3], &[5, 1, 0]);
+        let discard_len = match head[3] {
+            1 => 4 + 2,
+            4 => 16 + 2,
+            3 => {
+                let mut len = [0u8; 1];
+                client.read_exact(&mut len).unwrap();
+                usize::from(len[0]) + 2
+            }
+            other => panic!("unexpected SOCKS address type {other}"),
+        };
+        let mut discard = vec![0u8; discard_len];
+        client.read_exact(&mut discard).unwrap();
+        let upstream = TcpStream::connect(target).unwrap();
+        client.write_all(&[5, 0, 0, 1, 127, 0, 0, 1, 0, 0]).unwrap();
+        pipe_tunnel(client, upstream);
+    });
+    (port, handle)
+}
+
+#[test]
+fn reseed_tls_transport_uses_http_connect_and_socks5_proxies() {
+    for kind in ["http", "socks5"] {
+        let (server_port, server) = spawn_test_https_server();
+        let target = SocketAddr::from(([127, 0, 0, 1], server_port));
+        let (proxy_port, proxy) = if kind == "http" {
+            spawn_http_connect_proxy(target)
+        } else {
+            spawn_socks5_proxy(target)
+        };
+        let der = pem_certificate_der(include_str!("fixtures/control_tls_ed25519_ca.crt")).unwrap();
+        let mut roots = RootCertStore::empty();
+        roots.add(CertificateDer::from(der)).unwrap();
+        let proxy_url = format!("{kind}://127.0.0.1:{proxy_port}");
+        let mut transport =
+            TlsReseedTransport::with_roots_and_proxy(roots, Some(&proxy_url)).unwrap();
+        let response = transport.get("127.0.0.1", server_port, "/seed").unwrap();
+        assert_eq!(response.status, 200);
+        assert_eq!(response.body, b"ok");
+        drop(transport);
+        server.join().unwrap();
+        proxy.join().unwrap();
+    }
+    let empty = || {
+        let mut roots = RootCertStore::empty();
+        roots
+            .add(CertificateDer::from(
+                pem_certificate_der(include_str!("fixtures/control_tls_ed25519_ca.crt")).unwrap(),
+            ))
+            .unwrap();
+        roots
+    };
+    for bad in [
+        "ftp://127.0.0.1:21",
+        "http://",
+        "http://127.0.0.1/path",
+        "http://127.0.0.1:8080?x=1",
+        "socks://user:pass@127.0.0.1:1080",
+        "not-a-url",
+    ] {
+        assert!(
+            TlsReseedTransport::with_roots_and_proxy(empty(), Some(bad)).is_err(),
+            "{bad}"
+        );
+    }
 }
 
 fn transport_for(ca_crt: &Path) -> TlsReseedTransport {

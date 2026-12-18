@@ -195,6 +195,7 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "certsdir"
             | "reseed.file"
             | "reseed.zipfile"
+            | "reseed.proxy"
             | "reseed.urls"
             | "reseed.threshold"
             | "reseed.followredirect"
@@ -312,6 +313,7 @@ pub struct RouterConfig {
     pub certs_dir: Option<PathBuf>,
     pub reseed_file: Option<String>,
     pub reseed_zipfile: Option<PathBuf>,
+    pub reseed_proxy: Option<String>,
     pub reseed_threshold: u16,
     pub reseed_urls: Vec<String>,
     pub reseed_follow_redirects: bool,
@@ -388,6 +390,7 @@ impl Default for RouterConfig {
             certs_dir: None,
             reseed_file: None,
             reseed_zipfile: None,
+            reseed_proxy: None,
             reseed_threshold: 25,
             reseed_urls: Vec::new(),
             reseed_follow_redirects: false,
@@ -612,6 +615,29 @@ impl RouterConfig {
                         return Err(ConfigError::InvalidValue);
                     } else {
                         config.reseed_zipfile = Some(PathBuf::from(value));
+                    }
+                }
+                "reseed.proxy" => {
+                    if value.is_empty() {
+                        config.reseed_proxy = None;
+                    } else {
+                        let mut url = crate::http::Url::default();
+                        if !url.parse(value)
+                            || !matches!(url.schema.as_str(), "http" | "socks" | "socks5")
+                            || url.host.is_empty()
+                            || url.host.len() > 253
+                            || (!url.path.is_empty() && url.path != "/")
+                            || url.has_query
+                            || !url.frag.is_empty()
+                            || url.user.len() > 255
+                            || url.pass.len() > 255
+                            || value.len() > 2048
+                            || (url.schema != "http"
+                                && (!url.user.is_empty() || !url.pass.is_empty()))
+                        {
+                            return Err(ConfigError::InvalidValue);
+                        }
+                        config.reseed_proxy = Some(value.clone());
                     }
                 }
                 "reseed.threshold" => config.reseed_threshold = number(value)?,
@@ -874,6 +900,7 @@ impl RouterConfig {
             || self.certs_dir != replacement.certs_dir
             || self.reseed_file != replacement.reseed_file
             || self.reseed_zipfile != replacement.reseed_zipfile
+            || self.reseed_proxy != replacement.reseed_proxy
             || self.reseed_threshold != replacement.reseed_threshold
             || self.reseed_urls != replacement.reseed_urls
             || self.reseed_follow_redirects != replacement.reseed_follow_redirects

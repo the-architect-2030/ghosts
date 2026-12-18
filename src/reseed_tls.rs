@@ -1228,9 +1228,267 @@ pub fn crypto_provider() -> CryptoProvider {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReseedProxyKind {
+    Http,
+    Socks5,
+}
+
+#[derive(Clone)]
+struct ReseedProxy {
+    kind: ReseedProxyKind,
+    host: String,
+    port: u16,
+    user: String,
+    pass: String,
+}
+
+fn parse_reseed_proxy(input: &str) -> Result<ReseedProxy, ReseedError> {
+    if input.is_empty()
+        || input.len() > 2048
+        || input.bytes().any(|b| b.is_ascii_control() || b == b' ')
+    {
+        return Err(ReseedError::Url);
+    }
+    let mut url = ghosts_core::http::Url::default();
+    if !url.parse(input)
+        || url.host.is_empty()
+        || url.host.len() > 253
+        || (!url.path.is_empty() && url.path != "/")
+        || url.has_query
+        || !url.frag.is_empty()
+        || url.user.len() > 255
+        || url.pass.len() > 255
+    {
+        return Err(ReseedError::Url);
+    }
+    let kind = match url.schema.as_str() {
+        "http" => ReseedProxyKind::Http,
+        "socks" | "socks5" => ReseedProxyKind::Socks5,
+        _ => return Err(ReseedError::Url),
+    };
+    if kind == ReseedProxyKind::Socks5 && (!url.user.is_empty() || !url.pass.is_empty()) {
+        return Err(ReseedError::Url);
+    }
+    let port = if url.port != 0 {
+        url.port
+    } else if kind == ReseedProxyKind::Http {
+        80
+    } else {
+        1080
+    };
+    Ok(ReseedProxy {
+        kind,
+        host: url.host,
+        port,
+        user: url.user,
+        pass: url.pass,
+    })
+}
+
+fn standard_base64(input: &[u8]) -> Result<String, ReseedError> {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    if input.len() > 512 {
+        return Err(ReseedError::Url);
+    }
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b = [
+            chunk[0],
+            chunk.get(1).copied().unwrap_or(0),
+            chunk.get(2).copied().unwrap_or(0),
+        ];
+        out.push(ALPHABET[usize::from(b[0] >> 2)] as char);
+        out.push(ALPHABET[usize::from(((b[0] & 0x03) << 4) | (b[1] >> 4))] as char);
+        if chunk.len() > 1 {
+            out.push(ALPHABET[usize::from(((b[1] & 0x0f) << 2) | (b[2] >> 6))] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(ALPHABET[usize::from(b[2] & 0x3f)] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    Ok(out)
+}
+
+struct PrefixedStream {
+    prefix: Vec<u8>,
+    offset: usize,
+    inner: TcpStream,
+}
+impl PrefixedStream {
+    fn new(inner: TcpStream, prefix: Vec<u8>) -> Self {
+        Self {
+            prefix,
+            offset: 0,
+            inner,
+        }
+    }
+}
+impl Read for PrefixedStream {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.offset < self.prefix.len() {
+            let n = buf.len().min(self.prefix.len() - self.offset);
+            buf[..n].copy_from_slice(&self.prefix[self.offset..self.offset + n]);
+            self.offset += n;
+            return Ok(n);
+        }
+        self.inner.read(buf)
+    }
+}
+impl Write for PrefixedStream {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.inner.write(buf)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+impl ReseedProxy {
+    fn open_tunnel(&self, host: &str, port: u16) -> Result<PrefixedStream, ReseedError> {
+        let mut stream = TcpStream::connect((self.host.as_str(), self.port))
+            .map_err(|_| ReseedError::Transport)?;
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(20)));
+        let leftover = match self.kind {
+            ReseedProxyKind::Http => self.http_connect(&mut stream, host, port)?,
+            ReseedProxyKind::Socks5 => {
+                self.socks5_connect(&mut stream, host, port)?;
+                Vec::new()
+            }
+        };
+        Ok(PrefixedStream::new(stream, leftover))
+    }
+
+    fn http_connect(
+        &self,
+        stream: &mut TcpStream,
+        host: &str,
+        port: u16,
+    ) -> Result<Vec<u8>, ReseedError> {
+        let target = if host.contains(':') {
+            format!("[{host}]:{port}")
+        } else {
+            format!("{host}:{port}")
+        };
+        let mut request =
+            format!("CONNECT {target} HTTP/1.1\r\nHost: {target}\r\nProxy-Connection: close\r\n");
+        if !self.user.is_empty() {
+            let credentials = format!("{}:{}", self.user, self.pass);
+            let encoded = standard_base64(credentials.as_bytes())?;
+            request.push_str(&format!("Proxy-Authorization: Basic {encoded}\r\n"));
+        }
+        request.push_str("\r\n");
+        stream
+            .write_all(request.as_bytes())
+            .map_err(|_| ReseedError::Transport)?;
+        stream.flush().map_err(|_| ReseedError::Transport)?;
+        let mut response = Vec::new();
+        let mut buffer = [0u8; 1024];
+        loop {
+            let n = stream
+                .read(&mut buffer)
+                .map_err(|_| ReseedError::Transport)?;
+            if n == 0 {
+                return Err(ReseedError::Transport);
+            }
+            response.extend_from_slice(&buffer[..n]);
+            if response.len() > 16 * 1024 {
+                return Err(ReseedError::Transport);
+            }
+            if let Some(end) = response.windows(4).position(|window| window == b"\r\n\r\n") {
+                let header_end = end + 4;
+                let head = std::str::from_utf8(&response[..header_end])
+                    .map_err(|_| ReseedError::Transport)?;
+                let status = head
+                    .lines()
+                    .next()
+                    .and_then(|line| line.split_whitespace().nth(1))
+                    .and_then(|code| code.parse::<u16>().ok())
+                    .ok_or(ReseedError::Transport)?;
+                if !(200..300).contains(&status) {
+                    return Err(ReseedError::Transport);
+                }
+                return Ok(response[header_end..].to_vec());
+            }
+        }
+    }
+
+    fn socks5_connect(
+        &self,
+        stream: &mut TcpStream,
+        host: &str,
+        port: u16,
+    ) -> Result<(), ReseedError> {
+        stream
+            .write_all(&[5, 1, 0])
+            .map_err(|_| ReseedError::Transport)?;
+        let mut greeting = [0u8; 2];
+        stream
+            .read_exact(&mut greeting)
+            .map_err(|_| ReseedError::Transport)?;
+        if greeting != [5, 0] {
+            return Err(ReseedError::Transport);
+        }
+        let mut request = vec![5, 1, 0];
+        if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+            match ip {
+                std::net::IpAddr::V4(v4) => {
+                    request.push(1);
+                    request.extend_from_slice(&v4.octets());
+                }
+                std::net::IpAddr::V6(v6) => {
+                    request.push(4);
+                    request.extend_from_slice(&v6.octets());
+                }
+            }
+        } else {
+            if host.is_empty() || host.len() > 255 {
+                return Err(ReseedError::Url);
+            }
+            request.push(3);
+            request.push(host.len() as u8);
+            request.extend_from_slice(host.as_bytes());
+        }
+        request.extend_from_slice(&port.to_be_bytes());
+        stream
+            .write_all(&request)
+            .map_err(|_| ReseedError::Transport)?;
+        let mut head = [0u8; 4];
+        stream
+            .read_exact(&mut head)
+            .map_err(|_| ReseedError::Transport)?;
+        if head[0] != 5 || head[1] != 0 || head[2] != 0 {
+            return Err(ReseedError::Transport);
+        }
+        let address_len = match head[3] {
+            1 => 4,
+            4 => 16,
+            3 => {
+                let mut len = [0u8; 1];
+                stream
+                    .read_exact(&mut len)
+                    .map_err(|_| ReseedError::Transport)?;
+                usize::from(len[0])
+            }
+            _ => return Err(ReseedError::Transport),
+        };
+        let mut discard = vec![0u8; address_len + 2];
+        stream
+            .read_exact(&mut discard)
+            .map_err(|_| ReseedError::Transport)?;
+        Ok(())
+    }
+}
+
 /// Verified pure-Rust HTTPS transport for SU3 reseed downloads.
 pub struct TlsReseedTransport {
     config: Arc<ClientConfig>,
+    proxy: Option<ReseedProxy>,
 }
 impl TlsReseedTransport {
     pub fn new() -> Result<Self, ReseedError> {
@@ -1240,14 +1498,25 @@ impl TlsReseedTransport {
         Self::with_roots(roots)
     }
     pub fn with_roots(roots: RootCertStore) -> Result<Self, ReseedError> {
+        Self::with_roots_and_proxy(roots, None)
+    }
+    pub fn with_roots_and_proxy(
+        roots: RootCertStore,
+        proxy: Option<&str>,
+    ) -> Result<Self, ReseedError> {
         let provider = Arc::new(crypto_provider());
         let config = ClientConfig::builder_with_provider(provider)
             .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])
             .map_err(|_| ReseedError::Tls)?
             .with_root_certificates(roots)
             .with_no_client_auth();
+        let proxy = proxy
+            .filter(|value| !value.is_empty())
+            .map(parse_reseed_proxy)
+            .transpose()?;
         Ok(Self {
             config: Arc::new(config),
+            proxy,
         })
     }
     fn request(&self, host: &str, port: u16, path: &str) -> Result<HttpResponse, ReseedError> {
@@ -1260,9 +1529,15 @@ impl TlsReseedTransport {
         {
             return Err(ReseedError::Url);
         }
-        let tcp = TcpStream::connect((host, port)).map_err(|_| ReseedError::Transport)?;
-        let _ = tcp.set_read_timeout(Some(Duration::from_secs(20)));
-        let _ = tcp.set_write_timeout(Some(Duration::from_secs(20)));
+        let tcp = match &self.proxy {
+            Some(proxy) => proxy.open_tunnel(host, port)?,
+            None => PrefixedStream::new(
+                TcpStream::connect((host, port)).map_err(|_| ReseedError::Transport)?,
+                Vec::new(),
+            ),
+        };
+        let _ = tcp.inner.set_read_timeout(Some(Duration::from_secs(20)));
+        let _ = tcp.inner.set_write_timeout(Some(Duration::from_secs(20)));
         let server_name: ServerName<'static> = ServerName::try_from(host.to_owned())
             .map_err(|_| ReseedError::Url)?
             .to_owned();
@@ -1341,9 +1616,17 @@ impl ReseedTransport for TlsReseedTransport {
     }
 }
 
-/// Fetch a SU3 reseed archive over verified pure-Rust TLS.
-pub fn fetch_https_su3_verified(url: &str, policy: &FetchPolicy) -> Result<Vec<u8>, ReseedError> {
-    let mut transport = TlsReseedTransport::new()?;
+/// Fetch a SU3 reseed archive over verified pure-Rust TLS, optionally through
+/// an HTTP CONNECT or unauthenticated SOCKS5 proxy.
+pub fn fetch_https_su3_verified(
+    url: &str,
+    policy: &FetchPolicy,
+    proxy: Option<&str>,
+) -> Result<Vec<u8>, ReseedError> {
+    let roots = RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    };
+    let mut transport = TlsReseedTransport::with_roots_and_proxy(roots, proxy)?;
     fetch_https_su3(url, policy, &mut transport)
 }
 

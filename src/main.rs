@@ -1443,6 +1443,7 @@ fn main() -> ExitCode {
                             &trust,
                             &ghosts_netdb::reseed::ReseedLimits::default(),
                             &reseed_policy,
+                            config.reseed_proxy.as_deref(),
                         ) {
                             node.shutdown();
                             let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
@@ -1524,6 +1525,7 @@ fn main() -> ExitCode {
                                 &trust,
                                 &ghosts_netdb::reseed::ReseedLimits::default(),
                                 &reseed_policy,
+                                config.reseed_proxy.as_deref(),
                             )
                             .map(|_| ())
                         } else {
@@ -1618,6 +1620,7 @@ fn main() -> ExitCode {
                                     &trust,
                                     &ghosts_netdb::reseed::ReseedLimits::default(),
                                     &reseed_policy,
+                                    config.reseed_proxy.as_deref(),
                                 )
                                 .is_ok()
                             {

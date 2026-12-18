@@ -2925,6 +2925,20 @@ Java I2P comparison remain external gates pending explicit network authorization
   ignored; 6 doctests; strict Clippy, fmt and release build pass. Packages not
   rebuilt.
 
+## 2026-12-18 — reseed proxy configuration
+
+- Added supported `reseed.proxy` (69 supported / 105 deferred / 16 rejected) for
+  HTTPS reseed downloads through HTTP CONNECT proxies (optional Basic auth) or
+  unauthenticated SOCKS5 proxies, preserving mandatory pure-Rust TLS certificate
+  and hostname verification end-to-end. Invalid schemes, URL paths/queries and
+  SOCKS credentials fail validation; `LiveNode::import_reseed_url` and
+  `fetch_https_su3_verified` accept the configured proxy and live startup URL
+  paths pass it through.
+- Added config default/parse/restart/serialization coverage and a pure-Rust
+  local TLS test tunnelling through both HTTP CONNECT and SOCKS5 loopback proxy
+  servers plus invalid proxy rejection. Workspace tests: 613 passed, 3 ignored;
+  6 doctests; strict Clippy, fmt and release build pass. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:
