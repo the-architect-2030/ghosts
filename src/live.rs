@@ -659,6 +659,12 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     ));
     out.push_str(&format!("http.hostname={}\n", config.http_hostname));
     out.push_str(&format!("http.webroot={}\n", config.http_webroot));
+    out.push_str(&format!("http.lang={}\n", config.http_lang));
+    out.push_str(&format!(
+        "http.showTotalTCSR={}\n",
+        config.http_show_total_tcsr
+    ));
+    out.push_str(&format!("http.theme={}\n", config.http_theme));
     for (prefix, signaturetype, lease_set_type, lease_set_enc_type, lease_set_priv_key) in [
         (
             "httpproxy",
@@ -836,6 +842,9 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.http_strict_headers == config.http_strict_headers
                 && parsed.http_hostname == config.http_hostname
                 && parsed.http_webroot == config.http_webroot
+                && parsed.http_lang == config.http_lang
+                && parsed.http_show_total_tcsr == config.http_show_total_tcsr
+                && parsed.http_theme == config.http_theme
                 && parsed.httpproxy_signaturetype == config.httpproxy_signaturetype
                 && parsed.httpproxy_lease_set_type == config.httpproxy_lease_set_type
                 && parsed.httpproxy_lease_set_enc_type == config.httpproxy_lease_set_enc_type
@@ -7128,7 +7137,7 @@ mod config_format_tests {
     #[test]
     fn config_serialization_preserves_reseed_settings() {
         let config = RouterConfig::load(
-            "certsdir=/tmp/ghosts-certs\nhost=8.8.8.8\naddress4=127.0.0.1\nnat=false\nstan=true\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nlimits.coresize=1024\nlimits.openfiles=4096\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nhttpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\nhttp.enabled=true\nhttp.address=127.0.0.7\nhttp.port=7071\nhttp.auth=true\nhttp.user=console-user\nhttp.pass=console-password\nhttp.strictheaders=true\nhttp.hostname=console.local\nhttp.webroot=/console\nhttpproxy.signaturetype=7\nhttpproxy.i2cp.leaseSetType=3\nhttpproxy.i2cp.leaseSetEncType=4,0\nhttpproxy.i2cp.leaseSetPrivKey=\nsocksproxy.signaturetype=7\nsocksproxy.i2cp.leaseSetType=3\nsocksproxy.i2cp.leaseSetEncType=4,0\nsocksproxy.i2cp.leaseSetPrivKey=\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
+            "certsdir=/tmp/ghosts-certs\nhost=8.8.8.8\naddress4=127.0.0.1\nnat=false\nstan=true\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nlimits.coresize=1024\nlimits.openfiles=4096\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nhttpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\nhttp.enabled=true\nhttp.address=127.0.0.7\nhttp.port=7071\nhttp.auth=true\nhttp.user=console-user\nhttp.pass=console-password\nhttp.strictheaders=true\nhttp.hostname=console.local\nhttp.webroot=/console\nhttp.lang=english\nhttp.showTotalTCSR=true\nhttp.theme=dark\nhttpproxy.signaturetype=7\nhttpproxy.i2cp.leaseSetType=3\nhttpproxy.i2cp.leaseSetEncType=4,0\nhttpproxy.i2cp.leaseSetPrivKey=\nsocksproxy.signaturetype=7\nsocksproxy.i2cp.leaseSetType=3\nsocksproxy.i2cp.leaseSetEncType=4,0\nsocksproxy.i2cp.leaseSetPrivKey=\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
             &[],
             ParseLimits::default(),
         )
@@ -7176,6 +7185,7 @@ mod config_format_tests {
         assert!(text.contains(
             "httpproxy.signaturetype=7\nhttpproxy.i2cp.leaseSetType=3\nhttpproxy.i2cp.leaseSetEncType=4,0\nhttpproxy.i2cp.leaseSetPrivKey=\nsocksproxy.signaturetype=7\nsocksproxy.i2cp.leaseSetType=3\nsocksproxy.i2cp.leaseSetEncType=4,0\nsocksproxy.i2cp.leaseSetPrivKey=\n"
         ));
+        assert!(text.contains("http.lang=english\nhttp.showTotalTCSR=true\nhttp.theme=dark\n"));
         assert!(text.contains(
             "ntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2\n"
         ));
@@ -7235,6 +7245,9 @@ mod config_format_tests {
         assert_eq!(parsed.http_strict_headers, config.http_strict_headers);
         assert_eq!(parsed.http_hostname, config.http_hostname);
         assert_eq!(parsed.http_webroot, config.http_webroot);
+        assert_eq!(parsed.http_lang, config.http_lang);
+        assert_eq!(parsed.http_show_total_tcsr, config.http_show_total_tcsr);
+        assert_eq!(parsed.http_theme, config.http_theme);
         assert_eq!(
             parsed.httpproxy_signaturetype,
             config.httpproxy_signaturetype

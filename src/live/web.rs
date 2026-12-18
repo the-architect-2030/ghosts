@@ -80,12 +80,35 @@ fn response(
     out
 }
 
-fn status_page(node: &LiveNode) -> String {
+fn status_page(node: &LiveNode, show_total_tcsr: bool, dark: bool) -> String {
     let outbound = node.outbound_pool.as_ref().map_or(0, |pool| pool.active());
     let outbound_pending = node.outbound_pool.as_ref().map_or(0, |pool| pool.pending());
     let uptime = node.started.elapsed().as_secs();
+    let tcsr = if show_total_tcsr {
+        let (started, successful) = node
+            .outbound_pool
+            .as_ref()
+            .map_or((0, 0), |pool| pool.build_stats());
+        let value = if started == 0 {
+            "n/a".to_owned()
+        } else {
+            format!(
+                "{:.1}% ({successful}/{started})",
+                (successful as f64 * 100.0) / started as f64
+            )
+        };
+        format!("<li>Total tunnel creation success rate: <code>{value}</code></li>")
+    } else {
+        String::new()
+    };
+    let (background, foreground, muted, accent) = if dark {
+        ("#111827", "#f3f4f6", "#374151", "#93c5fd")
+    } else {
+        ("#ffffff", "#111827", "#f3f4f6", "#1d4ed8")
+    };
     format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Ghosts I2P Router</title><style>body{{font-family:system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;line-height:1.5}}code{{background:#eee;padding:.1rem .3rem}}li{{margin:.25rem 0}}</style></head><body><h1>Ghosts I2P Router</h1><p><strong>Experimental software — no anonymity protection is claimed.</strong></p><ul><li>Network: <code>{}</code></li><li>NetDb routers: <code>{}</code></li><li>Established peers: <code>{}</code></li><li>NTCP2 connections: <code>{}</code></li><li>Outbound tunnels: <code>{}</code> (pending {})</li><li>Inbound tunnels: <code>{}</code></li><li>Local destinations: <code>{}</code></li><li>Address book entries: <code>{}</code></li><li>Uptime: <code>{}s</code></li></ul><p>Local status console. Daemon management uses the private Unix control socket.</p></body></html>",
+        "<!doctype html><html lang=\"en\" data-theme=\"{}\"\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Ghosts I2P Router</title><style>body{{font-family:system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;line-height:1.5;background:{background};color:{foreground}}}code{{background:{muted};color:{foreground};padding:.1rem .3rem}}a{{color:{accent}}}li{{margin:.25rem 0}}</style></head><body><h1>Ghosts I2P Router</h1><p><strong>Experimental software — no anonymity protection is claimed.</strong></p><ul><li>Network: <code>{}</code></li><li>NetDb routers: <code>{}</code></li><li>Established peers: <code>{}</code></li><li>NTCP2 connections: <code>{}</code></li><li>Outbound tunnels: <code>{}</code> (pending {})</li><li>Inbound tunnels: <code>{}</code></li><li>Local destinations: <code>{}</code></li><li>Address book entries: <code>{}</code></li><li>Uptime: <code>{}s</code></li>{tcsr}</ul><p>Local status console. Daemon management uses the private Unix control socket.</p></body></html>",
+        if dark { "dark" } else { "light" },
         node.network(),
         node.engine.router_count(),
         node.established_peers().len(),
@@ -98,7 +121,6 @@ fn status_page(node: &LiveNode) -> String {
         uptime,
     )
 }
-
 impl LiveNode {
     pub fn web_console_addr(&self) -> Option<SocketAddr> {
         self.web_console
@@ -224,7 +246,11 @@ impl LiveNode {
         };
         match route {
             Some("/") => {
-                let body = status_page(self);
+                let body = status_page(
+                    self,
+                    self.config.http_show_total_tcsr,
+                    self.config.http_theme == "dark",
+                );
                 response(200, "OK", "text/html; charset=utf-8", "", &body, head_only)
             }
             _ => response(404, "Not Found", "text/plain", "", "not found", head_only),

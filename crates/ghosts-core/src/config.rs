@@ -264,6 +264,9 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "http.strictheaders"
             | "http.hostname"
             | "http.webroot"
+            | "http.lang"
+            | "http.showTotalTCSR"
+            | "http.theme"
             | "httpproxy.signaturetype"
             | "httpproxy.i2cp.leaseSetType"
             | "httpproxy.i2cp.leaseSetEncType"
@@ -411,6 +414,9 @@ pub struct RouterConfig {
     pub http_strict_headers: bool,
     pub http_hostname: String,
     pub http_webroot: String,
+    pub http_lang: String,
+    pub http_show_total_tcsr: bool,
+    pub http_theme: String,
     pub httpproxy_signaturetype: u16,
     pub httpproxy_lease_set_type: u8,
     pub httpproxy_lease_set_enc_type: String,
@@ -521,6 +527,9 @@ impl Default for RouterConfig {
             http_strict_headers: true,
             http_hostname: "localhost".to_owned(),
             http_webroot: "/".to_owned(),
+            http_lang: "english".to_owned(),
+            http_show_total_tcsr: false,
+            http_theme: "light".to_owned(),
             httpproxy_signaturetype: 7,
             httpproxy_lease_set_type: 3,
             httpproxy_lease_set_enc_type: "4,0".to_owned(),
@@ -666,6 +675,7 @@ impl RouterConfig {
                     | "http.enabled"
                     | "http.auth"
                     | "http.strictheaders"
+                    | "http.showTotalTCSR"
                     | "logclftime"
                     | "notransit"
                     | "persist.profiles"
@@ -1005,6 +1015,19 @@ impl RouterConfig {
                         config.socksproxy_lease_set_priv_key.clear();
                     }
                 }
+                "http.lang" => {
+                    if value != "english" {
+                        return Err(ConfigError::UnsupportedOption);
+                    }
+                    config.http_lang = value.clone();
+                }
+                "http.showTotalTCSR" => config.http_show_total_tcsr = boolean(value)?,
+                "http.theme" => {
+                    if !matches!(value.as_str(), "light" | "dark") {
+                        return Err(ConfigError::InvalidValue);
+                    }
+                    config.http_theme = value.clone();
+                }
                 "http.webroot" => {
                     if value.is_empty()
                         || value.len() > 128
@@ -1243,6 +1266,9 @@ impl RouterConfig {
             || self.http_strict_headers != replacement.http_strict_headers
             || self.http_hostname != replacement.http_hostname
             || self.http_webroot != replacement.http_webroot
+            || self.http_lang != replacement.http_lang
+            || self.http_show_total_tcsr != replacement.http_show_total_tcsr
+            || self.http_theme != replacement.http_theme
             || self.httpproxy_signaturetype != replacement.httpproxy_signaturetype
             || self.httpproxy_lease_set_type != replacement.httpproxy_lease_set_type
             || self.httpproxy_lease_set_enc_type != replacement.httpproxy_lease_set_enc_type

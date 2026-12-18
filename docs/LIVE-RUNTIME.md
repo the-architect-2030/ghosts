@@ -218,7 +218,9 @@ and serves bounded Unix control requests inside the poll loop.
   in both directions.
 - Bounded local web status console (`http.*` config): GET/HEAD-only
   event-loop server with optional Basic auth, strict Host checking, configurable
-  webroot and a static status page; language/theme/TCSR options remain deferred.
+  webroot, English-only language validation, light/dark theme selection and an
+  optional outbound tunnel-creation success-rate counter; non-English languages
+  fail closed pending i18n.
 - Network/address configuration: `host`, `address4`, `address6`, `nat` and
   `stan` derive advertised endpoints in the absence of CLI `--advertise`, bind
   the configured local address (IPv4 or IPv6-only), fall back to address hosts

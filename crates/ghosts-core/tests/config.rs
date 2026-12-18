@@ -68,6 +68,9 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(defaults.http_strict_headers);
     assert_eq!(defaults.http_hostname, "localhost");
     assert_eq!(defaults.http_webroot, "/");
+    assert_eq!(defaults.http_lang, "english");
+    assert!(!defaults.http_show_total_tcsr);
+    assert_eq!(defaults.http_theme, "light");
     assert_eq!(defaults.httpproxy_signaturetype, 7);
     assert_eq!(defaults.socksproxy_signaturetype, 7);
     assert_eq!(
@@ -302,6 +305,8 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "http.webroot=/bad path",
         "http.webroot=/../private",
         "http.strictheaders=yes",
+        "http.theme=neon",
+        "http.showTotalTCSR=yes",
         "ntcp2.enabled=yes",
         "ntcp2.published=yes",
         "ntcp2.port=65536",
@@ -549,6 +554,19 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     assert!(load("", &[]).unwrap().reload_requires_restart(&console));
     assert!(load("", &["--http.enabled"]).unwrap().http_enabled);
     assert!(!format!("{console:?}").contains("console-password"));
+    assert_eq!(
+        load("http.lang=french", &[]).unwrap_err(),
+        ConfigError::UnsupportedOption
+    );
+    let themed = load(
+        "http.lang=english\nhttp.showTotalTCSR=true\nhttp.theme=dark",
+        &[],
+    )
+    .unwrap();
+    assert_eq!(themed.http_lang, "english");
+    assert!(themed.http_show_total_tcsr);
+    assert_eq!(themed.http_theme, "dark");
+    assert!(load("", &[]).unwrap().reload_requires_restart(&themed));
     assert_eq!(
         load("httpproxy.signaturetype=6", &[]).unwrap_err(),
         ConfigError::UnsupportedOption

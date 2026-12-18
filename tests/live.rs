@@ -152,6 +152,8 @@ fn web_console_enforces_host_auth_webroot_and_serves_status() {
         http_strict_headers: true,
         http_hostname: "console.test".to_owned(),
         http_webroot: "/console".to_owned(),
+        http_show_total_tcsr: true,
+        http_theme: "dark".to_owned(),
         ..RouterConfig::default()
     };
     let router = ghosts::router::Router::initialize(
@@ -215,6 +217,8 @@ fn web_console_enforces_host_auth_webroot_and_serves_status() {
     assert!(ok.starts_with("HTTP/1.1 200 "), "{ok}");
     assert!(ok.contains("Ghosts I2P Router"));
     assert!(ok.contains("Experimental software"));
+    assert!(ok.contains("data-theme=\"dark\""));
+    assert!(ok.contains("Total tunnel creation success rate"));
     let head = request(&mut node, get(true, "console.test", "/console", "HEAD"));
     assert!(head.starts_with("HTTP/1.1 200 "), "{head}");
     assert!(head.ends_with("\r\n\r\n"), "{head}");

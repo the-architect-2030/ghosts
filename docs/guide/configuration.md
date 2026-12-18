@@ -20,7 +20,7 @@ Validate a config file before starting:
 
 ## Supported main options
 
-The current supported set (102 keys) is grouped by purpose:
+The current supported set (105 keys) is grouped by purpose:
 
 | Group | Keys |
 | --- | --- |
@@ -33,7 +33,7 @@ The current supported set (102 keys) is grouped by purpose:
 | Client listeners | `sam.enabled`, `sam.address`, `sam.port`, `sam.portudp`, `sam.singlethread`, `i2cp.enabled`, `i2cp.address`, `i2cp.port`, `i2cp.singlethread`, `i2cp.inboundlimit`, `i2cp.outboundlimit` |
 | I2PControl | `i2pcontrol.enabled`, `i2pcontrol.address`, `i2pcontrol.port`, `i2pcontrol.password`, `i2pcontrol.cert`, `i2pcontrol.key` |
 | Proxy listeners | `httpproxy.enabled`, `httpproxy.address`, `httpproxy.port`, `socksproxy.enabled`, `socksproxy.address`, `socksproxy.port` |
-| Local web console | `http.enabled`, `http.address`, `http.port`, `http.auth`, `http.user`, `http.pass`, `http.strictheaders`, `http.hostname`, `http.webroot` |
+| Local web console | `http.enabled`, `http.address`, `http.port`, `http.auth`, `http.user`, `http.pass`, `http.strictheaders`, `http.hostname`, `http.webroot`, `http.lang`, `http.showTotalTCSR`, `http.theme` |
 | Operation | `bandwidth`, `share`, `notransit`, `limits.coresize`, `limits.openfiles`, `limits.transittunnels` |
 | Reseed | `reseed.verify`, `reseed.threshold`, `certsdir`, `reseed.file`, `reseed.zipfile`, `reseed.proxy`, `reseed.urls`, `reseed.followredirect` |
 | Time/SNTP | `nettime.enabled`, `nettime.frompeers`, `nettime.ntpsyncinterval`, `nettime.ntpservers` |
@@ -47,8 +47,10 @@ Key behavior:
   at `http.address:http.port` (default `127.0.0.1:7070`). `http.auth=true`
   requires a nonempty `http.pass` and enables Basic authentication with
   `http.user`. `http.strictheaders`/`http.hostname` enforce Host checking, and
-  `http.webroot` mounts the status page prefix (default `/`). Only GET/HEAD are
-  served; language, theme and TCSR toggles remain deferred.
+  `http.webroot` mounts the status page prefix (default `/`).
+  `http.lang` accepts `english` only (other languages fail closed pending i18n),
+  `http.showTotalTCSR=true` adds outbound tunnel-build success totals to the
+  status page, and `http.theme` accepts `light`/`dark`. Only GET/HEAD are served.
 - Proxy crypto compatibility keys validate the fixed Ed25519/LS2/ECIES model:
   `signaturetype=7`, `i2cp.leaseSetType=3`, `i2cp.leaseSetEncType` containing
   only `0`/`4` and at least `4`, and empty `i2cp.leaseSetPrivKey`; other values

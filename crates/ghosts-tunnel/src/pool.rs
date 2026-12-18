@@ -53,6 +53,8 @@ pub struct Pool {
     waiting: Vec<Waiting>,
     live: VecDeque<Live>,
     draining: bool,
+    started_builds: u64,
+    successful_builds: u64,
 }
 fn number() -> Result<u32, Error> {
     let bytes = random_array().map_err(|_| Error::Entropy)?;
@@ -77,6 +79,8 @@ impl Pool {
             waiting: Vec::new(),
             live: VecDeque::new(),
             draining: false,
+            started_builds: 0,
+            successful_builds: 0,
         })
     }
     pub fn pending(&self) -> usize {
@@ -84,6 +88,10 @@ impl Pool {
     }
     pub fn active(&self) -> usize {
         self.live.len()
+    }
+    /// Total build requests emitted and successfully authenticated replies.
+    pub fn build_stats(&self) -> (u64, u64) {
+        (self.started_builds, self.successful_builds)
     }
     pub fn active_statuses(&self, now: Monotonic) -> Vec<TunnelInfo> {
         self.live
@@ -184,6 +192,7 @@ impl Pool {
             started: now,
             build,
         });
+        self.started_builds = self.started_builds.saturating_add(1);
         Ok(Some(Request {
             first,
             reply: id,
@@ -224,6 +233,7 @@ impl Pool {
             started: w.started,
             path,
         });
+        self.successful_builds = self.successful_builds.saturating_add(1);
         Ok(())
     }
     /// All fragments of one message use exactly one path, even across rotation.

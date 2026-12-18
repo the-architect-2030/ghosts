@@ -3079,6 +3079,17 @@ Java I2P comparison remain external gates pending explicit network authorization
   617 passed, 3 ignored; 6 doctests; strict Clippy, fmt and release build pass.
   Packages not rebuilt.
 
+## 2026-12-18 — web console language, theme and TCSR options
+
+- Added supported `http.lang`, `http.showTotalTCSR` and `http.theme` (105
+  supported / 69 deferred / 16 rejected). English is accepted and other
+  languages fail closed pending i18n; `theme` supports `light`/`dark` styling;
+  `showTotalTCSR=true` displays outbound tunnel pool started/success totals via
+  new `Pool::build_stats`. Config serialization/restart classification updated.
+- Added default/validation/restart/serialization and live dark-theme/TCSR page
+  coverage. Workspace tests: 617 passed, 3 ignored; 6 doctests; strict Clippy,
+  fmt and release build pass. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:
