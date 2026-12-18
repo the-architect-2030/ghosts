@@ -2881,6 +2881,23 @@ Java I2P comparison remain external gates pending explicit network authorization
   stops through the local socket. Workspace tests: 609 passed, 3 ignored; 6
   doctests; strict Clippy, fmt and release build pass. Packages not rebuilt.
 
+## 2026-12-18 — NTCP2/SSU2 transport configuration
+
+- Added supported transport schema keys (63 supported / 111 deferred / 16
+  rejected): `ntcp2.enabled`, `ntcp2.published`, `ntcp2.port`,
+  `ntcp2.addressv6`, `ntcp2.version`, `ssu2.enabled`, `ssu2.published`,
+  `ssu2.port`, `ssu2.mtu4`, `ssu2.mtu6`, `ssu2.firewalled4`,
+  `ssu2.firewalled6`, `ssu2.version`. Proxy URL keys remain deferred/fail-closed.
+- Live runtime now supports an optional NTCP2 listener, suppressing unpublished
+  NTCP2/SSU2 addresses from the signed local RouterInfo (including addressless
+  `U` publication), configured SSU2 listener/port/MTU advertisement and datagram
+  limits, forced-firewalled reachability state and IPv6 NTCP2 publication host
+  override. Standards-only versions 2 are accepted; PQ 3–5 fail closed.
+- Added parser/validation/restart/serialization coverage and a live test for
+  disabled/unpublished listeners, SSU2-only publication with MTU 1400 and
+  forced-firewalled reporting. Workspace tests: 610 passed, 3 ignored; 6
+  doctests; strict Clippy, fmt and release build pass. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

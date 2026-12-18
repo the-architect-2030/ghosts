@@ -20,11 +20,12 @@ Validate a config file before starting:
 
 ## Supported main options
 
-The current supported set (50 keys) is grouped by purpose:
+The current supported set (63 keys) is grouped by purpose:
 
 | Group | Keys |
 | --- | --- |
 | Router identity/network | `datadir`, `netid`, `ipv4`, `ipv6`, `port` |
+| Transports | `ntcp2.enabled`, `ntcp2.published`, `ntcp2.port`, `ntcp2.addressv6`, `ntcp2.version`, `ssu2.enabled`, `ssu2.published`, `ssu2.port`, `ssu2.mtu4`, `ssu2.mtu6`, `ssu2.firewalled4`, `ssu2.firewalled6`, `ssu2.version` |
 | Logging/process | `loglevel`, `logfile`, `logclftime`, `pidfile` |
 | NAT | `upnp.enabled`, `upnp.name` |
 | Address book | `addressbook.enabled`, `addressbook.hostsfile` |
@@ -44,6 +45,17 @@ Key behavior:
   full date/time lines instead of `HH:MM:SS`. `pidfile` writes the live daemon
   PID to a private 0600 regular file and cleans it up on exit (symlink/non-
   regular targets rejected).
+- `ntcp2.enabled=false` disables the NTCP2 TCP listener; `ntcp2.published=false`
+  removes NTCP2 from the local RouterInfo; `ntcp2.port` overrides `port` for
+  NTCP2. `ntcp2.addressv6` replaces the advertised IPv6 host literal, and
+  `ntcp2.version` accepts only standard version 2 (PQ 3–5 fail closed).
+- `ssu2.enabled=true` (default false; explicit opt-in) starts SSU2 UDP using
+  `ssu2.port` or the standard port fallback. `ssu2.published=false` suppresses
+  its advertised address. `ssu2.mtu4`/`ssu2.mtu6` accept 0 (built-in 1200) or
+  1280–1500 and are advertised/used for datagram limits.
+  `ssu2.firewalled4`/`ssu2.firewalled6` force reported reachability to
+  firewalled. `ssu2.version` accepts only standard version 2. Transport proxy
+  URL keys remain deferred/fail-closed.
 - `sam.enabled=true` (default false; explicit opt-in) configures the SAM
   TCP/UDP listener; `i2cp.enabled=true` (default false) configures I2CP.
 - `i2pcontrol.enabled=true` (default false) starts the HTTPS I2PControl listener
@@ -100,7 +112,7 @@ Changing the data directory, network id, listen ports/address families, trust
 policy, `nettime.frompeers`, `certsdir`, `reseed.file`, `reseed.urls`,
 `reseed.threshold`, `reseed.followredirect`, `logfile`, `logclftime`, `pidfile`, `upnp.enabled`,
 `upnp.name`, `addressbook.enabled`, `addressbook.hostsfile`, `sam.*`,
-`i2cp.*` or `i2pcontrol.*` requires a restart. Validation reports
+`i2cp.*`, `i2pcontrol.*`, `ntcp2.*` or `ssu2.*` requires a restart. Validation reports
 `RestartRequired` and changed field names before applying; invalid proposals
 never mutate runtime state.
 

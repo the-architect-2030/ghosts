@@ -235,6 +235,19 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "i2pcontrol.password"
             | "i2pcontrol.cert"
             | "i2pcontrol.key"
+            | "ntcp2.enabled"
+            | "ntcp2.published"
+            | "ntcp2.port"
+            | "ntcp2.addressv6"
+            | "ntcp2.version"
+            | "ssu2.enabled"
+            | "ssu2.published"
+            | "ssu2.port"
+            | "ssu2.mtu4"
+            | "ssu2.mtu6"
+            | "ssu2.firewalled4"
+            | "ssu2.firewalled6"
+            | "ssu2.version"
             | "notransit"
             | "limits.transittunnels"
             | "exploratory.inbound.length"
@@ -321,6 +334,19 @@ pub struct RouterConfig {
     pub i2pcontrol_password: String,
     pub i2pcontrol_cert: PathBuf,
     pub i2pcontrol_key: PathBuf,
+    pub ntcp2_enabled: bool,
+    pub ntcp2_published: bool,
+    pub ntcp2_port: u16,
+    pub ntcp2_addressv6: std::net::Ipv6Addr,
+    pub ntcp2_version: u8,
+    pub ssu2_enabled: bool,
+    pub ssu2_published: bool,
+    pub ssu2_port: u16,
+    pub ssu2_mtu4: u16,
+    pub ssu2_mtu6: u16,
+    pub ssu2_firewalled4: bool,
+    pub ssu2_firewalled6: bool,
+    pub ssu2_version: u8,
     pub bandwidth: Bandwidth,
     pub share: u8,
     pub ntp_interval_hours: u32,
@@ -379,6 +405,19 @@ impl Default for RouterConfig {
             i2pcontrol_password: "itoopie".to_owned(),
             i2pcontrol_cert: PathBuf::from("i2pcontrol.crt.pem"),
             i2pcontrol_key: PathBuf::from("i2pcontrol.key.pem"),
+            ntcp2_enabled: true,
+            ntcp2_published: true,
+            ntcp2_port: 0,
+            ntcp2_addressv6: std::net::Ipv6Addr::UNSPECIFIED,
+            ntcp2_version: 2,
+            ssu2_enabled: false,
+            ssu2_published: true,
+            ssu2_port: 0,
+            ssu2_mtu4: 0,
+            ssu2_mtu6: 0,
+            ssu2_firewalled4: false,
+            ssu2_firewalled6: false,
+            ssu2_version: 2,
             bandwidth: Bandwidth::Limited(32),
             share: 100,
             ntp_interval_hours: 72,
@@ -491,6 +530,12 @@ impl RouterConfig {
                     | "persist.addressbook"
                     | "trust.enabled"
                     | "trust.hidden"
+                    | "ntcp2.enabled"
+                    | "ntcp2.published"
+                    | "ssu2.enabled"
+                    | "ssu2.published"
+                    | "ssu2.firewalled4"
+                    | "ssu2.firewalled6"
             ) {
                 (arg, "true")
             } else {
@@ -638,6 +683,43 @@ impl RouterConfig {
                     }
                     config.i2pcontrol_key = PathBuf::from(value);
                 }
+                "ntcp2.enabled" => config.ntcp2_enabled = boolean(value)?,
+                "ntcp2.published" => config.ntcp2_published = boolean(value)?,
+                "ntcp2.port" => config.ntcp2_port = number(value)?,
+                "ntcp2.addressv6" => {
+                    config.ntcp2_addressv6 = value
+                        .parse::<std::net::Ipv6Addr>()
+                        .map_err(|_| ConfigError::InvalidValue)?
+                }
+                "ntcp2.version" => {
+                    let version = number::<u8>(value)?;
+                    if version != 2 {
+                        return Err(if (3..=5).contains(&version) {
+                            ConfigError::UnsupportedOption
+                        } else {
+                            ConfigError::InvalidValue
+                        });
+                    }
+                    config.ntcp2_version = version;
+                }
+                "ssu2.enabled" => config.ssu2_enabled = boolean(value)?,
+                "ssu2.published" => config.ssu2_published = boolean(value)?,
+                "ssu2.port" => config.ssu2_port = number(value)?,
+                "ssu2.mtu4" => config.ssu2_mtu4 = number(value)?,
+                "ssu2.mtu6" => config.ssu2_mtu6 = number(value)?,
+                "ssu2.firewalled4" => config.ssu2_firewalled4 = boolean(value)?,
+                "ssu2.firewalled6" => config.ssu2_firewalled6 = boolean(value)?,
+                "ssu2.version" => {
+                    let version = number::<u8>(value)?;
+                    if version != 2 {
+                        return Err(if (3..=5).contains(&version) {
+                            ConfigError::UnsupportedOption
+                        } else {
+                            ConfigError::InvalidValue
+                        });
+                    }
+                    config.ssu2_version = version;
+                }
                 "upnp.enabled" => config.upnp_enabled = boolean(value)?,
                 "upnp.name" => {
                     if value.is_empty()
@@ -745,6 +827,8 @@ impl RouterConfig {
             || !(1..=8).contains(&config.inbound_length)
             || config.outbound_quantity > 16
             || config.inbound_quantity > 16
+            || (config.ssu2_mtu4 != 0 && !(1280..=1500).contains(&config.ssu2_mtu4))
+            || (config.ssu2_mtu6 != 0 && !(1280..=1500).contains(&config.ssu2_mtu6))
         {
             return Err(ConfigError::InvalidValue);
         }
@@ -781,6 +865,19 @@ impl RouterConfig {
             || self.i2pcontrol_password != replacement.i2pcontrol_password
             || self.i2pcontrol_cert != replacement.i2pcontrol_cert
             || self.i2pcontrol_key != replacement.i2pcontrol_key
+            || self.ntcp2_enabled != replacement.ntcp2_enabled
+            || self.ntcp2_published != replacement.ntcp2_published
+            || self.ntcp2_port != replacement.ntcp2_port
+            || self.ntcp2_addressv6 != replacement.ntcp2_addressv6
+            || self.ntcp2_version != replacement.ntcp2_version
+            || self.ssu2_enabled != replacement.ssu2_enabled
+            || self.ssu2_published != replacement.ssu2_published
+            || self.ssu2_port != replacement.ssu2_port
+            || self.ssu2_mtu4 != replacement.ssu2_mtu4
+            || self.ssu2_mtu6 != replacement.ssu2_mtu6
+            || self.ssu2_firewalled4 != replacement.ssu2_firewalled4
+            || self.ssu2_firewalled6 != replacement.ssu2_firewalled6
+            || self.ssu2_version != replacement.ssu2_version
             || self.network_id != replacement.network_id
             || self.ipv4 != replacement.ipv4
             || self.ipv6 != replacement.ipv6

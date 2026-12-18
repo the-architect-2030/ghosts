@@ -48,6 +48,17 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
         defaults.i2pcontrol_key,
         std::path::PathBuf::from("i2pcontrol.key.pem")
     );
+    assert!(defaults.ntcp2_enabled && defaults.ntcp2_published);
+    assert_eq!(defaults.ntcp2_port, 0);
+    assert!(defaults.ntcp2_addressv6.is_unspecified());
+    assert_eq!(defaults.ntcp2_version, 2);
+    assert!(!defaults.ssu2_enabled && defaults.ssu2_published);
+    assert_eq!(
+        (defaults.ssu2_port, defaults.ssu2_mtu4, defaults.ssu2_mtu6),
+        (0, 0, 0)
+    );
+    assert!(!defaults.ssu2_firewalled4 && !defaults.ssu2_firewalled6);
+    assert_eq!(defaults.ssu2_version, 2);
     assert!(!defaults.notransit);
     assert_eq!(defaults.max_transit_tunnels, 25_000);
     assert_eq!(
@@ -165,6 +176,21 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "i2pcontrol.password=",
         "i2pcontrol.cert=",
         "i2pcontrol.key=",
+        "ntcp2.enabled=yes",
+        "ntcp2.published=yes",
+        "ntcp2.port=65536",
+        "ntcp2.addressv6=127.0.0.1",
+        "ntcp2.addressv6=gg::1",
+        "ntcp2.version=1",
+        "ntcp2.version=6",
+        "ssu2.enabled=yes",
+        "ssu2.published=yes",
+        "ssu2.port=-1",
+        "ssu2.mtu4=1279",
+        "ssu2.mtu4=1501",
+        "ssu2.mtu6=0x500",
+        "ssu2.firewalled4=yes",
+        "ssu2.firewalled6=1",
     ] {
         assert_eq!(load(text, &[]).unwrap_err(), ConfigError::InvalidValue);
     }
@@ -174,6 +200,14 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     );
     assert_eq!(
         load("trust.family=example", &[]).unwrap_err(),
+        ConfigError::UnsupportedOption
+    );
+    assert_eq!(
+        load("ntcp2.version=3", &[]).unwrap_err(),
+        ConfigError::UnsupportedOption
+    );
+    assert_eq!(
+        load("ssu2.version=4", &[]).unwrap_err(),
         ConfigError::UnsupportedOption
     );
     assert_eq!(
@@ -313,6 +347,28 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
             .unwrap()
             .i2pcontrol_enabled
     );
+    let transport = load(
+        "ntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
+        &[],
+    )
+    .unwrap();
+    assert!(!transport.ntcp2_enabled && !transport.ntcp2_published);
+    assert_eq!(transport.ntcp2_port, 14567);
+    assert_eq!(transport.ntcp2_addressv6.to_string(), "2001:db8::1");
+    assert_eq!(transport.ntcp2_version, 2);
+    assert!(transport.ssu2_enabled && !transport.ssu2_published);
+    assert_eq!(transport.ssu2_port, 14568);
+    assert_eq!((transport.ssu2_mtu4, transport.ssu2_mtu6), (1400, 1420));
+    assert!(transport.ssu2_firewalled4 && transport.ssu2_firewalled6);
+    assert_eq!(transport.ssu2_version, 2);
+    assert!(load("", &[]).unwrap().reload_requires_restart(&transport));
+    assert_eq!(
+        load("ssu2.mtu4=1280\nssu2.mtu6=1500", &[])
+            .unwrap()
+            .ssu2_mtu4,
+        1280
+    );
+    assert!(load("", &["--ssu2.enabled"]).unwrap().ssu2_enabled);
 }
 
 #[test]

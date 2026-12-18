@@ -216,6 +216,11 @@ and serves bounded Unix control requests inside the poll loop.
 - Test: two LiveNode instances publish valid NTCP2 + SSU2 addresses, complete
   SSU2 UDP handshake through their shared engines, and exchange verified Data
   in both directions.
+- Transport configuration: `ntcp2.enabled`/`published`/`port`/`addressv6`/
+  `version` and `ssu2.enabled`/`published`/`port`/`mtu4`/`mtu6`/`firewalled4`/
+  `firewalled6`/`version` control listener startup, local RouterInfo address
+  publication, SSU2 MTU limits/advertisements and forced-firewalled reporting;
+  disabled or unpublished transports are omitted from the signed descriptor.
 - CLI `--ssu2-listen` / `--ssu2-advertise` enable optional SSU2 in the live
   daemon (advertise requires listen). Full peer-test NAT probing transport
   remains follow-up integration.

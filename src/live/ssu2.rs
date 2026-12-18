@@ -366,13 +366,21 @@ pub(super) struct Ssu2Runtime {
     last_peer_test_result: Option<(u32, u8)>,
     hole_punch_count: usize,
     max_datagram: usize,
+    forced_firewalled4: bool,
+    forced_firewalled6: bool,
 }
 
 impl Ssu2Runtime {
     pub(super) fn new(
         socket: mio::net::UdpSocket,
         listen_addr: SocketAddr,
+        max_datagram: usize,
+        forced_firewalled4: bool,
+        forced_firewalled6: bool,
     ) -> Result<Self, LiveError> {
+        if !(SSU2_MAX_DATAGRAM..=1500).contains(&max_datagram) {
+            return Err(LiveError::Config);
+        }
         Ok(Self {
             socket,
             listen_addr,
@@ -393,7 +401,9 @@ impl Ssu2Runtime {
             last_relay_response: None,
             last_peer_test_result: None,
             hole_punch_count: 0,
-            max_datagram: SSU2_MAX_DATAGRAM,
+            max_datagram,
+            forced_firewalled4,
+            forced_firewalled6,
         })
     }
 }
@@ -408,7 +418,11 @@ impl LiveNode {
     }
 
     pub fn ssu2_reachability(&self, ipv6: bool) -> Option<ReachStatus> {
-        Some(self.ssu2.as_ref()?.reachability.status(ipv6))
+        let runtime = self.ssu2.as_ref()?;
+        if (ipv6 && runtime.forced_firewalled6) || (!ipv6 && runtime.forced_firewalled4) {
+            return Some(ReachStatus::Firewalled);
+        }
+        Some(runtime.reachability.status(ipv6))
     }
 
     pub fn ssu2_active_peer_tests(&self) -> Option<usize> {

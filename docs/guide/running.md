@@ -55,7 +55,9 @@ daemon running. `ghosts-ui --minimized` starts hidden to tray and
 ## Optional SSU2 and client listeners
 
 Enable SSU2 UDP with `--ssu2-listen ADDR` and optionally advertise it with
-`--ssu2-advertise ADDR`. Local client interfaces are opt-in:
+`--ssu2-advertise ADDR`, or via the corresponding `ssu2.*` configuration keys
+(`ssu2.enabled`, `ssu2.port`, `ssu2.published`, MTU/firewalled options). Local
+client interfaces are opt-in:
 
 ```text
 --socks 127.0.0.1:4447 --http 127.0.0.1:4444

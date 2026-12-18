@@ -56,6 +56,85 @@ fn drive(
 }
 
 #[test]
+fn transport_configuration_controls_publication_mtu_and_firewalled_state() {
+    use ghosts_protocol::router_info::{RouterInfo, Transport};
+    let tmp = Fixture::new();
+    let make = |name: &str, settings: LiveSettings| {
+        let config = RouterConfig {
+            network_id: 2,
+            ..RouterConfig::default()
+        };
+        let router = ghosts::router::Router::initialize(
+            DataDir::create(tmp.path(), name).unwrap(),
+            &config,
+            SystemClock::default().wall().unwrap(),
+        )
+        .unwrap();
+        LiveNode::new(router, &config, settings, None).unwrap()
+    };
+    let mut disabled = make(
+        "disabled-transport",
+        LiveSettings {
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+            ntcp_enabled: false,
+            ..LiveSettings::default()
+        },
+    );
+    assert!(disabled.ntcp_listener_addr().is_none());
+    assert!(
+        disabled
+            .connect(disabled.descriptor().to_vec(), disabled.listener_addr())
+            .is_err()
+    );
+    let disabled_info = RouterInfo::parse(disabled.descriptor()).unwrap();
+    assert!(disabled_info.addresses().is_empty());
+    assert_eq!(disabled_info.options().get("caps").copied(), Some("U"));
+
+    let unpublished = make(
+        "unpublished-transport",
+        LiveSettings {
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+            ntcp_published: false,
+            ..LiveSettings::default()
+        },
+    );
+    assert!(unpublished.ntcp_listener_addr().is_some());
+    let unpublished_info = RouterInfo::parse(unpublished.descriptor()).unwrap();
+    assert!(unpublished_info.addresses().is_empty());
+    assert_eq!(unpublished_info.options().get("caps").copied(), Some("U"));
+
+    let ssu2_only = make(
+        "ssu2-transport-config",
+        LiveSettings {
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+            ntcp_published: false,
+            ssu2_listen: Some(SocketAddr::from(([127, 0, 0, 1], 0))),
+            ssu2_advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 4, 33)), 0)),
+            ssu2_mtu4: Some(1400),
+            ssu2_firewalled4: true,
+            ..LiveSettings::default()
+        },
+    );
+    assert!(ssu2_only.ssu2_listener_addr().is_some());
+    let info = RouterInfo::parse(ssu2_only.descriptor()).unwrap();
+    assert_eq!(info.addresses().len(), 1);
+    assert_eq!(info.addresses()[0].transport, Transport::Ssu2);
+    assert_eq!(
+        info.addresses()[0].options.get("mtu").copied(),
+        Some("1400")
+    );
+    assert_eq!(
+        ssu2_only.ssu2_reachability(false),
+        Some(ghosts_transport::ssu2::reachability::ReachStatus::Firewalled)
+    );
+    assert_ne!(
+        ssu2_only.ssu2_reachability(true),
+        Some(ghosts_transport::ssu2::reachability::ReachStatus::Firewalled)
+    );
+}
+
+#[test]
 fn real_tcp_loopback_ntcp2_handshake_and_verified_i2np_exchange() {
     let tmp = Fixture::new();
     let mut a = live_node(&tmp, "a", 2);

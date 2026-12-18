@@ -1155,13 +1155,53 @@ fn main() -> ExitCode {
                         }
                     }
                 };
-                let port = if config.port != 0 { config.port } else { 4567 };
+                let ntcp_enabled = listen.is_some() || config.ntcp2_enabled;
+                let port = if config.ntcp2_port != 0 {
+                    config.ntcp2_port
+                } else if config.port != 0 {
+                    config.port
+                } else {
+                    4567
+                };
                 let listen = listen.unwrap_or_else(|| {
                     if config.ipv4 {
                         std::net::SocketAddr::from(([0, 0, 0, 0], port))
                     } else {
                         std::net::SocketAddr::from(([0u16; 8], port))
                     }
+                });
+                let advertise = advertise.map(|address| {
+                    if address.is_ipv6() && !config.ntcp2_addressv6.is_unspecified() {
+                        std::net::SocketAddr::new(
+                            std::net::IpAddr::V6(config.ntcp2_addressv6),
+                            address.port(),
+                        )
+                    } else {
+                        address
+                    }
+                });
+                let ssu2_port = if config.ssu2_port != 0 {
+                    config.ssu2_port
+                } else if config.port != 0 {
+                    config.port
+                } else {
+                    port
+                };
+                let ssu2_listen = ssu2_listen.or_else(|| {
+                    config.ssu2_enabled.then(|| {
+                        let ip = if config.ipv4 {
+                            std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)
+                        } else {
+                            std::net::IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED)
+                        };
+                        std::net::SocketAddr::new(ip, ssu2_port)
+                    })
+                });
+                let ssu2_advertise = ssu2_advertise.or_else(|| {
+                    (config.ssu2_enabled && config.ssu2_published)
+                        .then_some(advertise)
+                        .flatten()
+                        .map(|address| std::net::SocketAddr::new(address.ip(), 0))
                 });
                 let mut control = match std::env::var("GHOSTS_CONTROL_PASSWORD").ok() {
                     Some(password) => Control::new(password),
@@ -1181,9 +1221,16 @@ fn main() -> ExitCode {
                 let settings = LiveSettings {
                     listen,
                     advertised: advertise,
+                    ntcp_enabled,
+                    ntcp_published: config.ntcp2_published,
                     geoip_dir: geoip,
                     ssu2_listen,
                     ssu2_advertised: ssu2_advertise,
+                    ssu2_published: config.ssu2_published,
+                    ssu2_mtu4: (config.ssu2_mtu4 != 0).then_some(config.ssu2_mtu4),
+                    ssu2_mtu6: (config.ssu2_mtu6 != 0).then_some(config.ssu2_mtu6),
+                    ssu2_firewalled4: config.ssu2_firewalled4,
+                    ssu2_firewalled6: config.ssu2_firewalled6,
                     tunnel_quantity: usize::from(config.outbound_quantity),
                     tunnel_hops: usize::from(config.outbound_length),
                     accept_transit: true,

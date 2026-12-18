@@ -264,10 +264,22 @@ pub struct LiveSettings {
     pub listen: SocketAddr,
     /// Public NTCP2 address to publish in RouterInfo; port 0 uses bound port.
     pub advertised: Option<SocketAddr>,
+    /// Enable the NTCP2 TCP listener (configuration `ntcp2.enabled`).
+    pub ntcp_enabled: bool,
+    /// Publish the NTCP2 address in the local RouterInfo (`ntcp2.published`).
+    pub ntcp_published: bool,
     /// Optional SSU2 UDP listener address; None disables SSU2.
     pub ssu2_listen: Option<SocketAddr>,
     /// Public SSU2 address to publish in RouterInfo; port 0 uses bound port.
     pub ssu2_advertised: Option<SocketAddr>,
+    /// Publish the SSU2 address in the local RouterInfo (`ssu2.published`).
+    pub ssu2_published: bool,
+    /// Configured IPv4/IPv6 SSU2 MTU (None means the built-in 1200-byte limit).
+    pub ssu2_mtu4: Option<u16>,
+    pub ssu2_mtu6: Option<u16>,
+    /// Force the reported SSU2 reachability state to firewalled.
+    pub ssu2_firewalled4: bool,
+    pub ssu2_firewalled6: bool,
     pub padding: usize,
     pub max_connections: usize,
     pub handshake_timeout: Duration,
@@ -300,8 +312,15 @@ impl Default for LiveSettings {
         Self {
             listen: SocketAddr::from(([127, 0, 0, 1], 4567)),
             advertised: None,
+            ntcp_enabled: true,
+            ntcp_published: true,
             ssu2_listen: None,
             ssu2_advertised: None,
+            ssu2_published: true,
+            ssu2_mtu4: None,
+            ssu2_mtu6: None,
+            ssu2_firewalled4: false,
+            ssu2_firewalled6: false,
             padding: 0,
             max_connections: 64,
             handshake_timeout: Duration::from_secs(10),
@@ -512,6 +531,19 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     out.push_str(&format!("ipv4={}\n", config.ipv4));
     out.push_str(&format!("ipv6={}\n", config.ipv6));
     out.push_str(&format!("port={}\n", config.port));
+    out.push_str(&format!("ntcp2.enabled={}\n", config.ntcp2_enabled));
+    out.push_str(&format!("ntcp2.published={}\n", config.ntcp2_published));
+    out.push_str(&format!("ntcp2.port={}\n", config.ntcp2_port));
+    out.push_str(&format!("ntcp2.addressv6={}\n", config.ntcp2_addressv6));
+    out.push_str(&format!("ntcp2.version={}\n", config.ntcp2_version));
+    out.push_str(&format!("ssu2.enabled={}\n", config.ssu2_enabled));
+    out.push_str(&format!("ssu2.published={}\n", config.ssu2_published));
+    out.push_str(&format!("ssu2.port={}\n", config.ssu2_port));
+    out.push_str(&format!("ssu2.mtu4={}\n", config.ssu2_mtu4));
+    out.push_str(&format!("ssu2.mtu6={}\n", config.ssu2_mtu6));
+    out.push_str(&format!("ssu2.firewalled4={}\n", config.ssu2_firewalled4));
+    out.push_str(&format!("ssu2.firewalled6={}\n", config.ssu2_firewalled6));
+    out.push_str(&format!("ssu2.version={}\n", config.ssu2_version));
     out.push_str(&format!(
         "loglevel={}\n",
         match config.log_level {
@@ -648,6 +680,19 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.ipv4 == config.ipv4
                 && parsed.ipv6 == config.ipv6
                 && parsed.port == config.port
+                && parsed.ntcp2_enabled == config.ntcp2_enabled
+                && parsed.ntcp2_published == config.ntcp2_published
+                && parsed.ntcp2_port == config.ntcp2_port
+                && parsed.ntcp2_addressv6 == config.ntcp2_addressv6
+                && parsed.ntcp2_version == config.ntcp2_version
+                && parsed.ssu2_enabled == config.ssu2_enabled
+                && parsed.ssu2_published == config.ssu2_published
+                && parsed.ssu2_port == config.ssu2_port
+                && parsed.ssu2_mtu4 == config.ssu2_mtu4
+                && parsed.ssu2_mtu6 == config.ssu2_mtu6
+                && parsed.ssu2_firewalled4 == config.ssu2_firewalled4
+                && parsed.ssu2_firewalled6 == config.ssu2_firewalled6
+                && parsed.ssu2_version == config.ssu2_version
                 && parsed.log_level == config.log_level
                 && parsed.log_file == config.log_file
                 && parsed.log_clftime == config.log_clftime
@@ -768,26 +813,28 @@ fn existing_live_address(
     })
 }
 
-fn ensure_dual_addresses(
+fn ensure_selected_addresses(
     router: &mut Router,
-    ntcp_host: IpAddr,
-    ntcp_port: u16,
-    ssu2_host: IpAddr,
-    ssu2_port: u16,
+    ntcp: Option<(IpAddr, u16)>,
+    ssu2: Option<(IpAddr, u16, u16)>,
     now: Timestamp,
 ) -> Result<Vec<u8>, LiveError> {
-    if ntcp_port == 0 || ssu2_port == 0 {
+    if let (None, None) = (ntcp, ssu2) {
+        // Leave an existing addressless unpublished descriptor unchanged.
+        let descriptor = router.descriptor()?.to_vec();
+        let info = RouterInfo::parse(&descriptor)?;
+        if info.addresses().is_empty() {
+            return Ok(descriptor);
+        }
+    }
+    if ntcp.is_some_and(|(_, port)| port == 0) || ssu2.is_some_and(|(_, port, _)| port == 0) {
         return Err(LiveError::Address);
     }
     let descriptor = router.descriptor()?.to_vec();
     let info = RouterInfo::parse(&descriptor)?;
     let static_key = *router.encryption_key().public_key().as_bytes();
     let s_b64 = encode_b64(&static_key)?;
-    let ntcp_host_s = ntcp_host.to_string();
-    let ntcp_port_s = ntcp_port.to_string();
-    let ssu2_host_s = ssu2_host.to_string();
-    let ssu2_port_s = ssu2_port.to_string();
-    let find_key = |ssu2: bool, host: &str, port: &str| -> Option<String> {
+    let find_key = |ssu2: bool| -> Option<String> {
         info.addresses().iter().find_map(|address| {
             let matches_transport = if ssu2 {
                 address.transport == Transport::Ssu2
@@ -795,8 +842,6 @@ fn ensure_dual_addresses(
                 address.transport == Transport::Ntcp2
             };
             if !matches_transport
-                || address.options.get("host").copied() != Some(host)
-                || address.options.get("port").copied() != Some(port)
                 || address.options.get("s").copied() != Some(s_b64.as_str())
                 || address.check(now).is_err()
             {
@@ -805,49 +850,66 @@ fn ensure_dual_addresses(
             address.options.get("i").map(|value| (*value).to_owned())
         })
     };
-    let ntcp_i = match find_key(false, &ntcp_host_s, &ntcp_port_s) {
-        Some(key) => key,
-        None => {
-            let iv: [u8; 16] =
-                ghosts_crypto::modern::rng::random_array().map_err(|_| LiveError::Address)?;
-            encode_b64(&iv)?
-        }
+    let ntcp_host_s = ntcp.map(|(host, _)| host.to_string());
+    let ntcp_port_s = ntcp.map(|(_, port)| port.to_string());
+    let ntcp_i = match ntcp {
+        Some(_) => Some(match find_key(false) {
+            Some(key) => key,
+            None => {
+                let iv: [u8; 16] =
+                    ghosts_crypto::modern::rng::random_array().map_err(|_| LiveError::Address)?;
+                encode_b64(&iv)?
+            }
+        }),
+        None => None,
     };
-    let ssu2_i = match find_key(true, &ssu2_host_s, &ssu2_port_s) {
-        Some(key) => key,
-        None => {
-            let intro: [u8; 32] =
-                ghosts_crypto::modern::rng::random_array().map_err(|_| LiveError::Address)?;
-            encode_b64(&intro)?
-        }
+    let ssu2_host_s = ssu2.map(|(host, _, _)| host.to_string());
+    let ssu2_port_s = ssu2.map(|(_, port, _)| port.to_string());
+    let ssu2_mtu_s = ssu2.and_then(|(_, _, mtu)| (mtu != 0).then(|| mtu.to_string()));
+    let ssu2_i = match ssu2 {
+        Some(_) => Some(match find_key(true) {
+            Some(key) => key,
+            None => {
+                let intro: [u8; 32] =
+                    ghosts_crypto::modern::rng::random_array().map_err(|_| LiveError::Address)?;
+                encode_b64(&intro)?
+            }
+        }),
+        None => None,
     };
-    let mut ntcp_options: Options<'_> = Options::new();
-    ntcp_options.insert("host", &ntcp_host_s);
-    ntcp_options.insert("i", &ntcp_i);
-    ntcp_options.insert("port", &ntcp_port_s);
-    ntcp_options.insert("s", &s_b64);
-    ntcp_options.insert("v", "2");
-    let mut ssu2_options: Options<'_> = Options::new();
-    ssu2_options.insert("caps", "BC");
-    ssu2_options.insert("host", &ssu2_host_s);
-    ssu2_options.insert("i", &ssu2_i);
-    ssu2_options.insert("port", &ssu2_port_s);
-    ssu2_options.insert("s", &s_b64);
-    ssu2_options.insert("v", "2");
-    let addresses = [
-        BuildAddress {
+    let mut addresses = Vec::new();
+    if let (Some(host), Some(port), Some(i)) = (&ntcp_host_s, &ntcp_port_s, &ntcp_i) {
+        let mut options: Options<'_> = Options::new();
+        options.insert("host", host);
+        options.insert("i", i);
+        options.insert("port", port);
+        options.insert("s", &s_b64);
+        options.insert("v", "2");
+        addresses.push(BuildAddress {
             cost: 3,
             expires: Timestamp::from_millis(0),
             transport: "NTCP2",
-            options: ntcp_options,
-        },
-        BuildAddress {
+            options,
+        });
+    }
+    if let (Some(host), Some(port), Some(i)) = (&ssu2_host_s, &ssu2_port_s, &ssu2_i) {
+        let mut options: Options<'_> = Options::new();
+        options.insert("caps", "BC");
+        options.insert("host", host);
+        options.insert("i", i);
+        options.insert("port", port);
+        options.insert("s", &s_b64);
+        options.insert("v", "2");
+        if let Some(mtu) = &ssu2_mtu_s {
+            options.insert("mtu", mtu);
+        }
+        addresses.push(BuildAddress {
             cost: 3,
             expires: Timestamp::from_millis(0),
             transport: "SSU2",
-            options: ssu2_options,
-        },
-    ];
+            options,
+        });
+    }
     let published = info.published();
     let timestamp = if now > published {
         now
@@ -1164,7 +1226,7 @@ pub struct LiveNode {
     clock: SystemClock,
     poll: Poll,
     events: Events,
-    listener: TcpListener,
+    listener: Option<TcpListener>,
     listen_addr: SocketAddr,
     control_listener: Option<UnixListener>,
     control: Option<Control>,
@@ -1260,6 +1322,12 @@ impl LiveNode {
             || (settings.tunnel_quantity > 0 && !(1..=8).contains(&settings.tunnel_hops))
             || (settings.inbound_quantity > 0 && !(1..=8).contains(&inbound_hops))
             || (settings.ssu2_advertised.is_some() && settings.ssu2_listen.is_none())
+            || (settings
+                .ssu2_mtu4
+                .is_some_and(|mtu| !(1280..=1500).contains(&mtu)))
+            || (settings
+                .ssu2_mtu6
+                .is_some_and(|mtu| !(1280..=1500).contains(&mtu)))
             || (config.trust_enabled && config.trust_routers.is_empty())
             || (config.trust_hidden && !config.trust_enabled)
             || config.trust_routers.len() > 64
@@ -1271,8 +1339,15 @@ impl LiveNode {
         let clock = SystemClock::default();
         let wall = clock.wall().map_err(|_| LiveError::Config)?;
         let mono = clock.monotonic().map_err(|_| LiveError::Config)?;
-        let mut listener = TcpListener::bind(settings.listen)?;
-        let listen_addr = listener.local_addr()?;
+        let mut listener = if settings.ntcp_enabled {
+            Some(TcpListener::bind(settings.listen)?)
+        } else {
+            None
+        };
+        let listen_addr = match listener.as_ref() {
+            Some(listener) => listener.local_addr()?,
+            None => settings.listen,
+        };
         let mut ssu2_socket = match settings.ssu2_listen {
             Some(address) => Some(mio::net::UdpSocket::bind(address)?),
             None => None,
@@ -1282,55 +1357,77 @@ impl LiveNode {
             None => None,
         };
         let static_key = *router.encryption_key().public_key().as_bytes();
-        if let Some(ssu2_bound) = ssu2_listen_addr {
+        let ntcp_published = settings.ntcp_enabled && settings.ntcp_published;
+        let ssu2_enabled = ssu2_listen_addr.is_some();
+        let ssu2_published = ssu2_enabled && settings.ssu2_published;
+        if ssu2_enabled || !ntcp_published {
             let descriptor = router.descriptor()?.to_vec();
             let info = RouterInfo::parse(&descriptor)?;
             let s_b64 = encode_b64(&static_key)?;
-            let ntcp_address = if let Some(advertised) = settings.advertised {
-                (
-                    advertised.ip(),
-                    if advertised.port() == 0 {
-                        listen_addr.port()
-                    } else {
-                        advertised.port()
-                    },
-                )
+            let ntcp_endpoint = if ntcp_published {
+                if let Some(advertised) = settings.advertised {
+                    Some((
+                        advertised.ip(),
+                        if advertised.port() == 0 {
+                            listen_addr.port()
+                        } else {
+                            advertised.port()
+                        },
+                    ))
+                } else {
+                    let Some((host, port, _)) = existing_live_address(&info, false, &s_b64, wall)
+                    else {
+                        return Err(LiveError::MissingAddress);
+                    };
+                    Some((
+                        host.parse::<IpAddr>().map_err(|_| LiveError::Address)?,
+                        port.parse::<u16>().map_err(|_| LiveError::Address)?,
+                    ))
+                }
             } else {
-                let Some((host, port, _)) = existing_live_address(&info, false, &s_b64, wall)
-                else {
-                    return Err(LiveError::MissingAddress);
-                };
-                (
-                    host.parse::<IpAddr>().map_err(|_| LiveError::Address)?,
-                    port.parse::<u16>().map_err(|_| LiveError::Address)?,
-                )
+                None
             };
-            let ssu2_address = if let Some(advertised) = settings.ssu2_advertised {
-                (
-                    advertised.ip(),
-                    if advertised.port() == 0 {
-                        ssu2_bound.port()
+            let ssu2_endpoint = if let Some(ssu2_bound) = ssu2_listen_addr
+                && ssu2_published
+            {
+                if let Some(advertised) = settings.ssu2_advertised {
+                    let mtu = if advertised.ip().is_ipv6() {
+                        settings.ssu2_mtu6.unwrap_or(0)
                     } else {
-                        advertised.port()
-                    },
-                )
+                        settings.ssu2_mtu4.unwrap_or(0)
+                    };
+                    Some((
+                        advertised.ip(),
+                        if advertised.port() == 0 {
+                            ssu2_bound.port()
+                        } else {
+                            advertised.port()
+                        },
+                        mtu,
+                    ))
+                } else {
+                    let Some((host, port, _)) = existing_live_address(&info, true, &s_b64, wall)
+                    else {
+                        return Err(LiveError::MissingAddress);
+                    };
+                    let ip = host.parse::<IpAddr>().map_err(|_| LiveError::Address)?;
+                    let mtu = if ip.is_ipv6() {
+                        settings.ssu2_mtu6.unwrap_or(0)
+                    } else {
+                        settings.ssu2_mtu4.unwrap_or(0)
+                    };
+                    Some((
+                        ip,
+                        port.parse::<u16>().map_err(|_| LiveError::Address)?,
+                        mtu,
+                    ))
+                }
             } else {
-                let Some((host, port, _)) = existing_live_address(&info, true, &s_b64, wall) else {
-                    return Err(LiveError::MissingAddress);
-                };
-                (
-                    host.parse::<IpAddr>().map_err(|_| LiveError::Address)?,
-                    port.parse::<u16>().map_err(|_| LiveError::Address)?,
-                )
+                None
             };
-            ensure_dual_addresses(
-                &mut router,
-                ntcp_address.0,
-                ntcp_address.1,
-                ssu2_address.0,
-                ssu2_address.1,
-                wall,
-            )?;
+            if ntcp_endpoint.is_some() || ssu2_endpoint.is_some() || !info.addresses().is_empty() {
+                ensure_selected_addresses(&mut router, ntcp_endpoint, ssu2_endpoint, wall)?;
+            }
         } else if let Some(advertised) = settings.advertised {
             let port = if advertised.port() == 0 {
                 listen_addr.port()
@@ -1442,16 +1539,27 @@ impl LiveNode {
         }
         let poll = Poll::new()?;
         let events = Events::with_capacity(128);
-        poll.registry()
-            .register(&mut listener, TOKEN_NTCP_LISTENER, Interest::READABLE)?;
+        if let Some(listener) = listener.as_mut() {
+            poll.registry()
+                .register(listener, TOKEN_NTCP_LISTENER, Interest::READABLE)?;
+        }
         let ssu2 = match ssu2_socket.as_mut() {
             Some(socket) => {
                 poll.registry()
                     .register(socket, TOKEN_SSU2_UDP, Interest::READABLE)?;
                 let listen = ssu2_listen_addr.expect("bound address");
+                let max_datagram = if listen.is_ipv6() {
+                    settings.ssu2_mtu6
+                } else {
+                    settings.ssu2_mtu4
+                }
+                .map_or(1200, usize::from);
                 Some(ssu2::Ssu2Runtime::new(
                     ssu2_socket.take().expect("socket"),
                     listen,
+                    max_datagram,
+                    settings.ssu2_firewalled4,
+                    settings.ssu2_firewalled6,
                 )?)
             }
             None => None,
@@ -1562,6 +1670,11 @@ impl LiveNode {
 
     pub fn listener_addr(&self) -> SocketAddr {
         self.listen_addr
+    }
+    pub fn ntcp_listener_addr(&self) -> Option<SocketAddr> {
+        self.listener
+            .as_ref()
+            .and_then(|listener| listener.local_addr().ok())
     }
     pub fn identity(&self) -> RouterHash {
         self.engine.identity()
@@ -5624,6 +5737,9 @@ impl LiveNode {
         remote_record: Vec<u8>,
         target: SocketAddr,
     ) -> Result<RouterHash, LiveError> {
+        if !self.settings.ntcp_enabled {
+            return Err(LiveError::NotConfigured);
+        }
         if self.connections.len() >= self.settings.max_connections {
             return Err(LiveError::Capacity);
         }
@@ -5679,8 +5795,11 @@ impl LiveNode {
     }
 
     fn accept_ntcp2(&mut self) -> Result<(), LiveError> {
+        let Some(listener) = self.listener.as_mut() else {
+            return Ok(());
+        };
         loop {
-            match self.listener.accept() {
+            match listener.accept() {
                 Ok((mut stream, _address)) => {
                     if self.connections.len() >= self.settings.max_connections {
                         drop(stream);
@@ -6792,6 +6911,7 @@ impl LiveNode {
         for connection in connections {
             self.close_connection(connection);
         }
+        self.listener = None;
         self.control_conns.clear();
         self.control_tls_conns.clear();
         self.control_tls_listener = None;
@@ -6823,7 +6943,7 @@ mod config_format_tests {
     #[test]
     fn config_serialization_preserves_reseed_settings() {
         let config = RouterConfig::load(
-            "certsdir=/tmp/ghosts-certs\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\npidfile=/tmp/ghosts.pid\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem",
+            "certsdir=/tmp/ghosts-certs\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\npidfile=/tmp/ghosts.pid\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
             &[],
             ParseLimits::default(),
         )
@@ -6847,6 +6967,9 @@ mod config_format_tests {
         assert!(text.contains("i2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\n"));
         assert!(text.contains(
             "i2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\n"
+        ));
+        assert!(text.contains(
+            "ntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2\n"
         ));
         let parsed = RouterConfig::load(&text, &[], ParseLimits::default()).unwrap();
         assert_eq!(parsed.certs_dir, config.certs_dir);
@@ -6873,6 +6996,19 @@ mod config_format_tests {
         assert_eq!(parsed.i2pcontrol_password, config.i2pcontrol_password);
         assert_eq!(parsed.i2pcontrol_cert, config.i2pcontrol_cert);
         assert_eq!(parsed.i2pcontrol_key, config.i2pcontrol_key);
+        assert_eq!(parsed.ntcp2_enabled, config.ntcp2_enabled);
+        assert_eq!(parsed.ntcp2_published, config.ntcp2_published);
+        assert_eq!(parsed.ntcp2_port, config.ntcp2_port);
+        assert_eq!(parsed.ntcp2_addressv6, config.ntcp2_addressv6);
+        assert_eq!(parsed.ntcp2_version, config.ntcp2_version);
+        assert_eq!(parsed.ssu2_enabled, config.ssu2_enabled);
+        assert_eq!(parsed.ssu2_published, config.ssu2_published);
+        assert_eq!(parsed.ssu2_port, config.ssu2_port);
+        assert_eq!(parsed.ssu2_mtu4, config.ssu2_mtu4);
+        assert_eq!(parsed.ssu2_mtu6, config.ssu2_mtu6);
+        assert_eq!(parsed.ssu2_firewalled4, config.ssu2_firewalled4);
+        assert_eq!(parsed.ssu2_firewalled6, config.ssu2_firewalled6);
+        assert_eq!(parsed.ssu2_version, config.ssu2_version);
         assert_eq!(
             parsed.reseed_follow_redirects,
             config.reseed_follow_redirects
