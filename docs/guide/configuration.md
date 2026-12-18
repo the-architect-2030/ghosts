@@ -20,11 +20,11 @@ Validate a config file before starting:
 
 ## Supported main options
 
-The current supported set (111 keys) is grouped by purpose:
+The current supported set (112 keys) is grouped by purpose:
 
 | Group | Keys |
 | --- | --- |
-| Router identity/network | `datadir`, `host`, `address4`, `address6`, `nat`, `stan`, `netid`, `ipv4`, `ipv6`, `port` |
+| Router identity/network | `datadir`, `host`, `address4`, `address6`, `nat`, `stan`, `daemon`, `netid`, `ipv4`, `ipv6`, `port` |
 | Tunnel config | `tunconf`, `tunnelsdir` |
 | Transports | `ntcp2.enabled`, `ntcp2.published`, `ntcp2.port`, `ntcp2.addressv6`, `ntcp2.proxy`, `ntcp2.version`, `ssu2.enabled`, `ssu2.published`, `ssu2.port`, `ssu2.mtu4`, `ssu2.mtu6`, `ssu2.firewalled4`, `ssu2.firewalled6`, `ssu2.version` |
 | Logging/process | `loglevel`, `log`, `logfile`, `logclftime`, `pidfile` |
@@ -66,6 +66,9 @@ Key behavior:
   local HTTP/SOCKS proxy listeners at the configured address/port; CLI
   `--http`/`--socks` override these endpoints. Proxy destination/tunnel/outproxy
   schema keys remain deferred.
+- `daemon=true` backgrounds the live daemon after configuration and process
+  limits are validated; systemd/foreground service operation keeps the default
+  `false`.
 - `host` sets the external public IP used to derive advertised NTCP2/SSU2
   endpoints when `--advertise` is absent; `nat=false` falls back to
   `address4`/`address6`. `address4` binds the IPv4 listener; `address6` is for

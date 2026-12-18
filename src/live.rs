@@ -545,6 +545,7 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     }
     out.push_str(&format!("nat={}\n", config.nat));
     out.push_str(&format!("stan={}\n", config.stan));
+    out.push_str(&format!("daemon={}\n", config.daemon));
     if let Some(path) = &config.tun_conf {
         out.push_str(&format!("tunconf={}\n", path.to_str()?));
     }
@@ -796,6 +797,7 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.address6 == config.address6
                 && parsed.nat == config.nat
                 && parsed.stan == config.stan
+                && parsed.daemon == config.daemon
                 && parsed.tun_conf == config.tun_conf
                 && parsed.tunnels_dir == config.tunnels_dir
                 && parsed.certs_dir == config.certs_dir
@@ -7256,7 +7258,7 @@ mod config_format_tests {
     #[test]
     fn config_serialization_preserves_reseed_settings() {
         let config = RouterConfig::load(
-            "certsdir=/tmp/ghosts-certs\nhost=8.8.8.8\naddress4=127.0.0.1\nnat=false\nstan=true\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nlimits.coresize=1024\nlimits.openfiles=4096\nlimits.zombies=12.5\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nhttpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\nhttp.enabled=true\nhttp.address=127.0.0.7\nhttp.port=7071\nhttp.auth=true\nhttp.user=console-user\nhttp.pass=console-password\nhttp.strictheaders=true\nhttp.hostname=console.local\nhttp.webroot=/console\nhttp.lang=english\nhttp.showTotalTCSR=true\nhttp.theme=dark\nhttpproxy.signaturetype=7\nhttpproxy.i2cp.leaseSetType=3\nhttpproxy.i2cp.leaseSetEncType=4,0\nhttpproxy.i2cp.leaseSetPrivKey=\nsocksproxy.signaturetype=7\nsocksproxy.i2cp.leaseSetType=3\nsocksproxy.i2cp.leaseSetEncType=4,0\nsocksproxy.i2cp.leaseSetPrivKey=\nhttpproxy.keys=transient-proxy\nsocksproxy.keys=transient-proxy\nhttpproxy.addresshelper=true\nhttpproxy.senduseragent=false\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nntcp2.proxy=socks5://127.0.0.9:1080\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
+            "certsdir=/tmp/ghosts-certs\nhost=8.8.8.8\naddress4=127.0.0.1\nnat=false\nstan=true\ndaemon=false\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nlimits.coresize=1024\nlimits.openfiles=4096\nlimits.zombies=12.5\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nhttpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\nhttp.enabled=true\nhttp.address=127.0.0.7\nhttp.port=7071\nhttp.auth=true\nhttp.user=console-user\nhttp.pass=console-password\nhttp.strictheaders=true\nhttp.hostname=console.local\nhttp.webroot=/console\nhttp.lang=english\nhttp.showTotalTCSR=true\nhttp.theme=dark\nhttpproxy.signaturetype=7\nhttpproxy.i2cp.leaseSetType=3\nhttpproxy.i2cp.leaseSetEncType=4,0\nhttpproxy.i2cp.leaseSetPrivKey=\nsocksproxy.signaturetype=7\nsocksproxy.i2cp.leaseSetType=3\nsocksproxy.i2cp.leaseSetEncType=4,0\nsocksproxy.i2cp.leaseSetPrivKey=\nhttpproxy.keys=transient-proxy\nsocksproxy.keys=transient-proxy\nhttpproxy.addresshelper=true\nhttpproxy.senduseragent=false\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nntcp2.proxy=socks5://127.0.0.9:1080\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
             &[],
             ParseLimits::default(),
         )
@@ -7267,6 +7269,7 @@ mod config_format_tests {
         assert!(text.contains("address4=127.0.0.1\n"));
         assert!(text.contains("nat=false\n"));
         assert!(text.contains("stan=true\n"));
+        assert!(text.contains("daemon=false\n"));
         assert!(text.contains("tunconf=/tmp/tunnels.conf\n"));
         assert!(text.contains("tunnelsdir=/tmp/tunnels.d\n"));
         assert!(text.contains("reseed.file=https://reseed.example/i2pseeds.su3\n"));
@@ -7317,6 +7320,7 @@ mod config_format_tests {
         assert_eq!(parsed.address6, config.address6);
         assert_eq!(parsed.nat, config.nat);
         assert_eq!(parsed.stan, config.stan);
+        assert_eq!(parsed.daemon, config.daemon);
         assert_eq!(parsed.tun_conf, config.tun_conf);
         assert_eq!(parsed.tunnels_dir, config.tunnels_dir);
         assert_eq!(parsed.reseed_file, config.reseed_file);

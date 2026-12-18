@@ -1217,6 +1217,12 @@ fn main() -> ExitCode {
                     let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
                     return ExitCode::FAILURE;
                 }
+                if config.daemon
+                    && let Err(error) = nix::unistd::daemon(false, false)
+                {
+                    let _ = writeln!(io::stderr().lock(), "ghosts: daemonize failed: {error}");
+                    return ExitCode::FAILURE;
+                }
                 let now = match SystemClock::default().wall() {
                     Ok(now) => now,
                     Err(_) => {

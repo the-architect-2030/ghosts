@@ -225,6 +225,8 @@ and serves bounded Unix control requests inside the poll loop.
   `stan` derive advertised endpoints in the absence of CLI `--advertise`, bind
   the configured local address (IPv4 or IPv6-only), fall back to address hosts
   when `nat=false`, and suppress publication for limited-connectivity mode.
+- `daemon=true` detaches the live daemon after config/limit validation and
+  before opening the router store; the packaged systemd unit stays foreground.
 - Periodic NetDb cleanup honors `limits.zombies`: below the configured outbound
   tunnel-build success percentage, expired RouterInfo/LeaseSet cleanup pauses.
 - Proxy destination keys: `httpproxy.keys`/`socksproxy.keys` select transient

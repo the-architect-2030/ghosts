@@ -3150,6 +3150,17 @@ Java I2P comparison remain external gates pending explicit network authorization
   tests: 617 passed, 3 ignored; 6 doctests; strict Clippy, fmt and release build
   pass. Packages not rebuilt.
 
+## 2026-12-18 — daemon background mode configuration
+
+- Added supported `daemon` (112 supported / 62 deferred / 16 rejected). With
+  `daemon=true`, live startup validates config/public-host/process limits and
+  then detaches via the reviewed safe `nix::unistd::daemon` wrapper before
+  opening the router store; packaged systemd operation remains foreground by
+  default. Enabled `nix` `process` feature alongside `resource` and recorded it.
+- Added parser/default/invalid/restart/CLI-bare/serialization coverage.
+  Workspace tests: 617 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
+  release build pass. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

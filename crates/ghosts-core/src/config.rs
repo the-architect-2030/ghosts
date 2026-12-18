@@ -206,6 +206,7 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "address6"
             | "nat"
             | "stan"
+            | "daemon"
             | "netid"
             | "ipv4"
             | "ipv6"
@@ -366,6 +367,7 @@ pub struct RouterConfig {
     pub address6: Option<std::net::Ipv6Addr>,
     pub nat: bool,
     pub stan: bool,
+    pub daemon: bool,
     pub tun_conf: Option<PathBuf>,
     pub tunnels_dir: Option<PathBuf>,
     pub certs_dir: Option<PathBuf>,
@@ -485,6 +487,7 @@ impl Default for RouterConfig {
             address6: None,
             nat: true,
             stan: false,
+            daemon: false,
             tun_conf: None,
             tunnels_dir: None,
             certs_dir: None,
@@ -778,6 +781,7 @@ impl RouterConfig {
                     | "trust.hidden"
                     | "nat"
                     | "stan"
+                    | "daemon"
                     | "ntcp2.enabled"
                     | "ntcp2.published"
                     | "ssu2.enabled"
@@ -855,6 +859,7 @@ impl RouterConfig {
                 }
                 "nat" => config.nat = boolean(value)?,
                 "stan" => config.stan = boolean(value)?,
+                "daemon" => config.daemon = boolean(value)?,
                 "tunconf" => {
                     config.tun_conf = (!value.is_empty()).then(|| PathBuf::from(value));
                 }
@@ -1321,6 +1326,7 @@ impl RouterConfig {
             || self.address6 != replacement.address6
             || self.nat != replacement.nat
             || self.stan != replacement.stan
+            || self.daemon != replacement.daemon
             || self.tun_conf != replacement.tun_conf
             || self.tunnels_dir != replacement.tunnels_dir
             || self.certs_dir != replacement.certs_dir

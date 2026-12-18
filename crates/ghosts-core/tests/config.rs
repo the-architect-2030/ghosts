@@ -9,7 +9,7 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     let defaults = load("", &[]).unwrap();
     assert!(defaults.host.is_none() && defaults.address4.is_none());
     assert!(defaults.address6.is_none());
-    assert!(defaults.nat && !defaults.stan);
+    assert!(defaults.nat && !defaults.stan && !defaults.daemon);
     assert!(defaults.tun_conf.is_none() && defaults.tunnels_dir.is_none());
     assert_eq!(
         (defaults.network_id, defaults.port, defaults.share),
@@ -147,7 +147,11 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
         network.address4,
         Some(std::net::Ipv4Addr::new(127, 0, 0, 1))
     );
-    assert!(!network.nat && network.stan);
+    assert!(!network.nat && network.stan && !network.daemon);
+    let daemon = load("daemon=true", &[]).unwrap();
+    assert!(daemon.daemon);
+    assert!(load("", &[]).unwrap().reload_requires_restart(&daemon));
+    assert!(load("", &["--daemon"]).unwrap().daemon);
     assert!(load("", &[]).unwrap().reload_requires_restart(&network));
     let v6 = load("ipv4=false\nipv6=true\naddress6=::1\nhost=2001:db8::1", &[]).unwrap();
     assert_eq!(v6.address6, Some(std::net::Ipv6Addr::LOCALHOST));
@@ -206,6 +210,7 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "host=2001:db8::1\nipv6=false",
         "nat=yes",
         "stan=maybe",
+        "daemon=yes",
         "port=-1",
         "netid=0",
         "netid=256",
