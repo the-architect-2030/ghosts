@@ -54,6 +54,33 @@
 - Ordinary unit tests must work offline and cannot implicitly reseed or contact
   peers unless explicitly authorized by the user.
 
+## Continuous development mode
+
+When the user asks to continue without stopping (for example “continue
+development until you finish” or “do not stop”), treat each turn as a
+multi-batch work session rather than stopping after one batch:
+
+1. Finish the current verified batch, commit it, and update `docs/PROGRESS.md`
+   with actual commands, outcomes, remaining work and the next ready task.
+2. Immediately select the next independent ready task from the ledger,
+   parity review, deferred configuration catalog or remaining UI polish. Do not
+   ask the user to say “continue” again while a safe, testable task remains.
+3. Verify every batch with the standard offline checks, formatting, strict
+   Clippy, doctests and release build; run `mdbook build .` when docs change.
+4. Move to an independent task when a gate is externally blocked, recording the
+   blocker and remaining scope rather than silently skipping it.
+5. Stop only at a real blocker that requires external authorization/environment,
+   a failed check the user must decide how to resolve, or when all in-scope
+   implementation work is exhausted. Never claim completion beyond ledger
+   evidence.
+6. Preserve user constraints: do not rebuild package artifacts, do not add
+   subagents unless explicitly requested, do not use native/unsafe fallbacks,
+   and keep all work in the standalone `ghosts` repository.
+
+A recurring automation may resume a stopped session, but usage limits and
+permission prompts can still interrupt it; never promise infinite unattended
+execution.
+
 ## Before handing back
 
 From `ghosts/`:
