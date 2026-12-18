@@ -249,6 +249,12 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "i2pcontrol.password"
             | "i2pcontrol.cert"
             | "i2pcontrol.key"
+            | "httpproxy.enabled"
+            | "httpproxy.address"
+            | "httpproxy.port"
+            | "socksproxy.enabled"
+            | "socksproxy.address"
+            | "socksproxy.port"
             | "ntcp2.enabled"
             | "ntcp2.published"
             | "ntcp2.port"
@@ -373,6 +379,12 @@ pub struct RouterConfig {
     pub i2pcontrol_password: String,
     pub i2pcontrol_cert: PathBuf,
     pub i2pcontrol_key: PathBuf,
+    pub httpproxy_enabled: bool,
+    pub httpproxy_address: IpAddr,
+    pub httpproxy_port: u16,
+    pub socksproxy_enabled: bool,
+    pub socksproxy_address: IpAddr,
+    pub socksproxy_port: u16,
     pub ntcp2_enabled: bool,
     pub ntcp2_published: bool,
     pub ntcp2_port: u16,
@@ -460,6 +472,12 @@ impl Default for RouterConfig {
             i2pcontrol_password: "itoopie".to_owned(),
             i2pcontrol_cert: PathBuf::from("i2pcontrol.crt.pem"),
             i2pcontrol_key: PathBuf::from("i2pcontrol.key.pem"),
+            httpproxy_enabled: false,
+            httpproxy_address: IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+            httpproxy_port: 4444,
+            socksproxy_enabled: false,
+            socksproxy_address: IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+            socksproxy_port: 4447,
             ntcp2_enabled: true,
             ntcp2_published: true,
             ntcp2_port: 0,
@@ -581,6 +599,8 @@ impl RouterConfig {
                     | "sam.enabled"
                     | "i2cp.enabled"
                     | "i2pcontrol.enabled"
+                    | "httpproxy.enabled"
+                    | "socksproxy.enabled"
                     | "logclftime"
                     | "notransit"
                     | "persist.profiles"
@@ -831,6 +851,20 @@ impl RouterConfig {
                     }
                     config.i2pcontrol_key = PathBuf::from(value);
                 }
+                "httpproxy.enabled" => config.httpproxy_enabled = boolean(value)?,
+                "httpproxy.address" => {
+                    config.httpproxy_address = value
+                        .parse::<IpAddr>()
+                        .map_err(|_| ConfigError::InvalidValue)?
+                }
+                "httpproxy.port" => config.httpproxy_port = number(value)?,
+                "socksproxy.enabled" => config.socksproxy_enabled = boolean(value)?,
+                "socksproxy.address" => {
+                    config.socksproxy_address = value
+                        .parse::<IpAddr>()
+                        .map_err(|_| ConfigError::InvalidValue)?
+                }
+                "socksproxy.port" => config.socksproxy_port = number(value)?,
                 "ntcp2.enabled" => config.ntcp2_enabled = boolean(value)?,
                 "ntcp2.published" => config.ntcp2_published = boolean(value)?,
                 "ntcp2.port" => config.ntcp2_port = number(value)?,
@@ -1040,6 +1074,12 @@ impl RouterConfig {
             || self.i2pcontrol_password != replacement.i2pcontrol_password
             || self.i2pcontrol_cert != replacement.i2pcontrol_cert
             || self.i2pcontrol_key != replacement.i2pcontrol_key
+            || self.httpproxy_enabled != replacement.httpproxy_enabled
+            || self.httpproxy_address != replacement.httpproxy_address
+            || self.httpproxy_port != replacement.httpproxy_port
+            || self.socksproxy_enabled != replacement.socksproxy_enabled
+            || self.socksproxy_address != replacement.socksproxy_address
+            || self.socksproxy_port != replacement.socksproxy_port
             || self.ntcp2_enabled != replacement.ntcp2_enabled
             || self.ntcp2_published != replacement.ntcp2_published
             || self.ntcp2_port != replacement.ntcp2_port

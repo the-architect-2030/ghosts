@@ -1451,6 +1451,16 @@ fn main() -> ExitCode {
                     (config.sam_enabled && config.sam_udp_port != 0)
                         .then(|| std::net::SocketAddr::new(config.sam_address, config.sam_udp_port))
                 });
+                let socks = socks.or_else(|| {
+                    config.socksproxy_enabled.then(|| {
+                        std::net::SocketAddr::new(config.socksproxy_address, config.socksproxy_port)
+                    })
+                });
+                let http = http.or_else(|| {
+                    config.httpproxy_enabled.then(|| {
+                        std::net::SocketAddr::new(config.httpproxy_address, config.httpproxy_port)
+                    })
+                });
                 let i2cp = i2cp.or_else(|| {
                     config
                         .i2cp_enabled

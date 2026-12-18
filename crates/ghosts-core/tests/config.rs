@@ -60,6 +60,11 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
         defaults.i2pcontrol_key,
         std::path::PathBuf::from("i2pcontrol.key.pem")
     );
+    assert!(!defaults.httpproxy_enabled && !defaults.socksproxy_enabled);
+    assert_eq!(defaults.httpproxy_address.to_string(), "127.0.0.1");
+    assert_eq!(defaults.httpproxy_port, 4444);
+    assert_eq!(defaults.socksproxy_address.to_string(), "127.0.0.1");
+    assert_eq!(defaults.socksproxy_port, 4447);
     assert!(defaults.ntcp2_enabled && defaults.ntcp2_published);
     assert_eq!(defaults.ntcp2_port, 0);
     assert!(defaults.ntcp2_addressv6.is_unspecified());
@@ -258,6 +263,12 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "i2pcontrol.password=",
         "i2pcontrol.cert=",
         "i2pcontrol.key=",
+        "httpproxy.enabled=yes",
+        "httpproxy.address=not-an-ip",
+        "httpproxy.port=65536",
+        "socksproxy.enabled=yes",
+        "socksproxy.address=::gg",
+        "socksproxy.port=-1",
         "ntcp2.enabled=yes",
         "ntcp2.published=yes",
         "ntcp2.port=65536",
@@ -468,6 +479,27 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         load("", &["--i2pcontrol.enabled"])
             .unwrap()
             .i2pcontrol_enabled
+    );
+    let proxies = load(
+        "httpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448",
+        &[],
+    )
+    .unwrap();
+    assert!(proxies.httpproxy_enabled && proxies.socksproxy_enabled);
+    assert_eq!(proxies.httpproxy_address.to_string(), "127.0.0.5");
+    assert_eq!(proxies.httpproxy_port, 4445);
+    assert_eq!(proxies.socksproxy_address.to_string(), "127.0.0.6");
+    assert_eq!(proxies.socksproxy_port, 4448);
+    assert!(load("", &[]).unwrap().reload_requires_restart(&proxies));
+    assert!(
+        load("", &["--httpproxy.enabled"])
+            .unwrap()
+            .httpproxy_enabled
+    );
+    assert!(
+        load("", &["--socksproxy.enabled"])
+            .unwrap()
+            .socksproxy_enabled
     );
     let transport = load(
         "ntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",

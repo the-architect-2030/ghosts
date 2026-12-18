@@ -6,10 +6,12 @@ add, update, start/stop and remove them through the control API.
 
 ## Supported service kinds
 
-- **SOCKS** (`--socks ADDR`): SOCKS4a/SOCKS5 local proxy with I2P-only
-  destination policy, bounded handshakes and reply codes.
-- **HTTP proxy** (`--http ADDR`): local HTTP CONNECT proxy with privacy
-  filtering and explicit error responses; non-I2P targets are rejected.
+- **SOCKS** (`--socks ADDR` or `socksproxy.*` config): SOCKS4a/SOCKS5 local
+  proxy with I2P-only destination policy, bounded handshakes and reply codes.
+- **HTTP proxy** (`--http ADDR` or `httpproxy.*` config): local HTTP CONNECT
+  proxy with privacy filtering and explicit error responses; non-I2P targets are
+  rejected. Proxy listener keys are supported; extended destination/tunnel and
+  outproxy proxy keys remain deferred/fail-closed.
 - **SAM v3** (`--sam ADDR`, `--sam-udp ADDR`): local session protocol for
   naming, stream, datagram and master subsession flows.
 - **I2CP** (`--i2cp ADDR`): bounded I2CP framing and session/message control.

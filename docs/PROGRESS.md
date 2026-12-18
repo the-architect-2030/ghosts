@@ -2990,6 +2990,19 @@ Java I2P comparison remain external gates pending explicit network authorization
   main-binary derivation test. Workspace tests: 616 passed, 3 ignored; 6
   doctests; strict Clippy, fmt and release build pass. Packages not rebuilt.
 
+## 2026-12-18 — proxy listener configuration
+
+- Added supported `httpproxy.enabled`, `httpproxy.address`, `httpproxy.port`,
+  `socksproxy.enabled`, `socksproxy.address` and `socksproxy.port` (85
+  supported / 89 deferred / 16 rejected). Live startup auto-starts configured
+  HTTP/SOCKS listeners when CLI `--http`/`--socks` are absent; CLI endpoints
+  retain precedence. Config serialization/restart classification updated;
+  remaining proxy destination/tunnel/outproxy/address-helper options stay
+  deferred/fail-closed.
+- Added config default/validation/restart/serialization coverage. Workspace
+  tests remain 616 passed, 3 ignored; 6 doctests; strict Clippy, fmt and release
+  build pass. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

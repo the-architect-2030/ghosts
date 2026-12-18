@@ -21,7 +21,7 @@ Router configuration and private state are both safety-critical:
 `RouterConfig` in `ghosts-core::config` parses INI-like sections and typed
 values with explicit bounds. The option inventory classifies every baseline key:
 
-- **79 supported keys** currently cover identity/network and public/bind host settings, process limits, tunnel config
+- **85 supported keys** currently cover identity/network and public/bind host settings, proxy listener endpoints, process limits, tunnel config
   files/directories, NTCP2/SSU2 transport
   publication/listening/MTU/reachability settings, log/level/file/format, PID
   file, UPnP, address book, SAM/I2CP listener endpoints and I2CP limit/thread
@@ -30,7 +30,7 @@ values with explicit bounds. The option inventory classifies every baseline key:
   `notransit`, `limits.transittunnels`, reseed verification/path/URLs/certs
   directory/redirect policy, SNTP, persistence, trust and exploratory tunnel
   pool settings.
-- **95 deferred keys** fail with `UnsupportedOption` rather than being ignored.
+- **89 deferred keys** fail with `UnsupportedOption` rather than being ignored.
 - **16 rejected/aliases keys** are explicitly rejected, including retired web
   console, out-of-scope platforms/mesh, legacy crypto precomputation and
   CLI-only names.
@@ -58,8 +58,8 @@ Data directory, host/address/NAT/STAN policy, process limits, tunnel config path
 `certsdir`, `reseed.file`, `reseed.zipfile`, `reseed.proxy`, `reseed.urls`, `reseed.threshold`,
 `reseed.followredirect`, `log`, `logfile`,
 `logclftime`, `pidfile`, `upnp.enabled`, `upnp.name`, `addressbook.enabled`,
-`addressbook.hostsfile`, `sam.*`, `i2cp.*`, `i2pcontrol.*`, `ntcp2.*`,
-`ssu2.*` and trust policy require a restart. Restart-required config can be stored for
+`addressbook.hostsfile`, `sam.*`, `i2cp.*`, `i2pcontrol.*`, `httpproxy.*`,
+`socksproxy.*`, `ntcp2.*`, `ssu2.*` and trust policy require a restart. Restart-required config can be stored for
 the next start without pretending the live runtime changed. Failed validation
 never mutates the running state.
 

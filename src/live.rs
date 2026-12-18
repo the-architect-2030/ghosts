@@ -632,6 +632,18 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
         "i2pcontrol.key={}\n",
         config.i2pcontrol_key.to_str()?
     ));
+    out.push_str(&format!("httpproxy.enabled={}\n", config.httpproxy_enabled));
+    out.push_str(&format!("httpproxy.address={}\n", config.httpproxy_address));
+    out.push_str(&format!("httpproxy.port={}\n", config.httpproxy_port));
+    out.push_str(&format!(
+        "socksproxy.enabled={}\n",
+        config.socksproxy_enabled
+    ));
+    out.push_str(&format!(
+        "socksproxy.address={}\n",
+        config.socksproxy_address
+    ));
+    out.push_str(&format!("socksproxy.port={}\n", config.socksproxy_port));
     out.push_str(&format!("bandwidth={}\n", bandwidth_kbps(config)));
     out.push_str(&format!("share={}\n", config.share));
     out.push_str(&format!("notransit={}\n", config.notransit));
@@ -769,6 +781,12 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.i2pcontrol_password == config.i2pcontrol_password
                 && parsed.i2pcontrol_cert == config.i2pcontrol_cert
                 && parsed.i2pcontrol_key == config.i2pcontrol_key
+                && parsed.httpproxy_enabled == config.httpproxy_enabled
+                && parsed.httpproxy_address == config.httpproxy_address
+                && parsed.httpproxy_port == config.httpproxy_port
+                && parsed.socksproxy_enabled == config.socksproxy_enabled
+                && parsed.socksproxy_address == config.socksproxy_address
+                && parsed.socksproxy_port == config.socksproxy_port
                 && parsed.bandwidth == config.bandwidth
                 && parsed.share == config.share
                 && parsed.notransit == config.notransit
@@ -7020,7 +7038,7 @@ mod config_format_tests {
     #[test]
     fn config_serialization_preserves_reseed_settings() {
         let config = RouterConfig::load(
-            "certsdir=/tmp/ghosts-certs\nhost=8.8.8.8\naddress4=127.0.0.1\nnat=false\nstan=true\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nlimits.coresize=1024\nlimits.openfiles=4096\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
+            "certsdir=/tmp/ghosts-certs\nhost=8.8.8.8\naddress4=127.0.0.1\nnat=false\nstan=true\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nlimits.coresize=1024\nlimits.openfiles=4096\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nhttpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
             &[],
             ParseLimits::default(),
         )
@@ -7058,6 +7076,9 @@ mod config_format_tests {
         ));
         assert!(text.contains(
             "i2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\n"
+        ));
+        assert!(text.contains(
+            "httpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\n"
         ));
         assert!(text.contains(
             "ntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2\n"
@@ -7103,6 +7124,12 @@ mod config_format_tests {
         assert_eq!(parsed.i2pcontrol_password, config.i2pcontrol_password);
         assert_eq!(parsed.i2pcontrol_cert, config.i2pcontrol_cert);
         assert_eq!(parsed.i2pcontrol_key, config.i2pcontrol_key);
+        assert_eq!(parsed.httpproxy_enabled, config.httpproxy_enabled);
+        assert_eq!(parsed.httpproxy_address, config.httpproxy_address);
+        assert_eq!(parsed.httpproxy_port, config.httpproxy_port);
+        assert_eq!(parsed.socksproxy_enabled, config.socksproxy_enabled);
+        assert_eq!(parsed.socksproxy_address, config.socksproxy_address);
+        assert_eq!(parsed.socksproxy_port, config.socksproxy_port);
         assert_eq!(parsed.ntcp2_enabled, config.ntcp2_enabled);
         assert_eq!(parsed.ntcp2_published, config.ntcp2_published);
         assert_eq!(parsed.ntcp2_port, config.ntcp2_port);
