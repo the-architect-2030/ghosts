@@ -20,7 +20,7 @@ Validate a config file before starting:
 
 ## Supported main options
 
-The current supported set (85 keys) is grouped by purpose:
+The current supported set (94 keys) is grouped by purpose:
 
 | Group | Keys |
 | --- | --- |
@@ -33,6 +33,7 @@ The current supported set (85 keys) is grouped by purpose:
 | Client listeners | `sam.enabled`, `sam.address`, `sam.port`, `sam.portudp`, `sam.singlethread`, `i2cp.enabled`, `i2cp.address`, `i2cp.port`, `i2cp.singlethread`, `i2cp.inboundlimit`, `i2cp.outboundlimit` |
 | I2PControl | `i2pcontrol.enabled`, `i2pcontrol.address`, `i2pcontrol.port`, `i2pcontrol.password`, `i2pcontrol.cert`, `i2pcontrol.key` |
 | Proxy listeners | `httpproxy.enabled`, `httpproxy.address`, `httpproxy.port`, `socksproxy.enabled`, `socksproxy.address`, `socksproxy.port` |
+| Local web console | `http.enabled`, `http.address`, `http.port`, `http.auth`, `http.user`, `http.pass`, `http.strictheaders`, `http.hostname`, `http.webroot` |
 | Operation | `bandwidth`, `share`, `notransit`, `limits.coresize`, `limits.openfiles`, `limits.transittunnels` |
 | Reseed | `reseed.verify`, `reseed.threshold`, `certsdir`, `reseed.file`, `reseed.zipfile`, `reseed.proxy`, `reseed.urls`, `reseed.followredirect` |
 | Time/SNTP | `nettime.enabled`, `nettime.frompeers`, `nettime.ntpsyncinterval`, `nettime.ntpservers` |
@@ -42,6 +43,12 @@ The current supported set (85 keys) is grouped by purpose:
 
 Key behavior:
 
+- `http.enabled=true` (default false) starts the bounded local status console
+  at `http.address:http.port` (default `127.0.0.1:7070`). `http.auth=true`
+  requires a nonempty `http.pass` and enables Basic authentication with
+  `http.user`. `http.strictheaders`/`http.hostname` enforce Host checking, and
+  `http.webroot` mounts the status page prefix (default `/`). Only GET/HEAD are
+  served; language, theme and TCSR toggles remain deferred.
 - `httpproxy.enabled=true` / `socksproxy.enabled=true` (default false) start the
   local HTTP/SOCKS proxy listeners at the configured address/port; CLI
   `--http`/`--socks` override these endpoints. Proxy destination/tunnel/outproxy
@@ -151,8 +158,8 @@ policy, `nettime.frompeers`, `certsdir`, `reseed.file`, `reseed.urls`,
 `limits.coresize`, `limits.openfiles`, `log`, `logfile`,
 `logclftime`, `pidfile`, `upnp.enabled`,
 `upnp.name`, `addressbook.enabled`, `addressbook.hostsfile`, `sam.*`,
-`i2cp.*`, `i2pcontrol.*`, `httpproxy.*`, `socksproxy.*`, `ntcp2.*` or `ssu2.*`
-requires a restart. Validation reports
+`i2cp.*`, `i2pcontrol.*`, `httpproxy.*`, `socksproxy.*`, `http.*`, `ntcp2.*` or
+`ssu2.*` requires a restart. Validation reports
 `RestartRequired` and changed field names before applying; invalid proposals
 never mutate runtime state.
 

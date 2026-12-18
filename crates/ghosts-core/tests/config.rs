@@ -60,6 +60,14 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
         defaults.i2pcontrol_key,
         std::path::PathBuf::from("i2pcontrol.key.pem")
     );
+    assert!(!defaults.http_enabled && !defaults.http_auth);
+    assert_eq!(defaults.http_address.to_string(), "127.0.0.1");
+    assert_eq!(defaults.http_port, 7070);
+    assert_eq!(defaults.http_user, "i2pd");
+    assert!(defaults.http_pass.is_empty());
+    assert!(defaults.http_strict_headers);
+    assert_eq!(defaults.http_hostname, "localhost");
+    assert_eq!(defaults.http_webroot, "/");
     assert!(!defaults.httpproxy_enabled && !defaults.socksproxy_enabled);
     assert_eq!(defaults.httpproxy_address.to_string(), "127.0.0.1");
     assert_eq!(defaults.httpproxy_port, 4444);
@@ -269,6 +277,18 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "socksproxy.enabled=yes",
         "socksproxy.address=::gg",
         "socksproxy.port=-1",
+        "http.enabled=yes",
+        "http.auth=yes",
+        "http.auth=true",
+        "http.address=not-an-ip",
+        "http.port=65536",
+        "http.user=",
+        "http.hostname=bad host",
+        "http.hostname=bad/host",
+        "http.webroot=relative",
+        "http.webroot=/bad path",
+        "http.webroot=/../private",
+        "http.strictheaders=yes",
         "ntcp2.enabled=yes",
         "ntcp2.published=yes",
         "ntcp2.port=65536",
@@ -501,6 +521,21 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
             .unwrap()
             .socksproxy_enabled
     );
+    let console = load(
+        "http.enabled=true\nhttp.address=127.0.0.7\nhttp.port=7071\nhttp.auth=true\nhttp.user=viewer\nhttp.pass=console-password\nhttp.strictheaders=true\nhttp.hostname=console.local\nhttp.webroot=/console",
+        &[],
+    )
+    .unwrap();
+    assert!(console.http_enabled && console.http_auth && console.http_strict_headers);
+    assert_eq!(console.http_address.to_string(), "127.0.0.7");
+    assert_eq!(console.http_port, 7071);
+    assert_eq!(console.http_user, "viewer");
+    assert_eq!(console.http_pass, "console-password");
+    assert_eq!(console.http_hostname, "console.local");
+    assert_eq!(console.http_webroot, "/console");
+    assert!(load("", &[]).unwrap().reload_requires_restart(&console));
+    assert!(load("", &["--http.enabled"]).unwrap().http_enabled);
+    assert!(!format!("{console:?}").contains("console-password"));
     let transport = load(
         "ntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
         &[],

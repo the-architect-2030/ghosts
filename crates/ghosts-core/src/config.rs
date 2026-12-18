@@ -255,6 +255,15 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "socksproxy.enabled"
             | "socksproxy.address"
             | "socksproxy.port"
+            | "http.enabled"
+            | "http.address"
+            | "http.port"
+            | "http.auth"
+            | "http.user"
+            | "http.pass"
+            | "http.strictheaders"
+            | "http.hostname"
+            | "http.webroot"
             | "ntcp2.enabled"
             | "ntcp2.published"
             | "ntcp2.port"
@@ -385,6 +394,15 @@ pub struct RouterConfig {
     pub socksproxy_enabled: bool,
     pub socksproxy_address: IpAddr,
     pub socksproxy_port: u16,
+    pub http_enabled: bool,
+    pub http_address: IpAddr,
+    pub http_port: u16,
+    pub http_auth: bool,
+    pub http_user: String,
+    pub http_pass: String,
+    pub http_strict_headers: bool,
+    pub http_hostname: String,
+    pub http_webroot: String,
     pub ntcp2_enabled: bool,
     pub ntcp2_published: bool,
     pub ntcp2_port: u16,
@@ -478,6 +496,15 @@ impl Default for RouterConfig {
             socksproxy_enabled: false,
             socksproxy_address: IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
             socksproxy_port: 4447,
+            http_enabled: false,
+            http_address: IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+            http_port: 7070,
+            http_auth: false,
+            http_user: "i2pd".to_owned(),
+            http_pass: String::new(),
+            http_strict_headers: true,
+            http_hostname: "localhost".to_owned(),
+            http_webroot: "/".to_owned(),
             ntcp2_enabled: true,
             ntcp2_published: true,
             ntcp2_port: 0,
@@ -601,6 +628,9 @@ impl RouterConfig {
                     | "i2pcontrol.enabled"
                     | "httpproxy.enabled"
                     | "socksproxy.enabled"
+                    | "http.enabled"
+                    | "http.auth"
+                    | "http.strictheaders"
                     | "logclftime"
                     | "notransit"
                     | "persist.profiles"
@@ -865,6 +895,52 @@ impl RouterConfig {
                         .map_err(|_| ConfigError::InvalidValue)?
                 }
                 "socksproxy.port" => config.socksproxy_port = number(value)?,
+                "http.enabled" => config.http_enabled = boolean(value)?,
+                "http.address" => {
+                    config.http_address = value
+                        .parse::<IpAddr>()
+                        .map_err(|_| ConfigError::InvalidValue)?
+                }
+                "http.port" => config.http_port = number(value)?,
+                "http.auth" => config.http_auth = boolean(value)?,
+                "http.user" => {
+                    if value.is_empty() || value.len() > 128 || value.chars().any(char::is_control)
+                    {
+                        return Err(ConfigError::InvalidValue);
+                    }
+                    config.http_user = value.clone();
+                }
+                "http.pass" => {
+                    if value.len() > 256 || value.chars().any(char::is_control) {
+                        return Err(ConfigError::InvalidValue);
+                    }
+                    config.http_pass = value.clone();
+                }
+                "http.strictheaders" => config.http_strict_headers = boolean(value)?,
+                "http.hostname" => {
+                    if value.is_empty()
+                        || value.len() > 253
+                        || value
+                            .bytes()
+                            .any(|byte| !byte.is_ascii_graphic() || byte == b'/' || byte == b'@')
+                    {
+                        return Err(ConfigError::InvalidValue);
+                    }
+                    config.http_hostname = value.clone();
+                }
+                "http.webroot" => {
+                    if value.is_empty()
+                        || value.len() > 128
+                        || !value.starts_with('/')
+                        || value
+                            .bytes()
+                            .any(|byte| byte.is_ascii_control() || byte == b' ')
+                        || value.split('/').any(|part| part == "..")
+                    {
+                        return Err(ConfigError::InvalidValue);
+                    }
+                    config.http_webroot = value.clone();
+                }
                 "ntcp2.enabled" => config.ntcp2_enabled = boolean(value)?,
                 "ntcp2.published" => config.ntcp2_published = boolean(value)?,
                 "ntcp2.port" => config.ntcp2_port = number(value)?,
@@ -1018,6 +1094,7 @@ impl RouterConfig {
             || config.inbound_quantity > 16
             || (config.ssu2_mtu4 != 0 && !(1280..=1500).contains(&config.ssu2_mtu4))
             || (config.ssu2_mtu6 != 0 && !(1280..=1500).contains(&config.ssu2_mtu6))
+            || (config.http_auth && config.http_pass.is_empty())
             || (config.address4.is_some() && !config.ipv4)
             || (config.address6.is_some() && (config.ipv4 || !config.ipv6))
             || config.host.is_some_and(|host| match host {
@@ -1080,6 +1157,15 @@ impl RouterConfig {
             || self.socksproxy_enabled != replacement.socksproxy_enabled
             || self.socksproxy_address != replacement.socksproxy_address
             || self.socksproxy_port != replacement.socksproxy_port
+            || self.http_enabled != replacement.http_enabled
+            || self.http_address != replacement.http_address
+            || self.http_port != replacement.http_port
+            || self.http_auth != replacement.http_auth
+            || self.http_user != replacement.http_user
+            || self.http_pass != replacement.http_pass
+            || self.http_strict_headers != replacement.http_strict_headers
+            || self.http_hostname != replacement.http_hostname
+            || self.http_webroot != replacement.http_webroot
             || self.ntcp2_enabled != replacement.ntcp2_enabled
             || self.ntcp2_published != replacement.ntcp2_published
             || self.ntcp2_port != replacement.ntcp2_port

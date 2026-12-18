@@ -3052,6 +3052,20 @@ Java I2P comparison remain external gates pending explicit network authorization
   `docs/introduction.md` to current 85/89/16 config and 616-test/TLS 1.2 state.
   `mdbook build .` passes; code and packages unchanged.
 
+## 2026-12-18 — bounded local web console configuration
+
+- Added supported `http.enabled`, `http.address`, `http.port`, `http.auth`,
+  `http.user`, `http.pass`, `http.strictheaders`, `http.hostname` and
+  `http.webroot` (94 supported / 80 deferred / 16 rejected). Live startup binds
+  a bounded event-loop HTTP console (GET/HEAD only, 16 connections, 16 KiB
+  request header cap, 10-second timeout) with optional Basic auth, strict Host
+  check, webroot routing and a redacted static status page. `http.lang`,
+  `http.showTotalTCSR` and `http.theme` remain deferred.
+- Added config default/validation/restart/redaction/serialization coverage and
+  a live loopback test covering 401/400/404/200, HEAD and webroot routing.
+  Workspace tests: 617 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
+  release build pass. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

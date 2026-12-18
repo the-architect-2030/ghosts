@@ -135,6 +135,93 @@ fn transport_configuration_controls_publication_mtu_and_firewalled_state() {
 }
 
 #[test]
+fn web_console_enforces_host_auth_webroot_and_serves_status() {
+    use std::{
+        io::{Read, Write},
+        net::TcpStream,
+    };
+    let tmp = Fixture::new();
+    let config = RouterConfig {
+        network_id: 2,
+        http_enabled: true,
+        http_address: IpAddr::V4(Ipv4Addr::LOCALHOST),
+        http_port: 0,
+        http_auth: true,
+        http_user: "viewer".to_owned(),
+        http_pass: "secret".to_owned(),
+        http_strict_headers: true,
+        http_hostname: "console.test".to_owned(),
+        http_webroot: "/console".to_owned(),
+        ..RouterConfig::default()
+    };
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), "web-console").unwrap(),
+        &config,
+        SystemClock::default().wall().unwrap(),
+    )
+    .unwrap();
+    let mut node = LiveNode::new(
+        router,
+        &config,
+        LiveSettings {
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+            ..LiveSettings::default()
+        },
+        None,
+    )
+    .unwrap();
+    let addr = node.web_console_addr().unwrap();
+    let request = |node: &mut LiveNode, text: String| -> String {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut stream = TcpStream::connect(addr).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            stream.write_all(text.as_bytes()).unwrap();
+            stream.shutdown(std::net::Shutdown::Write).unwrap();
+            let mut response = Vec::new();
+            stream.read_to_end(&mut response).unwrap();
+            let _ = tx.send(String::from_utf8_lossy(&response).into_owned());
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            node.poll_once(Duration::from_millis(2)).unwrap();
+            if let Ok(response) = rx.try_recv() {
+                return response;
+            }
+            assert!(Instant::now() < deadline, "web console response timed out");
+        }
+    };
+    let get = |auth: bool, host: &str, path: &str, method: &str| {
+        format!(
+            "{method} {path} HTTP/1.1\r\nHost: {host}\r\n{}Connection: close\r\n\r\n",
+            if auth {
+                "Authorization: Basic dmlld2VyOnNlY3JldA==\r\n"
+            } else {
+                ""
+            }
+        )
+    };
+    let unauthorized = request(&mut node, get(false, "console.test", "/console", "GET"));
+    assert!(unauthorized.starts_with("HTTP/1.1 401 "), "{unauthorized}");
+    assert!(unauthorized.contains("WWW-Authenticate: Basic"));
+    let wrong_host = request(&mut node, get(true, "wrong.test", "/console", "GET"));
+    assert!(wrong_host.starts_with("HTTP/1.1 400 "), "{wrong_host}");
+    let missing = request(&mut node, get(true, "console.test", "/elsewhere", "GET"));
+    assert!(missing.starts_with("HTTP/1.1 404 "), "{missing}");
+    let ok = request(&mut node, get(true, "console.test", "/console", "GET"));
+    assert!(ok.starts_with("HTTP/1.1 200 "), "{ok}");
+    assert!(ok.contains("Ghosts I2P Router"));
+    assert!(ok.contains("Experimental software"));
+    let head = request(&mut node, get(true, "console.test", "/console", "HEAD"));
+    assert!(head.starts_with("HTTP/1.1 200 "), "{head}");
+    assert!(head.ends_with("\r\n\r\n"), "{head}");
+    node.shutdown();
+}
+
+#[test]
 fn real_tcp_loopback_ntcp2_handshake_and_verified_i2np_exchange() {
     let tmp = Fixture::new();
     let mut a = live_node(&tmp, "a", 2);

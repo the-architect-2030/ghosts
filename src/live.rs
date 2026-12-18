@@ -5,6 +5,7 @@
 mod client;
 mod control_tls;
 mod ssu2;
+mod web;
 use crate::{
     control::{
         ConfigProposal, ConfigView, Control, DestinationAction, GeoIpView, LeaseSetStatus,
@@ -122,12 +123,14 @@ const TOKEN_SSU2_UDP: Token = Token(7);
 const TOKEN_NTP_UDP: Token = Token(8);
 const TOKEN_SAM_UDP: Token = Token(9);
 const TOKEN_CONTROL_TLS_LISTENER: Token = Token(10);
+const TOKEN_WEB_LISTENER: Token = Token(11);
 const TOKEN_NTCP_BASE: usize = 16;
 const TOKEN_FORWARD_BASE: usize = 300_000;
 const TOKEN_UDP_BASE: usize = 400_000;
 const TOKEN_CLIENT_BASE: usize = 500_000;
 const TOKEN_CONTROL_BASE: usize = 1_000_000;
 const TOKEN_TLS_CONTROL_BASE: usize = 1_200_000;
+const TOKEN_WEB_BASE: usize = 1_500_000;
 const MAX_HANDSHAKE: usize = 944;
 const MAX_PADDING: usize = MAX_HANDSHAKE - 64;
 const MAX_READ_BUFFER: usize = 128 * 1024;
@@ -644,6 +647,18 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
         config.socksproxy_address
     ));
     out.push_str(&format!("socksproxy.port={}\n", config.socksproxy_port));
+    out.push_str(&format!("http.enabled={}\n", config.http_enabled));
+    out.push_str(&format!("http.address={}\n", config.http_address));
+    out.push_str(&format!("http.port={}\n", config.http_port));
+    out.push_str(&format!("http.auth={}\n", config.http_auth));
+    out.push_str(&format!("http.user={}\n", config.http_user));
+    out.push_str(&format!("http.pass={}\n", config.http_pass));
+    out.push_str(&format!(
+        "http.strictheaders={}\n",
+        config.http_strict_headers
+    ));
+    out.push_str(&format!("http.hostname={}\n", config.http_hostname));
+    out.push_str(&format!("http.webroot={}\n", config.http_webroot));
     out.push_str(&format!("bandwidth={}\n", bandwidth_kbps(config)));
     out.push_str(&format!("share={}\n", config.share));
     out.push_str(&format!("notransit={}\n", config.notransit));
@@ -787,6 +802,15 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.socksproxy_enabled == config.socksproxy_enabled
                 && parsed.socksproxy_address == config.socksproxy_address
                 && parsed.socksproxy_port == config.socksproxy_port
+                && parsed.http_enabled == config.http_enabled
+                && parsed.http_address == config.http_address
+                && parsed.http_port == config.http_port
+                && parsed.http_auth == config.http_auth
+                && parsed.http_user == config.http_user
+                && parsed.http_pass == config.http_pass
+                && parsed.http_strict_headers == config.http_strict_headers
+                && parsed.http_hostname == config.http_hostname
+                && parsed.http_webroot == config.http_webroot
                 && parsed.bandwidth == config.bandwidth
                 && parsed.share == config.share
                 && parsed.notransit == config.notransit
@@ -1311,6 +1335,9 @@ pub struct LiveNode {
     control_tls_config: Option<std::sync::Arc<rustls::ServerConfig>>,
     control_tls_conns: BTreeMap<usize, control_tls::TlsControlConn>,
     next_tls_control_id: usize,
+    web_console: Option<web::WebConsole>,
+    web_conns: BTreeMap<usize, web::WebConn>,
+    next_web_id: usize,
     connections: BTreeMap<usize, Connection>,
     by_peer: BTreeMap<RouterHash, usize>,
     next_connection_id: usize,
@@ -1614,6 +1641,25 @@ impl LiveNode {
         }
         let poll = Poll::new()?;
         let events = Events::with_capacity(128);
+        let web_console = if config_state.http_enabled {
+            let address = SocketAddr::new(config_state.http_address, config_state.http_port);
+            let mut listener = TcpListener::bind(address)?;
+            poll.registry()
+                .register(&mut listener, TOKEN_WEB_LISTENER, Interest::READABLE)?;
+            let auth_header = config_state.http_auth.then(|| {
+                let credentials = format!("{}:{}", config_state.http_user, config_state.http_pass);
+                format!("Basic {}", web::standard_base64(credentials.as_bytes()))
+            });
+            Some(web::WebConsole {
+                listener,
+                auth_header,
+                strict_host: config_state.http_strict_headers,
+                hostname: config_state.http_hostname.clone(),
+                webroot: config_state.http_webroot.clone(),
+            })
+        } else {
+            None
+        };
         if let Some(listener) = listener.as_mut() {
             poll.registry()
                 .register(listener, TOKEN_NTCP_LISTENER, Interest::READABLE)?;
@@ -1681,6 +1727,9 @@ impl LiveNode {
             control_tls_config: None,
             control_tls_conns: BTreeMap::new(),
             next_tls_control_id: 1,
+            web_console,
+            web_conns: BTreeMap::new(),
+            next_web_id: 1,
             connections: BTreeMap::new(),
             by_peer: BTreeMap::new(),
             next_connection_id: 0,
@@ -6615,6 +6664,8 @@ impl LiveNode {
                 self.accept_control()?;
             } else if token == TOKEN_CONTROL_TLS_LISTENER && readable {
                 self.accept_control_tls()?;
+            } else if token == TOKEN_WEB_LISTENER && readable {
+                self.accept_web_console()?;
             } else if token == TOKEN_SOCKS_LISTENER && readable {
                 self.accept_service_client(client::ServiceKind::Socks)?;
             } else if token == TOKEN_HTTP_LISTENER && readable {
@@ -6679,6 +6730,9 @@ impl LiveNode {
             {
                 let id = token_index - TOKEN_TLS_CONTROL_BASE;
                 self.tls_control_event(id, readable, writable)?;
+            } else if (TOKEN_WEB_BASE..TOKEN_WEB_BASE + 300_000).contains(&token_index) {
+                let id = token_index - TOKEN_WEB_BASE;
+                self.web_event(id, readable, writable)?;
             } else if token_index >= TOKEN_CONTROL_BASE {
                 let id = token_index - TOKEN_CONTROL_BASE;
                 if readable {
@@ -6699,6 +6753,7 @@ impl LiveNode {
         self.stream_tick()?;
         self.client_tick()?;
         self.tls_control_tick();
+        self.web_tick();
         self.ssu2_tick()?;
         self.ntp_tick();
         self.flush_pending_outbound()?;
@@ -7011,6 +7066,8 @@ impl LiveNode {
         self.control_tls_conns.clear();
         self.control_tls_listener = None;
         self.control_tls_config = None;
+        self.web_console = None;
+        self.web_conns.clear();
         self.client_conns.clear();
         self.socks_listener = None;
         self.http_listener = None;
@@ -7038,7 +7095,7 @@ mod config_format_tests {
     #[test]
     fn config_serialization_preserves_reseed_settings() {
         let config = RouterConfig::load(
-            "certsdir=/tmp/ghosts-certs\nhost=8.8.8.8\naddress4=127.0.0.1\nnat=false\nstan=true\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nlimits.coresize=1024\nlimits.openfiles=4096\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nhttpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
+            "certsdir=/tmp/ghosts-certs\nhost=8.8.8.8\naddress4=127.0.0.1\nnat=false\nstan=true\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nlimits.coresize=1024\nlimits.openfiles=4096\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nhttpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\nhttp.enabled=true\nhttp.address=127.0.0.7\nhttp.port=7071\nhttp.auth=true\nhttp.user=console-user\nhttp.pass=console-password\nhttp.strictheaders=true\nhttp.hostname=console.local\nhttp.webroot=/console\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
             &[],
             ParseLimits::default(),
         )
@@ -7079,6 +7136,9 @@ mod config_format_tests {
         ));
         assert!(text.contains(
             "httpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\n"
+        ));
+        assert!(text.contains(
+            "http.enabled=true\nhttp.address=127.0.0.7\nhttp.port=7071\nhttp.auth=true\nhttp.user=console-user\nhttp.pass=console-password\nhttp.strictheaders=true\nhttp.hostname=console.local\nhttp.webroot=/console\n"
         ));
         assert!(text.contains(
             "ntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2\n"
@@ -7130,6 +7190,15 @@ mod config_format_tests {
         assert_eq!(parsed.socksproxy_enabled, config.socksproxy_enabled);
         assert_eq!(parsed.socksproxy_address, config.socksproxy_address);
         assert_eq!(parsed.socksproxy_port, config.socksproxy_port);
+        assert_eq!(parsed.http_enabled, config.http_enabled);
+        assert_eq!(parsed.http_address, config.http_address);
+        assert_eq!(parsed.http_port, config.http_port);
+        assert_eq!(parsed.http_auth, config.http_auth);
+        assert_eq!(parsed.http_user, config.http_user);
+        assert_eq!(parsed.http_pass, config.http_pass);
+        assert_eq!(parsed.http_strict_headers, config.http_strict_headers);
+        assert_eq!(parsed.http_hostname, config.http_hostname);
+        assert_eq!(parsed.http_webroot, config.http_webroot);
         assert_eq!(parsed.ntcp2_enabled, config.ntcp2_enabled);
         assert_eq!(parsed.ntcp2_published, config.ntcp2_published);
         assert_eq!(parsed.ntcp2_port, config.ntcp2_port);
