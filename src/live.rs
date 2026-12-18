@@ -543,6 +543,12 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
         config.inbound_quantity
     ));
     out.push_str("reseed.verify=true\n");
+    if let Some(path) = &config.certs_dir {
+        out.push_str(&format!("certsdir={}\n", path.to_str()?));
+    }
+    if let Some(file) = &config.reseed_file {
+        out.push_str(&format!("reseed.file={}\n", file));
+    }
     out.push_str(&format!("persist.profiles={}\n", config.persist_profiles));
     out.push_str(&format!(
         "persist.addressbook={}\n",
@@ -577,6 +583,8 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
         .ok()
         .filter(|parsed| {
             parsed.data_dir == config.data_dir
+                && parsed.certs_dir == config.certs_dir
+                && parsed.reseed_file == config.reseed_file
                 && parsed.network_id == config.network_id
                 && parsed.ipv4 == config.ipv4
                 && parsed.ipv6 == config.ipv6
@@ -6655,5 +6663,27 @@ impl LiveNode {
         self.ssu2 = None;
         self.nat_shutdown();
         self.engine.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod config_format_tests {
+    use super::format_config_file;
+    use ghosts_core::config::{ParseLimits, RouterConfig};
+
+    #[test]
+    fn config_serialization_preserves_reseed_settings() {
+        let config = RouterConfig::load(
+            "certsdir=/tmp/ghosts-certs\nreseed.file=https://reseed.example/i2pseeds.su3",
+            &[],
+            ParseLimits::default(),
+        )
+        .unwrap();
+        let text = format_config_file(&config).unwrap();
+        assert!(text.contains("certsdir=/tmp/ghosts-certs\n"));
+        assert!(text.contains("reseed.file=https://reseed.example/i2pseeds.su3\n"));
+        let parsed = RouterConfig::load(&text, &[], ParseLimits::default()).unwrap();
+        assert_eq!(parsed.certs_dir, config.certs_dir);
+        assert_eq!(parsed.reseed_file, config.reseed_file);
     }
 }

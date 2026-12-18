@@ -1111,6 +1111,7 @@ fn main() -> ExitCode {
                     Some(password) => Control::new(password),
                     None => Control::local(),
                 };
+                let effective_certs = certs.clone().or_else(|| config.certs_dir.clone());
                 let settings = LiveSettings {
                     listen,
                     advertised: advertise,
@@ -1126,7 +1127,7 @@ fn main() -> ExitCode {
                         config.persist_netdb_interval_seconds,
                     )),
                     config_path: live_config_path,
-                    certs_dir: certs.clone(),
+                    certs_dir: effective_certs.clone(),
                     ..LiveSettings::default()
                 };
                 let mut node = match LiveNode::new(router, &config, settings, Some(control)) {
@@ -1309,6 +1310,73 @@ fn main() -> ExitCode {
                         &trust,
                         &ghosts_netdb::reseed::ReseedLimits::default(),
                     ) {
+                        node.shutdown();
+                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                    if let Err(error) = node.connect_known_peers(dial_peers) {
+                        node.shutdown();
+                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                } else if let Some(reseed_source) = config.reseed_file.clone() {
+                    let Some(certs_path) = effective_certs.clone() else {
+                        node.shutdown();
+                        let _ = writeln!(
+                            io::stderr().lock(),
+                            "ghosts: certsdir or --certs required with reseed.file"
+                        );
+                        return ExitCode::FAILURE;
+                    };
+                    let trust = match ghosts_netdb::reseed::TrustStore::load_directory(&certs_path)
+                    {
+                        Ok(trust) => trust,
+                        Err(error) => {
+                            node.shutdown();
+                            let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                            return ExitCode::FAILURE;
+                        }
+                    };
+                    let imported = if reseed_source.starts_with("https://") {
+                        node.import_reseed_url(
+                            &reseed_source,
+                            &trust,
+                            &ghosts_netdb::reseed::ReseedLimits::default(),
+                            &ghosts_netdb::reseed::FetchPolicy::default(),
+                        )
+                        .map(|_| ())
+                    } else {
+                        let metadata = match std::fs::metadata(&reseed_source) {
+                            Ok(metadata) if metadata.len() <= 129 * 1024 * 1024 => metadata,
+                            _ => {
+                                node.shutdown();
+                                let _ = writeln!(
+                                    io::stderr().lock(),
+                                    "ghosts: unusable reseed SU3 file"
+                                );
+                                return ExitCode::FAILURE;
+                            }
+                        };
+                        let _ = metadata;
+                        match std::fs::read(&reseed_source) {
+                            Ok(bytes) => node
+                                .import_su3(
+                                    &bytes,
+                                    &trust,
+                                    &ghosts_netdb::reseed::ReseedLimits::default(),
+                                )
+                                .map(|_| ()),
+                            Err(_) => {
+                                node.shutdown();
+                                let _ = writeln!(
+                                    io::stderr().lock(),
+                                    "ghosts: cannot read reseed SU3 file"
+                                );
+                                return ExitCode::FAILURE;
+                            }
+                        }
+                    };
+                    if let Err(error) = imported {
                         node.shutdown();
                         let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
                         return ExitCode::FAILURE;

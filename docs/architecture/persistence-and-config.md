@@ -21,10 +21,10 @@ Router configuration and private state are both safety-critical:
 `RouterConfig` in `ghosts-core::config` parses INI-like sections and typed
 values with explicit bounds. The option inventory classifies every baseline key:
 
-- **25 supported keys** currently cover identity/network, log/bandwidth, share,
-  `notransit`, `limits.transittunnels`, reseed verification, SNTP, persistence,
-  trust and exploratory tunnel pool settings.
-- **151 deferred keys** fail with `UnsupportedOption` rather than being ignored.
+- **27 supported keys** currently cover identity/network, log/bandwidth, share,
+  `notransit`, `limits.transittunnels`, reseed verification/path/certs directory,
+  SNTP, persistence, trust and exploratory tunnel pool settings.
+- **149 deferred keys** fail with `UnsupportedOption` rather than being ignored.
 - **14 deprecated keys** are explicitly rejected.
 - Unknown keys fail with `UnknownOption`; security downgrades such as
   `reseed.verify=false` return an unsafe-setting error.
@@ -46,8 +46,8 @@ returns `Valid`, changed field names, `RestartRequired` and a bounded message.
 - SNTP schedule/servers/from-peer flag where safe,
 - `persist.profiles`, `persist.addressbook`, `persist.netdbinterval`.
 
-Data directory, network id, address-family/listen endpoints, `nettime.frompeers`
-and trust policy require a restart. Restart-required config can be stored for
+Data directory, network id, address-family/listen endpoints, `nettime.frompeers`,
+`certsdir`, `reseed.file` and trust policy require a restart. Restart-required config can be stored for
 the next start without pretending the live runtime changed. Failed validation
 never mutates the running state.
 

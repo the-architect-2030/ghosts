@@ -2690,6 +2690,22 @@ Java I2P comparison remain external gates pending explicit network authorization
 - Workspace tests: 601 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
   release build pass. Packages not rebuilt.
 
+## 2026-12-18 — config-driven certificate directory and reseed file
+
+- Added supported `certsdir` and `reseed.file` main-config options (27
+  supported, 149 deferred). `reseed.file` accepts a local SU3 path or validated
+  `https://` URL and rejects non-HTTPS URL schemes/whitespace; empty values
+  clear optional settings. Both changes require restart and are serialized by
+  daemon config saves.
+- Live startup now uses `certsdir` as the runtime trusted signer directory and
+  imports configured `reseed.file` when CLI `--reseed`/`--reseed-url` is absent,
+  failing closed if certificate trust is missing; CLI bootstrap still takes
+  precedence and connects stored peers afterward.
+- Added config parser/serialization tests for defaults, validation, restart
+  classification and round-trip preservation.
+- Workspace tests: 602 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
+  release build pass. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

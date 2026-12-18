@@ -191,6 +191,8 @@ pub fn option_status(key: &str) -> OptionStatus {
     if matches!(
         key,
         "datadir"
+            | "certsdir"
+            | "reseed.file"
             | "netid"
             | "ipv4"
             | "ipv6"
@@ -263,6 +265,8 @@ pub enum Bandwidth {
 #[derive(Clone, PartialEq, Eq)]
 pub struct RouterConfig {
     pub data_dir: PathBuf,
+    pub certs_dir: Option<PathBuf>,
+    pub reseed_file: Option<String>,
     pub network_id: u8,
     pub ipv4: bool,
     pub ipv6: bool,
@@ -296,6 +300,8 @@ impl Default for RouterConfig {
     fn default() -> Self {
         Self {
             data_dir: PathBuf::from("ghosts-data"),
+            certs_dir: None,
+            reseed_file: None,
             network_id: 2,
             ipv4: true,
             ipv6: false,
@@ -428,6 +434,24 @@ impl RouterConfig {
                     }
                     config.data_dir = PathBuf::from(value);
                 }
+                "certsdir" => {
+                    config.certs_dir = (!value.is_empty()).then(|| PathBuf::from(value));
+                }
+                "reseed.file" => {
+                    if value.is_empty() {
+                        config.reseed_file = None;
+                    } else if let Some(rest) = value.strip_prefix("https://") {
+                        if rest.is_empty() || rest.bytes().any(|byte| byte.is_ascii_whitespace()) {
+                            return Err(ConfigError::InvalidValue);
+                        }
+                        config.reseed_file = Some(value.clone());
+                    } else {
+                        if value.contains("://") {
+                            return Err(ConfigError::InvalidValue);
+                        }
+                        config.reseed_file = Some(value.clone());
+                    }
+                }
                 "netid" => config.network_id = number(value)?,
                 "ipv4" => config.ipv4 = boolean(value)?,
                 "ipv6" => config.ipv6 = boolean(value)?,
@@ -550,6 +574,8 @@ impl RouterConfig {
     /// unsupported peer-derived time still require a restart.
     pub fn reload_requires_restart(&self, replacement: &Self) -> bool {
         self.data_dir != replacement.data_dir
+            || self.certs_dir != replacement.certs_dir
+            || self.reseed_file != replacement.reseed_file
             || self.network_id != replacement.network_id
             || self.ipv4 != replacement.ipv4
             || self.ipv6 != replacement.ipv6

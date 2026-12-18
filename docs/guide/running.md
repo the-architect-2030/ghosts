@@ -70,7 +70,9 @@ Use `--clients-config FILE` for structured client/forwarder declarations and
 ## Bootstrap and public-network mode
 
 A new store has no NetDb. For a controlled or public test, supply a signed
-reseed archive or an HTTPS URL plus trusted SU3 signer certificates:
+reseed archive or an HTTPS URL plus trusted SU3 signer certificates. These can
+also be configured with `certsdir=DIR` and `reseed.file=PATH_OR_HTTPS_URL` in the
+main config; CLI `--reseed`/`--reseed-url` override it. CLI form:
 
 ```bash
 ./target/release/ghosts --daemon-live /abs/store \

@@ -18,6 +18,8 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(!defaults.trust_enabled);
     assert!(!defaults.trust_hidden);
     assert!(defaults.trust_routers.is_empty());
+    assert!(defaults.certs_dir.is_none());
+    assert!(defaults.reseed_file.is_none());
     assert!(!defaults.notransit);
     assert_eq!(defaults.max_transit_tunnels, 25_000);
     assert_eq!(
@@ -105,6 +107,10 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "limits.transittunnels=1",
         "limits.transittunnels=25001",
         "notransit=yes",
+        "reseed.file=http://example.org/i2pseeds.su3",
+        "reseed.file=ftp://example.org/i2pseeds.su3",
+        "reseed.file=https://",
+        "reseed.file=https://example.org/a b.su3",
     ] {
         assert_eq!(load(text, &[]).unwrap_err(), ConfigError::InvalidValue);
     }
@@ -130,6 +136,24 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     .unwrap();
     assert!(sync.ntp_enabled);
     assert_eq!(sync.ntp_servers.len(), 3);
+    let reseed = load(
+        "certsdir=/var/lib/ghosts/certs\nreseed.file=https://reseed.example/i2pseeds.su3",
+        &[],
+    )
+    .unwrap();
+    assert_eq!(
+        reseed.certs_dir,
+        Some(std::path::PathBuf::from("/var/lib/ghosts/certs"))
+    );
+    assert_eq!(
+        reseed.reseed_file.as_deref(),
+        Some("https://reseed.example/i2pseeds.su3")
+    );
+    assert!(load("", &[]).unwrap().reload_requires_restart(&reseed));
+    let local = load("certsdir=\nreseed.file=/tmp/local.su3", &[]).unwrap();
+    assert!(local.certs_dir.is_none());
+    assert_eq!(local.reseed_file.as_deref(), Some("/tmp/local.su3"));
+    assert!(!load("reseed.file=", &[]).unwrap().reseed_file.is_some());
 }
 
 #[test]
