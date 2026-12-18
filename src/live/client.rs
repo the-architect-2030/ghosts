@@ -558,6 +558,10 @@ impl LiveNode {
         let local_destination = self.ensure_local_destination()?;
         let mut applied = 0usize;
         for spec in specs {
+            spec.destination_options
+                .require_runtime_support()
+                .map_err(|_| LiveError::Config)?;
+            self.set_stream_policy(local_destination, spec.destination_options.clone());
             if spec.server {
                 let host = spec.endpoint.as_str();
                 let ip = if host.eq_ignore_ascii_case("localhost") {

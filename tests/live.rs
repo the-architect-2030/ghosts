@@ -2903,6 +2903,49 @@ fn reservedrange_false_allows_loopback_auto_dial_and_sigtstp_reconnect() {
 }
 
 #[test]
+fn live_destination_policy_honors_dont_publish_and_gates_unrouted_options() {
+    use ghosts_core::config::{DestinationOptions, ParseLimits, parse_tunnels};
+    let tmp = Fixture::new();
+    let mut node = live_node(&tmp, "dest-policy", 2);
+    let destination = node.ensure_local_destination().unwrap();
+    let local = DestinationOptions::parse(
+        "i2cp.dontPublishLeaseSet=true",
+        ParseLimits::default(),
+        false,
+    )
+    .unwrap();
+    assert_eq!(local.require_runtime_support(), Ok(()));
+    node.set_stream_policy(destination, local);
+    let body = node.build_local_leaseset(destination).unwrap();
+    let set =
+        ghosts_protocol::lease_set::LeaseSet::parse(ghosts_protocol::lease_set::STANDARD, &body)
+            .unwrap();
+    assert_eq!(set.flags(), Some(2));
+    assert!(node.publish_local_leaseset(destination, &[]).is_err());
+
+    let public = DestinationOptions::parse(
+        "i2cp.dontPublishLeaseSet=false",
+        ParseLimits::default(),
+        false,
+    )
+    .unwrap();
+    node.set_stream_policy(destination, public);
+    let body = node.build_local_leaseset(destination).unwrap();
+    let set =
+        ghosts_protocol::lease_set::LeaseSet::parse(ghosts_protocol::lease_set::STANDARD, &body)
+            .unwrap();
+    assert_eq!(set.flags(), Some(0));
+
+    let text = "[deny]\ntype=client\nport=65000\ndestination=example.i2p\nexplicitPeers=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\n";
+    let specs = parse_tunnels(text, ParseLimits::default()).unwrap();
+    assert!(matches!(
+        node.apply_tunnel_specs(&specs),
+        Err(ghosts::live::LiveError::Config)
+    ));
+    node.shutdown();
+}
+
+#[test]
 fn live_socks5_outproxy_relays_to_upstream_proxy() {
     use std::{
         io::{Read, Write},

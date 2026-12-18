@@ -57,7 +57,11 @@ URLs, wraps datagrams to the authenticated SOCKS5 relay association, accepts
 only non-fragmented relay-origin replies and rejects direct packets while
 proxied; Relay/PeerTest direct-only probes are disabled. Compatibility-gated
 settings (floodfill, nonempty family, legacy ElGamal table, mesh) fail closed
-rather than silently weakening policy. With `unix.handle_sigtstp=true`, reviewed
+rather than silently weakening policy. Tunnel-section advanced Destination.h
+policies (explicit/trusted peers, ordering keys, tag counts, nicknames,
+LeaseSet private/auth keys) parse and validate but fail activation with
+`UnsupportedOption` instead of being ignored; `i2cp.dontPublishLeaseSet=true`
+builds unpublished LeaseSets and blocks publication. With `unix.handle_sigtstp=true`, reviewed
 `signal-hook` actions only update an atomic online state; SIGTSTP/SIGCONT
 disconnect and resume transports on the poll loop without releasing keys,
 control listeners or local service sockets.

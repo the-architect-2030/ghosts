@@ -82,7 +82,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **631 passed, 3 ignored + 6 doctests**; three intentionally ignored
+- **Tests:** **633 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -172,11 +172,13 @@ are implemented.
 
 ## Next two-module batch
 
-Next bounded slices: (1) remaining tunnel-section `Destination.h` schema
-parameters; (2) the next router/daemon parity item (floodfill, family policy,
-BOB or per-service tunnel pools). Actual systemd/KDE user-session installation,
-public-network interop and Java I2P comparison remain external gates pending
-explicit environments/network authorization.
+Next bounded slices: (1) runtime application of advanced tunnel-section
+Destination.h policy (explicit/trusted peers, ordering keys, tag counts,
+encrypted LeaseSet authorization); (2) the next router/daemon parity item
+(floodfill, family policy, BOB or per-service tunnel pools). Actual
+systemd/KDE user-session installation, public-network interop and Java I2P
+comparison remain external gates pending explicit environments/network
+authorization.
 
 ## Open decisions and blockers
 
@@ -3336,6 +3338,25 @@ explicit environments/network authorization.
   handshake and encrypted I2NP data exchange. Workspace tests: 631 passed,
   3 ignored; 6 doctests; strict Clippy, fmt and release build pass. Packages not
   rebuilt.
+
+## 2026-12-18 — complete Destination.h tunnel schema
+
+- Classified all **34** Destination.h parameter names as supported schema (0
+  deferred), including bare and bounded numeric-suffixed
+  `i2cp.leaseSetClient.dh`/`.psk` groups.
+- Added typed, bounded parsing/validation for explicit/trusted router lists,
+  inbound/outbound random ordering keys (16–32 decoded bytes), tag counts,
+  ratchet tags, nicknames, `i2cp.dontPublishLeaseSet`, LeaseSet private key,
+  auth type and bounded `name:base64` client auth keys, with redacted Debug.
+- Added `DestinationOptions::require_runtime_support()` so advanced policy
+  fails closed at activation instead of being ignored. Live
+  `apply_tunnel_specs` applies streaming/tunnel policy and gates unsupported
+  fields; `i2cp.dontPublishLeaseSet=true` builds an unpublished LeaseSet2 and
+  publication fails closed.
+- Added schema/default/negative/redaction/classification tests plus a live
+  unpublished-LeaseSet and unsupported-policy activation test. Workspace tests:
+  633 passed, 3 ignored; 6 doctests; strict Clippy, fmt and release build
+  pass. Packages not rebuilt.
 
 ## Future session template
 

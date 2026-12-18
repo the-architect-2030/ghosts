@@ -56,9 +56,9 @@ impl fmt::Debug for TunnelSpec {
     }
 }
 impl TunnelSpec {
-    /// Services do not exist yet; structural validation is not activation.
+    /// Fail closed when parsed destination policy is not active in live pools.
     pub fn require_runtime_support(&self) -> Result<(), ConfigError> {
-        Err(ConfigError::UnsupportedOption)
+        self.destination_options.require_runtime_support()
     }
 }
 

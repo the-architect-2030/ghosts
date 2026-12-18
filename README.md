@@ -38,7 +38,7 @@ full architecture, configuration, operation and security notes.
   **16 rejected/aliases** out of the i2pd option inventory. Retired or
   unsupported settings fail explicitly instead of being silently ignored. See
   [docs/M04.md](docs/M04.md) for the live inventory.
-- Workspace tests currently record **631 passed, 3 ignored**, plus **6
+- Workspace tests currently record **633 passed, 3 ignored**, plus **6
   doctests**; CI and local checks also cover strict Clippy, formatting and
   release builds.
 - Full pure-Rust i2pd router parity is the long-term target (remaining work:

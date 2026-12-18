@@ -14,7 +14,7 @@ and [full-parity roadmap](FULL-PARITY.md).
   within their documented scopes.
 - **Configuration catalog:** **190 names** classified as **174 supported /
   0 deferred / 16 rejected legacy or deprecated aliases**.
-- **Tests:** **631 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
+- **Tests:** **633 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
   formatting, release build and `mdbook build .` pass.
 - **Not claimed:** production anonymity, public-network interoperability,
   independent security review, real systemd/KDE installation or package signing.
@@ -26,7 +26,7 @@ and [full-parity roadmap](FULL-PARITY.md).
 | `[x]` | **M01** Bounded wire primitives | Checked cursors/writers, endian codecs, fixed hash/ID types, trailing/overflow checks | Independent review external |
 | `[x]` | **M02** I2P text encodings | Bounded Base64/Base32, canonical decoding, classic destination hostnames | Blinded/B33 names covered by later scope/follow-ups |
 | `[x]` | **M03** Clocks and network time | Timestamps, virtual/real clocks, bounded consensus, live SNTP and peer-time supervision | Public NTP/network validation external |
-| `[x]` | **M04** Configuration and compatibility | INI/CLI parser, redaction, restart/reload decisions, all 190 catalog keys classified, live apply | Compatibility-gated runtime activation and separate tunnel-section Destination.h schema remain |
+| `[x]` | **M04** Configuration and compatibility | INI/CLI parser, redaction, restart/reload decisions, all 190 catalog keys and 34 Destination.h parameters classified, live apply | Compatibility-gated runtime activation and advanced tunnel destination policy runtime remain |
 | `[x]` | **M05** Filesystem, persistence and keys | Private Linux x86_64 store, locks, atomic versioned records, destination/profile/cache persistence | Other OS backends out of scope; power-loss testing external |
 | `[x]` | **M06** Logging, metrics and budgets | Bounded redacted logs, counters, scopes, rate/lease budgets, log sink selection | Independent review external |
 | `[x]` | **M07** Runtime and task supervision | Budgeted channels, cooperative/CPU work, `mio` reactor and event-loop driver | Non-Linux targets out of scope |
@@ -163,9 +163,11 @@ runtime activation is partial or deliberately fails closed:
   `true` fails closed because no ElGamal precomputation table is supported.
 - [ ] **Platform-only options** — `service`, `insomnia`, `close` and `openbsd.*`
   are validated/preserved compatibility settings without Linux runtime effect.
-- [ ] **Separate tunnel-section Destination.h schema** — 21 parameters are
-  schema-supported and 13 remain deferred; tunnel config parsing/runtime support
-  is bounded as documented in [M04](M04.md).
+- [ ] **Advanced tunnel Destination.h runtime policy** — all 34 parameters are
+  schema-supported and validated; streaming/tunnel policy and
+  `i2cp.dontPublishLeaseSet` are active, while explicit/trusted peers, ordering
+  keys, tag counts, nicknames and encrypted LeaseSet authorization/private keys
+  fail activation (`UnsupportedOption`) as documented in [M04](M04.md).
 - [ ] **Richer live client matrices** — full SAM master cross-connection/option
   matrix, richer I2CP/HTTP edge matrices and per-service tunnel-pool isolation
   remain follow-up work.
@@ -194,8 +196,9 @@ runtime activation is partial or deliberately fails closed:
 - [ ] Slint UI polish slices (richer maps, config diff/schema editing, runtime
   GeoIP/certificate settings, real display/GPU benchmarking and remaining
   control-page depth).
-- [ ] Full schema/migration compatibility coverage for tunnel-section
-  Destination.h options.
+- [ ] Full runtime application of advanced tunnel-section Destination.h
+  policies (explicit/trusted peers, ordering keys, tag counts, nicknames,
+  encrypted LeaseSet authorization) and schema/migration coverage.
 
 ## External validation and deployment gates
 

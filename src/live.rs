@@ -3685,7 +3685,8 @@ impl LiveNode {
     }
 
     /// Build a standard LeaseSet2 body from the current established inbound
-    /// tunnel leases, signed by the local destination.
+    /// tunnel leases, signed by the local destination. `dontPublishLeaseSet`
+    /// emits an unpublished LeaseSet that cannot be stored/published.
     pub fn build_local_leaseset(&self, destination: Hash32) -> Result<Vec<u8>, LiveError> {
         let local = self
             .local_destinations
@@ -3704,11 +3705,21 @@ impl LiveNode {
                 expires: end,
             })
             .collect();
+        let publication = if self
+            .stream_policies
+            .get(&destination)
+            .and_then(|options| options.dont_publish_lease_set)
+            == Some(true)
+        {
+            LeasePublication::Unpublished
+        } else {
+            LeasePublication::Public
+        };
         let body = build_standard(
             &local.keys,
             &local.encryption,
             published,
-            LeasePublication::Public,
+            publication,
             &leases,
         )?;
         Ok(body)

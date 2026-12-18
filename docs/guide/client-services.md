@@ -50,9 +50,11 @@ tunnel pool.
 ```
 
 `--clients-config`, `tunconf`, and `tunnelsdir` are optional and use the bounded
-client/tunnel schema; duplicate sections across sources, invalid entries and
-symlinked/non-regular files fail validation rather than creating partial
-services. CLI `--clients-config` overrides `tunconf`, while `tunnelsdir` files
+client/tunnel schema with all 34 Destination.h parameters validated; duplicate
+sections across sources, invalid entries, unsupported advanced destination
+policy and symlinked/non-regular files fail validation rather than creating
+partial services. Streaming/tunnel destination policy and
+`i2cp.dontPublishLeaseSet` are applied to the shared local destination. CLI `--clients-config` overrides `tunconf`, while `tunnelsdir` files
 are loaded in deterministic sorted order.
 
 ## Address book and hostnames

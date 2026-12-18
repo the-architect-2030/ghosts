@@ -68,6 +68,8 @@ Key behavior:
   maxOutboundSpeed/maxInboundSpeed byte caps are applied to live streams on that
   destination; hop/quantity/latency/closeIdle/newDestOnResume values are typed
   and validated but per-service tunnel pools remain a future parity extension.
+  `i2cp.dontPublishLeaseSet=true` builds unpublished LeaseSet2 records and causes
+  publication attempts to fail closed.
   `newDestOnResume=true` requires nonzero `i2cp.closeIdleTime`; lease-set crypto
   accepts standard LS2 `3` and ECIES X25519 `4` only.
 - `httpproxy.addresshelper` (default true) supports `?i2paddresshelper=` host
@@ -119,6 +121,12 @@ Key behavior:
   sorted `*.conf` regular files from a directory (up to 128 files, 512 KiB
   combined). CLI `--clients-config` overrides `tunconf`; directory files still
   load. Cross-file duplicate sections/conflicts and symlinks fail closed.
+  Client/server sections accept all 34 Destination.h parameter names (with bare
+  or numeric `.nnn` DH/PSK client groups); streaming/tunnel policy and
+  `i2cp.dontPublishLeaseSet` apply to the destination, while advanced policy
+  (explicit/trusted peers, ordering keys, tag counts, nicknames and encrypted
+  LeaseSet authorization/private keys) validates but fails activation until live
+  pool/crypto support is wired.
 - `log` selects `stdout`, `file` (requires `logfile`) or `syslog` (`/dev/log`);
   default/empty keeps the existing `logfile` behavior. `stdout`/`syslog` with
   `logfile` are rejected instead of silently ignoring one setting.
