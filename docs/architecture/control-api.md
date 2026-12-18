@@ -1,61 +1,84 @@
 # Control API and daemon lifecycle
 
-The control API is a bounded JSON-RPC interface over a local Unix domain socket
-(`$XDG_RUNTIME_DIR/ghosts/control.sock` by default). It is the boundary between
-the daemon and the Slint client and is also usable by scripts.
+## The problem
 
-## Request shape
+The desktop UI and scripts need to inspect and control a running router without
+sharing memory or owning network sockets, and without exposing an unrestricted
+local RPC surface. A bad request must not corrupt router state, leak private
+keys or leave a listener half-changed. The daemon also needs to distinguish
+reloadable settings from restart-required ones, and to shut down or restart
+cleanly while holding a private store lock.
 
-Requests are one JSON object per line with an `id`, `method` and optional
-`params` object. Responses carry the same `id`, either `result` or `error`.
-Input size, nesting, array entries and string lengths are bounded; malformed
-requests return an error without mutating runtime state.
+## How Ghosts solves it
 
-Optional password authentication issues time-limited tokens. The listener can
-also be exposed through a TLS 1.3 control listener with configured
-certificate/key files; certificate verification and TLS policy remain explicit.
+### Bounded Unix-socket JSON-RPC
 
-## Method groups
+The daemon serves line-delimited JSON requests on a user runtime socket
+(`$XDG_RUNTIME_DIR/ghosts/control.sock` by default). The bounded protocol
+engine in `src/control.rs` limits request size/nesting/arrays/strings and
+parses into typed values before dispatch.
 
-The engine exposes the following bounded method families (see
-[M52.md](../M52.md) for the full matrix):
+Optional password authentication issues expiring tokens with bounded capacity
+and constant-time comparison. An optional TLS 1.3 control listener uses
+configured certificate/key files for clients that require transport security;
+it does not expose arbitrary filesystem access. The UI uses the plain local
+Unix socket by default; CLI `--socket` can select another path.
 
-- **Authentication/diagnostics:** `Authenticate`, `Echo`, `RouterInfo`,
-  `RuntimeStatus`, `LogsTail`, `StateSnapshot`, `GeoIPStatus`.
-- **Configuration:** `ConfigGet`, `ConfigValidate`, `ConfigApply`.
-  Validate returns `Valid`, `Changed` fields, `RestartRequired` and a bounded
-  message without echoing secret values. Apply mutates live-editable settings
-  and persists the config request for restart-required settings as designed.
-- **Network state:** `NetworkSetting`, `Peers` (list/connect/disconnect),
-  `Lookup` (RouterInfo/LeaseSet), `Reseed` (signed SU3 import), `Tunnels`
-  (list/rebuild).
-- **Destinations and clients:** `LocalDestinationInfo`, `Destinations`
+### Method families and safety
+
+- **Diagnostics:** `Echo`, `RouterInfo`, `RuntimeStatus`, `StateSnapshot`,
+  `LogsTail`, `GeoIPStatus` return redacted/bounded views.
+- **Configuration:** `ConfigGet`, `ConfigValidate`, `ConfigApply` parse and
+  validate a full proposed config, return `Valid`/`Changed`/`RestartRequired`
+  and a bounded message without secret values, and only mutate live-editable
+  fields on apply.
+- **Network:** `NetworkSetting` updates bandwidth; `Peers` lists/filters or
+  connects/disconnects trusted router hashes; `Lookup` starts bounded
+  RouterInfo/LeaseSet lookups; `Reseed` imports signed SU3; `Tunnels` lists or
+  rebuilds pools.
+- **Destinations/services:** `LocalDestinationInfo`, `Destinations`
   (list/create/import/publish/withdraw/remove), `ClientServices`
   (list/add/update/remove/start/stop), `ClientServicesInfo`.
-- **Lifecycle:** `RouterManager` (`Shutdown`, `Reload`, stop/restart actions).
+- **Lifecycle:** `RouterManager` handles shutdown/reload/restart actions and
+  returns structured state; `I2PControl` manages the optional control password.
 
-`StateSnapshot` is revisioned and sectioned (state, peers, tunnels,
-destinations, services, config, logs, GeoIP) so clients can poll efficiently.
-The UI reads snapshots and submits validated actions; it never writes daemon
-state files directly.
+Validation is the gate: destinations/hashes must be canonical and valid,
+addresses/ports must parse within bounds, service definitions must pass the
+same config validation as startup, and unsupported/deferred options fail
+closed.
 
-## Lifecycle and shutdown
+### Revisioned snapshots for the UI
 
-- The daemon creates the control socket only after identity/storage
-  initialization and removes it on clean shutdown.
-- A duplicate daemon cannot open the same private store because the store lock
-  is held for the process lifetime.
-- Shutdown drains pending work within bounds, runs persistence checkpoints and
-  stops listeners. Restart is signalled to a supervising service manager using
-  the restart exit code.
-- The UI handles daemon absence gracefully; closing or crashing the UI has no
-  effect on router availability.
+`StateSnapshot` contains revisioned sections (state, peers, tunnels,
+destinations, services, config, logs, GeoIP). When nothing changed, clients
+reuse the previous revision; when a section changes, only bounded redacted
+data is emitted. Logs have bounded tails and filters. This keeps polling cheap
+and predictable without letting the UI write daemon files or query arbitrary
+state.
 
-## Security notes
+### Lifecycle and shutdown
 
-- Control socket permissions are restricted to the current user by the runtime
-  directory; methods are bounded and validate all externally supplied hashes,
-  destinations, addresses and port ranges before acting.
-- The API does not expose private key material or arbitrary filesystem access.
-- Diagnostics/log export is redacted and bounded; paths and identifiers are
-  omitted where required.
+- The daemon opens/creates its private store with a persistent lock; a second
+  process gets `Locked`/`AlreadyExists` errors instead of sharing keys.
+- Startup validates config and storage before binding network/control sockets.
+- Clean shutdown drains bounded work, saves configured checkpoints, closes
+  listeners and removes the control socket. A restart request uses the restart
+  exit code so a service manager can relaunch.
+- The UI treats socket loss as a disconnected state with exponential backoff;
+  closing or crashing it has no effect on daemon state.
+
+## Failure modes and limits
+
+- Malformed JSON, invalid ids/types, oversized frames, invalid tokens, rejected
+  config proposals and untrusted peer targets return structured errors without
+  mutating state.
+- Control listeners are local by default; exposing them beyond the user runtime
+  directory is an explicit operator choice and requires appropriate auth/TLS.
+- The I2PControl compatibility surface is still an expanded matrix, not a claim
+  that every upstream Java method/key is implemented; unsupported requests
+  return method/parameter errors.
+- Secret values and private key material are never returned in snapshots or
+  diagnostics; redaction and bounded output are tested offline.
+
+See [M52](../M52.md), [M04](../M04.md), [M50](../M50.md) and
+[UI architecture](../UI-ARCHITECTURE.md).

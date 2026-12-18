@@ -1,0 +1,74 @@
+# Local client services inside Ghosts
+
+## The problem
+
+Once destinations and streams exist, local applications still need a way to use
+them. Different apps expect different local protocols, and each listener can be
+attacked or misconfigured:
+
+- A local proxy could accidentally allow non-I2P destinations or leak requests
+  through system DNS.
+- A malformed SOCKS/HTTP/SAM/I2CP frame could cause oversized allocation or
+  infinite buffering.
+- Forwarder flows need ACLs, quotas and idle cleanup.
+- Services should be addable/removable without restarting the router, and a UI
+  must be able to manage them without owning any sockets.
+- An operator stopping a service should not silently destroy unrelated
+  identity/destination state.
+
+## How Ghosts solves it
+
+### Service registry and ownership
+
+`ghosts-client` defines bounded service configuration/state and a registry
+abstraction (M42). The live daemon maps configured services to actual
+listeners/sockets:
+`LiveServices` from CLI options (`--socks`, `--http`, `--sam`, `--sam-udp`,
+`--i2cp`, `--udp-forwarder`, `--clients-config`) and control actions create
+service descriptors with generated/listened addresses and associated local
+destination.
+
+Each listener has its own bounded connection/flow table and state machine in
+`src/live/client.rs` / `src/live.rs`. The control engine queues service actions
+(add/remove/update/start/stop) and applies them on the daemon poll loop, so
+socket ownership stays in the daemon.
+
+### Per-protocol handling
+
+- **SOCKS:** incremental greeting/request parsing (SOCKS4a and SOCKS5), strict
+  target policy, bounded buffer drains, explicit failure replies and
+  close-after-write.
+- **HTTP proxy:** bounded header search/parse, CONNECT/host handling,
+  I2P-only/privacy filtering and explicit 4xx error pages; oversized headers
+  are rejected.
+- **SAM v3:** line/length-bounded session commands, stream/datagram/raw modes
+  and destination naming wired to local destination/stream state.
+- **I2CP:** bounded framing/session/message control mapped to destination
+  messages.
+- **TCP forwarders:** local listen -> destination or local target with ACL,
+  quota/idle expiry and lifecycle.
+- **UDP forwarders:** local datagram listener with bounded flow/reply table,
+  ACL/quota/expiry and destination mapping.
+
+`--hosts` and address-book APIs resolve `.i2p` names locally; unknown names fail
+instead of falling back to public DNS.
+
+## Control and UI integration
+
+`ClientServices` control methods expose list/add/update/remove/start/stop;
+`ClientServicesInfo`/`StateSnapshot` provide redacted listener/connection
+counts and statuses. The Slint **Services** page uses those methods with
+confirmation feedback and shows stopped/dormant services without making the UI
+a network proxy.
+
+## Failure modes and limits
+
+- Oversized/malformed protocol input, non-I2P targets, missing destinations,
+  invalid ports/addresses and quota exhaustion produce bounded errors/closes.
+- Listener sockets are nonblocking and owned only by the daemon; UI crashes or
+  service action failures do not leak threads/sockets.
+- Full matrix coverage for every client protocol edge and public interoperability
+  remains an integration gate; offline/loopback tests cover documented behavior.
+
+See [M41](../M41.md)–[M48](../M48.md), [Guide: client services](../guide/client-services.md)
+and `src/live/client.rs`.

@@ -1,68 +1,80 @@
 # Security model and limitations
 
-Ghosts is experimental and must not be described as providing anonymity or
-production-grade privacy. This page summarizes the intended security
-boundaries, what the tests prove, and what remains externally unverified.
+## The problem
 
-## Threat and trust assumptions
+A privacy-focused router must assume hostile network input and cannot rely on
+hidden native libraries or unverified “secure” defaults. At the same time, the
+project is experimental and cannot claim production anonymity or audited
+security. We need to state clearly:
 
-- The local OS user is trusted for the daemon process and private store; the
-  store rejects group/world-writable parents, requires exact `0700` directories
-  and `0600` regular records, and uses locks/atomic replacement.
-- Network peers are untrusted. Parsing is bounded, lengths are checked, trailing
-  bytes are rejected, timestamps use bounded skew windows, and replay caches are
-  enforced where protocols require them.
-- RouterInfo/LeaseSet records are cryptographically verified before admission.
-  Untrusted records cannot overwrite valid state arbitrarily or allocate
-  unbounded state.
-- The control socket is local to the user's runtime directory and supports
-  bounded requests plus optional token authentication and TLS 1.3 listener
-  certificates. Validation never mutates state on failure and responses avoid
-  secret values.
+- what assets and boundaries we try to protect;
+- how parsing, storage, trust policy and cryptography enforce them;
+- what was tested offline/loopback;
+- what remains unverified, blocked or explicitly out of scope.
 
-## Explicit trust and hidden modes
+## How Ghosts addresses it
 
-`trust.enabled` plus a nonempty `trust.routers` list restricts connection
-admission, direct sends, tunnel candidates and control peer connections to the
-listed RouterHashes. Changes require restart. Loopback tests cover trusted and
-untrusted NTCP2 and SSU2 admission, including rejection after SessionConfirmed
-and dropped untrusted data.
+### Trust boundaries and input handling
 
-`trust.hidden=true` requires enabled trust and suppresses local RouterInfo
-publication and lookup responses. Trusted handshakes still exchange identities
-so peers can authenticate; hidden mode is a publication policy, not a claim of
-network-level anonymity. Family trust (`trust.family`) is not implemented and
-fails closed.
+- **Local OS user:** trusted for the daemon and private store; the store
+  rejects group/world-writable parents, requires exact `0700` directories and
+  `0600` single-link records, uses `O_NOFOLLOW` checks, atomic replace and a
+  lock to prevent duplicate daemons.
+- **Network peers:** untrusted. All wire parsing uses bounded lengths, checked
+  arithmetic, strict trailing-byte rejection, freshness windows, replay caches
+  and explicit state-machine limits. Signed RouterInfo/LeaseSet records are
+  verified before store admission.
+- **Control clients:** bounded JSON-RPC with optional password tokens and
+  optional TLS 1.3 listener certificates; validation never mutates state on
+  failure and responses redact secrets/private paths.
+- **UI process:** disposable and less-trusted view/control client; it can only
+  send validated RPCs and cannot directly own keys, sockets or files.
 
-## Cryptographic policy
+### Policy controls
 
-Project code forbids `unsafe`, C/C++/FFI, native TLS, `ring`, AWS-LC and
-assembly protocol implementations. Online reseed uses pure-Rust TLS 1.3 with
-certificate verification and trusted roots; TLS 1.2 and disabled verification
-fail closed. Legacy DSA/ECDSA, ECIES-P256 and B33 offline keys are outside
-scope. The ElGamal compatibility subset uses a big-integer implementation that
-is not claimed to be constant-time, and timing/secret-erasure review remains a
-residual deployment risk.
+`trust.enabled` + `trust.routers` restricts connections, direct sends, tunnel
+candidates and control peer-connect requests to canonical RouterHashes.
+Changes require restart. Loopback tests cover trusted/untrusted NTCP2 and SSU2
+admission and dropped untrusted data.
 
-## What has been verified
+`trust.hidden=true` requires trust, suppresses local RouterInfo publication and
+lookup stores, and still permits authenticated trusted handshakes. It is not an
+anonymity guarantee; `trust.family` fails closed until family certificate
+verification fits the modern pure-Rust boundary.
 
-- Offline unit, property/boundary, truncation, corruption and negative tests
-  across the workspace.
-- Loopback live tests for NTCP2/SSU2 handshakes and data, NetDb exchange,
-  tunnels, destinations, ratchet/garlic delivery, streaming, client listeners,
-  persistence, config reload, trust and NAT/relay flows.
-- Optional local reference tests against i2pd/OpenSSL-derived vectors and
-  loopback peers behind explicit environment gates. Ordinary tests never
-  contact the public network.
+### Cryptographic and implementation policy
 
-## What remains unverified or blocked
+- No project-authored `unsafe`, C/C++/FFI implementations, native TLS, `ring`,
+  AWS-LC or assembly protocol backends.
+- Online reseed uses pure-Rust TLS 1.3 with certificate verification and
+  trusted roots; TLS 1.2 and disabled-verification paths fail closed.
+- Legacy DSA/ECDSA, ECIES-P256 and B33 offline keys are outside scope and fail
+  explicitly. The ElGamal compatibility subset uses big-integer modular
+  exponentiation that is not constant-time; timing/secret-erasure review remains
+  a residual deployment risk.
 
-- Public-network interoperability with Java I2P/i2pd and public reseed
-  validation.
-- Real systemd/KDE sessions and cross-distribution package installation.
-- Package signing/repository publication and independent security audit.
-- Production anonymity guarantees; the network itself and external libraries
-  can leak metadata, and no claim is made beyond the documented protocol and
-  loopback evidence.
-- UI polish and real GPU/frame benchmarking; unavailable legacy families remain
-  explicitly unsupported rather than silently downgraded.
+### Evidence and verification
+
+Offline tests cover truncation/corruption/boundary cases, crypto vectors,
+storage permissions/locking, protocol state machines, config/reload/control
+and trust policy. Loopback live tests cover NTCP2/SSU2 handshakes and data,
+NetDb exchange, tunnel builds/data, destinations, ratchet/garlic delivery,
+streaming, client listeners, persistence and NAT/relay flows. Optional local
+i2pd/OpenSSL comparison tests are behind explicit environment flags; ordinary
+tests never contact the public network.
+
+## Failure modes and unverified scope
+
+- **Public-network interoperability and anonymity properties are not
+  validated.** Do not use Ghosts for anonymity-sensitive traffic.
+- Public reseed validation, real systemd/KDE sessions, cross-distro package
+  installs, package signing/repository publication and independent security
+  review remain external gates.
+- Timing/confirmation attacks, malicious applications, OS compromise,
+  third-party library behavior and network-level metadata leaks are outside
+  what loopback tests can prove.
+- Unsupported legacy/family/mesh options fail closed rather than silently
+  downgrading security.
+
+See [PURE_RUST.md](../PURE_RUST.md), [PARITY-REVIEW.md](../PARITY-REVIEW.md) and
+[PROGRESS.md](../PROGRESS.md).

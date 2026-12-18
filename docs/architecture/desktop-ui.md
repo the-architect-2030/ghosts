@@ -1,45 +1,72 @@
-# Desktop UI
+# Desktop UI: keeping the router independent
 
-The desktop client is a separate Slint application (`crates/ghosts-ui`) with a
-tray icon and seven navigation pages. It uses the same Rust model/state types
-where useful, but all router state comes from the daemon through the bounded
-control socket.
+## The problem
 
-## Pages and behavior
+Operators want a graphical way to monitor peers, tunnels, destinations,
+services, settings and logs. But the GUI is the most likely process to be
+closed accidentally, restarted during a display/session change, or crash. It
+also should not block on network I/O, leak secrets into logs/widgets, or require
+extra runtime privileges.
 
-- **Dashboard:** live peer/NetDb/tunnel/stream counters, sparklines, country
-  summary bars from optional offline GeoIP data, status cards.
-- **Network:** connected peer table with filtering, peer details and
-  connect/disconnect actions, lookup actions.
-- **Tunnels:** inbound/outbound tunnel details, expiry/hops/IDs and pool
-  rebuild action.
-- **Destinations:** local destination list, create/import, publish/withdraw
-  and removal with confirmation dialogs.
-- **Services:** local client service management for SOCKS/HTTP/SAM/SAM-UDP/
-  I2CP/TCP/UDP, stop/start/update with dormant retention.
-- **Settings:** configuration validation/apply editor, persistence and trust
-  fields with restart-required preview, signed SU3 reseed import.
-- **Logs:** level/search filter, copy action and bounded polling tail.
+The router must therefore function headlessly and the desktop client must be a
+**thin, disconnect-tolerant view/control process**.
 
-## Interaction details
+## How Ghosts solves it
 
-- Keyboard shortcuts (`Ctrl+1`–`Ctrl+7`, `Ctrl+R` reload, `Escape` closes
-  confirmation dialogs).
-- Tray menu navigation and show/hide behavior; window close hides to tray.
-- Hover tooltips and information (`i`) buttons beside metrics/controls.
-- Auto-dismissing command feedback toast plus footer status.
-- Bounded exponential reconnect backoff and visible/hidden polling intervals.
-- Selectable/read-only list panes with copy support.
-- `--minimized` startup and `--socket PATH` override.
-- Headless benchmark mode: `ghosts-ui --benchmark [ITERATIONS]` measures
-  model/snapshot/filter timings and RSS without a display.
+### Separate process and bounded client
 
-## Architecture boundaries
+`crates/ghosts-ui` is a Slint 1.19.1 application; it owns no router identity,
+network socket, tunnel or timer. `ghosts-client::daemon_client` implements a
+bounded Unix-socket JSON-RPC client. The UI:
 
-`crates/ghosts-client/src/daemon_client.rs` implements the bounded client
-transport; `crates/ghosts-ui/src/model.rs` turns snapshots into display models;
-`ui/dashboard.slint` defines the layout. The UI is intended to be optional and
-restart-safe: daemon lifecycle, sockets, identities and timers belong entirely
-to the headless process. See [UI-ARCHITECTURE.md](../UI-ARCHITECTURE.md) for the
-detailed design history and open polish items (flags/vector map, schema editor,
-richer diff, runtime GeoIP/certificate settings and real GPU/frame benchmarks).
+- connects to `$XDG_RUNTIME_DIR/ghosts/control.sock` or `--socket PATH`,
+- polls `StateSnapshot`/logs on a background thread and updates the UI thread,
+- shows an explicit disconnected state and retries with bounded exponential
+  backoff instead of exiting or spawning a daemon,
+- starts minimized to tray with `--minimized`, and closing the window hides to
+  the tray rather than stopping the router.
+
+### Seven operational pages
+
+1. **Dashboard:** peer/NetDb/tunnel/stream counters, sparklines, country summary
+   bars and status cards from redacted snapshots.
+2. **Network:** connected peer table with filtering, peer details and
+   connect/disconnect/lookup actions.
+3. **Tunnels:** inbound/outbound tunnel details (hops, age, IDs, state) and
+   pool rebuild action.
+4. **Destinations:** local destination list plus create/import,
+   publish/withdraw and remove actions with confirmations.
+5. **Services:** SOCKS/HTTP/SAM/SAM-UDP/I2CP/TCP/UDP service management with
+   add/update/remove and start/stop toggles.
+6. **Settings:** validated configuration editor with changed-field and
+   restart-required preview, persistence/trust settings, and confirmed signed
+   SU3 reseed import.
+7. **Logs:** bounded tail with level/search filtering and copy action.
+
+The controls use disabled/confirmation states for destructive actions,
+auto-dismissing feedback toasts, tooltips/info buttons and keyboard shortcuts
+(`Ctrl+1`–`Ctrl+7`, `Ctrl+R`, `Escape`) so the operator can understand and
+undo mistakes quickly.
+
+### Visibility-driven polling and offline features
+
+Window visibility drives poll cadence: 200 ms while visible, 5 s while hidden
+to tray. Bounded list panes are selectable/read-only with copy support.
+GeoIP country attribution uses optional local CSV files only; no DNS/HTTP lookup
+is made. Refresh/sparkline model building is bounded so a stalled daemon cannot
+freeze the render thread. A headless benchmark (`ghosts-ui --benchmark
+[ITERATIONS]`) measures model/snapshot/filter timings and RSS without a display.
+
+## Failure modes and limits
+
+- Daemon unavailable/socket errors -> visible disconnected state, bounded
+  reconnect, no router shutdown.
+- Malformed/redacted snapshot or command rejection -> error feedback, no local
+  state corruption; commands execute in the daemon after validation.
+- UI close/crash -> tray hide or process exit only; daemon continues.
+- Remaining UI polish items recorded in the ledger: flags/vector map, richer
+  tunnel/client schema editor, richer config diff, runtime GeoIP/certificate
+  settings and real GPU/frame benchmarking with real display hardware.
+
+See [UI-ARCHITECTURE.md](../UI-ARCHITECTURE.md), [M50](../M50.md) and
+[M52](../M52.md).

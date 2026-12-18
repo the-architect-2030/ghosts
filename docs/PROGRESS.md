@@ -2636,6 +2636,22 @@ Java I2P comparison remain external gates pending explicit network authorization
 - Docs/config only; workspace tests, strict Clippy, formatting and release
   build remain passing from the preceding code batch. Packages not rebuilt.
 
+## 2026-12-18 — problem-first I2P and Ghosts architecture chapters
+
+- Rewrote the explanatory I2P and architecture chapters around a consistent
+  problem → I2P mechanism → Ghosts implementation → failure/limits structure
+  so the book teaches I2P from scratch before mapping each subsystem to code.
+- Added dedicated architecture chapters for config/persistence, NetDb/lookup/
+  reseed discovery, NTCP2/SSU2 live sessions, tunnels/transit, destinations/
+  garlic/streaming, local client services, NAT traversal/bootstrap and the
+  control/UI boundary. Updated `SUMMARY.md` (92 navigation entries) and the
+  introduction/reference map accordingly.
+- Verified all SUMMARY targets, all docs in navigation and zero broken local
+  Markdown links; `mdbook build .` passes and writes ignored `book/` HTML.
+- Docs-only change; preceding workspace code verification remains 599 passed,
+  3 ignored, 6 doctests with strict Clippy/fmt/release build passing. Packages
+  not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

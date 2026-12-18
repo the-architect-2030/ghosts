@@ -1,0 +1,88 @@
+# Configuration and persistence
+
+## The problem
+
+Router configuration and private state are both safety-critical:
+
+- Accepting an unknown or unsupported option silently could make an operator
+  believe a security control is active when it is not.
+- Private keys, destination identities and profiles must not be world-readable
+  or placed under a writable shared directory.
+- A crash or concurrent daemon must not corrupt identity files or allow two
+  processes to manage the same router.
+- Some settings can be changed while running, while others alter sockets or
+  trust boundaries and must require a restart.
+- Operators need diagnostics and a validated preview without leaking secrets.
+
+## How Ghosts solves it
+
+### Fail-closed bounded configuration
+
+`RouterConfig` in `ghosts-core::config` parses INI-like sections and typed
+values with explicit bounds. The option inventory classifies every baseline key:
+
+- **25 supported keys** currently cover identity/network, log/bandwidth, share,
+  `notransit`, `limits.transittunnels`, reseed verification, SNTP, persistence,
+  trust and exploratory tunnel pool settings.
+- **151 deferred keys** fail with `UnsupportedOption` rather than being ignored.
+- **14 deprecated keys** are explicitly rejected.
+- Unknown keys fail with `UnknownOption`; security downgrades such as
+  `reseed.verify=false` return an unsafe-setting error.
+- Diagnostics/snapshots redact values and never echo secrets.
+
+Validation rejects invalid combinations before runtime mutation: empty trust
+lists while trust is enabled, `trust.hidden` without trust, out-of-range
+transit limits/checkpoint intervals, invalid ports/network IDs and malformed
+canonical Base64 trusted RouterHashes.
+
+### Live reload vs restart
+
+`ConfigValidate` parses a proposed update against the current snapshot and
+returns `Valid`, changed field names, `RestartRequired` and a bounded message.
+`ConfigApply`/`RouterManager Reload` apply only live-editable settings:
+
+- log level, bandwidth, share,
+- `notransit` and `limits.transittunnels` (drain/rebuild transit),
+- SNTP schedule/servers/from-peer flag where safe,
+- `persist.profiles`, `persist.addressbook`, `persist.netdbinterval`.
+
+Data directory, network id, address-family/listen endpoints, `nettime.frompeers`
+and trust policy require a restart. Restart-required config can be stored for
+the next start without pretending the live runtime changed. Failed validation
+never mutates the running state.
+
+### Private store and persistence records
+
+The M05 Linux backend requires:
+
+- a parent directory that is not group/world-writable (so `/tmp` itself cannot
+  be used for store creation),
+- a new store root with exact mode `0700` and current-user ownership,
+- regular single-link files with exact mode `0600` and `O_NOFOLLOW` access,
+- a persistent lock file so only one daemon owns the store,
+- a versioned format marker and bounded record payloads,
+- atomic temporary-file replace plus sync for durable updates.
+
+The daemon persists its router identity, NetDb cache, peer profiles, address
+book, local destination keys and config/state records as appropriate.
+`persist.profiles` and `persist.addressbook` default enabled; periodic and
+shutdown checkpoints use `persist.netdbinterval` (default 60 s, bounded
+15–1800 s). Corrupt, oversized or wrong-kind records fail closed instead of
+silently resetting keys.
+
+## Failure modes and limits
+
+- Wrong permissions produce `InsecurePermissions`; the daemon refuses to adopt
+  or `chmod` an existing insecure directory.
+- A second process fails with `Locked`; stale/partial directories are not
+  automatically deleted because they may contain keys.
+- Invalid config reload returns a validation error and leaves live state
+  unchanged.
+- Only the documented supported subset has runtime semantics; unsupported
+  upstream options fail closed until implemented.
+- Persistence tests are offline and cover corruption, concurrency/lock,
+  permission and restart round-trips. Full systemd/distribution deployment is
+  validated separately.
+
+See [M04](../M04.md), [M05](../M05.md), [Guide: configuration](../guide/configuration.md)
+and [Troubleshooting](../guide/troubleshooting.md).

@@ -1,0 +1,80 @@
+# Destinations, garlic and streaming inside Ghosts
+
+## The problem
+
+Above tunnels, Ghosts must turn destination identities into usable application
+endpoints:
+
+- create local destinations and persist their private keys safely;
+- publish a signed LeaseSet advertising inbound tunnel leases;
+- accept incoming garlic messages, decrypt/establish ratchet sessions and map
+  cloves to the right local destination;
+- provide reliable streams and datagrams to local adapters;
+- keep all session, stream, reassembly and event data bounded and clean up
+  after close/expiry.
+
+The hard part is coordinating three layers—NetDb publication, destination
+session encryption/delivery, and per-application stream/datagram state—without
+mixing private keys into network/default logs or leaking state across
+destinations.
+
+## How Ghosts solves it
+
+### Local destination state
+
+`LiveNode` keeps local destinations keyed by destination hash, including the
+destination private key material, LeaseSet X25519 encryption key, streaming
+state and ratchet sessions. Destinations are:
+
+- created in memory by `create_local_destination`,
+- persisted in the protected `destinations` record on creation/shutdown,
+- restored and validated on `--daemon-live`,
+- listed/published/withdrawn/imported/removed through control/UI actions.
+
+`build_local_leaseset` turns established inbound tunnel leases into a signed
+LeaseSet2; `publish_local_leaseset` sends signed DatabaseStore records to
+selected peers; withdrawal sends an expiring zero-lease LeaseSet.
+
+### Incoming garlic and destination delivery
+
+When I2NP messages carry garlic/ratchet/destination data:
+
+- the runtime checks local destination hashes and known remote LeaseSet info,
+- ratchet sessions are created/finished using destination keys and bounded
+  session tables,
+- cloves are decrypted and delivered as destination events or fed into stream
+  accept/data handling,
+- replies use the sender's advertised lease/tunnel path via
+  `send_to_lease`/`send_via_tunnel`.
+
+Destination sessions, stream tables and pending events are bounded; failed
+decryption, unknown local/remote destinations and expired sessions are
+rejected/dropped without touching unrelated destinations.
+
+### Streaming and datagrams
+
+`ghosts-destination` contains streaming packet/window/reassembly state and
+datagram codecs. The live runtime owns stream state per destination, handles
+SYN/SYN-ACK/ACK establish, data/ACK relaying and close/reset, and wakes local
+client listeners when bytes are ready. Datagram/Data envelopes carry bounded
+port/selector payloads to SAM-UDP/UDP forwarders.
+
+The shared gzip/Data-envelope and packet-size rules are documented in
+[M08](../M08.md)/[M39](../M39.md)/[M40](../M40.md); compression output is capped
+before allocation.
+
+## Failure modes and limits
+
+- Unknown destinations, wrong keys, invalid signatures/leases, malformed
+  stream packets, out-of-window data and exhausted session limits fail closed.
+- Destination key records are private storage; only explicit import/export
+  actions cross the daemon/control boundary.
+- Live loopback tests cover destination creation/publication/removal, garlic
+  delivery through tunnel leases, encrypted destination sessions, streaming and
+  SAM/SOCKS/HTTP paths. Multi-peer/public interoperability and congestion
+  calibration remain external gates.
+- The manual destination import/export format and control schema are bounded;
+  they are not an arbitrary filesystem API.
+
+See [M37](../M37.md)–[M40](../M40.md), [M38](../M38.md), `src/live.rs` and
+[Live runtime notes](../LIVE-RUNTIME.md).

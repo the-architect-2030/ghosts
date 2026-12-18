@@ -1,82 +1,93 @@
 # Identities and cryptography
 
-I2P separates identity from location. A router or destination proves possession
-of a private key and publishes a signed structure containing the public key and
-reachable addresses. Other routers verify the signature before trusting the
-record.
+## The problem
 
-## Router identities and RouterInfo
+In an overlay network, a participant's network address can change at any time,
+and a router may be reachable through several transports or behind NAT. We still
+need to answer three questions securely:
 
-A router identity contains its public keys and certificate. The router hash is
-derived from the identity and is used in the NetDb and transport handshakes.
-Ghosts uses modern Ed25519 identities and X25519 static keys.
+1. **Who is this router or destination?** A packet claiming to come from a peer
+   must be tied to a stable cryptographic identity.
+2. **Can I trust the public keys and addresses in a record?** A directory entry
+   must be signed and checked before use, otherwise anyone could publish fake
+   addresses or keys.
+3. **How do we communicate without inventing new cryptography?** We need
+   well-scoped key agreement, encryption, signatures and hashing with strict
+   encoding rules and no unsafe native fallbacks.
 
-A **RouterInfo** binds:
+## The I2P solution
 
-- the router identity,
-- publication/expiry timestamps,
-- one or more transport addresses (NTCP2 TCP and/or SSU2 UDP),
-- signed options and capabilities.
+### Router identity and RouterInfo
 
-Address records include the router's transport static key and are checked for
-freshness and address policy before use. In private/loopback tests, a synthetic
-public address may be advertised while the actual socket listens on loopback.
+A router identity contains public key material and a certificate. Its
+**RouterHash** is derived from the identity and is used in the NetDb and
+transport handshakes. A signed **RouterInfo** binds the identity to:
 
-The router's own identity is persisted in a private storage root created with
-mode `0700`; keys are never written outside that root and access requires a
-non-group/world-writable parent directory.
+- a publication/expiry timestamp,
+- transport addresses such as NTCP2 TCP and SSU2 UDP,
+- static transport keys and router options/capabilities.
 
-## Destination identities
+Peers verify the signed envelope, freshness window, signature and address fields
+before admitting the record. The transport handshake separately proves possession
+of the private key, preventing an attacker from merely copying a public
+RouterInfo to impersonate the router.
 
-A destination is the endpoint identity used by client applications. It is
-separate from the router identity and is not inherently tied to one router.
-Destinations can have multiple concurrent sessions and leases.
+### Destination identity
 
-The destination hash is derived from the destination public key material. Local
-destination private keys are persisted in the protected `destinations` record.
-The address book resolves `.i2p` names from local hosts entries; Ghosts does not
-perform DNS lookups for names.
+A **destination** is the cryptographic endpoint used by applications. It is
+independent of router identity and is not tied to one router or IP address.
+Its hash is used as a NetDb key and in destination-addressed protocols. A
+destination can have multiple active leases pointing at inbound tunnel gateways.
 
-## Cryptographic building blocks
+### Modern cryptography
 
-Ghosts uses reviewed Rust crates for primitives and keeps protocol-specific
-logic inside `ghosts-crypto` and the protocol crates:
+I2P's modern cryptography includes SHA-256-based hashing/MACs, AES and
+ChaCha20-Poly1305 symmetric encryption, X25519 key agreement, Ed25519
+signatures, Noise transcript operations, RedDSA/blinding and Elligator2,
+ECIES-X25519-AEAD ratchet sessions, layered tunnel encryption, and SU3 RSA-raw
+signature verification for bootstrap archives. Legacy identities such as
+DSA/ECDSA and legacy ECIES-P256 are not used for new identities.
 
-| Purpose | Modern mechanism |
-| --- | --- |
-| Hashing / MACs | SHA-256, HMAC, HKDF, SipHash |
-| Symmetric encryption | AES and ChaCha20-Poly1305 adapters |
-| Noise transcripts | I2P-specific hash/key/nonce evolution |
-| Key agreement | X25519 |
-| Signatures | Ed25519 and Ed25519ph variants |
-| Blinding / privacy | RedDSA, key blinding, Elligator2 |
-| Destination sessions | ECIES-X25519-AEAD ratchet |
-| Tunnel encryption | Layered AES data cells |
-| Reseed trust | SU3 RSA-raw SHA-512 verification |
+## How Ghosts implements it
 
-Legacy compatibility is deliberately narrow: the SU3 RSA verifier subset and
-ElGamal operations exist for bootstrap/document compatibility, while legacy
-DSA/ECDSA identities, ECIES-P256 and B33 offline keys fail closed. The policy
-is documented in [PURE_RUST.md](../PURE_RUST.md).
+- **M01/M02 wire and text formats** use checked cursors, explicit endianness,
+  fixed-width hash/ID types and bounded I2P Base64/Base32 encoding. This prevents
+  malformed lengths, truncation and ambiguous encodings from entering the signed
+  structures.
+- **M09/M10 crypto foundations** wrap reviewed Rust primitives (`sha2`, `hmac`,
+  ChaCha20-Poly1305, X25519, Ed25519) behind protocol-specific modules and
+  explicit nonce/transcript contracts.
+- **M16 identity and certificates** parse modern identities/certificates,
+  compute hashes and verify Ed25519/Ed25519ph signatures; legacy verifiers and
+  offline B33 keys fail closed.
+- **M17 RouterInfo** parses signed envelopes, validates transport addresses and
+  constructs signed records. **M18 LeaseSet** verifies standard, encrypted and
+  meta LeaseSets with lease windows and DatabaseStore key binding.
+- **M11/M12 compatibility subsets** restore only what bootstrap/document
+  compatibility requires: the SU3 RSA-raw SHA-512 verifier and X.509 issuer/key
+  extraction, plus fixed-width ElGamal block operations. DSA/ECDSA signing and
+  ECIES-P256 remain unsupported explicit errors.
+- **Private key storage** lives in the daemon's private M05 store. The parent must
+  not be group- or world-writable, the store directory is mode `0700`, and
+  records are mode `0600` with atomic replacement and locks.
 
-## Certificates and family metadata
+Ghosts never accepts a native TLS, `ring`, AWS-LC or assembly fallback. The
+policy is recorded in [PURE_RUST.md](../PURE_RUST.md).
 
-I2P certificates attach optional metadata to identities, including blinded
-keys and family claims. Ghosts parses and validates modern certificates and
-lease types. `trust.family` is not implemented yet because family certificate
-verification depends on ECDSA/legacy certificate checks that remain outside the
-modern supported boundary; configuring it fails closed rather than relaxing
-trust.
+## Failure modes and limits
 
-## Key handling rules
+- Malformed signatures, wrong key sizes, expired/future records and algorithm
+  confusion are rejected with explicit errors.
+- `trust.family` is not implemented because family certificate verification
+  depends on legacy ECDSA/certificate paths outside the modern scope; configuring
+  it fails closed rather than relaxing trust.
+- The ElGamal compatibility subset uses big-integer modular exponentiation via
+  `num-bigint` and is not claimed to be constant-time; that remains a recorded
+  residual risk for the legacy path.
+- `trust.hidden` suppresses publication of the local RouterInfo and its lookup
+  responses, but authenticated transport handshakes still reveal identity to
+  trusted peers. It is a publication policy, not an anonymity guarantee.
 
-- Private keys are zeroized or held in restricted storage containers where
-  documented.
-- Logs and control snapshots are redacted; paths and identifiers are bounded.
-- Shared-secret or key material is never accepted from untrusted wire input
-  without length and authenticity checks.
-- Cryptographic failures return explicit errors; there is no native TLS,
-  `ring`, AWS-LC or assembly fallback.
-- ElGamal modular exponentiation uses a big-integer crate and is not claimed to
-  be constant-time; this is a recorded residual deployment risk for that legacy
-  subset.
+Read the module details in [M10](../M10.md), [M11](../M11.md),
+[M12](../M12.md), [M16](../M16.md), [M17](../M17.md) and
+[M18](../M18.md). Next: [Network database and bootstrap](network-database.md).

@@ -2,7 +2,10 @@
 
 This book keeps the existing project documents as the source of truth for
 module contracts, evidence and open gates, while adding explanatory chapters
-for I2P and Ghosts architecture.
+that start with the problem and then show the I2P/Ghosts solution. The
+explanatory architecture chapters cover the daemon composition, event loop,
+config/persistence, NetDb, transports, tunnels, destinations/streaming, local
+client services, NAT/reseed and UI/control boundaries.
 
 ## Reference documents
 

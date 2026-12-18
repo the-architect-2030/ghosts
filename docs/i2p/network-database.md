@@ -1,77 +1,98 @@
 # Network database and bootstrap
 
-The **NetDb** stores signed RouterInfo records and LeaseSets. Routers need
-current records to dial peers, build tunnels and deliver messages to
-destinations. Ghosts layers a validated local store, Kademlia routing table,
-lookup request state machine, peer profiles and reseed on top of one another.
+## The problem
 
-## Kademlia routing
+A new router starts with no map of the network. It needs to find other routers
+to connect to, and later find destinations' LeaseSets before it can send them
+messages. A central directory would be an easy target for censorship,
+surveillance or outage, and peers can lie: they can return stale records, forged
+records or endless lists of fake peers.
 
-Router hashes are 256-bit identifiers. Distance is XOR distance over those
-identifiers, and the routing table organizes peers into bounded buckets by
-prefix. Operations include insertion, update, expiry, removal and closest-peer
-selection. Candidate selection combines the routing table with peer profiles to
-avoid repeatedly choosing poor or unreachable peers.
+So the network needs:
 
-## Validation before storage
+1. A distributed way to store and find signed records.
+2. A routing structure that keeps lookups bounded and spreads data across
+   participants.
+3. Strict validation of every record and lookup reply.
+4. A way for a brand-new router with an empty store to bootstrap.
 
-Incoming records are never trusted just because they arrived on a connected
-session:
+## The I2P solution
 
-1. Parse with bounded length fields and strict trailing-byte rules.
-2. Verify the signed envelope, identity, signature and freshness window.
-3. Validate transport address format, capabilities and expiry.
-4. Admit the record into the bounded store under its key.
-5. Associate observed IP information only as a hint; it does not override the
-   signed address without policy checks.
+### The NetDb is a signed distributed hash table
 
-LeaseSet records are additionally checked for lease windows, key binding and
-encrypted/meta wrapper validity (M18). Corrupt or expired records are rejected
-or pruned, and storage persistence keeps bounded versions.
+Routers store two main record types:
 
-## Lookups and publication
+- **RouterInfo**: signed identity and transport addresses for a router.
+- **LeaseSet**: signed list of inbound tunnel leases and encryption keys for a
+  destination.
 
-`ghosts-netdb` models lookup coordination as an explicit state machine:
+Keys are hashed and mapped into a **Kademlia-style DHT** using 256-bit XOR
+distance. The local routing table organizes known routers into bounded buckets
+by prefix and tracks their age, capability and usefulness. **Floodfill routers**
+take a larger role in storing and answering lookups, while ordinary routers
+still validate records before accepting them.
 
-- At most a bounded number of pending keys and candidate peers.
-- Each lookup step produces one action, with 1200 ms response waits and a hard
-  lifetime limit.
-- Replies must match the current attempt, authenticated source, claimed sender
-  and key.
-- SearchReply suggestions are independently filtered by local policy.
-- Publication tracks one outstanding DeliveryStatus receipt at a time; a receipt
-  is an acknowledgment, not proof of network-wide replication.
+A lookup walks toward the key through peer hints. A reply may contain a signed
+record or a **DatabaseSearchReply** suggesting other peers. Because suggestions
+can be malicious, the requester filters them against local policy and keeps
+lookup attempts and candidate lists bounded.
 
-Live direct lookups send DatabaseLookup messages to connected peers and answer
-incoming direct queries from the local store. Publication sends signed
-DatabaseStore messages to connected peers when the router advertises its
-RouterInfo or a local LeaseSet.
+### Publication
 
-## Trust restrictions and hidden mode
+After publishing a RouterInfo or LeaseSet, a router can request a
+**DeliveryStatus** acknowledgment through a token. A receipt confirms one peer
+received the message; it does not prove network-wide replication. Publication is
+therefore bounded and tracked as a best-effort process rather than assumed
+successful.
 
-When `trust.enabled=true`, only RouterHashes listed in `trust.routers` may
-connect, receive direct I2NP sends, or be selected as tunnel candidates. This
-is an explicit policy intended for controlled networks and testing. Changes to
-the trust list require a restart. See [configuration](../guide/configuration.md)
-for the exact options.
+### Bootstrap with reseed
 
-`trust.hidden=true` requires enabled trust. It prevents the router from
-advertising and returning its own RouterInfo through publication or lookup
-replies, while trusted handshakes still exchange identities so authenticated
-neighbors can connect. The behavior is covered by the NTCP2 and SSU2 trust
-loopback tests.
+A new router has no routing table, and an empty DHT cannot find peers by itself.
+I2P routers therefore bootstrap from signed **SU3 reseed archives** distributed
+by HTTPS servers. Each archive contains RouterInfo records and is signed by a
+trusted reseed signer. Certificate trust and archive verification must succeed;
+an unsigned or bad archive is useless.
 
-## Reseed bootstrap
+## How Ghosts implements it
 
-A new router has an empty NetDb and needs a seed set:
+- **M21 Kademlia** implements XOR distance, bounded buckets/prefixes, migration,
+  expiry and closest-peer queries.
+- **M22 NetDb store** validates signed RouterInfo/LeaseSet records, caches and
+  persists them in bounded versions, expires stale entries and rejects corrupt
+  records on restore.
+- **M23 request coordination** is an explicit state machine: bounded pending
+  keys, 16 seeds/candidates, at most five distinct attempts, 1200 ms response
+  waits, a hard 9500 ms lifetime, source/attempt/key correlation and
+  generation tickets so canceled lookups cannot accept late replies.
+- **M24 peer profiles and selection** track age-based peer behavior, provider
+  diversity and family metadata. Family claims fail closed until verified.
+- **M25 reseed** verifies SU3 RSA signatures against trusted signer CN/key
+  stores, safely extracts bounded ZIP archives and RouterInfo records, applies
+  HTTPS URL/SSRF/redirect/retry policy, and performs online fetch through a
+  pure-Rust TLS 1.3 adapter (`rustls` custom provider with certificate
+  verification). TLS 1.2 fails closed.
+- **Live direct lookups and publication** send DatabaseLookup/DatabaseStore
+  messages to connected peers, answer direct queries from the local store or a
+  bounded SearchReply, and persist cache/profiles/address books on configured
+  checkpoints.
+- **Trust policy** restricts which RouterHashes may connect, receive direct
+  sends or be selected for tunnels when `trust.enabled` is set. Hidden mode
+  withholds the local RouterInfo from publication and lookup replies.
 
-- `.su3` archives are signed and verified with trusted signer certificates;
-  unsigned or invalid archives are rejected.
-- Local files can be imported for offline/bootstrap testing.
-- Online URLs use pure-Rust TLS 1.3 with certificate verification and a
-  redirect/retry policy bounded by SSRF rules.
-- ZIP extraction rejects traversal paths and decompression bombs.
-- TLS 1.2 and any disabled-verification mode fail closed.
+## Failure modes and limits
 
-Public-network reseed validation remains an external gate because it exercises
-third-party servers and real certificate chains.
+- Spoofed, expired, malformed or tampered records are rejected before store
+  admission.
+- Lookups cannot loop or grow forever: candidate counts, distinct attempts,
+  excluded peers and total lifetime are bounded.
+- A SearchReply is only a hint; the requester independently validates the
+  returned RouterInfo before use.
+- Public-network reseed validation and interoperability with Java I2P/i2pd are
+  external gates. Local signed archives and offline validation are tested; no
+  default verification bypass exists.
+- Live iterative RouterInfo lookups currently use direct queries; live
+  tunneled reply routing remains a tracked gap in [M23](../M23.md) and the
+  [parity review](../PARITY-REVIEW.md).
+
+See [M21](../M21.md), [M22](../M22.md), [M23](../M23.md), [M24](../M24.md)
+and [M25](../M25.md). Next: [Transports](transports.md).

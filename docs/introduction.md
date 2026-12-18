@@ -11,13 +11,21 @@ interoperability has not been validated against Java I2P, and the router should
 not be relied on for anonymity-sensitive traffic. The documentation records both
 what is implemented and what remains an external integration gate.
 
-## What this book covers
+## How this book is organized
 
-- [How I2P works](i2p/overview.md) explains the protocol concepts Ghosts
-  implements: identities, NetDb, NTCP2, SSU2, tunnels, garlic messages,
-  destinations, LeaseSets, streaming, datagrams and client interfaces.
-- [Ghosts architecture](architecture/overview.md) describes how the crates,
-  daemon, event loop, control socket and Slint client fit together.
+Every chapter follows a **problem → solution** structure. First it explains the
+problem I2P or Ghosts is trying to solve; then it explains the I2P mechanism and
+how Ghosts implements it, followed by failure modes and limits. The book starts
+from scratch and assumes only basic familiarity with networking and
+cryptography.
+
+- [How I2P works](i2p/overview.md) explains why an overlay network is needed and
+  then the protocol concepts Ghosts implements: identities, NetDb, NTCP2, SSU2,
+  tunnels, garlic messages, destinations, LeaseSets, streaming, datagrams and
+  client interfaces.
+- [Ghosts architecture](architecture/overview.md) explains how the crates,
+  daemon, event loop, storage, transports, tunnels, destinations, client
+  services, control socket and Slint client solve the engineering problems.
 - [User guide](guide/installation.md) covers build/install, configuration,
   running locally, client services, packaging and troubleshooting.
 - [Development and security](development/security-model.md) records the

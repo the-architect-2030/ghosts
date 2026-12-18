@@ -1,10 +1,26 @@
-# Architecture overview
+# Architecture overview: how Ghosts is put together
 
-Ghosts is split into a headless daemon, shared Rust library crates and a thin
-Slint desktop client. The architecture favors explicit ownership and bounded
-state so protocol invariants can be tested offline without sockets.
+## The problem
 
-## Process model
+A router is more than a protocol parser. It must keep long-lived identities,
+sockets, tunnels, timers and client listeners alive while the user opens and
+closes a desktop window, receives malformed packets, reloads settings, and
+occasionally restarts. If the UI owns router state, closing or crashing it
+breaks the network. If protocol code touches sockets and wall clocks directly,
+it becomes hard to test offline and easy to introduce race conditions or
+unbounded resource use.
+
+Ghosts therefore separates three concerns:
+
+1. **Protocol and state-machine crates** that are deterministic and testable
+   with injected clocks/transports.
+2. **A headless daemon** that owns identity, sockets, timers and persistence.
+3. **A thin desktop client** that only observes and controls the daemon through
+   a bounded local IPC protocol.
+
+## How Ghosts solves it
+
+### Process split
 
 ```text
 +-----------------------------+        Unix socket JSON-RPC       +----------------------+
@@ -18,64 +34,68 @@ state so protocol invariants can be tested offline without sockets.
 +-----------------------------+
 ```
 
-- The daemon is the only process that holds identities, network sockets,
-  routing/tunnel state, client listeners and timers.
-- The UI is disposable: closing the window hides to tray, and killing/crashing
-  the UI does not affect the daemon.
-- A daemon restart can be requested through control; the process uses a
-  restart exit code and a service manager/user script can relaunch it.
+The daemon binds the control socket and client listeners after it has opened
+and validated storage/config. The UI can appear, disappear, reconnect or crash
+without affecting routing. A daemon stop/restart is an explicit controlled
+action (with a restart exit code for a supervisor), not a side effect of the
+UI process ending.
 
-## Layered composition
+### Layered composition
 
-The daemon runtime (`src/live.rs` and `src/live/`) wraps `RouterEngine`, which
-composes the module crates:
+The root `ghosts` binary and `src/live.rs` wrap `RouterEngine`, which composes
+the library crates:
 
-1. `ghosts-core`: wire primitives, encodings, time, config, storage, telemetry,
-   runtime kernel.
-2. `ghosts-crypto`: modern primitives, Noise transcripts, legacy verifier
-   subsets, blinding/ratchet support.
-3. `ghosts-protocol`: identities, RouterInfo, LeaseSet formats, I2NP messages,
-   garlic and destination envelopes.
-4. `ghosts-netdb`: NetDb store, Kademlia routing, peer profiles, lookup and
-   publication state machines, reseed.
-5. `ghosts-transport`: NTCP2/SSU2 packet protection, sessions, supervision and
-   out-of-session NAT messages.
-6. `ghosts-tunnel`: tunnel crypto, build records, pools, gateway/endpoint data
-   and transit registry.
-7. `ghosts-destination`: local destination lifecycle, streaming, datagrams and
-   garlic/ratchet sessions.
-8. `ghosts-client`: SAM, proxies, forwarders, I2CP, address book, service
-   registry and daemon client.
-9. Root `ghosts`: CLI, live event loop, control server, engine, NAT and TLS
-   reseed adapters, packaging-facing install helpers.
-10. `ghosts-ui`: Slint dashboard/tray client.
-11. `xtask`: native package generation.
+| Layer | Responsibility |
+| --- | --- |
+| `ghosts-core` | checked wire primitives, encodings, clocks, config, private storage, budgets/telemetry, runtime kernel, compression |
+| `ghosts-crypto` | reviewed cryptographic adapters, Noise transcripts, modern keys/signatures, blinding/ratchet helpers, legacy verifier subsets |
+| `ghosts-protocol` | identities/certificates, RouterInfo, LeaseSet formats, I2NP, garlic, destination/ratchet and datagram envelopes |
+| `ghosts-netdb` | validated store, Kademlia routing, lookup/publication state machines, profiles/selection, reseed/SU3/HTTPS policy |
+| `ghosts-transport` | NTCP2/SSU2 handshakes/data, ACK/window/fragmentation, relay/peer-test messages, supervisor |
+| `ghosts-tunnel` | tunnel crypto, short build protocol, pools, gateway/endpoint, transit registry |
+| `ghosts-destination` | local destinations, streaming, datagrams, destination/garlic sessions |
+| `ghosts-client` | address book, SAM, proxies, TCP/UDP forwarders, I2CP, service registry, daemon client |
+| root `ghosts` | CLI, live event loop, control API, RouterEngine, NAT/UPnP, TLS reseed adapter, install helpers |
+| `ghosts-ui` | Slint dashboard/tray application and headless benchmark model |
+| `xtask` | Arch/Debian/RPM/tarball package generation |
 
-## Startup path
+### Startup sequence
 
-`--daemon-init-live` validates the config, creates a new marked private store
-with mode `0700`, initializes the router identity and starts the daemon.
-`--daemon-live` opens an existing store, revalidates configuration and restores
-the identity, cache, profiles, address book, destinations and service state.
-Unsupported or unsafe configuration fails before any network bind.
+1. Parse CLI/config and validate bounds, security-sensitive options and network
+   settings.
+2. Create a new private store (`--daemon-init-live`) or open an existing one
+   (`--daemon-live`) with exact ownership/permission checks and a lock.
+3. Initialize/resume router identity, load persisted cache/profiles/address
+   book/destinations.
+4. Build transport supervisors, tunnels/transit registry, NTP/SSU2 runtime and
+   enabled client services.
+5. Bind NTCP2/SSU2/control/client listeners and enter the poll loop.
+6. Advertise the signed RouterInfo and optionally refresh/publish on schedule.
 
-The live startup then creates listeners (NTCP2, optional SSU2, optional Unix
-control socket and client services), restores/publishes RouterInfo addresses
-and enters the `mio` event loop. Loopback development uses a synthetic public
-advertised address while binding a real local listener.
+Invalid config or storage failure happens before network bind and fails closed.
 
-## Data flow examples
+### Data flow examples
 
-- **Incoming NTCP2/SSU2 message:** socket event -> handshake/data processing ->
-  I2NP envelope verification -> store/admit, lookup reply, tunnel or destination
-  delivery -> optional client listener output.
-- **Outbound client stream:** local listener -> destination ratchet session ->
-  garlic message -> outbound tunnel -> remote LeaseSet lease -> inbound tunnel
-  at destination -> stream assembler.
+- **Inbound message:** transport/session decrypt -> I2NP parse/time check ->
+  store/admit, lookup answer, tunnel forwarding or destination delivery ->
+  optional client listener output.
+- **Outbound application stream:** local adapter -> destination ratchet session
+  -> garlic message -> outbound tunnel -> remote inbound lease -> stream
+  reassembly at the destination.
 - **UI action:** Slint callback -> background JSON-RPC request -> control
-  dispatcher -> validated action -> revisioned snapshot update.
-- **Persistence:** config/profile/address-book changes and periodic/shutdown
-  checkpoints write bounded atomic records into the private data root.
+  validation -> runtime action -> revisioned snapshot/log update.
+- **Reload:** proposed config validated against all invariants -> rejected if
+  any restart-required field changes -> live-editable fields applied and
+  persistence scheduled.
 
-The detailed runtime notes live in [LIVE-RUNTIME.md](../LIVE-RUNTIME.md) and
-[UI-ARCHITECTURE.md](../UI-ARCHITECTURE.md).
+## Failure modes and boundaries
+
+- Protocol crates are testable offline; live adapters are thin and bounded, so
+  a bad packet or remote peer should not corrupt process state.
+- Daemon/UI separation means UI failures cannot stop routing or release keys.
+- Configuration and trust changes that alter security boundaries require a
+  restart instead of silently applying a partial policy.
+- Public-network interoperability and production anonymity remain external
+  gates; architecture completeness is not a security guarantee.
+
+Next: [Workspace and crates](workspace.md) or [Runtime and event loop](runtime.md).

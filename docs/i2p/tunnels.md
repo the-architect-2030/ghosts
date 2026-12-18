@@ -1,71 +1,102 @@
 # Tunnels and garlic routing
 
-Tunnels are the core privacy mechanism of I2P routing. A tunnel is a
-unidirectional path of routers built in advance; data is encrypted in layers so
-each hop only learns its neighbor and the next tunnel identifier.
+## The problem
 
-## Outbound and inbound pools
+Even with encrypted point-to-point transports, a destination that connects
+directly to a peer reveals its router address to that peer and to anyone
+observing the path. Two problems remain:
 
-- An **outbound tunnel** carries messages from the local router toward a remote
-  gateway or destination. The first hop is the local router's next peer; the
-  endpoint is the final hop.
-- An **inbound tunnel** carries messages toward the local router. Its gateway
-  and tunnel id form a lease that can be advertised in a LeaseSet.
-- Pools maintain multiple active and pending tunnels with expiry and rotation.
-  Exploratory pools default to two hops and three tunnels per direction, with
-  configurable length and quantity (`exploratory.*`).
+1. **Path privacy:** the remote endpoint should not learn the sender's router
+   address or the full sequence of routers carrying the message.
+2. **Traffic bundling:** one path should be able to carry multiple clove
+   messages so delivery instructions and replies are not trivial to isolate.
 
-## Build protocol
+The path also needs to be built in advance without the sender revealing itself
+to every hop, and volunteer routers need bounded rules for carrying other
+users' traffic.
 
-Tunnel builds use short build records (typically four hops in upstream I2P,
-bounded to supported sizes here). Each router decrypts its slot, validates
-next/receive/reply fields, and forwards or answers the transformed record.
-Ghosts implements:
+## The I2P solution
 
-- outbound short build request/reply processing,
-- inbound gateway builds with reply-tunnel targets,
-- `relay_short_build` for transit forward/reply roles,
-- bounded pending records and timeouts.
+### Unidirectional layered tunnels
 
-The tunnel build protocol is distinct from data forwarding and is layered above
-I2NP.
+An I2P tunnel is a one-way path of routers:
 
-## Layered tunnel data
+- An **outbound tunnel** carries messages away from the sender. Its first hop
+  is chosen by the sender; each hop removes one layer of encryption and learns
+  only the next hop and tunnel ID.
+- An **inbound tunnel** carries messages toward a destination. Its gateway and
+  tunnel ID become a **lease** advertised in the destination's LeaseSet.
 
-A data cell carries AES-encrypted layers. The originator wraps layers in reverse
-hop order, and each hop strips one layer before forwarding. Ghosts implements
-cell packing, verification and layered transforms in `ghosts-tunnel`, including
-gateway coalescing/fragmentation and endpoint reassembly.
+Messages are packed into fixed-size cells with layered AES encryption. Only the
+endpoint can remove the final layer and see the inner I2NP/garlic message. A
+single hop knows its predecessor/successor but not both ends of the whole path.
 
-The live runtime can build an outbound pool, send messages through it, accept
-inbound tunnel data at the local endpoint, and inject TunnelGateway messages at
-an inbound gateway. Deferred outbound messages wait for a next-hop connection
-within a bounded window.
+### Tunnel pools and exploratory routing
 
-## Transit participation
+Routers maintain pools of tunnels with different purposes:
 
-Routers can participate as transit hops for other routers' tunnels. A transit
-registry enforces:
+- **Exploratory tunnels** are used for router-level traffic such as NetDb
+  lookups and tunnel builds.
+- **Client tunnels** carry destination traffic and are described by LeaseSets.
+- A pool keeps multiple pending and active tunnels, rotates them before expiry,
+  and selects hops using peer profiles, diversity and reachability information.
 
-- explicit policy enable/disable and a tunnel cap,
-- per-peer admission bounds,
-- 600-second tunnel lifetime,
-- 1028-byte payload accounting with global and per-peer token buckets,
-- replay protection keyed by tunnel layer IV, sharing a fixed 1,048,576-cell
-  budget across the configured tunnel cap,
-- drain behavior that refuses new admissions while existing traffic finishes.
+### Tunnel build protocol
 
-Configuration options `notransit` and `limits.transittunnels` control this
-behavior and hot-apply on reload. A `share=0` setting also disables transit.
+Tunnels are constructed with four-hop short tunnel build records. Each router
+decrypts its own slot, reads next/receive/reply fields, and either forwards the
+record to the next hop or returns a transformed reply record. The requester
+correlates replies by a reply token and installs only valid, bounded builds.
 
-## Garlic routing
+### Transit participation and limits
 
-Garlic messages wrap encrypted cloves so a tunnel path can carry multiple
-messages and deliver reply material. Ghosts supports modern garlic/ratchet
-destination sessions, including initiation, replies, encrypted clove delivery
-through outbound/inbound tunnel leases, and separation between destination
-sessions and router identity. Legacy ElGamal bootstrap is dropped; unsupported
-legacy formats fail closed.
+Any router may choose to carry transit tunnels. Because this consumes bandwidth
+and state on behalf of strangers, the router enforces:
 
-Tunnel and garlic state is bounded by expiry, queue capacity and outstanding
-build limits; failures produce explicit errors rather than unbounded retries.
+- a maximum number of active transit tunnels,
+- per-peer admission limits,
+- a tunnel lifetime and replay protection for tunnel IVs,
+- credit/rate accounting for tunnel payloads,
+- a way to drain transit tunnels when the operator disables participation.
+
+## How Ghosts implements it
+
+- **M31 tunnel crypto** implements AES layers, outbound/inbound route shapes and
+  externally generated multi-layer cell vectors.
+- **M32 build protocol** parses and builds short tunnel records, processes reply
+  correlations and exposes relay actions for transit roles.
+- **M33 gateway/endpoint** handles gateway coalescing/fragmentation, endpoint
+  reassembly and instruction delivery (`Delivery::Router`, `Delivery::Tunnel`,
+  `Delivery::Local`).
+- **M34 tunnel pools** manage outbound demand, rotation, expiry and lookup
+  handoff. Exploratory length/quantity settings follow i2pd-style defaults
+  (two hops, three tunnels per direction) and are configurable through
+  `exploratory.*`.
+- **M35 transit registry** enforces explicit policy enablement, a 25,000-tunnel
+  maximum, peer caps, 600-second lifetime, 1028-byte payload accounting,
+  global/peer token buckets and a fixed 1,048,576-cell replay budget shared
+  across the tunnel cap. `notransit`, `share=0` and
+  `limits.transittunnels` control the live registry and drain/rebuild it on
+  reload.
+- **Live runtime** builds inbound and outbound pools, wraps outbound I2NP
+  messages in TunnelData cells, forwards transit cells through the registry,
+  injects TunnelGateway traffic at inbound gateways, and assembles endpoint
+  messages locally. Pending outbound messages wait briefly for next-hop
+  connections rather than being dropped immediately.
+- **Garlic delivery** rides above tunnel endpoints: destination sessions pack
+  encrypted cloves and route them through the sender's outbound tunnel and the
+  destination's advertised inbound lease.
+
+## Failure modes and limits
+
+- Invalid build checksums/keys, replayed IVs, self/previous-hop loops, oversized
+  cells, expired tunnels and over-limit transit requests are rejected.
+- A full replay or credit budget fails closed instead of allowing unbounded
+  memory or silently forwarding malformed data.
+- Tunnels are rotated/expired; a router without enough usable peers does not
+  manufacture invalid paths and simply waits/retries within bounds.
+- Interoperability of garlic/tunnel traffic with Java I2P/i2pd remains an
+  external network gate; loopback Ghosts paths are tested end to end.
+
+See [M31](../M31.md), [M32](../M32.md), [M33](../M33.md), [M34](../M34.md)
+and [M35](../M35.md). Next: [Destinations and LeaseSets](destinations-and-leasesets.md).

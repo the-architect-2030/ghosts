@@ -1,7 +1,21 @@
 # Building and testing
 
-All normal checks work offline with the locked dependency set. Run them from
-the repository root:
+## The problem
+
+A pure-Rust router rewrite has many protocol layers, cryptographic boundaries
+and live socket paths. Bugs are often at edges: truncation, malformed lengths,
+replay, state-machine timeouts, deadlocks in shutdown, config downgrades or
+permission mistakes. Testing only happy-path live nodes is not enough, and
+ordinary tests must not depend on public network access or production keys.
+
+We need a repeatable workflow that keeps protocol logic deterministic, checks
+the same invariants across crates, and records actual evidence honestly.
+
+## How Ghosts solves it
+
+### Offline verification commands
+
+Run from the repository root:
 
 ```bash
 cargo fmt --all -- --check
@@ -14,58 +28,68 @@ cargo build --locked --offline --release --workspace
 The current ledger records **599 passed, 3 ignored** workspace tests and
 **6 doctests**, with strict Clippy, formatting and release build passing.
 
-## Test categories
+### Test layers
 
-- **Unit/codec tests:** wire truncation, encodings, crypto vectors, config
-  bounds, storage permissions/corruption, protocol state transitions.
-- **Loopback integration tests:** two or three live nodes exchanging NTCP2/SSU2
-  frames, RouterInfo, tunnels, destinations, streaming, datagrams and client
-  listeners on local sockets only.
-- **Control/config tests:** JSON-RPC validation, revisioned snapshots, reload
-  and restart classification, trust/hidden policy and persistence.
+- **Unit and vector tests:** wire endianness/truncation, encodings, crypto
+  known-answer/tamper tests, config bounds, private storage permission/corruption,
+  runtime channels/budgets, compression/archive safety and protocol codecs.
+- **State-machine tests:** NetDb requests/publication, tunnel build/pools/
+  transit, streaming windows/reassembly/close, SSU2 handshake/data/relay/
+  PeerTest, destination sessions and trust policy, using virtual clocks and
+  scripted transports where possible.
+- **Loopback live tests:** two or three `LiveNode`s/exchanges over real local
+  TCP/UDP/Unix sockets: NTCP2/SSU2 handshakes and data, NetDb, tunnel builds,
+  destinations, ratchet/garlic, streaming, client adapters, persistence,
+  config reload, trust/hidden mode and NAT/relay flows.
 - **Opt-in local reference tests:** loopback i2pd/OpenSSL comparison and local
   TLS reseed paths behind explicit environment variables, never public-network
   traffic.
 
-Example opt-in local reference commands (run only in an isolated network
-namespace with loopback configured):
+Example isolated loopback reference commands:
 
 ```bash
 unshare -rn sh -c 'ip link set lo up; ip addr add 8.8.8.8/32 dev lo; GHOSTS_RUN_REFERENCE_TESTS=1 cargo test --locked --offline --test reference_i2pd'
 GHOSTS_RUN_REFERENCE_TESTS=1 cargo test --locked --offline --test reseed_tls
 ```
 
-## Documentation book
+### Packaging and documentation
 
-The repository is configured as an mdBook source tree (`book.toml`, sources in
-`docs/`, generated output in ignored `book/`):
-
-```bash
-# Install mdBook separately if needed, e.g. `cargo install mdbook`
-mdbook serve . --open
-# or build static HTML
-mdbook build .
-```
-
-`mdbook` is a documentation tool only and is not a workspace runtime
-dependency. The book includes this guide plus the existing module/design docs
-directly from `docs/`.
-
-## Packaging checks
-
-Package generation is separate from the workspace test suite:
+Packages are generated explicitly with `xtask`, separate from ordinary builds:
 
 ```bash
 cargo run --locked --offline -p xtask -- package-all
 ```
 
-Packages are written under `target/package/`; build them explicitly when you
-want to install or examine artifacts. Do not claim package installation or
-signing from a source-tree test run.
+Outputs go under `target/package/`. Build them when preparing a release; do
+not claim package installation/signing from source-tree tests.
 
-## Batch workflow
+The documentation book uses `book.toml` and `docs/` as its source:
 
-`AGENTS.md` records the project workflow: keep changes in the standalone
-`ghosts` repository, update `docs/PROGRESS.md` with actual evidence, and commit
-each verified batch. Unsupported security options fail closed; do not add
-native fallbacks or skip gates to make progress appear faster.
+```bash
+mdbook build .
+mdbook serve . --open
+```
+
+`mdbook` is a documentation tool installed separately, not a runtime
+dependency. Verify local Markdown links and summary targets whenever chapters
+are added or renamed.
+
+### Batch discipline
+
+`AGENTS.md` defines the workflow: keep work in the standalone `ghosts`
+repository, make bounded changes, update `docs/PROGRESS.md` with observed
+commands/results, and commit each verified batch. Unsupported security options
+fail closed; do not add native fallbacks or skip tests to make progress look
+complete.
+
+## Limits and failures
+
+- Offline tests cannot prove public-network interoperability, anonymity or
+  production security; those remain external gates.
+- Optional reference tests need a configured loopback network namespace and
+  may require privileges; failing to run them must be reported, not hidden.
+- When a test fails, keep the failure/ledger entry explicit rather than
+  weakening assertions or skipping a gate.
+
+See [Progress ledger](../PROGRESS.md), [Pure-Rust policy](../PURE_RUST.md) and
+[Parity review](../PARITY-REVIEW.md).

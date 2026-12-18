@@ -19,6 +19,13 @@
 - [Architecture overview](architecture/overview.md)
 - [Workspace and crates](architecture/workspace.md)
 - [Runtime and event loop](architecture/runtime.md)
+- [Configuration and persistence](architecture/persistence-and-config.md)
+- [NetDb and discovery](architecture/netdb-and-discovery.md)
+- [Transports and sessions](architecture/transports-and-sessions.md)
+- [Tunnels and transit](architecture/tunnels-and-transit.md)
+- [Destinations, garlic and streaming](architecture/destinations-and-streaming.md)
+- [Local client services](architecture/client-listeners.md)
+- [NAT traversal and bootstrap](architecture/nat-and-reseed.md)
 - [Control API and daemon lifecycle](architecture/control-api.md)
 - [Desktop UI](architecture/desktop-ui.md)
 

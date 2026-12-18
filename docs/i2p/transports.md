@@ -1,67 +1,90 @@
-# Transports: NTCP2 and SSU2
+# Transports: carrying messages between routers
 
-I2P router-to-router traffic uses two modern transports. Ghosts implements both
-under a shared supervisor that enforces peer limits, bandwidth budgets and
-address policy.
+## The problem
 
-## NTCP2 (TCP)
+Once a router knows another router's signed address, it still has to send
+messages over the real Internet. That raises several practical problems:
 
-NTCP2 is a Noise XK handshake over TCP followed by length-prefixed encrypted
-frames.
+- TCP and UDP have different reliability, ordering and packet-size behavior.
+- Every router-to-router message must be authenticated and encrypted, including
+  handshake data and transport addresses.
+- A peer can send malformed frames, oversized lengths, replays or handshake
+  floods over a public socket.
+- UDP is needed for NAT traversal and hole punching, but UDP itself is
+  unreliable, so SSU2 must build reliability, acknowledgments and fragmentation
+  on top of it.
+- NAT devices block unsolicited inbound packets, so routers need relay and
+  reachability-testing mechanisms.
 
-- The initiator dials the peer's advertised TCP endpoint.
-- The handshake authenticates static keys from the signed RouterInfo records.
-- Established connections become transport sessions in `RouterEngine`.
-- Frame sizes, buffering, replay and timeouts are bounded; malformed or expired
-  records are rejected before session establishment.
+## The I2P solution
 
-Ghosts supports multiple concurrent NTCP2 connections and tracks observed peer
-addresses for reachability hints. Direct I2NP messages can be sent once the
-session is established.
+I2P defines two modern transports.
 
-## SSU2 (UDP)
+### NTCP2 over TCP
 
-SSU2 is a UDP transport designed for NAT traversal and hole punching. It
-combines:
+NTCP2 performs a Noise XK handshake over TCP using static keys from the signed
+RouterInfo records. After authentication, each side sends length-prefixed
+encrypted frames carrying I2NP messages. TCP supplies byte-stream reliability,
+while NTCP2 supplies authentication, confidentiality, framing, replay limits and
+connection state.
 
-- an authenticated Noise handshake using RouterInfo static keys,
-- token retry and SessionRequest/SessionRetry/Created/Confirmed messages,
-- a reliable data phase with fragmentation/reassembly, ACK blocks and a bounded
-  send window,
-- relay tags and RelayRequest/RelayIntro/RelayResponse messages for NAT
-  introduction,
-- PeerTest messages to probe external reachability,
-- path challenges and hole punching.
+### SSU2 over UDP
 
-SSU2 is enabled only when configured with an SSU2 listen address. Relay and
-PeerTest state is bounded and expires; unrelated or untrusted peers cannot grow
-in-memory state without limit. The live datagram path handles token retry,
-session establishment, ACK/window recovery, relay and peer-test flows and
-persists peer/time observations with bounds.
+SSU2 is an authenticated UDP transport designed for both ordinary data and NAT
+traversal. It provides:
 
-## Transport supervision
+- a Noise handshake with token retry and
+  SessionRequest/SessionRetry/Created/Confirmed flow,
+- a reliable data phase with fragmentation, reassembly, ACK blocks, bounded send
+  windows and retransmission,
+- relay tags and RelayRequest/RelayIntro/RelayResponse for NAT introduction,
+- PeerTest messages to test external reachability,
+- path challenges and hole punching so two peers can establish or verify a path.
 
-`ghosts-netdb`/`ghosts-transport` supervisors apply global and per-peer budgets
-and queue fairness. Configuration maps bandwidth settings into transport policy
-rates, and transit participation can be disabled independently of outbound
-traffic. Connection dialing, retry and accepted connections are bounded so a
-hostile peer cannot exhaust memory or sockets.
+SSU2 keeps the amount of per-peer and per-relay state bounded and expires stale
+handshake/test state. A router can be NTCP2-only, SSU2-enabled, or both.
 
-## Address and trust policy
+### Transport supervision
 
-Every published transport address is checked against the configured network id
-and freshness rules. Private/loopback destinations are not published as public
-addresses; tests advertise synthetic public addresses while binding real
-loopback sockets.
+A transport supervisor enforces global and per-peer connection limits, bandwidth
+budgets, queue fairness and retry bounds. It presents established sessions to
+the router layer independently of whether the bytes arrived over TCP or UDP.
 
-When explicit trusted-router policy is active:
+## How Ghosts implements it
 
-- Outbound NTCP2 and SSU2 connections to unlisted routers are refused before a
-  socket is opened.
-- Inbound handshakes from unlisted routers are rejected after authentication.
-- Direct I2NP sends to unlisted peers return an explicit error.
-- Relay/tunnel candidate lists skip unlisted routers.
+- **M26 transport supervisor** owns bounded session admission, queues, fairness,
+  expiry and no-fallback policy; `RouterEngine` composes it with transport
+  sessions.
+- **M27 NTCP2** implements the XK handshake, frame parsing/encoding and session
+  supervision. The live runtime buffers fragmented handshake bytes, computes
+  expected frame sizes, uses a replay cache and establishes an engine session.
+- **M28 SSU2 handshake and packet protection** implements X25519 handshakes,
+  packet encryption/authentication and typed blocks. **M29** adds bounded
+  ACK/window/recovery, fragmentation/reassembly and timeout handling.
+- **M30 SSU2 NAT/relay** implements relay tags, incoming tokens, PeerTest
+  correlation, reachability state, hole-punch/relay messages and out-of-session
+  policy.
+- **Live SSU2 adapter** handles token retry, established data exchange,
+  retransmission/window maintenance, relay/PeerTest flows, pending connects and
+  expiry on the daemon poll loop.
+- **Address checks and trust** verify signed RouterInfo addresses and freshness.
+  With explicit trust enabled, unlisted peers are rejected before outbound
+  sockets are opened and after inbound handshake authentication.
+- Diagnostics expose SSU2 reachability and NAT state in snapshots and UI/control
+  status.
 
-The implementation does not claim to hide the host IP address from peers when
-running on a public network; it provides transport encryption and routing
-isolation, not a guarantee of anonymity.
+## Failure modes and limits
+
+- Oversized datagrams, bad tokens, replayed handshake packets, stale handshakes,
+  expired records and untrusted peers are rejected.
+- Handshake, relay, PeerTest and pending-connect tables have explicit caps and
+  timeout cleanup.
+- SSU2 can attempt NAT introduction/relay testing, but real controlled-gateway
+  and public-network validation remain external gates; an unverified router is
+  not claimed to be publicly reachable.
+- Transport encryption protects the link between routers; it does not by itself
+  hide which destinations a user talks to. That is the role of tunnels and
+  garlic routing.
+
+See [M26](../M26.md), [M27](../M27.md), [M28](../M28.md), [M29](../M29.md)
+and [M30](../M30.md). Next: [Tunnels and garlic routing](tunnels.md).

@@ -1,78 +1,96 @@
 # Runtime and event loop
 
-The daemon is a single-threaded `mio` poll loop for network and control state,
-with bounded work per tick. The desktop client runs separately and communicates
-only through the control socket.
+## The problem
 
-## Main loop
+A live router has many independent activities happening at once:
 
-`LiveNode::poll_once` (in `src/live.rs`) performs:
+- NTCP2 TCP accept/read/write and connection handshakes,
+- SSU2 UDP datagrams, handshakes, relays and retransmissions,
+- NetDb lookups, tunnel pool builds/rotation and transit cells,
+- destination ratchets, streams and local client listeners,
+- SNTP/NTP and peer-derived time updates,
+- NAT-PMP/UPnP maintenance,
+- Unix control socket requests and periodic persistence.
 
-1. Poll registered tokens with a timeout.
-2. Dispatch readable/writable events:
-   - NTCP2 listener and connections,
+Doing blocking I/O or long work on shared threads would create races, stalls
+and shutdown problems. Doing unbounded work per event could let a hostile peer
+starve everything else. We need one ownership model for router state, bounded
+per-event work, deterministic timers and clean shutdown.
+
+## How Ghosts solves it
+
+### Single-threaded `mio` poll loop
+
+`LiveNode::poll_once` in `src/live.rs` owns the live runtime state and runs a
+nonblocking `mio` event loop. Each poll cycle:
+
+1. **Waits for events** with a bounded timeout.
+2. **Dispatches by token:**
+   - NTCP2 listener and connection IDs,
    - SSU2 UDP socket,
    - Unix control listener and control connections,
    - optional TLS control listener,
-   - SNTP UDP socket and SAM UDP,
+   - SNTP UDP and SAM UDP,
    - SOCKS/HTTP/SAM/I2CP listeners,
    - TCP/UDP forwarder listeners.
-3. Run periodic maintenance:
-   - lookup attempts and timeouts,
-   - tunnel pool ticks and inbound tunnel expiry,
-   - streaming and client connection ticks,
-   - TLS/SSU2/SNTP timers,
-   - pending outbound flush and engine frame pump,
-   - publication timeout and auto-dial,
-   - NAT mapping refresh,
-   - connection expiry.
-4. Refresh the signed local RouterInfo on schedule and write periodic
-   checkpoints for cache, profiles and address book.
-5. Push revisioned snapshots, logs and metrics to the control engine.
+3. **Runs periodic ticks:**
+   - lookup drive/timeouts,
+   - tunnel pool builds/expiry,
+   - stream/client/TLS control ticks,
+   - SSU2 retransmit/expiry/relay cleanup,
+   - NTP scheduling,
+   - pending/deferred outbound flush and transport frame pump,
+   - publication timeout, auto-dial, NAT refresh and connection expiry.
+4. **Refreshes state:** periodically re-signs the local RouterInfo and writes
+   cache/profile/address-book checkpoints on configured intervals.
+5. **Serves control:** updates revisioned snapshots, metrics, logs, pending
+   config reload/actions and service/tunnel/destination state.
 
-Every socket operation is nonblocking; failures close only the affected
-connection or session unless a fatal configuration/storage error requires
-shutdown.
+All socket operations are nonblocking. A failed connection/session is closed
+locally; a malformed packet is rejected without aborting the loop. Fatal
+storage/config failures happen before the loop where possible.
 
-## Configuration and reload
+### Bounded work and ownership
 
-`LiveNode::apply_config` validates a full proposed configuration before changing
-runtime state. Reloadable settings are applied in place:
+- Connections/sessions remove themselves from their map while mutating, then
+  reinsert only on success. This avoids borrowing conflicts and ensures a
+  failed state transition drops the connection rather than leaving partial
+  state behind.
+- Queues, streams, tunnels, pending builds, SSU2 relay/PeerTest state and
+  client flows all have explicit capacities and expiration.
+- Time uses both monotonic deadlines (timers/retries) and wall-clock protocol
+  timestamps validated with bounded skew windows. Peer-derived time uses
+  authenticated SSU2 handshake timestamps plus bounded distinct-peer consensus;
+  SNTP takes precedence when active.
+- Outbound frames are sealed/enqueued through `RouterEngine` and pumped after
+  event handling, so I2NP/IPv4/session state stays consistent.
 
-- log level and bandwidth policy,
-- transit share/`notransit` (draining or rebuilding the transit registry as
-  needed) and `limits.transittunnels` (rebuilding on cap change),
-- SNTP enable/schedule/servers,
-- persistence flags and NetDb checkpoint interval.
+### Control and UI integration
 
-Restart-required fields (data directory, network id, listen ports/address
-families, trust settings, peer-time source flags) are rejected with a clear
-message instead of applying partially. The control API exposes validation
-previews, changed-field lists and restart requirements.
+The control listener is part of the same poll loop. It receives bounded JSON
+lines, processes actions with validation, and returns revisioned snapshots and
+results. The UI runs in a separate process and polls: 200 ms while visible,
+5 s while hidden, with bounded reconnect backoff. UI disappearance never stops
+the loop.
 
-## Persistence and shutdown
+### Shutdown and restart
 
-The M05 store uses private marked roots, lock files, versioned bounded records
-and atomic replacement. On startup Ghosts restores validated identity, cache,
-profiles, address book and local destinations. On reload and graceful shutdown
-it saves cache/profiles/address book according to persistence flags. Corrupt
-records fail closed rather than being silently replaced.
+A stop/restart request sets a controlled state and exits cleanly with a restart
+exit code when appropriate. Before exit, persistence checkpoints save cache,
+profiles, address book and shutdown state. The store lock prevents a second
+daemon from opening the same directory while the first is alive.
 
-A stop/restart request is surfaced as a bounded control action; the process
-exits with the documented restart exit code when a restart is requested.
-Duplicate instances are prevented by the store lock.
+## Failure modes and limits
 
-## Resource limits
+- Blocking operations are avoided in loop code; heavy work like cryptographic
+  verification or storage writes is bounded and local.
+- A single slow peer cannot force an infinite read loop: sockets/queues are
+  bounded and per-tick work has explicit limits.
+- Live external NTP/network tests are separate from offline tests; protocol
+  time cannot become an unbounded trust override.
+- An event-loop crash still loses the daemon process; the UI's disconnected
+  state and a service manager restart are operational recovery, not an
+  in-process guarantee.
 
-Budgets exist at several layers: configuration and wire lengths, connection and
-peer caps, control request sizes, tunnel build/transit limits, replay caches,
-destination/stream/session tables, and bounded queues in the runtime kernel.
-Timers use monotonic time, while protocol expiries use wall time with bounded
-clock-skew checks.
-
-## UI polling model
-
-The Slint client polls the revisioned control snapshot at 200 ms while visible
-and backs off to 5 s while hidden. It reconnects with bounded exponential
-backoff if the daemon socket disappears and displays a disconnected state; UI
-polling never stops or restarts the daemon implicitly.
+See `src/live.rs`, `src/live/ssu2.rs`, [LIVE-RUNTIME.md](../LIVE-RUNTIME.md) and
+[Control API](control-api.md).

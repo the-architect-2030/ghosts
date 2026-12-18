@@ -1,42 +1,73 @@
 # Client interfaces
 
-Applications reach Ghosts through local adapters. These adapters share the
-daemon's destination/session machinery but present familiar interfaces to local
-programs. All are opt-in per daemon invocation or control action and use
-bounded loops and authentication policy.
+## The problem
 
-## Supported adapters
+Most applications do not speak I2P wire protocols. A browser knows HTTP
+proxies; a SOCKS-aware client knows SOCKS4a/5; mail or chat software may use
+SAM or I2CP; a UDP application needs a local forwarder. If every application
+implemented destination keys, ratchets, tunnels and NetDb lookups itself, it
+would duplicate security-critical code and leak private keys everywhere.
 
-| Interface | Purpose |
-| --- | --- |
-| SAM v3 | Local TCP/UDP session protocol for naming, streams and datagrams |
-| HTTP proxy | HTTP CONNECT proxy with I2P-only destination policy and privacy filtering |
-| SOCKS proxy | SOCKS4a/SOCKS5 with I2P-only target policy and bounded replies |
-| I2CP | I2CP session/message control for I2P clients |
-| TCP forwarders | Local listen -> I2P destination or local target forwarding |
-| UDP forwarders | Local UDP listener and reply flow table |
-| Address book | Local `.i2p` hosts/alias resolution and persistence |
+The daemon therefore needs a small set of **local adapters** with clear policy:
 
-Each adapter has explicit configuration and validation, and is surfaced through
-the control API and Slint UI where supported. For example, SAM supports stream,
-datagram and master subsession flows; SOCKS and HTTP proxy requests are parsed
-with strict size/length rules; unknown or non-I2P targets are rejected rather
-than resolved externally.
+- bind local interfaces deliberately,
+- parse foreign protocols with bounded lengths and timeouts,
+- map targets and hostnames without DNS leaks,
+- share destination/session state safely,
+- let the UI and scripts inspect/control listeners.
 
-## Daemon ownership
+## The I2P solution
 
-The daemon owns listeners, sessions, destinations and timers. The desktop UI
-never opens network sockets on behalf of the router; it sends bounded JSON-RPC
-commands over a Unix socket. Local client listeners can be listed, added,
-updated, stopped, started and removed through control methods.
+I2P's client layer standardizes several local interfaces:
 
-The detailed contracts and negative cases are in the client module documents:
-[M43 SAM](../M43.md), [M44 HTTP](../M44.md), [M45 SOCKS](../M45.md),
-[M46 TCP](../M46.md), [M47 UDP](../M47.md) and [M48 I2CP](../M48.md).
+- **SAM v3** is a text protocol for applications to create sessions, resolve
+  names, connect streams and send datagrams.
+- **SOCKS** lets generic TCP clients connect to `.i2p` destinations through a
+  local proxy.
+- **HTTP proxy** handles browser CONNECT requests with I2P-only target policy
+  and privacy filtering.
+- **I2CP** is the lower-level client-to-router protocol for sessions and
+  messages.
+- **TCP/UDP forwarders** map ordinary local sockets to a destination or local
+  target with ACLs, quotas and idle expiry.
 
-## Privacy boundary
+An **address book** maps `.i2p` names to destination hashes locally and can
+persist learned aliases.
 
-Ghosts refuses to resolve destination hostnames through the system DNS and
-does not silently proxy non-I2P targets in its I2P-only proxy codecs. GeoIP
-attribution is local/offline from operator-supplied CSV data; no external HTTP
-or DNS lookup is made. See the [security model](../development/security-model.md).
+## How Ghosts implements it
+
+- **M41 address book** resolves local hosts/literals, bounded subscriptions and
+  Linux persistence; blinded/B33 names are out of scope and no external DNS is
+  used.
+- **M42 client context/services** provides a bounded service registry,
+  lifecycle and Rust embedding facade; listeners compose on top of it.
+- **M43 SAM** provides v3 framing/session engine with destination naming and
+  stream/datagram/raw flows exposed through live listeners.
+- **M44 HTTP proxy** parses HTTP requests/CONNECT with bounded headers, I2P-only
+  policy, privacy filtering and explicit error pages.
+- **M45 SOCKS** implements SOCKS4a/5 codecs, reply codes and I2P-only target
+  policy with bounded handshakes.
+- **M46 TCP forwarders** and **M47 UDP forwarders** implement bounded config,
+  ACLs, quotas, idle expiry and live socket adapters.
+- **M48 I2CP** implements bounded framing and session/message control with live
+  listener delivery.
+
+The daemon owns every listener and timer. The Slint desktop client and control
+API can list, add, update, stop/start and remove services without opening
+network sockets itself. GeoIP country attribution is offline from operator CSV
+files; private/reserved addresses stay `Unknown`.
+
+## Failure modes and limits
+
+- Non-I2P targets, unknown protocol selectors, oversized requests, malformed
+  handshakes and over-quota flows are rejected with bounded error responses.
+- Listeners bind only configured local addresses; changing service settings
+  validates addresses/ports/destinations before mutating live state.
+- Session/flow tables have explicit caps and expiration; closing a service
+  drains or forgets its state according to lifecycle rules.
+- Full public-network interoperability across every SAM/I2CP/client edge case
+  remains an external gate; loopback and offline tests cover the documented
+  contracts.
+
+See [M41](../M41.md), [M42](../M42.md), [M43](../M43.md), [M44](../M44.md),
+[M45](../M45.md), [M46](../M46.md), [M47](../M47.md) and [M48](../M48.md).

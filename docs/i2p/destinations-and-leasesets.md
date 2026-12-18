@@ -1,56 +1,80 @@
 # Destinations and LeaseSets
 
-A destination is the addressable endpoint used by client applications. Unlike
-a router, a destination can move between routers because senders learn current
-inbound tunnel gateways from its LeaseSet rather than from a fixed IP address.
+## The problem
 
-## LeaseSet formats
+Applications need a stable address, but a destination can move between routers,
+restart, or use different inbound tunnels over time. A fixed IP address would
+reintroduce the location leak I2P is trying to remove. Meanwhile, senders must
+find current inbound tunnel gateways without a central directory trusting
+unsigned claims.
 
-Ghosts implements modern LeaseSet parsing, verification and construction:
+There are also richer privacy requirements:
 
-- **LeaseSet2** records bind destination hash, leases (gateway router +
-  tunnel id + expiry), encryption keys and signatures.
-- **EncryptedLeaseSet2** wraps an encrypted inner LeaseSet with optional
-  client authorization modes (no-auth, DH and PSK); Ghosts verifies outer and
-  inner structures and supports decryption and builder paths.
-- **MetaLeaseSet2** parses and verifies inner metadata and supports routing key
-  binding; a builder is not yet exposed.
+- A destination may publish encrypted metadata so only authorized clients can
+  read its leases.
+- A destination may advertise metadata that points to other destinations.
+- Records must be validated against replay, wrong keys and expired leases.
 
-Lease lifetimes and windows are checked before admission, and DatabaseStore key
-binding ensures a record cannot be replayed under a different destination key.
-Storage retains bounded versions and survives restart.
+## The I2P solution
 
-## Local destination lifecycle
+### Destinations and leases
 
-`LiveNode::create_local_destination` creates an in-memory destination with
-Ed25519/X25519 key material and persists it inside the protected router store.
-The local LeaseSet builder turns established inbound tunnel leases into a signed
-standard LeaseSet2 (up to 16 leases, 300-second lease lifetime). Publication
-and withdrawal send signed DatabaseStore messages to selected peers.
+A destination is a cryptographic identity with its own key material and hash.
+To receive messages, it builds inbound tunnels and publishes a **LeaseSet**
+signed by the destination key. Each lease contains:
 
-The UI and control API expose destination listing, creation, import, publish,
-withdraw and removal actions. Destination keys never leave the daemon unless an
-explicit export/import action is requested.
+- the router hash of the inbound tunnel gateway,
+- the gateway's tunnel ID,
+- an expiration time.
 
-## Delivery through tunnels
+A sender looks up the destination hash in the NetDb, validates the LeaseSet, and
+sends a garlic message to one of the advertised inbound tunnel gateways. The
+gateway cannot see the destination's final identity if the message is layered
+through tunnels and encrypted for the destination session.
 
-Destination sessions use ratchet/garlic delivery through outbound and inbound
-tunnel leases. `send_via_tunnel` and `send_to_lease` pack I2NP messages for
-router or tunnel delivery; received cloves are matched to known local/remote
-destinations and delivered to the destination event stream or streaming layer.
+### LeaseSet variants
 
-Streaming and encrypted destination sessions are tested over live loopback
-nodes, including a full handshake through tunnels and data exchange. Public
-interoperability with Java I2P/i2pd peers remains a separate external gate.
+- **LeaseSet2** carries modern leases, encryption keys and signature metadata.
+- **EncryptedLeaseSet2** has an outer signed envelope and an encrypted inner
+  LeaseSet with optional client authorization (no-auth, DH or PSK).
+- **MetaLeaseSet2** carries metadata and references to other destinations;
+  Ghosts verifies the inner structure and DatabaseStore key binding.
 
-## Names and addresses
+### Names
 
-Destinations can be addressed by:
+People prefer names to hashes. I2P uses an address book of `.i2p` names, Base32
+destination addresses and local host mappings. Names are a local trust and
+configuration concern; Ghosts does not silently resolve names through DNS.
 
-- full destination hashes inside I2NP and control APIs,
-- Base32/Base64 encodings where supported by text formats,
-- `.i2p` hostnames resolved from the local address book/hosts file, or a
-  destination's `.b32.i2p` form where supported.
+## How Ghosts implements it
 
-Blinded and encrypted B33 offline key formats are outside the current modern
-scope. The address book does not perform DNS or external lookups.
+- **M13 blinding/RedDSA/Elligator** supports destination address blinding and
+  b33 encoding, with offline B33 keys out of scope.
+- **M18 LeaseSet formats** parses and verifies standard/encrypted/meta records,
+  checks lease windows and DatabaseStore key binding, supports encrypted LeaseSet
+  builders and client-authorization decryption.
+- **M38 local destination lifecycle** creates destinations, persists private
+  keys in the protected `destinations` record, builds signed LeaseSet2 records
+  from established inbound tunnel leases (up to 16 leases, 300 s lifetime),
+  publishes/withdraws them via DatabaseStore, and exposes destination actions in
+  the control API and UI.
+- **M41 address book** resolves local `.i2p` hosts, literals and bounded
+  subscriptions, persists entries when enabled, and leaves blinded/B33 names
+  out of scope.
+- **Live destination delivery** maps received cloves to local/remote
+  destinations, stores remote LeaseSet metadata, and feeds garlic/ratchet
+  sessions and streaming/datagram endpoints.
+
+## Failure modes and limits
+
+- A LeaseSet with expired leases, invalid signature, wrong destination hash or
+  mismatched key is rejected before admission or use.
+- An encrypted LeaseSet without the right client authorization cannot be
+  decrypted into a usable lease set.
+- Local destination keys never leave the daemon through status/log/control
+  snapshots; import/export is an explicit operator action.
+- Local names are only as trustworthy as the local hosts/address-book file;
+  unknown `.i2p` names fail rather than triggering an external DNS lookup.
+
+See [M13](../M13.md), [M18](../M18.md), [M38](../M38.md) and
+[M41](../M41.md). Next: [Streaming and datagrams](streaming-and-datagrams.md).
