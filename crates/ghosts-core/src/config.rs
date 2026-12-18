@@ -1062,12 +1062,7 @@ impl RouterConfig {
                     config.family.clear();
                 }
                 "service" => config.service = boolean(value)?,
-                "reservedrange" => {
-                    if !boolean(value)? {
-                        return Err(ConfigError::UnsafeSetting);
-                    }
-                    config.reservedrange = true;
-                }
+                "reservedrange" => config.reservedrange = boolean(value)?,
                 "insomnia" => config.insomnia = boolean(value)?,
                 "close" => {
                     if !matches!(value.as_str(), "ask" | "minimize" | "exit") {

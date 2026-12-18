@@ -78,9 +78,19 @@ pub struct Store {
     budget: Budget,
     clock: Timestamp,
     entries: BTreeMap<Key, Entry>,
+    check_reserved: bool,
 }
 impl Store {
     pub fn new(network: u8, capacity: usize, budget: Budget) -> Result<Self, Error> {
+        Self::new_with_reserved_policy(network, capacity, budget, true)
+    }
+
+    pub fn new_with_reserved_policy(
+        network: u8,
+        capacity: usize,
+        budget: Budget,
+        check_reserved: bool,
+    ) -> Result<Self, Error> {
         if network == 0 || !(1..=MAX_ENTRIES).contains(&capacity) {
             return Err(Error::Policy);
         }
@@ -90,6 +100,7 @@ impl Store {
             budget,
             clock: Timestamp::from_millis(0),
             entries: BTreeMap::new(),
+            check_reserved,
         })
     }
 
@@ -155,7 +166,9 @@ impl Store {
                     .map_err(|_| Error::InvalidRouter)?;
                 for address in info.addresses() {
                     if !matches!(address.transport, Transport::Unknown(_)) {
-                        address.check(now).map_err(|_| Error::InvalidAddress)?;
+                        address
+                            .check_with_reserved_policy(now, self.check_reserved)
+                            .map_err(|_| Error::InvalidAddress)?;
                     }
                 }
                 let published = info.published();
@@ -290,7 +303,19 @@ mod disk {
             budget: Budget,
             now: Timestamp,
         ) -> Result<Self, Error> {
-            let mut store = Self::new(network, capacity, budget)?;
+            Self::restore_routers_with_reserved_policy(dir, network, capacity, budget, now, true)
+        }
+
+        pub fn restore_routers_with_reserved_policy(
+            dir: &DataDir,
+            network: u8,
+            capacity: usize,
+            budget: Budget,
+            now: Timestamp,
+            check_reserved: bool,
+        ) -> Result<Self, Error> {
+            let mut store =
+                Self::new_with_reserved_policy(network, capacity, budget, check_reserved)?;
             store.advance(now)?;
             let raw = dir.read_record(&name(), KIND, limit(capacity))?;
             let mut c = ByteCursor::new(&raw);

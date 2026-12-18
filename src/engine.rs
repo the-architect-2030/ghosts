@@ -78,6 +78,7 @@ pub struct RouterEngine {
     pub requests: Requests,
     policy: Policy,
     mono: Monotonic,
+    reservedrange: bool,
 }
 impl RouterEngine {
     fn store_budget() -> Result<Budget, Error> {
@@ -92,7 +93,12 @@ impl RouterEngine {
         }
         let id = router.identity();
         let budget = Self::store_budget()?;
-        let store = Store::new(config.network_id, NETDB_CAPACITY, budget)?;
+        let store = Store::new_with_reserved_policy(
+            config.network_id,
+            NETDB_CAPACITY,
+            budget,
+            config.reservedrange,
+        )?;
         let profiles = Profiles::new(PROFILE_CAPACITY)?;
         let dht = DhtTable::new(id, 32, 8, Duration::from_secs(3600)).map_err(|_| Error::Policy)?;
         let global = match config.bandwidth {
@@ -123,6 +129,7 @@ impl RouterEngine {
             requests,
             policy,
             mono,
+            reservedrange: config.reservedrange,
         })
     }
     pub fn identity(&self) -> RouterHash {
@@ -264,12 +271,13 @@ impl RouterEngine {
 
     /// Restore a revalidated RouterInfo cache; a missing cache is zero entries.
     pub fn restore_cache(&mut self, wall: Timestamp) -> Result<usize, Error> {
-        match Store::restore_routers(
+        match Store::restore_routers_with_reserved_policy(
             self.router.data_dir(),
             self.network,
             NETDB_CAPACITY,
             Self::store_budget()?,
             wall,
+            self.reservedrange,
         ) {
             Ok(store) => {
                 let count = store.resident();

@@ -113,6 +113,16 @@ fn public_ip(ip: IpAddr) -> bool {
     }
 }
 
+fn allowed_ip(ip: IpAddr, check_reserved: bool) -> bool {
+    if check_reserved {
+        return public_ip(ip);
+    }
+    match ip {
+        IpAddr::V4(v4) => !v4.is_unspecified() && !v4.is_broadcast() && !v4.is_multicast(),
+        IpAddr::V6(v6) => !v6.is_unspecified() && !v6.is_multicast(),
+    }
+}
+
 #[derive(Default)]
 struct Fields<'a> {
     hash: Option<&'a str>,
@@ -173,6 +183,18 @@ fn introducers(options: &Options<'_>, now: Timestamp, ssu: bool) -> Result<Vec<I
 impl Address<'_> {
     /// Validate an individual claim, independently of RouterInfo authentication.
     pub fn check(&self, now: Timestamp) -> Result<CheckedAddress, Error> {
+        self.check_with_reserved_policy(now, true)
+    }
+
+    /// Validate an individual claim with the configured reserved-range policy.
+    /// When `check_reserved` is false, loopback/private/link-local/reserved
+    /// endpoints are admitted for controlled local networks; unspecified,
+    /// multicast and broadcast addresses remain rejected.
+    pub fn check_with_reserved_policy(
+        &self,
+        now: Timestamp,
+        check_reserved: bool,
+    ) -> Result<CheckedAddress, Error> {
         let ssu = match self.transport {
             Transport::Unknown(_) => return Err(Error::UnsupportedTransport),
             Transport::Ntcp2 => false,
@@ -197,7 +219,7 @@ impl Address<'_> {
                 let ip = host
                     .parse()
                     .ok()
-                    .filter(|ip| public_ip(*ip))
+                    .filter(|ip| allowed_ip(*ip, check_reserved))
                     .ok_or(Error::Host)?;
                 let port = decimal::<u16>(port)
                     .filter(|v| *v != 0)

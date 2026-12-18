@@ -14,7 +14,7 @@ and [full-parity roadmap](FULL-PARITY.md).
   within their documented scopes.
 - **Configuration catalog:** **190 names** classified as **174 supported /
   0 deferred / 16 rejected legacy or deprecated aliases**.
-- **Tests:** **625 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
+- **Tests:** **628 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
   formatting, release build and `mdbook build .` pass.
 - **Not claimed:** production anonymity, public-network interoperability,
   independent security review, real systemd/KDE installation or package signing.
@@ -87,7 +87,8 @@ and [full-parity roadmap](FULL-PARITY.md).
 - [x] Address-book subscription URLs (`addressbook.defaulturl`, `addressbook.subscriptions`) with bounded live I2P fetch.
 - [x] Platform-compatibility keys (`service`, `insomnia`, `close`, `openbsd.*`, `conf`) validated/preserved without foreign-platform behavior on Linux.
 - [x] Reviewed SIGTSTP/SIGCONT transport suspension/resume via `unix.handle_sigtstp=true` (`signal-hook` flags polled by the live loop, disconnecting NTCP2/SSU2 sessions, resetting tunnel pools and restoring auto-dial on resume).
-- [x] Fail-closed security/runtime gates (`reservedrange=false`, `reseed.verify=false`, invalid/unsupported compatibility settings).
+- [x] Reserved-range policy (`reservedrange=true` default / `false` permits loopback/private endpoints while rejecting unspecified/broadcast/multicast) applied across RouterInfo construction, NetDB store/cache, transport handshakes and live dial/tunnel selection.
+- [x] Fail-closed security/runtime gates (`reseed.verify=false`, invalid/unsupported compatibility settings).
 - [x] Complete serialization/round-trip and redacted diagnostics coverage for supported configuration.
 
 ### Routing, NetDb, transports and tunnels
@@ -161,8 +162,6 @@ runtime activation is partial or deliberately fails closed:
   but mesh transport/fetching is not active.
 - [ ] **Legacy ElGamal precomputation** — `precomputation.elgamal=false` accepted;
   `true` fails closed because no ElGamal precomputation table is supported.
-- [ ] **Reserved-range override** — `reservedrange=false` returns
-  `UnsafeSetting`; reserved/public-address enforcement is mandatory.
 - [ ] **Platform-only options** — `service`, `insomnia`, `close` and `openbsd.*`
   are validated/preserved compatibility settings without Linux runtime effect.
 - [ ] **Separate tunnel-section Destination.h schema** — 21 parameters are

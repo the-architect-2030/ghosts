@@ -50,6 +50,7 @@ fn descriptor(
     now: Timestamp,
     expected_static: Option<[u8; 32]>,
     max_age: Duration,
+    check_reserved: bool,
 ) -> Result<PeerInfo, Error> {
     if network == 0 {
         return Err(Error::Identity);
@@ -62,7 +63,9 @@ fn descriptor(
         if address.transport != Transport::Ssu2 {
             continue;
         }
-        let checked = address.check(now).map_err(|_| Error::Identity)?;
+        let checked = address
+            .check_with_reserved_policy(now, check_reserved)
+            .map_err(|_| Error::Identity)?;
         if expected_static.is_some_and(|key| key != checked.static_key) {
             continue;
         }
@@ -243,9 +246,39 @@ impl Initiator {
         token: [u8; 8],
         padding: usize,
     ) -> Result<(Self, Vec<u8>), Error> {
+        Self::start_with_reserved_policy(
+            local_private,
+            local_record,
+            remote_record,
+            network,
+            now,
+            token,
+            padding,
+            true,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_with_reserved_policy(
+        local_private: &X25519Private,
+        local_record: &[u8],
+        remote_record: &[u8],
+        network: u8,
+        now: Timestamp,
+        token: [u8; 8],
+        padding: usize,
+        check_reserved: bool,
+    ) -> Result<(Self, Vec<u8>), Error> {
         let local_public = *local_private.public_key().as_bytes();
-        let local = descriptor(local_record, network, now, Some(local_public), RI_AGE)?;
-        let remote = descriptor(remote_record, network, now, None, RI_AGE)?;
+        let local = descriptor(
+            local_record,
+            network,
+            now,
+            Some(local_public),
+            RI_AGE,
+            check_reserved,
+        )?;
+        let remote = descriptor(remote_record, network, now, None, RI_AGE, check_reserved)?;
         if local.id == remote.id || local.static_key == remote.static_key {
             return Err(Error::Identity);
         }
@@ -465,6 +498,9 @@ pub struct ResponderOptions {
     pub relay_tag: Option<u32>,
     pub new_token: Option<(u32, [u8; 8])>,
     pub padding: usize,
+    /// Apply reserved/public endpoint checks (false permits private/loopback
+    /// endpoints for controlled local networks).
+    pub check_reserved: bool,
 }
 impl ResponderOptions {
     pub fn new(token: [u8; 8]) -> Self {
@@ -474,6 +510,7 @@ impl ResponderOptions {
             relay_tag: None,
             new_token: None,
             padding: 0,
+            check_reserved: true,
         }
     }
 }
@@ -491,6 +528,7 @@ pub struct Responder {
     network: u8,
     noise: SymmetricState,
     ephemeral: X25519Private,
+    check_reserved: bool,
 }
 
 impl Responder {
@@ -511,7 +549,14 @@ impl Responder {
             return Err(Error::Length);
         }
         let local_public = *local_private.public_key().as_bytes();
-        let local = descriptor(local_record, network, now, Some(local_public), RI_AGE)?;
+        let local = descriptor(
+            local_record,
+            network,
+            now,
+            Some(local_public),
+            RI_AGE,
+            options.check_reserved,
+        )?;
         let raw: [u8; 16] = request[..16].try_into().expect("checked header");
         let header = unmask_both(&raw, &local.intro_key, &request[16..]);
         if header[12] != REQUEST {
@@ -595,6 +640,7 @@ impl Responder {
                 network,
                 noise,
                 ephemeral,
+                check_reserved: options.check_reserved,
             }),
             out,
         ))
@@ -649,7 +695,14 @@ impl Responder {
             Some(Block::RouterInfo(info)) => info,
             _ => return Err(Error::Block),
         };
-        let remote = descriptor(&info.record, self.network, now, Some(s), CONFIRMED_RI_AGE)?;
+        let remote = descriptor(
+            &info.record,
+            self.network,
+            now,
+            Some(s),
+            CONFIRMED_RI_AGE,
+            self.check_reserved,
+        )?;
         let established = Established {
             role: Role::Responder,
             local: Endpoint {

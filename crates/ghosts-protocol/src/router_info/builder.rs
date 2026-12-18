@@ -95,6 +95,21 @@ pub fn build_router_info(
     properties: &Options<'_>,
     addresses: &[BuildAddress<'_>],
 ) -> Result<Vec<u8>, BuildError> {
+    build_router_info_with_reserved_policy(keys, published, network, properties, addresses, true)
+}
+
+/// Sign a record while applying the configured reserved-address policy during
+/// validation. `check_reserved=false` permits private/loopback endpoints for
+/// controlled local networks while still rejecting unspecified/broadcast/
+/// multicast addresses.
+pub fn build_router_info_with_reserved_policy(
+    keys: &PrivateKeys,
+    published: Timestamp,
+    network: u8,
+    properties: &Options<'_>,
+    addresses: &[BuildAddress<'_>],
+    check_reserved: bool,
+) -> Result<Vec<u8>, BuildError> {
     if keys.role() != KeyRole::Router {
         return Err(BuildError::WrongRole);
     }
@@ -128,7 +143,7 @@ pub fn build_router_info(
     let parsed = super::RouterInfo::parse(&out).map_err(|_| BuildError::InvalidString)?;
     for address in parsed.addresses() {
         address
-            .check(published)
+            .check_with_reserved_policy(published, check_reserved)
             .map_err(|_| BuildError::InvalidAddress)?;
     }
     Ok(out)

@@ -55,6 +55,7 @@ pub struct Router {
     published: Timestamp,
     descriptor: Vec<u8>,
     recovery_required: bool,
+    check_reserved: bool,
 }
 fn state_key() -> RecordKey {
     RecordKey::new(NAME).expect("constant record name")
@@ -83,6 +84,7 @@ impl Router {
             published: now,
             descriptor: Vec::new(),
             recovery_required: false,
+            check_reserved: config.reservedrange,
         };
         state.persist(now)?;
         Ok(state)
@@ -115,7 +117,9 @@ impl Router {
             return Err(Error::InvalidRecord);
         }
         for address in info.addresses() {
-            address.check(published).map_err(|_| Error::InvalidRecord)?;
+            address
+                .check_with_reserved_policy(published, config.reservedrange)
+                .map_err(|_| Error::InvalidRecord)?;
         }
         Ok(Self {
             dir,
@@ -124,6 +128,7 @@ impl Router {
             published,
             descriptor: descriptor.to_vec(),
             recovery_required: false,
+            check_reserved: config.reservedrange,
         })
     }
 
@@ -158,6 +163,12 @@ impl Router {
     /// Borrow the router's X25519 transport/encryption private key.
     pub fn encryption_key(&self) -> &X25519Private {
         self.keys.encryption_key()
+    }
+
+    /// Whether remote/address validation applies the configured reserved-range
+    /// policy (false permits private/loopback endpoints in controlled networks).
+    pub fn check_reserved(&self) -> bool {
+        self.check_reserved
     }
     /// Sign protocol block data with the router identity key.
     pub fn sign(&self, message: &[u8]) -> [u8; 64] {
@@ -205,9 +216,15 @@ impl Router {
             .filter(|(key, _)| **key != "netId" && **key != "caps")
             .map(|(key, value)| (*key, *value))
             .collect();
-        let descriptor =
-            router_info::build_router_info(&self.keys, now, self.network, &properties, &addresses)
-                .map_err(|_| Error::InvalidRecord)?;
+        let descriptor = router_info::build_router_info_with_reserved_policy(
+            &self.keys,
+            now,
+            self.network,
+            &properties,
+            &addresses,
+            self.check_reserved,
+        )
+        .map_err(|_| Error::InvalidRecord)?;
         self.commit(descriptor, now)?;
         Ok(true)
     }
@@ -227,9 +244,15 @@ impl Router {
         if now < self.published {
             return Err(Error::ClockRegression);
         }
-        let descriptor =
-            router_info::build_router_info(&self.keys, now, self.network, properties, addresses)
-                .map_err(|_| Error::InvalidRecord)?;
+        let descriptor = router_info::build_router_info_with_reserved_policy(
+            &self.keys,
+            now,
+            self.network,
+            properties,
+            addresses,
+            self.check_reserved,
+        )
+        .map_err(|_| Error::InvalidRecord)?;
         if descriptor == self.descriptor {
             return Ok(false);
         }

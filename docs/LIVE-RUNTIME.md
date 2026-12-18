@@ -231,9 +231,14 @@ and serves bounded Unix control requests inside the poll loop.
   interfaces at live startup through reviewed `nix::ifaddrs` wrappers; a missing
   family address fails startup. Platform-compatibility keys (`service`,
   `insomnia`, `close`, `openbsd.*`, `conf`) are validated/preserved but do not
-  apply foreign-platform behavior on Linux. `reservedrange=false`,
-  `floodfill=true`, and `family=<nonempty>` fail closed pending their runtime
-  implementations. `socksproxy.outproxy.enabled=true` has a bounded live
+  apply foreign-platform behavior on Linux. `reservedrange=true` enforces
+  reserved/public endpoints across RouterInfo construction, NetDB
+  admission/restore, NTCP2/SSU2 handshakes and live dial/tunnel selection;
+  `reservedrange=false` admits loopback/private/link-local/reserved endpoints
+  for controlled local networks while still rejecting unspecified/broadcast/
+  multicast addresses. `floodfill=true` and `family=<nonempty>` fail closed
+  pending their runtime implementations. `socksproxy.outproxy.enabled=true` has
+  a bounded live
   upstream relay: non-I2P SOCKS4a/5 CONNECT requests connect to the configured
   local SOCKS5 outproxy (`socksproxy.outproxy`/`outproxyport`), perform the
   no-auth greeting and target CONNECT, map failures to client replies and relay
@@ -470,9 +475,10 @@ and serves bounded Unix control requests inside the poll loop.
   offline signing, ECIES-P256, B33 offline keys and Yggdrasil mesh transport.
 - Configuration catalog classification is complete (174 supported / 0 deferred
   / 16 rejected aliases); runtime activation remains intentionally fail-closed
-  for SSU2 proxy, floodfill DHT forwarding, nonempty router family,
-  `precomputation.elgamal=true` and `reservedrange=false`. Per-service tunnel pools, richer I2CP/HTTP/SAM option
-  matrices, session-rotation live integration and Slint polish remain open.
+  for SSU2 proxy, floodfill DHT forwarding, nonempty router family and
+  `precomputation.elgamal=true`. Per-service tunnel pools, richer I2CP/HTTP/SAM
+  option matrices, session-rotation live integration and Slint polish remain
+  open.
 
 
 ## SAM UDP forwarding, master sessions, CLI stop and SNTP/UI controls

@@ -8,7 +8,10 @@ use ghosts_netdb::{requests::Requests, store::*};
 use ghosts_protocol::{
     identity::{KeyRole, PrivateKeys},
     lease_set::{Lease, Publication, build_standard},
-    router_info::{Options, build_unpublished},
+    router_info::{
+        BuildAddress, BuildError, Options, build_router_info_with_reserved_policy,
+        build_unpublished,
+    },
 };
 fn ts(n: u64) -> Timestamp {
     Timestamp::from_millis(n * 1000)
@@ -18,6 +21,48 @@ fn budget(n: u64) -> Budget {
 }
 fn descriptor(keys: &PrivateKeys, t: u64) -> Vec<u8> {
     build_unpublished(keys, ts(t), 2, &Options::new()).unwrap()
+}
+
+#[test]
+fn reserved_policy_controls_private_router_address_admission() {
+    const KEY: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+    const IV: &str = "AgICAgICAgICAgICAgICAg==";
+    let keys = PrivateKeys::generate(KeyRole::Router).unwrap();
+    let mut options = Options::new();
+    options.insert("host", "127.0.0.1");
+    options.insert("i", IV);
+    options.insert("port", "12345");
+    options.insert("s", KEY);
+    options.insert("v", "2");
+    let address = BuildAddress {
+        cost: 3,
+        expires: ts(0),
+        transport: "NTCP2",
+        options,
+    };
+    assert_eq!(
+        build_router_info_with_reserved_policy(
+            &keys,
+            ts(1),
+            2,
+            &Options::new(),
+            std::slice::from_ref(&address),
+            true,
+        )
+        .err(),
+        Some(BuildError::InvalidAddress)
+    );
+    let record =
+        build_router_info_with_reserved_policy(&keys, ts(1), 2, &Options::new(), &[address], false)
+            .unwrap();
+    let key = Key::Router(*keys.identity().ident_hash());
+    let mut strict = Store::new(2, 1, budget(8192)).unwrap();
+    assert_eq!(
+        strict.admit(key, &record, ts(2)),
+        Err(Error::InvalidAddress)
+    );
+    let mut local = Store::new_with_reserved_policy(2, 1, budget(8192), false).unwrap();
+    assert_eq!(local.admit(key, &record, ts(2)), Ok(Change::Inserted));
 }
 
 #[test]

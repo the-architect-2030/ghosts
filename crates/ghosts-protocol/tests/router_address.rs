@@ -87,6 +87,33 @@ fn no_dns_or_reserved_endpoints() {
     }
     a.options.insert("host", "2001:4860:4860::8888");
     assert!(a.check(NOW).unwrap().caps.ipv6);
+    let mut local = ntcp();
+    for host in [
+        "127.0.0.1",
+        "10.0.0.1",
+        "192.168.1.1",
+        "::1",
+        "fe80::1",
+        "2001:db8::1",
+    ] {
+        local.options.insert("host", host);
+        assert_eq!(local.check(NOW).err(), Some(Error::Host), "{host}");
+        let checked = local.check_with_reserved_policy(NOW, false).unwrap();
+        assert_eq!(checked.endpoint.unwrap().ip().to_string(), host);
+    }
+    for host in ["0.0.0.0", "255.255.255.255", "224.0.0.1", "::", "ff02::1"] {
+        local.options.insert("host", host);
+        assert_eq!(
+            local.check_with_reserved_policy(NOW, false).err(),
+            Some(Error::Host),
+            "{host}"
+        );
+    }
+    local.options.insert("host", "not-an-ip");
+    assert_eq!(
+        local.check_with_reserved_policy(NOW, false).err(),
+        Some(Error::Host)
+    );
     for port in ["0", "+1", " 80", "80x", "65536", ""] {
         a.options.insert("port", port);
         assert_eq!(a.check(NOW).err(), Some(Error::Port));

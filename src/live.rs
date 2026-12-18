@@ -88,7 +88,7 @@ use ghosts_transport::{
     manager::{Error as ManagerError, Handle, Mode},
     ntcp2::{
         Error as Ntcp2Error, Initiator, Received, ReplayCache, Responder, Session, Time,
-        responder_request_len,
+        responder_request_len_with_reserved_policy,
     },
 };
 use ghosts_tunnel::{
@@ -1164,6 +1164,7 @@ fn router_has_valid_ntcp2_address(
     descriptor: &[u8],
     static_key: [u8; 32],
     now: Timestamp,
+    check_reserved: bool,
 ) -> Result<bool, LiveError> {
     let info = RouterInfo::parse(descriptor)?;
     let expected = encode_b64(&static_key)?;
@@ -1177,7 +1178,10 @@ fn router_has_valid_ntcp2_address(
         if !address.options.contains_key("i") {
             continue;
         }
-        if address.check(now).is_ok() {
+        if address
+            .check_with_reserved_policy(now, check_reserved)
+            .is_ok()
+        {
             return Ok(true);
         }
     }
@@ -1189,6 +1193,7 @@ fn existing_live_address(
     ssu2: bool,
     static_b64: &str,
     now: Timestamp,
+    check_reserved: bool,
 ) -> Option<(String, String, String)> {
     info.addresses().iter().find_map(|address| {
         let matches_transport = if ssu2 {
@@ -1198,7 +1203,9 @@ fn existing_live_address(
         };
         if !matches_transport
             || address.options.get("s").copied() != Some(static_b64)
-            || address.check(now).is_err()
+            || address
+                .check_with_reserved_policy(now, check_reserved)
+                .is_err()
         {
             return None;
         }
@@ -1215,6 +1222,7 @@ fn ensure_selected_addresses(
     ntcp: Option<(IpAddr, u16)>,
     ssu2: Option<(IpAddr, u16, u16)>,
     now: Timestamp,
+    check_reserved: bool,
 ) -> Result<Vec<u8>, LiveError> {
     if let (None, None) = (ntcp, ssu2) {
         // Leave an existing addressless unpublished descriptor unchanged.
@@ -1240,7 +1248,9 @@ fn ensure_selected_addresses(
             };
             if !matches_transport
                 || address.options.get("s").copied() != Some(s_b64.as_str())
-                || address.check(now).is_err()
+                || address
+                    .check_with_reserved_policy(now, check_reserved)
+                    .is_err()
             {
                 return None;
             }
@@ -1341,6 +1351,7 @@ pub fn ensure_ntcp2_address(
     let s_b64 = encode_b64(&static_key)?;
     let host_text = host.to_string();
     let port_text = port.to_string();
+    let check_reserved = router.check_reserved();
     let existing_iv = info.addresses().iter().find_map(|address| {
         if address.transport != ghosts_protocol::router_info::Transport::Ntcp2 {
             return None;
@@ -1348,7 +1359,9 @@ pub fn ensure_ntcp2_address(
         if address.options.get("host").copied() != Some(host_text.as_str())
             || address.options.get("port").copied() != Some(port_text.as_str())
             || address.options.get("s").copied() != Some(s_b64.as_str())
-            || address.check(now).is_err()
+            || address
+                .check_with_reserved_policy(now, check_reserved)
+                .is_err()
         {
             return None;
         }
@@ -1883,7 +1896,8 @@ impl LiveNode {
                         },
                     ))
                 } else {
-                    let Some((host, port, _)) = existing_live_address(&info, false, &s_b64, wall)
+                    let Some((host, port, _)) =
+                        existing_live_address(&info, false, &s_b64, wall, config.reservedrange)
                     else {
                         return Err(LiveError::MissingAddress);
                     };
@@ -1914,7 +1928,8 @@ impl LiveNode {
                         mtu,
                     ))
                 } else {
-                    let Some((host, port, _)) = existing_live_address(&info, true, &s_b64, wall)
+                    let Some((host, port, _)) =
+                        existing_live_address(&info, true, &s_b64, wall, config.reservedrange)
                     else {
                         return Err(LiveError::MissingAddress);
                     };
@@ -1934,7 +1949,13 @@ impl LiveNode {
                 None
             };
             if ntcp_endpoint.is_some() || ssu2_endpoint.is_some() || !info.addresses().is_empty() {
-                ensure_selected_addresses(&mut router, ntcp_endpoint, ssu2_endpoint, wall)?;
+                ensure_selected_addresses(
+                    &mut router,
+                    ntcp_endpoint,
+                    ssu2_endpoint,
+                    wall,
+                    config.reservedrange,
+                )?;
             }
         } else if let Some(advertised) = settings.advertised {
             let port = if advertised.port() == 0 {
@@ -1945,7 +1966,8 @@ impl LiveNode {
             ensure_ntcp2_address(&mut router, advertised.ip(), port, wall)?;
         } else {
             let descriptor = router.descriptor()?.to_vec();
-            if !router_has_valid_ntcp2_address(&descriptor, static_key, wall)? {
+            if !router_has_valid_ntcp2_address(&descriptor, static_key, wall, config.reservedrange)?
+            {
                 let info = RouterInfo::parse(&descriptor)?;
                 let unpublished_empty =
                     info.addresses().is_empty() && info.options().get("caps").copied() == Some("U");
@@ -2653,7 +2675,7 @@ impl LiveNode {
             .filter(|address| matches!(address.transport, Transport::Ntcp2 | Transport::Ssu2))
             .find_map(|address| {
                 address
-                    .check(wall)
+                    .check_with_reserved_policy(wall, self.config.reservedrange)
                     .ok()
                     .map(|checked| X25519Public::from_bytes(checked.static_key))
             })
@@ -4953,7 +4975,11 @@ impl LiveNode {
                 .addresses()
                 .iter()
                 .filter(|address| matches!(address.transport, Transport::Ntcp2 | Transport::Ssu2))
-                .find_map(|address| address.check(wall).ok())
+                .find_map(|address| {
+                    address
+                        .check_with_reserved_policy(wall, self.config.reservedrange)
+                        .ok()
+                })
             else {
                 continue;
             };
@@ -5188,7 +5214,7 @@ impl LiveNode {
                     return None;
                 }
                 address
-                    .check(wall)
+                    .check_with_reserved_policy(wall, self.config.reservedrange)
                     .ok()
                     .and_then(|checked| checked.endpoint)
             });
@@ -5204,7 +5230,7 @@ impl LiveNode {
                         return None;
                     }
                     address
-                        .check(wall)
+                        .check_with_reserved_policy(wall, self.config.reservedrange)
                         .ok()
                         .and_then(|checked| checked.endpoint)
                 });
@@ -5586,7 +5612,7 @@ impl LiveNode {
                 return None;
             }
             address
-                .check(wall)
+                .check_with_reserved_policy(wall, self.config.reservedrange)
                 .ok()
                 .and_then(|checked| checked.endpoint)
         });
@@ -5605,7 +5631,7 @@ impl LiveNode {
                     return None;
                 }
                 address
-                    .check(wall)
+                    .check_with_reserved_policy(wall, self.config.reservedrange)
                     .ok()
                     .and_then(|checked| checked.endpoint)
             });
@@ -6945,13 +6971,14 @@ impl LiveNode {
         handle: Handle,
     ) -> Result<(), LiveError> {
         let time = self.time()?;
-        let (initiator, request) = Initiator::start(
+        let (initiator, request) = Initiator::start_with_reserved_policy(
             self.engine.encryption_key(),
             &self.local_record,
             remote_record,
             self.network(),
             time,
             connection.padding,
+            self.config.reservedrange,
         )?;
         Self::queue_write(connection, &request)?;
         connection.state = State::InitiatorWaitCreated {
@@ -7163,12 +7190,13 @@ impl LiveNode {
             let time = self.time()?;
             match &mut connection.state {
                 State::ResponderWaitRequest => {
-                    let needed = responder_request_len(
+                    let needed = responder_request_len_with_reserved_policy(
                         self.engine.encryption_key(),
                         &self.local_record,
                         &connection.read_buf,
                         self.network(),
                         time,
+                        self.config.reservedrange,
                     )?;
                     let Some(needed) = needed else {
                         break;
@@ -7177,7 +7205,7 @@ impl LiveNode {
                         break;
                     }
                     let request = connection.read_buf[..needed].to_vec();
-                    let (responder, created) = Responder::accept(
+                    let (responder, created) = Responder::accept_with_reserved_policy(
                         self.engine.encryption_key(),
                         &self.local_record,
                         &request,
@@ -7185,6 +7213,7 @@ impl LiveNode {
                         time,
                         connection.padding,
                         &mut self.replay,
+                        self.config.reservedrange,
                     )?;
                     connection.read_buf.drain(..needed);
                     Self::queue_write(connection, &created)?;
@@ -7939,7 +7968,7 @@ mod config_format_tests {
     #[test]
     fn config_serialization_preserves_reseed_settings() {
         let config = RouterConfig::load(
-            "certsdir=/tmp/ghosts-certs\nconf=/tmp/ghosts-main.conf\nfamily=\nservice=true\nreservedrange=true\ninsomnia=true\nclose=minimize\nopenbsd.pledge_file=/tmp/pledge\nopenbsd.unveil_file=/tmp/unveil\nopenbsd.unveil_enabled=false\nopenbsd.pledge_enabled=false\nunix.handle_sigtstp=true\nfloodfill=false\nhost=8.8.8.8\naddress4=127.0.0.1\nifname=eth0\nifname4=eth0\nifname6=eth1\nnat=false\nstan=true\ndaemon=false\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nreseed.yggurls=http://[324:71e:281a:9ed3::ace]:7070/,http://[301:65b9:c7cd:9a36::1]:18801/\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nlimits.coresize=1024\nlimits.openfiles=4096\nlimits.zombies=12.5\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.defaulturl=http://default.i2p/hosts.txt\naddressbook.subscriptions=http://sub1.i2p/hosts.txt,http://sub2.i2p/hosts.txt\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nhttpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\nhttp.enabled=true\nhttp.address=127.0.0.7\nhttp.port=7071\nhttp.auth=true\nhttp.user=console-user\nhttp.pass=console-password\nhttp.strictheaders=true\nhttp.hostname=console.local\nhttp.webroot=/console\nhttp.lang=english\nhttp.showTotalTCSR=true\nhttp.theme=dark\nhttpproxy.signaturetype=7\nhttpproxy.i2cp.leaseSetType=3\nhttpproxy.i2cp.leaseSetEncType=4,0\nhttpproxy.i2cp.leaseSetPrivKey=\nsocksproxy.signaturetype=7\nsocksproxy.i2cp.leaseSetType=3\nsocksproxy.i2cp.leaseSetEncType=4,0\nsocksproxy.i2cp.leaseSetPrivKey=\nhttpproxy.keys=transient-proxy\nhttpproxy.outproxy=http://outproxy.i2p:4444\nsocksproxy.keys=transient-proxy\nsocksproxy.outproxy.enabled=true\nsocksproxy.outproxy=127.0.0.10\nsocksproxy.outproxyport=9055\nhttpproxy.addresshelper=true\nhttpproxy.senduseragent=false\nhttpproxy.inbound.length=3\nhttpproxy.outbound.length=4\nhttpproxy.inbound.quantity=6\nhttpproxy.outbound.quantity=7\nhttpproxy.inbound.lengthVariance=1\nhttpproxy.outbound.lengthVariance=-1\nhttpproxy.latency.min=10\nhttpproxy.latency.max=500\nhttpproxy.i2p.streaming.maxOutboundSpeed=1000000\nhttpproxy.i2p.streaming.maxInboundSpeed=2000000\nhttpproxy.i2p.streaming.profile=2\nhttpproxy.i2p.streaming.maxWindowSize=256\nhttpproxy.i2cp.closeIdleTime=12345\nhttpproxy.i2cp.newDestOnResume=true\nsocksproxy.inbound.length=2\nsocksproxy.outbound.length=5\nsocksproxy.inbound.quantity=4\nsocksproxy.outbound.quantity=5\nsocksproxy.inbound.lengthVariance=0\nsocksproxy.outbound.lengthVariance=1\nsocksproxy.latency.min=0\nsocksproxy.latency.max=1000\nsocksproxy.i2p.streaming.maxOutboundSpeed=3000000\nsocksproxy.i2p.streaming.maxInboundSpeed=4000000\nsocksproxy.i2p.streaming.profile=1\nsocksproxy.i2p.streaming.maxWindowSize=128\nsocksproxy.i2cp.closeIdleTime=99\nsocksproxy.i2cp.newDestOnResume=false\nshareddest.inbound.length=2\nshareddest.outbound.length=3\nshareddest.inbound.quantity=4\nshareddest.outbound.quantity=5\nshareddest.i2cp.leaseSetType=3\nshareddest.i2cp.leaseSetEncType=4\nshareddest.i2p.streaming.profile=2\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nntcp2.proxy=socks5://127.0.0.9:1080\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2\nssu2.proxy=\nprecomputation.elgamal=false\ntrust.family=\nmeshnets.yggdrasil=false\nmeshnets.yggaddress=324::1",
+            "certsdir=/tmp/ghosts-certs\nconf=/tmp/ghosts-main.conf\nfamily=\nservice=true\nreservedrange=false\ninsomnia=true\nclose=minimize\nopenbsd.pledge_file=/tmp/pledge\nopenbsd.unveil_file=/tmp/unveil\nopenbsd.unveil_enabled=false\nopenbsd.pledge_enabled=false\nunix.handle_sigtstp=true\nfloodfill=false\nhost=8.8.8.8\naddress4=127.0.0.1\nifname=eth0\nifname4=eth0\nifname6=eth1\nnat=false\nstan=true\ndaemon=false\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nreseed.yggurls=http://[324:71e:281a:9ed3::ace]:7070/,http://[301:65b9:c7cd:9a36::1]:18801/\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nlimits.coresize=1024\nlimits.openfiles=4096\nlimits.zombies=12.5\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.defaulturl=http://default.i2p/hosts.txt\naddressbook.subscriptions=http://sub1.i2p/hosts.txt,http://sub2.i2p/hosts.txt\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nhttpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\nhttp.enabled=true\nhttp.address=127.0.0.7\nhttp.port=7071\nhttp.auth=true\nhttp.user=console-user\nhttp.pass=console-password\nhttp.strictheaders=true\nhttp.hostname=console.local\nhttp.webroot=/console\nhttp.lang=english\nhttp.showTotalTCSR=true\nhttp.theme=dark\nhttpproxy.signaturetype=7\nhttpproxy.i2cp.leaseSetType=3\nhttpproxy.i2cp.leaseSetEncType=4,0\nhttpproxy.i2cp.leaseSetPrivKey=\nsocksproxy.signaturetype=7\nsocksproxy.i2cp.leaseSetType=3\nsocksproxy.i2cp.leaseSetEncType=4,0\nsocksproxy.i2cp.leaseSetPrivKey=\nhttpproxy.keys=transient-proxy\nhttpproxy.outproxy=http://outproxy.i2p:4444\nsocksproxy.keys=transient-proxy\nsocksproxy.outproxy.enabled=true\nsocksproxy.outproxy=127.0.0.10\nsocksproxy.outproxyport=9055\nhttpproxy.addresshelper=true\nhttpproxy.senduseragent=false\nhttpproxy.inbound.length=3\nhttpproxy.outbound.length=4\nhttpproxy.inbound.quantity=6\nhttpproxy.outbound.quantity=7\nhttpproxy.inbound.lengthVariance=1\nhttpproxy.outbound.lengthVariance=-1\nhttpproxy.latency.min=10\nhttpproxy.latency.max=500\nhttpproxy.i2p.streaming.maxOutboundSpeed=1000000\nhttpproxy.i2p.streaming.maxInboundSpeed=2000000\nhttpproxy.i2p.streaming.profile=2\nhttpproxy.i2p.streaming.maxWindowSize=256\nhttpproxy.i2cp.closeIdleTime=12345\nhttpproxy.i2cp.newDestOnResume=true\nsocksproxy.inbound.length=2\nsocksproxy.outbound.length=5\nsocksproxy.inbound.quantity=4\nsocksproxy.outbound.quantity=5\nsocksproxy.inbound.lengthVariance=0\nsocksproxy.outbound.lengthVariance=1\nsocksproxy.latency.min=0\nsocksproxy.latency.max=1000\nsocksproxy.i2p.streaming.maxOutboundSpeed=3000000\nsocksproxy.i2p.streaming.maxInboundSpeed=4000000\nsocksproxy.i2p.streaming.profile=1\nsocksproxy.i2p.streaming.maxWindowSize=128\nsocksproxy.i2cp.closeIdleTime=99\nsocksproxy.i2cp.newDestOnResume=false\nshareddest.inbound.length=2\nshareddest.outbound.length=3\nshareddest.inbound.quantity=4\nshareddest.outbound.quantity=5\nshareddest.i2cp.leaseSetType=3\nshareddest.i2cp.leaseSetEncType=4\nshareddest.i2p.streaming.profile=2\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nntcp2.proxy=socks5://127.0.0.9:1080\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2\nssu2.proxy=\nprecomputation.elgamal=false\ntrust.family=\nmeshnets.yggdrasil=false\nmeshnets.yggaddress=324::1",
             &[],
             ParseLimits::default(),
         )
@@ -7947,7 +7976,7 @@ mod config_format_tests {
         let text = format_config_file(&config).unwrap();
         assert!(text.contains("certsdir=/tmp/ghosts-certs\n"));
         assert!(text.contains(
-            "conf=/tmp/ghosts-main.conf\nfamily=\nservice=true\nreservedrange=true\ninsomnia=true\nclose=minimize\nopenbsd.pledge_file=/tmp/pledge\nopenbsd.unveil_file=/tmp/unveil\nopenbsd.unveil_enabled=false\nopenbsd.pledge_enabled=false\nunix.handle_sigtstp=true\nfloodfill=false\n"
+            "conf=/tmp/ghosts-main.conf\nfamily=\nservice=true\nreservedrange=false\ninsomnia=true\nclose=minimize\nopenbsd.pledge_file=/tmp/pledge\nopenbsd.unveil_file=/tmp/unveil\nopenbsd.unveil_enabled=false\nopenbsd.pledge_enabled=false\nunix.handle_sigtstp=true\nfloodfill=false\n"
         ));
         assert!(text.contains("host=8.8.8.8\n"));
         assert!(text.contains("address4=127.0.0.1\n"));

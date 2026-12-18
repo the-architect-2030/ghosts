@@ -308,6 +308,10 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
             .unwrap()
             .unix_handle_sigtstp
     );
+    let local_range = load("reservedrange=false", &[]).unwrap();
+    assert!(!local_range.reservedrange);
+    assert!(load("", &[]).unwrap().reload_requires_restart(&local_range));
+    assert!(!load("", &["--reservedrange=false"]).unwrap().reservedrange);
     assert!(
         !load("", &["--openbsd.pledge_enabled=false"])
             .unwrap()
@@ -614,10 +618,6 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     }
     assert_eq!(
         load("reseed.verify=false", &[]).unwrap_err(),
-        ConfigError::UnsafeSetting
-    );
-    assert_eq!(
-        load("reservedrange=false", &[]).unwrap_err(),
         ConfigError::UnsafeSetting
     );
     assert_eq!(
@@ -1224,6 +1224,7 @@ fn bandwidth_values_and_reload_classification_are_typed() {
         "insomnia=true",
         "close=exit",
         "unix.handle_sigtstp=true",
+        "reservedrange=false",
         "openbsd.pledge_file=/tmp/pledge",
         "openbsd.unveil_enabled=false",
         "socksproxy.outproxy=proxy.example",

@@ -88,9 +88,14 @@ Key behavior:
   policy.
 - Compatibility-gated settings are parsed and validated but fail closed on
   activation where noted below (for example nonempty `ssu2.proxy`,
-  `floodfill=true`, nonempty `family`, `meshnets.yggdrasil=true`,
-  `precomputation.elgamal=true`, and `reservedrange=false`).
-- `reservedrange=true` is default; `false` fails closed as `UnsafeSetting`.
+  `floodfill=true`, nonempty `family`, `meshnets.yggdrasil=true`, and
+  `precomputation.elgamal=true`).
+- `reservedrange=true` is default and rejects reserved/private/loopback
+  RouterInfo endpoints. `reservedrange=false` admits loopback/private/link-local
+  reserved endpoints for controlled local networks (still rejecting unspecified,
+  broadcast and multicast addresses) across local record construction, NetDB
+  admission/restore, NTCP2/SSU2 handshakes and live dialing/tunnel selection;
+  use it only for local/private deployments and restart after changing it.
   `conf` preserves an optional config-path string; `family=` accepts only
   empty. `service`, Windows-only `insomnia`/`close` (`ask`/`minimize`/`exit`)
   and OpenBSD `openbsd.*` keys are validated and preserved as platform
@@ -222,7 +227,7 @@ The running daemon can reload live-editable settings through
 Changing the data directory, network id, listen ports/address families, trust
 policy, `nettime.frompeers`, `certsdir`, `reseed.file`, `reseed.urls`,
 `reseed.threshold`, `reseed.zipfile`, `reseed.proxy`, `reseed.yggurls`,
-`reseed.followredirect`, `reseed.yggurls`, `ifname`, `ifname4`, `ifname6`,
+`reseed.followredirect`, `ifname`, `ifname4`, `ifname6`,
 `conf`, `family`, `service`, `reservedrange`, `insomnia`, `close`, `floodfill`,
 `unix.handle_sigtstp`, `precomputation.elgamal`, `meshnets.*`, `trust.family`,
 `openbsd.*`, `socksproxy.outproxy*`, `addressbook.defaulturl`,

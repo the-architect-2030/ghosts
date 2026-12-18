@@ -2819,6 +2819,90 @@ fn live_socks5_proxy_relays_bytes_over_destination_stream() {
 }
 
 #[test]
+fn reservedrange_false_allows_loopback_auto_dial_and_sigtstp_reconnect() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    let tmp = Fixture::new();
+    let config = RouterConfig {
+        reservedrange: false,
+        ..RouterConfig::default()
+    };
+    let make = |name: &str, state: Option<Arc<AtomicUsize>>, auto_dial: usize| -> LiveNode {
+        let router = ghosts::router::Router::initialize(
+            DataDir::create(tmp.path(), name).unwrap(),
+            &config,
+            SystemClock::default().wall().unwrap(),
+        )
+        .unwrap();
+        LiveNode::new(
+            router,
+            &config,
+            LiveSettings {
+                listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+                advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0)),
+                auto_dial,
+                sigtstp_state: state,
+                ..LiveSettings::default()
+            },
+            None,
+        )
+        .unwrap()
+    };
+    let state = Arc::new(AtomicUsize::new(1));
+    let mut a = make("local-range-a", Some(Arc::clone(&state)), 1);
+    let mut b = make("local-range-b", None, 0);
+    let a_id = a.identity();
+    let b_id = b.identity();
+    a.import_router_info(b.descriptor()).unwrap();
+    assert_eq!(a.connect_known_peers(1).unwrap(), 1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if a.established_peers().contains(&b_id) && b.established_peers().contains(&a_id) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "loopback auto-dial did not establish"
+        );
+    }
+
+    state.store(0, Ordering::SeqCst);
+    a.poll_once(Duration::from_millis(2)).unwrap();
+    assert!(!a.is_online());
+    assert!(a.established_peers().is_empty());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if b.established_peers().is_empty() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "loopback peer did not close");
+    }
+
+    state.store(1, Ordering::SeqCst);
+    a.poll_once(Duration::from_millis(2)).unwrap();
+    assert!(a.is_online());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if a.established_peers().contains(&b_id) && b.established_peers().contains(&a_id) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "loopback auto-dial did not reconnect after SIGCONT"
+        );
+    }
+    a.shutdown();
+    b.shutdown();
+}
+
+#[test]
 fn live_socks5_outproxy_relays_to_upstream_proxy() {
     use std::{
         io::{Read, Write},

@@ -18,7 +18,10 @@ use ghosts_protocol::{
     i2np::{Format, Message, TimeStatus, time_status},
     router_info::RouterInfo,
 };
-pub use handshake::{Initiator, ReplayCache, Responder, Time, responder_request_len};
+pub use handshake::{
+    Initiator, ReplayCache, Responder, Time, responder_request_len,
+    responder_request_len_with_reserved_policy,
+};
 use zeroize::Zeroizing;
 
 pub const MAX_PLAINTEXT: usize = 65519;

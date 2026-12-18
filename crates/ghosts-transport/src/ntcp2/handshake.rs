@@ -91,6 +91,7 @@ fn descriptor(
     network: u8,
     now: Timestamp,
     expected: Option<&[u8; 32]>,
+    check_reserved: bool,
 ) -> Result<Remote, Error> {
     let info = RouterInfo::parse(raw).map_err(|_| Error::Identity)?;
     info.verify_envelope(
@@ -105,7 +106,9 @@ fn descriptor(
         if address.transport != Transport::Ntcp2 {
             continue;
         }
-        let checked = address.check(now).map_err(|_| Error::Identity)?;
+        let checked = address
+            .check_with_reserved_policy(now, check_reserved)
+            .map_err(|_| Error::Identity)?;
         if expected.is_some_and(|key| *key != checked.static_key) {
             continue;
         }
@@ -224,6 +227,18 @@ impl Initiator {
         time: Time,
         padding: usize,
     ) -> Result<(Self, Vec<u8>), Error> {
+        Self::start_with_reserved_policy(local, record, remote, network, time, padding, true)
+    }
+
+    pub fn start_with_reserved_policy(
+        local: &X25519Private,
+        record: &[u8],
+        remote: &[u8],
+        network: u8,
+        time: Time,
+        padding: usize,
+        check_reserved: bool,
+    ) -> Result<(Self, Vec<u8>), Error> {
         if network == 0 {
             return Err(Error::Network);
         }
@@ -233,8 +248,9 @@ impl Initiator {
             network,
             time.wall,
             Some(local.public_key().as_bytes()),
+            check_reserved,
         )?;
-        let other = descriptor(remote, network, time.wall, None)?;
+        let other = descriptor(remote, network, time.wall, None, check_reserved)?;
         if mine.id == other.id || mine.public == other.public {
             return Err(Error::Identity);
         }
@@ -332,6 +348,7 @@ pub struct Responder {
     expected: usize,
     network: u8,
     local: Remote,
+    check_reserved: bool,
 }
 impl Responder {
     pub fn accept(
@@ -343,6 +360,22 @@ impl Responder {
         padding: usize,
         replays: &mut ReplayCache,
     ) -> Result<(Self, Vec<u8>), Error> {
+        Self::accept_with_reserved_policy(
+            local, record, request, network, time, padding, replays, true,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn accept_with_reserved_policy(
+        local: &X25519Private,
+        record: &[u8],
+        request: &[u8],
+        network: u8,
+        time: Time,
+        padding: usize,
+        replays: &mut ReplayCache,
+        check_reserved: bool,
+    ) -> Result<(Self, Vec<u8>), Error> {
         if network == 0 {
             return Err(Error::Network);
         }
@@ -352,6 +385,7 @@ impl Responder {
             network,
             time.wall,
             Some(local.public_key().as_bytes()),
+            check_reserved,
         )?;
         let x = unmask(request, mine.id, &mine.iv.ok_or(Error::Identity)?)?;
         let mut noise = init_noise_xk_ntcp2(&mine.public);
@@ -380,6 +414,7 @@ impl Responder {
                 expected,
                 network,
                 local: mine,
+                check_reserved,
             },
             created,
         ))
@@ -411,7 +446,13 @@ impl Responder {
         {
             return Err(Error::Block);
         }
-        let peer = descriptor(&block[4..], self.network, time.wall, Some(&key))?;
+        let peer = descriptor(
+            &block[4..],
+            self.network,
+            time.wall,
+            Some(&key),
+            self.check_reserved,
+        )?;
         if peer.id == self.local.id || peer.public == self.local.public {
             return Err(Error::Identity);
         }
@@ -433,6 +474,17 @@ pub fn responder_request_len(
     network: u8,
     time: Time,
 ) -> Result<Option<usize>, Error> {
+    responder_request_len_with_reserved_policy(local, record, prefix, network, time, true)
+}
+
+pub fn responder_request_len_with_reserved_policy(
+    local: &X25519Private,
+    record: &[u8],
+    prefix: &[u8],
+    network: u8,
+    time: Time,
+    check_reserved: bool,
+) -> Result<Option<usize>, Error> {
     if network == 0 {
         return Err(Error::Network);
     }
@@ -444,6 +496,7 @@ pub fn responder_request_len(
         network,
         time.wall,
         Some(local.public_key().as_bytes()),
+        check_reserved,
     )?;
     let x = unmask(&prefix[..64], mine.id, &mine.iv.ok_or(Error::Identity)?)?;
     let mut noise = init_noise_xk_ntcp2(&mine.public);

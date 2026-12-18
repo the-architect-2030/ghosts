@@ -105,9 +105,11 @@ silently resetting keys.
 - Invalid config reload returns a validation error and leaves live state
   unchanged.
 - All 174 supported catalog keys have explicit parsing/validation and runtime or
-  compatibility handling; compatibility-gated settings whose activation is not
-  implemented fail closed (`UnsupportedOption` or `UnsafeSetting`) rather than
-  silently relaxing policy. Platform-compatibility keys are preserved without
+  compatibility handling; `reservedrange=false` explicitly relaxes endpoint
+  safety to allow loopback/private RouterInfo endpoints while still rejecting
+  unspecified/broadcast/multicast IPs. Compatibility-gated settings whose
+  activation is not implemented fail closed (`UnsupportedOption` or
+  `UnsafeSetting`) rather than silently relaxing policy. Platform-compatibility keys are preserved without
   applying foreign-platform behavior on Linux.
 - Persistence tests are offline and cover corruption, concurrency/lock,
   permission and restart round-trips. Full systemd/distribution deployment is

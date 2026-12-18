@@ -82,7 +82,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **625 passed, 3 ignored + 6 doctests**; three intentionally ignored
+- **Tests:** **628 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -3304,6 +3304,21 @@ Java I2P comparison remain external gates pending explicit network authorization
   SOCKS5 outproxy relay plus no-outproxy clearnet-rejection tests. Workspace
   tests: 625 passed, 3 ignored; 6 doctests; strict Clippy, fmt and release build
   pass. Packages not rebuilt.
+
+## 2026-12-18 — reservedrange policy support
+
+- Implemented `reservedrange=false` across the router stack: default `true`
+  preserves public/reserved endpoint rejection; `false` allows loopback,
+  private, link-local and documentation/reserved addresses while still
+  rejecting unspecified, broadcast and multicast addresses.
+- Threaded the policy through `Address::check_with_reserved_policy`, RouterInfo
+  builder validation, `Router` create/resume/update/refresh, NetDB
+  `Store` admission/cache restore, NTCP2/SSU2 handshake descriptor checks,
+  SSU2 relay/PeerTest helpers, and live dial/lookup/tunnel selection.
+- Added address, builder/store, router persistence and live loopback auto-dial
+  plus SIGTSTP/SIGCONT reconnect tests proving private endpoints work when
+  explicitly enabled. Workspace tests: 628 passed, 3 ignored; 6 doctests;
+  strict Clippy, fmt and release build pass. Packages not rebuilt.
 
 ## Future session template
 

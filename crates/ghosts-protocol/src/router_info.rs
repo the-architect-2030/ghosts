@@ -2,7 +2,10 @@
 mod address;
 mod builder;
 pub use address::{AddressCaps, AddressError, CheckedAddress, Introducer, TransportKeys};
-pub use builder::{BuildAddress, BuildError, build_router_info, build_unpublished};
+pub use builder::{
+    BuildAddress, BuildError, build_router_info, build_router_info_with_reserved_policy,
+    build_unpublished,
+};
 
 use crate::identity::{IdentityError, IdentityEx};
 use crate::mapping::{mapping, string};

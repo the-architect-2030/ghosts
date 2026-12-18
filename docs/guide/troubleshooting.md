@@ -56,9 +56,18 @@ catalog names are classified (174 supported, 0 deferred, 16 rejected aliases).
 Run `ghosts --check-config < FILE` and compare against [M04](../M04.md). Check
 that changing restart-required fields is followed by a restart, and that
 fail-closed security/runtime settings are not requested: `reseed.verify=false`,
-`reservedrange=false`, `precomputation.elgamal=true`, `floodfill=true`,
-nonempty `family`/`ssu2.proxy`/`trust.family`, `meshnets.yggdrasil=true`, empty
-trust lists, hidden mode without trust or invalid tunnel limits.
+`precomputation.elgamal=true`, `floodfill=true`, nonempty
+`family`/`ssu2.proxy`/`trust.family`, `meshnets.yggdrasil=true`, empty trust
+lists, hidden mode without trust or invalid tunnel limits.
+
+## Local/private router endpoints are rejected
+
+Remote and local RouterInfo endpoints reject loopback/private/link-local/
+documentation addresses by default (`reservedrange=true`). For controlled local
+or private-network tests, set `reservedrange=false` and restart; this policy
+applies to local record construction, NetDB admission/cache restore,
+NTCP2/SSU2 handshakes and live dialing. Unspecified, broadcast and multicast
+addresses remain rejected.
 
 ## SIGTSTP suspends the router or does nothing
 

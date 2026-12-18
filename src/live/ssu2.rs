@@ -122,13 +122,16 @@ fn local_ssu2_info(
     record: &[u8],
     wall: Timestamp,
     listen: SocketAddr,
+    check_reserved: bool,
 ) -> Result<([u8; 32], SocketAddr), LiveError> {
     let info = RouterInfo::parse(record)?;
     for address in info.addresses() {
         if address.transport != Transport::Ssu2 {
             continue;
         }
-        let checked = address.check(wall).map_err(|_| LiveError::Address)?;
+        let checked = address
+            .check_with_reserved_policy(wall, check_reserved)
+            .map_err(|_| LiveError::Address)?;
         if let TransportKeys::Ssu2 { intro_key, .. } = checked.keys {
             let endpoint = if listen.ip().is_unspecified() {
                 checked.endpoint.ok_or(LiveError::Address)?
@@ -141,13 +144,15 @@ fn local_ssu2_info(
     Err(LiveError::Address)
 }
 
-fn router_intro_key(record: &[u8], wall: Timestamp) -> Option<[u8; 32]> {
+fn router_intro_key(record: &[u8], wall: Timestamp, check_reserved: bool) -> Option<[u8; 32]> {
     let info = RouterInfo::parse(record).ok()?;
     for address in info.addresses() {
         if address.transport != Transport::Ssu2 {
             continue;
         }
-        let checked = address.check(wall).ok()?;
+        let checked = address
+            .check_with_reserved_policy(wall, check_reserved)
+            .ok()?;
         if let TransportKeys::Ssu2 { intro_key, .. } = checked.keys {
             return Some(intro_key);
         }
@@ -155,7 +160,12 @@ fn router_intro_key(record: &[u8], wall: Timestamp) -> Option<[u8; 32]> {
     None
 }
 
-fn router_peer_test_supported(record: &[u8], wall: Timestamp, ipv6: Option<bool>) -> bool {
+fn router_peer_test_supported(
+    record: &[u8],
+    wall: Timestamp,
+    ipv6: Option<bool>,
+    check_reserved: bool,
+) -> bool {
     let Ok(info) = RouterInfo::parse(record) else {
         return false;
     };
@@ -163,7 +173,7 @@ fn router_peer_test_supported(record: &[u8], wall: Timestamp, ipv6: Option<bool>
         if address.transport != Transport::Ssu2 {
             continue;
         }
-        let Ok(checked) = address.check(wall) else {
+        let Ok(checked) = address.check_with_reserved_policy(wall, check_reserved) else {
             continue;
         };
         if !checked.caps.testing {
@@ -599,7 +609,8 @@ impl LiveNode {
             .as_ref()
             .ok_or(LiveError::NotConfigured)?
             .listen_addr;
-        let (_, endpoint) = local_ssu2_info(&self.local_record, wall, listen)?;
+        let (_, endpoint) =
+            local_ssu2_info(&self.local_record, wall, listen, self.config.reservedrange)?;
         let mut nonce = 0;
         for _ in 0..8 {
             nonce = random_u32()?;
@@ -660,7 +671,8 @@ impl LiveNode {
             .as_ref()
             .ok_or(LiveError::NotConfigured)?
             .listen_addr;
-        let (_, endpoint) = local_ssu2_info(&self.local_record, wall, listen)?;
+        let (_, endpoint) =
+            local_ssu2_info(&self.local_record, wall, listen, self.config.reservedrange)?;
         let mut nonce = 0;
         for _ in 0..8 {
             nonce = random_u32()?;
@@ -745,7 +757,7 @@ impl LiveNode {
             return Err(LiveError::Capacity);
         }
         let handle = self.engine.reserve_session(remote_id, Mode::Ssu2, mono)?;
-        let (initiator, request) = Initiator::start(
+        let (initiator, request) = Initiator::start_with_reserved_policy(
             self.engine.encryption_key(),
             &self.local_record,
             &remote_record,
@@ -753,6 +765,7 @@ impl LiveNode {
             wall,
             token,
             0,
+            self.config.reservedrange,
         )?;
         let runtime = self.ssu2.as_mut().ok_or(LiveError::NotConfigured)?;
         runtime.socket.send_to(&request, target)?;
@@ -959,7 +972,7 @@ impl LiveNode {
                 pending.charlie_endpoint,
             )
             && let Ok(Some(record)) = self.engine.get_router(charlie, wall)
-            && let Some(intro) = router_intro_key(&record, wall)
+            && let Some(intro) = router_intro_key(&record, wall, self.config.reservedrange)
         {
             let _ = send_peer_test_out_of_session(
                 runtime,
@@ -1318,6 +1331,7 @@ impl LiveNode {
                                             &self.local_record,
                                             wall,
                                             runtime.listen_addr,
+                                            self.config.reservedrange,
                                         );
                                         let mut sent_accept = false;
                                         if code == 0
@@ -1348,8 +1362,11 @@ impl LiveNode {
                                                 controller.push(block);
                                                 sent_accept = true;
                                                 if let Some(record) = record.as_deref()
-                                                    && let Some(alice_intro) =
-                                                        router_intro_key(record, wall)
+                                                    && let Some(alice_intro) = router_intro_key(
+                                                        record,
+                                                        wall,
+                                                        self.config.reservedrange,
+                                                    )
                                                 {
                                                     let _ = send_hole_punch_out_of_session(
                                                         runtime,
@@ -1439,7 +1456,10 @@ impl LiveNode {
                                                     if let Ok(Some(record)) =
                                                         self.engine.get_router(candidate, wall)
                                                         && router_peer_test_supported(
-                                                            &record, wall, None,
+                                                            &record,
+                                                            wall,
+                                                            None,
+                                                            self.config.reservedrange,
                                                         )
                                                     {
                                                         charlie = Some(candidate);
@@ -1542,6 +1562,7 @@ impl LiveNode {
                                                                 .expect("checked endpoint")
                                                                 .is_ipv6(),
                                                         ),
+                                                        self.config.reservedrange,
                                                     ) {
                                                         code = 65;
                                                     } else if runtime.by_peer.contains_key(&alice) {
@@ -1567,10 +1588,12 @@ impl LiveNode {
                                                             controller.push(block);
                                                         }
                                                         let endpoint = endpoint.unwrap();
-                                                        if let Some(alice_intro) =
-                                                            router_intro_key(record, wall)
-                                                            && runtime.charlie_peer_tests.len()
-                                                                < MAX_PEER_TEST_STATE
+                                                        if let Some(alice_intro) = router_intro_key(
+                                                            record,
+                                                            wall,
+                                                            self.config.reservedrange,
+                                                        ) && runtime.charlie_peer_tests.len()
+                                                            < MAX_PEER_TEST_STATE
                                                         {
                                                             let _ = send_peer_test_out_of_session(
                                                                 runtime,
@@ -1799,8 +1822,12 @@ impl LiveNode {
             }
             return result;
         }
-        if let Ok((local_intro, _)) = local_ssu2_info(&self.local_record, wall, runtime.listen_addr)
-            && let Ok(packet) = out_of_session::decode(packet, &local_intro, self.network())
+        if let Ok((local_intro, _)) = local_ssu2_info(
+            &self.local_record,
+            wall,
+            runtime.listen_addr,
+            self.config.reservedrange,
+        ) && let Ok(packet) = out_of_session::decode(packet, &local_intro, self.network())
         {
             self.handle_ssu2_out_of_session(runtime, addr, packet, wall, mono)?;
             return Ok(());
@@ -1809,7 +1836,8 @@ impl LiveNode {
             .tokens
             .token_for(addr, mono)
             .map_err(|_| LiveError::Config)?;
-        let options = ResponderOptions::new(token);
+        let mut options = ResponderOptions::new(token);
+        options.check_reserved = self.config.reservedrange;
         match Responder::accept(
             self.engine.encryption_key(),
             &self.local_record,

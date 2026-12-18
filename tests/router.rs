@@ -113,6 +113,67 @@ fn valid_storage_checksum_does_not_authorize_mixed_snapshots() {
 }
 
 #[test]
+fn reservedrange_false_allows_private_loopback_router_addresses() {
+    use ghosts_core::encoding::{Limits, base64_encode};
+    use ghosts_protocol::router_info::{BuildAddress, Options};
+    let b64 = |bytes: &[u8]| {
+        let mut out = [0u8; 44];
+        let n = base64_encode(
+            bytes,
+            &mut out,
+            Limits {
+                input: 32,
+                output: 44,
+            },
+        )
+        .unwrap();
+        String::from_utf8(out[..n].to_vec()).unwrap()
+    };
+    let tmp = Fixture::new();
+    let dir = DataDir::create(tmp.path(), "reserved-range").unwrap();
+    let path = dir.root().to_owned();
+    let config = RouterConfig {
+        reservedrange: false,
+        ..RouterConfig::default()
+    };
+    let mut router = Router::initialize(dir, &config, ts(1000)).unwrap();
+    let static_text = b64(&[1; 32]);
+    let iv_text = b64(&[2; 16]);
+    let mut options = Options::new();
+    options.insert("host", "127.0.0.1");
+    options.insert("i", iv_text.as_str());
+    options.insert("port", "12345");
+    options.insert("s", static_text.as_str());
+    options.insert("v", "2");
+    let addresses = [BuildAddress {
+        cost: 3,
+        expires: ts(0),
+        transport: "NTCP2",
+        options,
+    }];
+    assert_eq!(
+        router.update(&addresses, &Options::new(), ts(2000)),
+        Ok(true)
+    );
+    let descriptor = router.descriptor().unwrap().to_vec();
+    let info = RouterInfo::parse(&descriptor).unwrap();
+    assert!(info.addresses()[0].check(ts(2000)).is_err());
+    assert!(
+        info.addresses()[0]
+            .check_with_reserved_policy(ts(2000), false)
+            .is_ok()
+    );
+    router.shutdown();
+    let router = Router::resume(DataDir::open(&path).unwrap(), &config, ts(3000)).unwrap();
+    router.shutdown();
+    let strict = RouterConfig::default();
+    assert_eq!(
+        Router::resume(DataDir::open(&path).unwrap(), &strict, ts(3000)).err(),
+        Some(Error::InvalidRecord)
+    );
+}
+
+#[test]
 fn address_updates_resign_persist_and_resume() {
     use ghosts_core::config::RouterConfig;
     use ghosts_core::encoding::{Limits, base64_encode};
