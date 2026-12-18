@@ -9,7 +9,8 @@
 > restrict live outbound/inbound connections, direct I2NP sends and tunnel
 > candidates to the configured RouterHashes, with fail-closed validation.
 > `trust.hidden` suppresses local RouterInfo publication (RouterContext.cpp:1478)
-> and withholds it from lookup replies. `trust.family` remains deferred pending
+> and withholds it from lookup replies. Trusted/untrusted NTCP2 and SSU2
+> loopback admission tests pass; `trust.family` remains deferred pending
 > family certificate/ECDSA verification.
 
 

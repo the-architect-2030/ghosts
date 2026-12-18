@@ -2609,6 +2609,19 @@ Java I2P comparison remain external gates pending explicit network authorization
 - Next: M28 SSU2 trusted admission loopback, then M23 direct versus tunneled
   lookup policy tests.
 
+## 2026-12-18 — SSU2 trusted-router admission loopback
+
+- Added `live_trust_routers_restricts_ssu2_outbound_and_inbound_peers`:
+  restricted hidden-mode router rejects an untrusted outbound SSU2 target,
+  completes a trusted SSU2 handshake and data exchange, and rejects an
+  untrusted inbound SSU2 initiator after SessionConfirmed while dropping its
+  subsequent data.
+- No production behavior changes; closes the M28 trusted-admission loopback
+  evidence gap. Direct versus tunneled lookup policy remains next.
+- `cargo test --locked --offline --workspace --all-targets`: 599 passed,
+  3 ignored; `--doc`: 6 passed; strict Clippy and fmt passed; release build
+  passed. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

@@ -618,6 +618,115 @@ fn live_trust_routers_restricts_outbound_and_inbound_peers() {
     untrusted.shutdown();
 }
 
+#[test]
+fn live_trust_routers_restricts_ssu2_outbound_and_inbound_peers() {
+    let tmp = Fixture::new();
+    let mut trusted = live_ssu2_node(&tmp, "trust-ssu2-trusted", 31);
+    let mut untrusted = live_ssu2_node(&tmp, "trust-ssu2-untrusted", 32);
+    let trusted_id = trusted.identity();
+    let untrusted_id = untrusted.identity();
+    let untrusted_record = untrusted.descriptor().to_vec();
+    let untrusted_ssu2 = untrusted.ssu2_listener_addr().unwrap();
+    let config = RouterConfig {
+        network_id: 2,
+        trust_enabled: true,
+        trust_hidden: true,
+        trust_routers: vec![trusted_id],
+        ..RouterConfig::default()
+    };
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), "trust-ssu2-restricted").unwrap(),
+        &config,
+        SystemClock::default().wall().unwrap(),
+    )
+    .unwrap();
+    let mut a = LiveNode::new(
+        router,
+        &config,
+        LiveSettings {
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+            ssu2_listen: Some(SocketAddr::from(([127, 0, 0, 1], 0))),
+            ssu2_advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 4, 33)), 0)),
+            ..LiveSettings::default()
+        },
+        None,
+    )
+    .unwrap();
+    let a_id = a.identity();
+    assert!(a.trust_restricted());
+    assert!(matches!(
+        a.connect_ssu2(untrusted_record, untrusted_ssu2),
+        Err(ghosts::live::LiveError::Untrusted)
+    ));
+    let a_ssu2 = a.ssu2_listener_addr().unwrap();
+    connect_pair_ssu2(&mut a, &mut trusted, trusted_id, a_id);
+
+    // Trusted SSU2 sessions still work while hidden publication is enabled.
+    a.send_data(trusted_id, MessageId::new(901), b"trusted ssu2")
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut received = Vec::new();
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        trusted.poll_once(Duration::from_millis(2)).unwrap();
+        received.extend(trusted.take_received());
+        if received.iter().any(|message| message.kind == Kind::Data) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "trusted SSU2 data exchange timed out"
+        );
+    }
+    let data = received
+        .into_iter()
+        .find(|message| message.kind == Kind::Data)
+        .unwrap();
+    assert_eq!(data.peer, a_id);
+    assert_eq!(data.id, MessageId::new(901));
+    assert_eq!(&data.payload[4..], b"trusted ssu2");
+    let _ = a.take_received();
+
+    // The untrusted initiator can complete its local side of the handshake,
+    // but the restricted responder rejects SessionConfirmed and drops data.
+    assert_eq!(
+        untrusted
+            .connect_ssu2(a.descriptor().to_vec(), a_ssu2)
+            .unwrap(),
+        a_id
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        untrusted.poll_once(Duration::from_millis(2)).unwrap();
+        if untrusted.established_peers().contains(&a_id) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "untrusted SSU2 initiator did not finish handshake"
+        );
+    }
+    untrusted
+        .send_data(a_id, MessageId::new(902), b"untrusted ssu2")
+        .unwrap();
+    for _ in 0..100 {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        untrusted.poll_once(Duration::from_millis(2)).unwrap();
+    }
+    assert_eq!(a.established_peers(), vec![trusted_id]);
+    assert!(!a.established_peers().contains(&untrusted_id));
+    assert!(
+        !a.take_received()
+            .iter()
+            .any(|message| message.peer == untrusted_id)
+    );
+    a.shutdown();
+    trusted.shutdown();
+    untrusted.shutdown();
+}
+
 fn connect_pair(
     a: &mut LiveNode,
     b: &mut LiveNode,

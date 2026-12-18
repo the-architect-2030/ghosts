@@ -60,6 +60,8 @@ and serves bounded Unix control requests inside the poll loop.
   SessionConfirmed, direct `send_i2np` targets, control peer-connect requests
   and tunnel/endpoint candidate selection all reject or skip untrusted routers.
   Existing NetDb records are retained; trust policy changes require restart.
+  Loopback tests cover trusted NTCP2 and SSU2 sessions plus outbound rejection,
+  inbound rejection and dropped data from an untrusted SSU2 initiator.
 - `trust.hidden=true` requires enabled trust. Local RouterInfo refresh still
   signs the descriptor for authenticated transport handshakes, so trusted
   neighbors see it. The daemon skips advertisements, refuses tracked and
