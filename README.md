@@ -32,7 +32,7 @@ full architecture, configuration, operation and security notes.
   TLS 1.3/1.2 HTTPS reseed support.
 - Bounded Unix-socket JSON-RPC control API with an optional HTTPS I2PControl
   listener.
-- Typed, fail-closed INI/CLI configuration: **94 supported**, **80 deferred**,
+- Typed, fail-closed INI/CLI configuration: **102 supported**, **72 deferred**,
   **16 rejected/aliases** out of the i2pd option inventory. Deferred or unknown
   options fail explicitly instead of being silently ignored. See
   [docs/M04.md](docs/M04.md) for the live inventory.

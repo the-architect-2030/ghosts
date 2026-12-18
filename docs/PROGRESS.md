@@ -3066,6 +3066,19 @@ Java I2P comparison remain external gates pending explicit network authorization
   Workspace tests: 617 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
   release build pass. Packages not rebuilt.
 
+## 2026-12-18 — proxy destination crypto compatibility keys
+
+- Added supported `httpproxy.signaturetype`, `httpproxy.i2cp.leaseSetType`,
+  `httpproxy.i2cp.leaseSetEncType`, `httpproxy.i2cp.leaseSetPrivKey` and the
+  matching `socksproxy.*` keys (102 supported / 72 deferred / 16 rejected).
+  Values are validated against Ghosts' fixed Ed25519/LS2/ECIES local
+  destination model; unsupported signature types, LeaseSet types, PQ/hybrid
+  encryption lists and nonempty private-key fields fail closed with
+  `UnsupportedOption`. Config serialization/restart classification updated.
+- Added default/validation/restart/serialization coverage. Workspace tests:
+  617 passed, 3 ignored; 6 doctests; strict Clippy, fmt and release build pass.
+  Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

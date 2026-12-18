@@ -20,7 +20,7 @@ Validate a config file before starting:
 
 ## Supported main options
 
-The current supported set (94 keys) is grouped by purpose:
+The current supported set (102 keys) is grouped by purpose:
 
 | Group | Keys |
 | --- | --- |
@@ -49,6 +49,10 @@ Key behavior:
   `http.user`. `http.strictheaders`/`http.hostname` enforce Host checking, and
   `http.webroot` mounts the status page prefix (default `/`). Only GET/HEAD are
   served; language, theme and TCSR toggles remain deferred.
+- Proxy crypto compatibility keys validate the fixed Ed25519/LS2/ECIES model:
+  `signaturetype=7`, `i2cp.leaseSetType=3`, `i2cp.leaseSetEncType` containing
+  only `0`/`4` and at least `4`, and empty `i2cp.leaseSetPrivKey`; other values
+  fail with `UnsupportedOption`.
 - `httpproxy.enabled=true` / `socksproxy.enabled=true` (default false) start the
   local HTTP/SOCKS proxy listeners at the configured address/port; CLI
   `--http`/`--socks` override these endpoints. Proxy destination/tunnel/outproxy

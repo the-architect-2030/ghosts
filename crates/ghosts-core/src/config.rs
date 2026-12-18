@@ -264,6 +264,14 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "http.strictheaders"
             | "http.hostname"
             | "http.webroot"
+            | "httpproxy.signaturetype"
+            | "httpproxy.i2cp.leaseSetType"
+            | "httpproxy.i2cp.leaseSetEncType"
+            | "httpproxy.i2cp.leaseSetPrivKey"
+            | "socksproxy.signaturetype"
+            | "socksproxy.i2cp.leaseSetType"
+            | "socksproxy.i2cp.leaseSetEncType"
+            | "socksproxy.i2cp.leaseSetPrivKey"
             | "ntcp2.enabled"
             | "ntcp2.published"
             | "ntcp2.port"
@@ -403,6 +411,14 @@ pub struct RouterConfig {
     pub http_strict_headers: bool,
     pub http_hostname: String,
     pub http_webroot: String,
+    pub httpproxy_signaturetype: u16,
+    pub httpproxy_lease_set_type: u8,
+    pub httpproxy_lease_set_enc_type: String,
+    pub httpproxy_lease_set_priv_key: String,
+    pub socksproxy_signaturetype: u16,
+    pub socksproxy_lease_set_type: u8,
+    pub socksproxy_lease_set_enc_type: String,
+    pub socksproxy_lease_set_priv_key: String,
     pub ntcp2_enabled: bool,
     pub ntcp2_published: bool,
     pub ntcp2_port: u16,
@@ -505,6 +521,14 @@ impl Default for RouterConfig {
             http_strict_headers: true,
             http_hostname: "localhost".to_owned(),
             http_webroot: "/".to_owned(),
+            httpproxy_signaturetype: 7,
+            httpproxy_lease_set_type: 3,
+            httpproxy_lease_set_enc_type: "4,0".to_owned(),
+            httpproxy_lease_set_priv_key: String::new(),
+            socksproxy_signaturetype: 7,
+            socksproxy_lease_set_type: 3,
+            socksproxy_lease_set_enc_type: "4,0".to_owned(),
+            socksproxy_lease_set_priv_key: String::new(),
             ntcp2_enabled: true,
             ntcp2_published: true,
             ntcp2_port: 0,
@@ -555,6 +579,17 @@ fn number<T: std::str::FromStr>(value: &str) -> Result<T, ConfigError> {
     }
     value.parse().map_err(|_| ConfigError::InvalidValue)
 }
+fn valid_lease_set_enc_type(value: &str) -> bool {
+    let mut entries = Vec::new();
+    for entry in value.split(',') {
+        if entries.len() == 8 || !matches!(entry, "0" | "4") || entries.contains(&entry) {
+            return false;
+        }
+        entries.push(entry);
+    }
+    entries.contains(&"4")
+}
+
 fn valid_https_url(value: &str) -> bool {
     value.strip_prefix("https://").is_some_and(|rest| {
         !rest.is_empty() && !rest.bytes().any(|byte| byte.is_ascii_whitespace())
@@ -928,6 +963,48 @@ impl RouterConfig {
                     }
                     config.http_hostname = value.clone();
                 }
+                "httpproxy.signaturetype" | "socksproxy.signaturetype" => {
+                    let value = number::<u16>(value)?;
+                    if value != 7 {
+                        return Err(ConfigError::UnsupportedOption);
+                    }
+                    if key.starts_with("httpproxy") {
+                        config.httpproxy_signaturetype = value;
+                    } else {
+                        config.socksproxy_signaturetype = value;
+                    }
+                }
+                "httpproxy.i2cp.leaseSetType" | "socksproxy.i2cp.leaseSetType" => {
+                    let value = number::<u8>(value)?;
+                    if value != 3 {
+                        return Err(ConfigError::UnsupportedOption);
+                    }
+                    if key.starts_with("httpproxy") {
+                        config.httpproxy_lease_set_type = value;
+                    } else {
+                        config.socksproxy_lease_set_type = value;
+                    }
+                }
+                "httpproxy.i2cp.leaseSetEncType" | "socksproxy.i2cp.leaseSetEncType" => {
+                    if !valid_lease_set_enc_type(value) {
+                        return Err(ConfigError::UnsupportedOption);
+                    }
+                    if key.starts_with("httpproxy") {
+                        config.httpproxy_lease_set_enc_type = value.clone();
+                    } else {
+                        config.socksproxy_lease_set_enc_type = value.clone();
+                    }
+                }
+                "httpproxy.i2cp.leaseSetPrivKey" | "socksproxy.i2cp.leaseSetPrivKey" => {
+                    if !value.is_empty() {
+                        return Err(ConfigError::UnsupportedOption);
+                    }
+                    if key.starts_with("httpproxy") {
+                        config.httpproxy_lease_set_priv_key.clear();
+                    } else {
+                        config.socksproxy_lease_set_priv_key.clear();
+                    }
+                }
                 "http.webroot" => {
                     if value.is_empty()
                         || value.len() > 128
@@ -1166,6 +1243,14 @@ impl RouterConfig {
             || self.http_strict_headers != replacement.http_strict_headers
             || self.http_hostname != replacement.http_hostname
             || self.http_webroot != replacement.http_webroot
+            || self.httpproxy_signaturetype != replacement.httpproxy_signaturetype
+            || self.httpproxy_lease_set_type != replacement.httpproxy_lease_set_type
+            || self.httpproxy_lease_set_enc_type != replacement.httpproxy_lease_set_enc_type
+            || self.httpproxy_lease_set_priv_key != replacement.httpproxy_lease_set_priv_key
+            || self.socksproxy_signaturetype != replacement.socksproxy_signaturetype
+            || self.socksproxy_lease_set_type != replacement.socksproxy_lease_set_type
+            || self.socksproxy_lease_set_enc_type != replacement.socksproxy_lease_set_enc_type
+            || self.socksproxy_lease_set_priv_key != replacement.socksproxy_lease_set_priv_key
             || self.ntcp2_enabled != replacement.ntcp2_enabled
             || self.ntcp2_published != replacement.ntcp2_published
             || self.ntcp2_port != replacement.ntcp2_port

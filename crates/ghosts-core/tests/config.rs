@@ -68,6 +68,19 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(defaults.http_strict_headers);
     assert_eq!(defaults.http_hostname, "localhost");
     assert_eq!(defaults.http_webroot, "/");
+    assert_eq!(defaults.httpproxy_signaturetype, 7);
+    assert_eq!(defaults.socksproxy_signaturetype, 7);
+    assert_eq!(
+        (
+            defaults.httpproxy_lease_set_type,
+            defaults.socksproxy_lease_set_type
+        ),
+        (3, 3)
+    );
+    assert_eq!(defaults.httpproxy_lease_set_enc_type, "4,0");
+    assert_eq!(defaults.socksproxy_lease_set_enc_type, "4,0");
+    assert!(defaults.httpproxy_lease_set_priv_key.is_empty());
+    assert!(defaults.socksproxy_lease_set_priv_key.is_empty());
     assert!(!defaults.httpproxy_enabled && !defaults.socksproxy_enabled);
     assert_eq!(defaults.httpproxy_address.to_string(), "127.0.0.1");
     assert_eq!(defaults.httpproxy_port, 4444);
@@ -536,6 +549,38 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     assert!(load("", &[]).unwrap().reload_requires_restart(&console));
     assert!(load("", &["--http.enabled"]).unwrap().http_enabled);
     assert!(!format!("{console:?}").contains("console-password"));
+    assert_eq!(
+        load("httpproxy.signaturetype=6", &[]).unwrap_err(),
+        ConfigError::UnsupportedOption
+    );
+    assert_eq!(
+        load("socksproxy.signaturetype=4", &[]).unwrap_err(),
+        ConfigError::UnsupportedOption
+    );
+    assert_eq!(
+        load("socksproxy.i2cp.leaseSetType=5", &[]).unwrap_err(),
+        ConfigError::UnsupportedOption
+    );
+    assert_eq!(
+        load("socksproxy.i2cp.leaseSetEncType=6,4,0", &[]).unwrap_err(),
+        ConfigError::UnsupportedOption
+    );
+    assert_eq!(
+        load("socksproxy.i2cp.leaseSetPrivKey=opaque", &[]).unwrap_err(),
+        ConfigError::UnsupportedOption
+    );
+    let proxy_crypto = load(
+        "httpproxy.signaturetype=7\nhttpproxy.i2cp.leaseSetType=3\nhttpproxy.i2cp.leaseSetEncType=4\nsocksproxy.i2cp.leaseSetEncType=4,0",
+        &[],
+    )
+    .unwrap();
+    assert_eq!(proxy_crypto.httpproxy_lease_set_enc_type, "4");
+    assert_eq!(proxy_crypto.socksproxy_lease_set_enc_type, "4,0");
+    assert!(
+        load("", &[])
+            .unwrap()
+            .reload_requires_restart(&proxy_crypto)
+    );
     let transport = load(
         "ntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
         &[],
