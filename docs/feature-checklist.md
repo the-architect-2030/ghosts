@@ -14,7 +14,7 @@ and [full-parity roadmap](FULL-PARITY.md).
   within their documented scopes.
 - **Configuration catalog:** **190 names** classified as **174 supported /
   0 deferred / 16 rejected legacy or deprecated aliases**.
-- **Tests:** **633 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
+- **Tests:** **635 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
   formatting, release build and `mdbook build .` pass.
 - **Not claimed:** production anonymity, public-network interoperability,
   independent security review, real systemd/KDE installation or package signing.
@@ -57,7 +57,7 @@ and [full-parity roadmap](FULL-PARITY.md).
 | `[x]` | **M34** Tunnel pools and exploratory routing | Outbound/inbound pools, rotation/expiry, exploratory hop/quantity config, tunnel status/rebuild | Per-service destination tunnel pools/latency filtering not isolated yet |
 | `[x]` | **M35** Transit tunnels | Participant state, forwarding roles, credits, replay, expiry, live registry/cap/reload | Public transit validation external |
 | `[x]` | **M36** Garlic and legacy sessions | Modern garlic/status/AES-tag envelopes, encrypted receipts, local clove delivery | Legacy ElGamal bootstrap dropped; live full rotation/ACK-status/reply-tunnel integration follow-up |
-| `[x]` | **M37** ECIES-X25519 ratchet | IK/Elligator2, tags, rotation, Noise N, receipts, termination, single-use replies | Full live rotation/reply-tunnel integration and independent vectors remain follow-up |
+| `[x]` | **M37** ECIES-X25519 ratchet | IK/Elligator2, tags, configurable receive tag window, rotation, Noise N, receipts, termination, single-use replies | Full live rotation/reply-tunnel integration and independent vectors remain follow-up |
 | `[x]` | **M38** Local destination lifecycle | Key lifecycle, LS2 build/verify/publish/withdraw, idle/resume and remote cache; live destination management | Per-destination tunnel-pool/idle rebuild policy depth remains |
 | `[x]` | **M39** I2P streaming | Packet codec, bounded window/reassembly/retransmit/close/reset, live stream relay, configured window/profile/rate budgets | Full congestion control/reference calibration and per-service tunnel pools follow-up |
 | `[x]` | **M40** Datagrams and sessions | Shared Data envelope, raw/v1/v2/v3 codecs, auth labels, live SAM/UDP/forwarder dispatch | Encrypted/offline-signature datagram variants remain outside scope |
@@ -164,10 +164,12 @@ runtime activation is partial or deliberately fails closed:
 - [ ] **Platform-only options** — `service`, `insomnia`, `close` and `openbsd.*`
   are validated/preserved compatibility settings without Linux runtime effect.
 - [ ] **Advanced tunnel Destination.h runtime policy** — all 34 parameters are
-  schema-supported and validated; streaming/tunnel policy and
-  `i2cp.dontPublishLeaseSet` are active, while explicit/trusted peers, ordering
-  keys, tag counts, nicknames and encrypted LeaseSet authorization/private keys
-  fail activation (`UnsupportedOption`) as documented in [M04](M04.md).
+  schema-supported and validated; streaming/tunnel policy,
+  `i2cp.dontPublishLeaseSet`, `crypto.ratchet.inboundTags` (24–800 receive tag
+  window) and legacy/unused tag-count compatibility policy are active, while
+  explicit/trusted peers, ordering keys, nicknames and encrypted LeaseSet
+  authorization/private keys fail activation (`UnsupportedOption`) as
+  documented in [M04](M04.md).
 - [ ] **Richer live client matrices** — full SAM master cross-connection/option
   matrix, richer I2CP/HTTP edge matrices and per-service tunnel-pool isolation
   remain follow-up work.
@@ -197,8 +199,8 @@ runtime activation is partial or deliberately fails closed:
   GeoIP/certificate settings, real display/GPU benchmarking and remaining
   control-page depth).
 - [ ] Full runtime application of advanced tunnel-section Destination.h
-  policies (explicit/trusted peers, ordering keys, tag counts, nicknames,
-  encrypted LeaseSet authorization) and schema/migration coverage.
+  policies (explicit/trusted peers, ordering keys, nicknames, encrypted
+  LeaseSet authorization) and schema/migration coverage.
 
 ## External validation and deployment gates
 

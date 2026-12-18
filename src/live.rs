@@ -48,8 +48,11 @@ use ghosts_destination::{
     },
     garlic::{Clove, Delivery as GarlicDelivery},
     ratchet::{
-        existing::handshake::{self, Initiation, Listener, Reply, Waiting},
-        existing::table::Table,
+        existing::{
+            DEFAULT_RECEIVE_WINDOW,
+            handshake::{self, Initiation, Listener, Reply, Waiting},
+            table::Table,
+        },
         oneway::{
             ReplyKey as OneWayReplyKey, RouterReceiver,
             lookup::{
@@ -3838,6 +3841,19 @@ impl LiveNode {
         self.stream_policies.insert(local_destination, options);
     }
 
+    fn ratchet_receive_window(&self, destination: Hash32) -> usize {
+        self.stream_policies
+            .get(&destination)
+            .map(|options| {
+                if options.ratchet_inbound_tags == 0 {
+                    DEFAULT_RECEIVE_WINDOW
+                } else {
+                    usize::from(options.ratchet_inbound_tags)
+                }
+            })
+            .unwrap_or(DEFAULT_RECEIVE_WINDOW)
+    }
+
     /// Open a streaming connection through an established encrypted destination
     /// session (starting a ratchet handshake carrying the SYN if needed).
     pub fn stream_connect(
@@ -4384,13 +4400,19 @@ impl LiveNode {
                 let Some(pending) = self.destination_pending.remove(local_hash) else {
                     continue;
                 };
+                let receive_window = self.ratchet_receive_window(*local_hash);
                 let mut response_events = Vec::new();
                 let mut any_success = false;
                 for (remote, waiting) in pending {
                     let sid = self.allocate_session()?;
-                    let finished = waiting.finish(&reply, sid, wall, mono, |inner| {
-                        (inner.kind(), inner.id(), inner.payload().to_vec())
-                    });
+                    let finished = waiting.finish_with_window(
+                        &reply,
+                        sid,
+                        wall,
+                        mono,
+                        receive_window,
+                        |inner| (inner.kind(), inner.id(), inner.payload().to_vec()),
+                    );
                     if let Ok((existing, (kind, id, payload))) = finished {
                         let mut adopt_ok = false;
                         if let Some(local) = self.local_destinations.get_mut(local_hash)
@@ -4427,6 +4449,7 @@ impl LiveNode {
                 .map(|(hash, info)| (*hash, info.clone()))
                 .collect();
             for local_hash in &local_hashes {
+                let receive_window = self.ratchet_receive_window(*local_hash);
                 for (remote_hash, info) in &remotes {
                     let sid = self.allocate_session()?;
                     let accepted_inner = {
@@ -4473,7 +4496,8 @@ impl LiveNode {
                     let mut reply_wire = None;
                     let mut adopted = false;
                     if let Some(local) = self.local_destinations.get_mut(local_hash)
-                        && let Ok((reply, existing)) = accepted.respond(response, sid, wall, mono)
+                        && let Ok((reply, existing)) =
+                            accepted.respond_with_window(response, sid, wall, mono, receive_window)
                         && local.sessions.adopt(existing, mono).is_ok()
                     {
                         adopted = true;

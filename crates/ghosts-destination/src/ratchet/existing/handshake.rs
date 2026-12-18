@@ -1,7 +1,7 @@
 //! Offline IK flights. Elligator2 representatives are wire-only; transcripts use decoded keys.
 use super::{
-    Chain, Error, Existing, Key, MAX_PAYLOAD, Message, Monotonic, Role, SessionId, Timestamp,
-    aead_decrypt, aead_encrypt, split,
+    Chain, DEFAULT_RECEIVE_WINDOW, Error, Existing, Key, MAX_PAYLOAD, Message, Monotonic, Role,
+    SessionId, Timestamp, aead_decrypt, aead_encrypt, split,
 };
 use crate::ratchet::oneway;
 use ghosts_crypto::{
@@ -285,16 +285,39 @@ impl Accepted {
         wall: Timestamp,
         now: Monotonic,
     ) -> Result<(Reply, Existing), Error> {
-        let (tag, _) = reply_chain(&self.state).take()?;
-        self.respond_at(tag, message, session, wall, now)
+        self.respond_with_window(message, session, wall, now, DEFAULT_RECEIVE_WINDOW)
     }
+    /// Respond using a bounded configured receive tag window.
+    pub fn respond_with_window(
+        self,
+        message: Message<'_>,
+        session: SessionId,
+        wall: Timestamp,
+        now: Monotonic,
+        window: usize,
+    ) -> Result<(Reply, Existing), Error> {
+        let (tag, _) = reply_chain(&self.state).take()?;
+        self.respond_at_with_window(tag, message, session, wall, now, window)
+    }
+    #[cfg(test)]
     fn respond_at(
+        self,
+        tag: [u8; 8],
+        message: Message<'_>,
+        session: SessionId,
+        wall: Timestamp,
+        now: Monotonic,
+    ) -> Result<(Reply, Existing), Error> {
+        self.respond_at_with_window(tag, message, session, wall, now, DEFAULT_RECEIVE_WINDOW)
+    }
+    fn respond_at_with_window(
         mut self,
         tag: [u8; 8],
         message: Message<'_>,
         session: SessionId,
         wall: Timestamp,
         now: Monotonic,
+        window: usize,
     ) -> Result<(Reply, Existing), Error> {
         timely(self.started, now)?;
         let plain = payload(message, wall, 4 + 8 + 32 + 16 + 16)?;
@@ -315,11 +338,12 @@ impl Accepted {
             &plain,
         )
         .map_err(|_| Error::Authentication)?;
-        let established = Existing::new(
+        let established = Existing::new_with_window(
             Zeroizing::new(state.chaining_key()),
             Role::Responder,
             session,
             now,
+            window,
         )?;
         Ok((
             Reply {
@@ -347,16 +371,39 @@ impl Waiting {
         now: Monotonic,
         consume: impl FnOnce(Message<'_>) -> T,
     ) -> Result<(Existing, T), Error> {
-        self.complete(reply, session, wall, now, |established, message| {
+        self.finish_with_window(reply, session, wall, now, DEFAULT_RECEIVE_WINDOW, consume)
+    }
+    /// Finish the handshake with a bounded configured receive tag window.
+    pub fn finish_with_window<T>(
+        self,
+        reply: &Reply,
+        session: SessionId,
+        wall: Timestamp,
+        now: Monotonic,
+        window: usize,
+        consume: impl FnOnce(Message<'_>) -> T,
+    ) -> Result<(Existing, T), Error> {
+        self.complete_with_window(reply, session, wall, now, window, |established, message| {
             Ok((established, consume(message)))
         })
     }
     pub(crate) fn complete<T>(
+        self,
+        reply: &Reply,
+        session: SessionId,
+        wall: Timestamp,
+        now: Monotonic,
+        commit: impl FnOnce(Existing, Message<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        self.complete_with_window(reply, session, wall, now, DEFAULT_RECEIVE_WINDOW, commit)
+    }
+    pub(crate) fn complete_with_window<T>(
         mut self,
         reply: &Reply,
         session: SessionId,
         wall: Timestamp,
         now: Monotonic,
+        window: usize,
         commit: impl FnOnce(Existing, Message<'_>) -> Result<T, Error>,
     ) -> Result<T, Error> {
         timely(self.started, now)?;
@@ -385,11 +432,12 @@ impl Waiting {
         );
         let (date, message) = oneway::local(&plain, wall).map_err(|_| Error::Authentication)?;
         date.ok_or(Error::Time)?;
-        let established = Existing::new(
+        let established = Existing::new_with_window(
             Zeroizing::new(state.chaining_key()),
             Role::Initiator,
             session,
             now,
+            window,
         )?;
         commit(established, message)
     }

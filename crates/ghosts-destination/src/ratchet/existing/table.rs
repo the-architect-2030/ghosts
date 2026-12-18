@@ -46,6 +46,18 @@ impl Table {
         self.check_install(id, now)?;
         self.insert(Existing::new(root, role, id, now)?)
     }
+    /// Install a fresh session with an explicit configured receive window.
+    pub fn install_with_window(
+        &mut self,
+        root: Key,
+        role: Role,
+        id: SessionId,
+        now: Monotonic,
+        window: usize,
+    ) -> Result<(), Error> {
+        self.check_install(id, now)?;
+        self.insert(Existing::new_with_window(root, role, id, now, window)?)
+    }
     /// Move a just-completed handshake into the table without exporting its root.
     pub fn adopt(&mut self, mut session: Existing, now: Monotonic) -> Result<(), Error> {
         self.check_install(session.session, now)?;
@@ -55,8 +67,8 @@ impl Table {
         if tx.id != 0
             || tx.next != 0
             || rx.chain.id != 0
-            || rx.chain.next as usize != super::WINDOW
-            || rx.slots.len() != super::WINDOW
+            || rx.chain.next as usize != rx.window
+            || rx.slots.len() != rx.window
         {
             return Err(Error::Generation);
         }

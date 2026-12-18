@@ -73,9 +73,11 @@ Configured proxy services may share the persistent destination, use
 non-persisted transient destinations, load bounded raw/Base64 destination key
 files, or select `shareddest`. Per-destination policy options configure live
 stream packet windows, interactive SYN profile and bounded one-second
-outbound/inbound byte-rate token budgets. Tunnel hop/quantity/latency and
-idle-rebuild values are validated/stored destination policy, while live tunnel
-construction still uses the router's shared tunnel pool.
+outbound/inbound byte-rate token budgets, and `crypto.ratchet.inboundTags`
+configures the established-session receive tag window. Tunnel
+hop/quantity/latency and idle-rebuild values are validated/stored destination
+policy, while live tunnel construction still uses the router's shared tunnel
+pool.
 
 ## Control and UI integration
 

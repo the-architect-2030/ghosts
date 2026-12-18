@@ -102,6 +102,32 @@ fn receive_window_limits_out_of_order_and_stale_tags() {
     assert_eq!(open(30), Err(Error::Authentication));
 }
 #[test]
+fn configured_receive_window_bounds_and_out_of_order_delivery() {
+    let root = || Zeroizing::new([7; 32]);
+    assert_eq!(
+        Existing::new_with_window(root(), Role::Responder, SessionId::MIN, T, 23).err(),
+        Some(Error::Window)
+    );
+    assert_eq!(
+        Existing::new_with_window(root(), Role::Responder, SessionId::MIN, T, 801).err(),
+        Some(Error::Window)
+    );
+    assert!(Existing::new_with_window(root(), Role::Responder, SessionId::MIN, T, 24).is_ok());
+    assert!(Existing::new_with_window(root(), Role::Responder, SessionId::MIN, T, 800).is_ok());
+
+    let mut a = Existing::new(root(), Role::Initiator, SessionId::MIN, T).unwrap();
+    let mut b = Existing::new_with_window(root(), Role::Responder, SessionId::MIN, T, 64).unwrap();
+    let messages: Vec<_> = (0..130).map(|_| send(&mut a)).collect();
+    let mut open = |n: usize| b.open(&msg(&messages[n]), NOW, T, |_| ());
+    assert_eq!(open(64), Err(Error::Authentication));
+    open(63).unwrap();
+    open(0).unwrap();
+    open(127).unwrap();
+    assert_eq!(open(63), Err(Error::Authentication));
+    open(64).unwrap();
+}
+
+#[test]
 fn failed_preflight_and_abandoned_send_have_distinct_effects() {
     let (mut a, mut b) = pair();
     assert!(a.seal(&[clove()], true, 51, NOW, T).is_err());

@@ -122,11 +122,13 @@ Key behavior:
   combined). CLI `--clients-config` overrides `tunconf`; directory files still
   load. Cross-file duplicate sections/conflicts and symlinks fail closed.
   Client/server sections accept all 34 Destination.h parameter names (with bare
-  or numeric `.nnn` DH/PSK client groups); streaming/tunnel policy and
-  `i2cp.dontPublishLeaseSet` apply to the destination, while advanced policy
-  (explicit/trusted peers, ordering keys, tag counts, nicknames and encrypted
-  LeaseSet authorization/private keys) validates but fails activation until live
-  pool/crypto support is wired.
+  or numeric `.nnn` DH/PSK client groups); streaming/tunnel policy,
+  `i2cp.dontPublishLeaseSet` and `crypto.ratchet.inboundTags` (24–800 receive
+  tag window) apply to the destination, while remaining advanced policy
+  (explicit/trusted peers, ordering keys, nicknames and encrypted LeaseSet
+  authorization/private keys) validates but fails activation until live
+  pool/crypto support is wired. Legacy `crypto.tagsToSend` and unused
+  `crypto.ratchet.outboundTags` are validated compatibility policy.
 - `log` selects `stdout`, `file` (requires `logfile`) or `syslog` (`/dev/log`);
   default/empty keeps the existing `logfile` behavior. `stdout`/`syslog` with
   `logfile` are rejected instead of silently ignoring one setting.

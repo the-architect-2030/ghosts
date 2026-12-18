@@ -2709,6 +2709,82 @@ fn b32_name(hash: Hash32) -> String {
 }
 
 #[test]
+fn live_ratchet_inbound_tags_policy_opens_and_delivers_destination_session() {
+    use ghosts_core::config::{DestinationOptions, ParseLimits};
+    let (_tmp, mut a, mut b, mut x, da, db) = setup_destination_pair("ratchet-tags");
+    let options = DestinationOptions::parse(
+        "crypto.ratchet.inboundTags=48",
+        ParseLimits::default(),
+        false,
+    )
+    .unwrap();
+    assert_eq!(options.require_runtime_support(), Ok(()));
+    a.set_stream_policy(da, options.clone());
+    b.set_stream_policy(db, options);
+    let wall = SystemClock::default().wall().unwrap();
+    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis().saturating_add(60_000));
+    let mut body = Vec::new();
+    body.extend_from_slice(&9u32.to_be_bytes());
+    body.extend_from_slice(b"tagwindow");
+    let first = Message::new(Kind::Data, MessageId::new(1401), expires, &body).unwrap();
+    a.start_destination_message(da, db, &first).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut b_events = Vec::new();
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        b_events.extend(b.take_destination_received());
+        if a.destination_session_ready(da, db)
+            && b_events
+                .iter()
+                .any(|event| event.id == MessageId::new(1401))
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "configured ratchet tag window handshake failed"
+        );
+    }
+    let initial = b_events
+        .iter()
+        .find(|event| event.id == MessageId::new(1401))
+        .unwrap();
+    assert_eq!(initial.payload, body);
+    let mut body2 = Vec::new();
+    body2.extend_from_slice(&11u32.to_be_bytes());
+    body2.extend_from_slice(b"tag-window2");
+    let second = Message::new(Kind::Data, MessageId::new(1402), expires, &body2).unwrap();
+    a.send_destination_message(da, db, &second).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut got = Vec::new();
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        got.extend(b.take_destination_received());
+        if got.iter().any(|event| event.id == MessageId::new(1402)) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "configured window data timed out"
+        );
+    }
+    assert_eq!(
+        got.into_iter()
+            .find(|event| event.id == MessageId::new(1402))
+            .unwrap()
+            .payload,
+        body2
+    );
+    a.shutdown();
+    b.shutdown();
+    x.shutdown();
+}
+
+#[test]
 fn live_destination_rejects_malformed_data_envelopes() {
     use ghosts_destination::datagram::{PROTOCOL_RAW, encode_data_message};
     let (_tmp, mut a, mut b, mut x, da, db) = setup_destination_pair("envelope");

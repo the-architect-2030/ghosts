@@ -58,10 +58,11 @@ only non-fragmented relay-origin replies and rejects direct packets while
 proxied; Relay/PeerTest direct-only probes are disabled. Compatibility-gated
 settings (floodfill, nonempty family, legacy ElGamal table, mesh) fail closed
 rather than silently weakening policy. Tunnel-section advanced Destination.h
-policies (explicit/trusted peers, ordering keys, tag counts, nicknames,
-LeaseSet private/auth keys) parse and validate but fail activation with
+policies (explicit/trusted peers, ordering keys, nicknames, LeaseSet
+private/auth keys) parse and validate but fail activation with
 `UnsupportedOption` instead of being ignored; `i2cp.dontPublishLeaseSet=true`
-builds unpublished LeaseSets and blocks publication. With `unix.handle_sigtstp=true`, reviewed
+builds unpublished LeaseSets and blocks publication, and configurable ratchet
+receive tag windows stay within 24–800 positions. With `unix.handle_sigtstp=true`, reviewed
 `signal-hook` actions only update an atomic online state; SIGTSTP/SIGCONT
 disconnect and resume transports on the poll loop without releasing keys,
 control listeners or local service sockets.

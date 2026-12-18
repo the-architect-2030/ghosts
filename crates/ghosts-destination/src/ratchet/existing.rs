@@ -25,7 +25,12 @@ use std::collections::BTreeMap;
 use zeroize::Zeroizing;
 
 const OVERHEAD: usize = 4 + 8 + 16;
-const WINDOW: usize = 32;
+/// Default established-session receive tag window.
+pub const DEFAULT_RECEIVE_WINDOW: usize = 32;
+/// Minimum configurable receive tag window (`crypto.ratchet.inboundTags`).
+pub const MIN_RECEIVE_WINDOW: usize = 24;
+/// Maximum configurable receive tag window (`crypto.ratchet.inboundTags`).
+pub const MAX_RECEIVE_WINDOW: usize = 800;
 type Key = Zeroizing<[u8; 32]>;
 #[derive(Clone, Copy)]
 pub enum Role {
@@ -45,6 +50,7 @@ pub enum Error {
     Entropy,
     Authentication,
     InvalidKey,
+    Window,
     Payload(receipts::Error),
 }
 impl std::fmt::Display for Error {
@@ -113,12 +119,25 @@ impl Chain {
 struct Incoming {
     chain: Chain,
     slots: BTreeMap<[u8; 8], Step>,
+    window: usize,
 }
 impl Incoming {
+    fn new(chain: Chain, window: usize) -> Result<Self, Error> {
+        if !(MIN_RECEIVE_WINDOW..=MAX_RECEIVE_WINDOW).contains(&window) {
+            return Err(Error::Window);
+        }
+        let mut incoming = Self {
+            chain,
+            slots: BTreeMap::new(),
+            window,
+        };
+        incoming.extend(0)?;
+        Ok(incoming)
+    }
     fn extend(&mut self, base: usize) -> Result<(), Error> {
-        let min = base.saturating_sub(WINDOW);
+        let min = base.saturating_sub(self.window);
         self.slots.retain(|_, s| usize::from(s.index) >= min);
-        while usize::from(self.chain.next) < (base + WINDOW).min(POSITIONS) {
+        while usize::from(self.chain.next) < (base + self.window).min(POSITIONS) {
             let (tag, step) = self.chain.take()?;
             match self.slots.entry(tag) {
                 std::collections::btree_map::Entry::Vacant(slot) => {
@@ -192,6 +211,19 @@ impl Existing {
         session: SessionId,
         now: Monotonic,
     ) -> Result<Self, Error> {
+        Self::new_with_window(root, role, session, now, DEFAULT_RECEIVE_WINDOW)
+    }
+
+    /// Build an established session with an explicit bounded receive tag
+    /// window. `crypto.ratchet.inboundTags` uses 24..=800; zero selects the
+    /// default caller-side value.
+    pub fn new_with_window(
+        root: Zeroizing<[u8; 32]>,
+        role: Role,
+        session: SessionId,
+        now: Monotonic,
+        window: usize,
+    ) -> Result<Self, Error> {
         if *root == [0; 32] {
             return Err(Error::InvalidKey);
         }
@@ -200,11 +232,7 @@ impl Existing {
             Role::Initiator => (a, b),
             Role::Responder => (b, a),
         };
-        let mut receive = Incoming {
-            chain: Chain::new(&root, rx),
-            slots: BTreeMap::new(),
-        };
-        receive.extend(0)?;
+        let receive = Incoming::new(Chain::new(&root, rx), window)?;
         Ok(Self {
             session,
             tracker: Tracker::new(session, 0, 0),

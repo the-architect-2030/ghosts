@@ -163,7 +163,8 @@ impl Existing {
         send.encrypt(&bytes)
     }
     fn forward(&self, key: &NextKey<'_>, now: Monotonic) -> Result<ReceiveChange, Error> {
-        let current = &self.receive.as_ref().ok_or(Error::Time)?.chain;
+        let receive = self.receive.as_ref().ok_or(Error::Time)?;
+        let current = &receive.chain;
         let next = current.successor()?;
         let new_local = next % 2 == 1;
         let new_remote = next == 1 || !new_local;
@@ -183,6 +184,7 @@ impl Existing {
         let mut incoming = Incoming {
             chain: current.derive(private, peer)?,
             slots: BTreeMap::new(),
+            window: receive.window,
         };
         incoming.extend(0)?;
         if incoming.slots.keys().any(|tag| self.owns(tag)) {

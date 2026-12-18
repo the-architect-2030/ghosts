@@ -124,7 +124,7 @@ fn destination_extended_schema_parses_validates_and_gates_runtime_policy() {
     );
 
     let local_only = DestinationOptions::parse(
-        "i2cp.dontPublishLeaseSet=true\ni2p.streaming.profile=2",
+        "i2cp.dontPublishLeaseSet=true\ni2p.streaming.profile=2\ncrypto.tagsToSend=64\ncrypto.ratchet.inboundTags=48\ncrypto.ratchet.outboundTags=24",
         ParseLimits::default(),
         false,
     )
