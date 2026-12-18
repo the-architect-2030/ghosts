@@ -20,6 +20,7 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(defaults.trust_routers.is_empty());
     assert!(defaults.certs_dir.is_none());
     assert!(defaults.reseed_file.is_none());
+    assert_eq!(defaults.reseed_threshold, 25);
     assert!(defaults.reseed_urls.is_empty());
     assert!(!defaults.reseed_follow_redirects);
     assert!(defaults.log_file.is_none());
@@ -126,6 +127,9 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "reseed.file=ftp://example.org/i2pseeds.su3",
         "reseed.file=https://",
         "reseed.file=https://example.org/a b.su3",
+        "reseed.threshold=65536",
+        "reseed.threshold=-1",
+        "reseed.threshold=abc",
         "reseed.followredirect=yes",
         "reseed.urls=http://example.org/i2pseeds.su3",
         "reseed.urls=https://a.example/x,http://b.example/y",
@@ -187,11 +191,12 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     assert_eq!(local.reseed_file.as_deref(), Some("/tmp/local.su3"));
     assert!(!load("reseed.file=", &[]).unwrap().reseed_file.is_some());
     let urls = load(
-        "reseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3",
+        "reseed.followredirect=true\nreseed.threshold=17\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3",
         &[],
     )
     .unwrap();
     assert!(urls.reseed_follow_redirects);
+    assert_eq!(urls.reseed_threshold, 17);
     assert_eq!(
         urls.reseed_urls,
         vec![
@@ -200,6 +205,13 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         ]
     );
     assert!(load("", &[]).unwrap().reload_requires_restart(&urls));
+    assert_eq!(load("reseed.threshold=0", &[]).unwrap().reseed_threshold, 0);
+    assert_eq!(
+        load("reseed.threshold=65535", &[])
+            .unwrap()
+            .reseed_threshold,
+        65535
+    );
     let cleared = load("reseed.urls=\nreseed.followredirect=false", &[]).unwrap();
     assert!(cleared.reseed_urls.is_empty());
     assert!(!cleared.reseed_follow_redirects);

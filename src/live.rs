@@ -576,6 +576,7 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     if let Some(file) = &config.reseed_file {
         out.push_str(&format!("reseed.file={}\n", file));
     }
+    out.push_str(&format!("reseed.threshold={}\n", config.reseed_threshold));
     out.push_str(&format!(
         "reseed.followredirect={}\n",
         config.reseed_follow_redirects
@@ -619,6 +620,7 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
             parsed.data_dir == config.data_dir
                 && parsed.certs_dir == config.certs_dir
                 && parsed.reseed_file == config.reseed_file
+                && parsed.reseed_threshold == config.reseed_threshold
                 && parsed.reseed_urls == config.reseed_urls
                 && parsed.reseed_follow_redirects == config.reseed_follow_redirects
                 && parsed.network_id == config.network_id
@@ -6794,7 +6796,7 @@ mod config_format_tests {
     #[test]
     fn config_serialization_preserves_reseed_settings() {
         let config = RouterConfig::load(
-            "certsdir=/tmp/ghosts-certs\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\npidfile=/tmp/ghosts.pid\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655",
+            "certsdir=/tmp/ghosts-certs\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\npidfile=/tmp/ghosts.pid\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655",
             &[],
             ParseLimits::default(),
         )
@@ -6802,6 +6804,7 @@ mod config_format_tests {
         let text = format_config_file(&config).unwrap();
         assert!(text.contains("certsdir=/tmp/ghosts-certs\n"));
         assert!(text.contains("reseed.file=https://reseed.example/i2pseeds.su3\n"));
+        assert!(text.contains("reseed.threshold=17\n"));
         assert!(text.contains("reseed.followredirect=true\n"));
         assert!(text.contains("reseed.urls=https://a.example/x.su3,https://b.example/y.su3\n"));
         assert!(text.contains("logfile=/tmp/ghosts.log\n"));
@@ -6818,6 +6821,7 @@ mod config_format_tests {
         let parsed = RouterConfig::load(&text, &[], ParseLimits::default()).unwrap();
         assert_eq!(parsed.certs_dir, config.certs_dir);
         assert_eq!(parsed.reseed_file, config.reseed_file);
+        assert_eq!(parsed.reseed_threshold, config.reseed_threshold);
         assert_eq!(parsed.reseed_urls, config.reseed_urls);
         assert_eq!(parsed.log_file, config.log_file);
         assert_eq!(parsed.log_clftime, config.log_clftime);

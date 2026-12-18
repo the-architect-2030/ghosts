@@ -195,6 +195,7 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "certsdir"
             | "reseed.file"
             | "reseed.urls"
+            | "reseed.threshold"
             | "reseed.followredirect"
             | "netid"
             | "ipv4"
@@ -307,6 +308,7 @@ pub struct RouterConfig {
     pub data_dir: PathBuf,
     pub certs_dir: Option<PathBuf>,
     pub reseed_file: Option<String>,
+    pub reseed_threshold: u16,
     pub reseed_urls: Vec<String>,
     pub reseed_follow_redirects: bool,
     pub network_id: u8,
@@ -358,6 +360,7 @@ impl Default for RouterConfig {
             data_dir: PathBuf::from("ghosts-data"),
             certs_dir: None,
             reseed_file: None,
+            reseed_threshold: 25,
             reseed_urls: Vec::new(),
             reseed_follow_redirects: false,
             network_id: 2,
@@ -529,6 +532,7 @@ impl RouterConfig {
                         config.reseed_file = Some(value.clone());
                     }
                 }
+                "reseed.threshold" => config.reseed_threshold = number(value)?,
                 "reseed.urls" => {
                     config.reseed_urls.clear();
                     if !value.is_empty() {
@@ -712,6 +716,7 @@ impl RouterConfig {
         self.data_dir != replacement.data_dir
             || self.certs_dir != replacement.certs_dir
             || self.reseed_file != replacement.reseed_file
+            || self.reseed_threshold != replacement.reseed_threshold
             || self.reseed_urls != replacement.reseed_urls
             || self.reseed_follow_redirects != replacement.reseed_follow_redirects
             || self.log_file != replacement.log_file

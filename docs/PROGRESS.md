@@ -2825,6 +2825,16 @@ Java I2P comparison remain external gates pending explicit network authorization
 - Workspace tests: 607 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
   release build pass. Packages not rebuilt.
 
+## 2026-12-18 — reseed threshold configuration
+
+- Added supported `reseed.threshold` (default 25, u16 range 0..=65535;
+  44 supported / 109 deferred / 37 rejected). Live startup skips configured
+  reseed work when the validated router count already meets the threshold,
+  while still dialing known peers when `--dial-peers` is nonzero.
+- Added bounds/default/restart/config serialization tests.
+- Workspace tests: 607 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
+  release build pass. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:
