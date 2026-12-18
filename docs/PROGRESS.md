@@ -2789,6 +2789,19 @@ Java I2P comparison remain external gates pending explicit network authorization
   of scope. Workspace tests: 607 passed, 3 ignored; 6 doctests; strict Clippy,
   fmt and release build pass. Packages not rebuilt.
 
+## 2026-12-18 — retire out-of-scope configuration keys
+
+- Reclassified 23 clearly retired/out-of-scope catalog keys from deferred to
+  explicit rejected status: retired web-console/i18n `http.*` (12), OpenBSD
+  platform hooks (4), mesh/Yggdrasil settings and reseed URLs (3),
+  `trust.family`, legacy ElGamal precomputation and CLI-only `help`/`version`.
+- Catalog inventory is now **34 supported / 119 deferred / 37 rejected**
+  (190 total). All rejected/deferred keys continue to fail closed with
+  `UnsupportedOption`; no option is silently ignored.
+- Added/updated catalog classification tests and docs. Workspace tests remain
+  green (607 passed, 3 ignored); strict Clippy, fmt and release build pass.
+  Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

@@ -41,8 +41,8 @@ As recorded in the [progress ledger](PROGRESS.md):
   their documented modern Linux scopes. External public-network/interoperability
   and deployment validation gates remain explicitly separate.
 - The configuration inventory currently supports **34** schema keys, defers
-  **142**, and explicitly rejects **14** deprecated keys rather than silently
-  ignoring them.
+  **119**, and explicitly rejects **37** retired/deprecated keys rather than
+  silently ignoring them.
 - Offline workspace tests: **599 passed, 3 ignored**, plus **6 doctests**.
   Strict Clippy, formatting and release workspace builds pass.
 

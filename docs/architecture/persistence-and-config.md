@@ -25,8 +25,10 @@ values with explicit bounds. The option inventory classifies every baseline key:
   PID file, UPnP, bandwidth, share, `notransit`, `limits.transittunnels`, reseed
   verification/path/URLs/certs directory/redirect policy, SNTP, persistence,
   trust and exploratory tunnel pool settings.
-- **142 deferred keys** fail with `UnsupportedOption` rather than being ignored.
-- **14 deprecated keys** are explicitly rejected.
+- **119 deferred keys** fail with `UnsupportedOption` rather than being ignored.
+- **37 retired/deprecated keys** are explicitly rejected, including retired web
+  console, out-of-scope platforms/mesh, legacy crypto precomputation and
+  CLI-only names.
 - Unknown keys fail with `UnknownOption`; security downgrades such as
   `reseed.verify=false` return an unsafe-setting error.
 - Diagnostics/snapshots redact values and never echo secrets.
