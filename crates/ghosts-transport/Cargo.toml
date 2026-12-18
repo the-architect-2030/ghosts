@@ -3,7 +3,7 @@ name = "ghosts-transport"
 version = "0.1.0-dev"
 edition = "2024"
 rust-version = "1.89"
-license = "BSD-3-Clause"
+license = "MIT"
 description = "Offline transport supervision and wire contracts for ghosts"
 publish = false
 

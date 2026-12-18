@@ -19,7 +19,7 @@ Pinned i2pd 2.61.0 commit `95ef8d1692f9c95b12757ba9851d955ec6689755`:
 | `tests/test-base-64.cpp:14–42` | Empty/test/size examples; short padding rejection; disabled invalid-character assertion documenting the baseline defect. |
 
 Alphabet and baseline compatibility examples are attributed to The PurpleI2P
-Project, copyright 2013–2026, BSD-3-Clause (retained in `ghosts/LICENSE`). No C++
+Project, copyright 2013–2026, BSD-3-Clause (retained in `ghosts/THIRD_PARTY_LICENSES.md`). No C++
 code is copied or compiled. Other fixtures are hand-derived synthetic examples.
 No current external specification content or runtime reference execution is
 claimed; this is a pinned-source contract. The reference's comment about a

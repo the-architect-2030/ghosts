@@ -398,6 +398,11 @@ fn stage_payload(root: &Path, staging: &Path) -> Result<(), String> {
             root.join("NOTICE.md"),
             0o644,
         ),
+        (
+            "usr/share/doc/ghosts/THIRD_PARTY_LICENSES.md",
+            root.join("THIRD_PARTY_LICENSES.md"),
+            0o644,
+        ),
     ] {
         write_file(
             &staging.join(relative),
@@ -442,7 +447,7 @@ fn package_arch(root: &Path, options: &Options) -> Result<PathBuf, String> {
     pkginfo.push_str(&format!("packager = {PACKAGER}\n"));
     pkginfo.push_str(&format!("size = {size}\n"));
     pkginfo.push_str(&format!("arch = {arch}\n"));
-    pkginfo.push_str("license = BSD-3-Clause\n");
+    pkginfo.push_str("license = MIT\n");
     for depend in ARCH_DEPENDS {
         pkginfo.push_str(&format!("depend = {depend}\n"));
     }
@@ -668,7 +673,7 @@ fn package_rpm(root: &Path, options: &Options) -> Result<PathBuf, String> {
     let config = rpm::BuildConfig::v4()
         .compression(rpm::CompressionType::Gzip)
         .source_date(rpm_build_date);
-    let mut builder = rpm::PackageBuilder::new(PKGNAME, &version, "BSD-3-Clause", arch, PKGDESC)
+    let mut builder = rpm::PackageBuilder::new(PKGNAME, &version, "MIT", arch, PKGDESC)
         .using_config(config)
         .release(&release)
         .description(PKG_DESCRIPTION)
@@ -777,6 +782,11 @@ fn package_tar(root: &Path, options: &Options) -> Result<PathBuf, String> {
     fs::remove_dir(top.join("usr")).map_err(|error| error.to_string())?;
     fs::copy(root.join("README.md"), top.join("README.md")).map_err(|error| error.to_string())?;
     fs::copy(root.join("LICENSE"), top.join("LICENSE")).map_err(|error| error.to_string())?;
+    fs::copy(
+        root.join("THIRD_PARTY_LICENSES.md"),
+        top.join("THIRD_PARTY_LICENSES.md"),
+    )
+    .map_err(|error| error.to_string())?;
     let mtime = format!("--mtime=@{build_date}");
     let tar = run_with_input(
         "tar",

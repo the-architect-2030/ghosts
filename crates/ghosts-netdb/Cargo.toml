@@ -3,7 +3,7 @@ name = "ghosts-netdb"
 version = "0.1.0-dev"
 edition = "2024"
 rust-version = "1.89"
-license = "BSD-3-Clause"
+license = "MIT"
 description = "Offline network database primitives for ghosts"
 publish = false
 

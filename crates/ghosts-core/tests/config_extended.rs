@@ -111,7 +111,7 @@ fn destination_bounds_and_security_downgrades_are_not_clamped_or_ignored() {
 
 #[test]
 fn attributed_contrib_irc_schema_and_timing_settings_parse_without_activation() {
-    // Source-derived example, PurpleI2P BSD-3-Clause; root LICENSE retained.
+    // Source-derived example, PurpleI2P BSD-3-Clause; retained in THIRD_PARTY_LICENSES.md.
     let text = "[IRC-ILITA]\ntype=client\naddress=127.0.0.1\nport=6668\ndestination=irc.ilita.i2p\ndestinationport=6667\nkeys=irc-keys.dat\ni2p.streaming.profile=2\nconnecttimeout=30\nkeepaliveinterval=60\ni2cp.closeIdleTime=1000\ni2cp.newDestOnResume=true";
     let specs = parse_tunnels(text, ParseLimits::default()).unwrap();
     assert_eq!(

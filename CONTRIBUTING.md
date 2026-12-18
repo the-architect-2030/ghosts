@@ -16,6 +16,8 @@ request.
   use real identities/secrets. Reference tests are loopback-only and gated by
   `GHOSTS_RUN_REFERENCE_TESTS=1`.
 - **Do not submit Ghosts work upstream to i2pd.** See [NOTICE.md](NOTICE.md).
+- Original Ghosts work is MIT-licensed; upstream-derived material retains its
+  BSD-3-Clause attribution in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 - Keep changes in bounded, tested batches. Update [docs/PROGRESS.md](docs/PROGRESS.md)
   and any affected documentation when behavior or support status changes.
 - UI polish is currently deferred while router/daemon parity work continues.

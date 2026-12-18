@@ -83,7 +83,7 @@ All native packages install the same payload under `/usr`:
 - `/usr/share/applications/ghosts-ui.desktop` — menu launcher (`Icon=ghosts`,
   `Exec=ghosts-ui --minimized`).
 - `/usr/share/icons/hicolor/128x128/apps/ghosts.png` — from `ui/tray-icon.png`.
-- `/usr/share/doc/ghosts/` — `README.md`, `LICENSE`, `NOTICE.md`, this file.
+- `/usr/share/doc/ghosts/` — `README.md`, `LICENSE`, `NOTICE.md`, `THIRD_PARTY_LICENSES.md`, this file.
 
 Debian metadata also includes `md5sums` for every payload file and `Installed-Size`;
 RPM metadata uses root-owned entries and requires the common glibc/fontconfig/
@@ -135,7 +135,7 @@ systemctl --user daemon-reload
 systemctl --user enable --now ghosts.service
 ```
 
-The tarball layout is `bin/`, `share/` and top-level README/LICENSE; it works on
+The tarball layout is `bin/`, `share/` and top-level README/LICENSE/THIRD_PARTY_LICENSES.md; it works on
 any glibc x86_64 Linux with the desktop runtime libraries (fontconfig/X11/
 Wayland/GL family) installed, independent of package manager. Without
 `--advertise`, the router starts in unpublished/local-UI mode.

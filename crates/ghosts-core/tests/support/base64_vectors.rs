@@ -3,7 +3,7 @@
 //! Alphabet and compatibility cases reference PurpleI2P i2pd 2.61.0, commit
 //! 95ef8d1692f9c95b12757ba9851d955ec6689755, libi2pd/Base.cpp and
 //! tests/test-base-64.cpp. Copyright (c) 2013-2026, The PurpleI2P Project;
-//! BSD-3-Clause terms are retained in ghosts/LICENSE.
+//! BSD-3-Clause terms are retained in THIRD_PARTY_LICENSES.md.
 //!
 //! Apart from the attributed "test"/empty/size compatibility cases, byte/string
 //! pairs are hand-derived synthetic examples. See docs/M02_BASE64.md for the

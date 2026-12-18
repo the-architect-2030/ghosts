@@ -4,7 +4,7 @@
 
 ![Rust](https://img.shields.io/badge/Rust-1.89%2B-orange?logo=rust)
 ![Platform](https://img.shields.io/badge/platform-Linux%20x86__64-blue)
-![License](https://img.shields.io/badge/license-BSD--3--Clause-green)
+![License](https://img.shields.io/badge/license-MIT-green)
 ![Status](https://img.shields.io/badge/status-experimental-red)
 
 > **Experimental software — not for anonymity-sensitive use.** No anonymity
@@ -172,6 +172,8 @@ and [docs/M04.md](docs/M04.md). Deferred/future configuration work is tracked in
   authorization; ordinary tests are offline and loopback-only.
 - The i2pd checkout is a behavioral reference only. Ghosts does not modify,
   link or wrap i2pd, and is not an official PurpleI2P release. See
-  [NOTICE.md](NOTICE.md) and [LICENSE](LICENSE) (BSD-3-Clause).
+  [NOTICE.md](NOTICE.md), [LICENSE](LICENSE) (MIT) and
+  [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for upstream BSD-3-Clause
+  attribution.
 - Contributions: see [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: see
   [SECURITY.md](SECURITY.md).

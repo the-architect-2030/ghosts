@@ -3014,6 +3014,17 @@ Java I2P comparison remain external gates pending explicit network authorization
   builds. Verification unchanged: 616 tests passed, 3 ignored; 6 doctests;
   strict Clippy, fmt, release build and mdBook pass. Packages not rebuilt.
 
+## 2026-12-18 — MIT license for original Ghosts work
+
+- Changed original Ghosts code/documentation license to MIT (`LICENSE`, all
+  workspace `Cargo.toml` license metadata and package metadata in `xtask`).
+  Preserved upstream PurpleI2P BSD-3-Clause terms and attribution in
+  `THIRD_PARTY_LICENSES.md` for source-derived option inventories, ported tests,
+  fixtures and documentation; updated NOTICE/README/contributing/packaging docs
+  and staged the third-party notice in packages/tarballs. Verification unchanged
+  (616 tests passed, 3 ignored; 6 doctests; Clippy, fmt and mdBook pass);
+  packages were not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:
