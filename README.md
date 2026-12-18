@@ -107,6 +107,23 @@ cargo run --offline -p ghosts-ui
 cargo run --offline -- --stop
 ```
 
+## Documentation book
+
+The project documentation is configured as an mdBook source tree using
+`docs/` directly:
+
+```text
+mdbook serve . --open
+# or
+mdbook build .
+```
+
+Install `mdbook` separately (for example `cargo install mdbook` or your
+distribution package) if it is not already available. The generated `book/`
+directory is ignored by Git. The book starts at `docs/introduction.md` and
+includes the I2P/architecture guide along with all existing module and design
+documents.
+
 ## Project boundaries
 
 - Linux modern I2P scope; application code is pure Rust with no project-authored

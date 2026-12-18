@@ -1,0 +1,10 @@
+[book]
+title = "Ghosts I2P Router"
+authors = ["Ghosts contributors"]
+description = "Architecture, operation and implementation guide for the pure-Rust Ghosts I2P router"
+language = "en"
+src = "docs"
+build-dir = "book"
+
+[output.html]
+default-theme = "ayu"

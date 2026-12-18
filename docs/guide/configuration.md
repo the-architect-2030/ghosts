@@ -1,0 +1,81 @@
+# Configuration
+
+Ghosts uses a bounded configuration parser rather than silently accepting every
+upstream i2pd option. The supported schema is documented in [M04](../M04.md);
+the raw catalog is tracked in `crates/ghosts-core/src/config/catalog.txt`.
+
+## File format and precedence
+
+Main configuration uses INI-like sections and `key=value` entries. CLI options
+such as `--listen`, `--advertise`, `--config` and `--dial-peers` select startup
+behavior and override defaults for the live operation. Unknown keys, deferred
+keys and invalid values fail closed with a diagnostic instead of being ignored.
+Secret values are not echoed in status/diagnostic responses.
+
+Validate a config file before starting:
+
+```bash
+./target/release/ghosts --check-config < ghosts.conf
+```
+
+## Supported main options
+
+The current supported set (25 keys) is grouped by purpose:
+
+| Group | Keys |
+| --- | --- |
+| Router identity/network | `datadir`, `netid`, `ipv4`, `ipv6`, `port` |
+| Operation | `loglevel`, `bandwidth`, `share`, `notransit`, `limits.transittunnels` |
+| Reseed | `reseed.verify` |
+| Time/SNTP | `nettime.enabled`, `nettime.frompeers`, `nettime.ntpsyncinterval`, `nettime.ntpservers` |
+| Persistence | `persist.profiles`, `persist.addressbook`, `persist.netdbinterval` |
+| Trust policy | `trust.enabled`, `trust.routers`, `trust.hidden` |
+| Exploratory tunnels | `exploratory.inbound.length`, `exploratory.outbound.length`, `exploratory.inbound.quantity`, `exploratory.outbound.quantity` |
+
+Key behavior:
+
+- `share` controls transit participation; `share=0` or `notransit=true`
+  disables transit. `limits.transittunnels` bounds active transit tunnels
+  (default 25000, range `2..=25000`).
+- `reseed.verify=false` is rejected as an unsafe security downgrade.
+- `persist.*` flags default to enabled where documented; `persist.netdbinterval`
+  is bounded to `15..=1800` seconds (default 60).
+- `nettime.frompeers` enables bounded SSU2 peer-derived time consensus when
+  authenticated handshake timestamps have sufficient distinct-peer agreement;
+  SNTP takes precedence when active.
+- `trust.routers` is a nonempty list of unique canonical Base64 RouterHashes
+  (up to 64, nonzero). `trust.enabled=true` requires at least one router.
+- `trust.hidden=true` requires enabled trust; hidden mode suppresses local
+  RouterInfo publication and lookup stores.
+- `trust.family` is deferred/fail-closed pending family certificate/ECDSA
+  verification.
+- `exploratory.*` lengths/hops and quantities are bounded; default exploratory
+  pools use two hops and three tunnels per direction.
+
+## Reload versus restart
+
+The running daemon can reload live-editable settings through
+`ConfigGet`/`ConfigValidate`/`ConfigApply` or `RouterManager Reload`:
+
+- log level, bandwidth, share,
+- `notransit` and `limits.transittunnels` (drains/rebuilds transit),
+- SNTP settings,
+- `persist.profiles`, `persist.addressbook`, `persist.netdbinterval`.
+
+Changing the data directory, network id, listen ports/address families, trust
+policy or `nettime.frompeers` requires a restart. Validation reports
+`RestartRequired` and changed field names before applying; invalid proposals
+never mutate runtime state.
+
+## Store path permissions
+
+The data store must live under a parent directory that is not group- or
+world-writable. `/tmp` itself is rejected for store creation; use a private
+subdirectory:
+
+```bash
+install -d -m 700 /tmp/ghosts-dev
+```
+
+The final store directory is created with mode `0700` and records use
+restricted file permissions.

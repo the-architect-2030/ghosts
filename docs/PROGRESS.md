@@ -2622,6 +2622,21 @@ Java I2P comparison remain external gates pending explicit network authorization
   3 ignored; `--doc`: 6 passed; strict Clippy and fmt passed; release build
   passed. Packages not rebuilt.
 
+## 2026-12-18 — mdBook documentation foundation
+
+- Configured `book.toml` with `docs/` as the mdBook source root and ignored
+  generated `book/` output. Added a curated `docs/SUMMARY.md` covering I2P,
+  architecture, user guide, security/development guidance and all module/reference
+  Markdown files (85 navigation entries; no docs omitted).
+- Added explanatory chapters under `docs/i2p/`, `docs/architecture/`,
+  `docs/guide/` and `docs/development/`, plus the missing M11 module note.
+- Verified TOML parsing, all SUMMARY targets, all docs in navigation and zero
+  broken local Markdown links. `mdbook` itself is not installed in this
+  environment, so HTML preview build was not run; install `mdbook` and run
+  `mdbook serve . --open`.
+- Docs/config only; workspace tests, strict Clippy, formatting and release
+  build remain passing from the preceding code batch. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

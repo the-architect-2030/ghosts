@@ -1,0 +1,63 @@
+# Client services
+
+Client services expose local applications to the I2P network through the
+daemon. They are optional, validated and owned by the daemon; the UI can list,
+add, update, start/stop and remove them through the control API.
+
+## Supported service kinds
+
+- **SOCKS** (`--socks ADDR`): SOCKS4a/SOCKS5 local proxy with I2P-only
+  destination policy, bounded handshakes and reply codes.
+- **HTTP proxy** (`--http ADDR`): local HTTP CONNECT proxy with privacy
+  filtering and explicit error responses; non-I2P targets are rejected.
+- **SAM v3** (`--sam ADDR`, `--sam-udp ADDR`): local session protocol for
+  naming, stream, datagram and master subsession flows.
+- **I2CP** (`--i2cp ADDR`): bounded I2CP framing and session/message control.
+- **TCP forwarders**: local listen address forwarded to an I2P destination or
+  local target, configured with ACL/quotas/idle expiry.
+- **UDP forwarders** (`--udp-forwarder LISTEN,DESTINATION,PORT`): local UDP
+  listener with bounded flow table, reply routing, ACL/quotas and expiry.
+
+Each service uses an established local destination; services can be created
+and managed after daemon startup, and dormant services can be retained while
+stopped.
+
+## CLI examples
+
+```bash
+./target/release/ghosts --daemon-live /abs/store \
+  --listen 0.0.0.0:4567 --advertise PUBLIC_IP:4567 \
+  --socks 127.0.0.1:4447 \
+  --http 127.0.0.1:4444 \
+  --sam 127.0.0.1:7656 \
+  --sam-udp 127.0.0.1:7657 \
+  --i2cp 127.0.0.1:7654 \
+  --hosts /path/to/hosts.txt \
+  --clients-config /path/to/tunnels.conf
+```
+
+`--clients-config` is optional and uses the bounded client/tunnel schema;
+invalid entries fail validation rather than creating partial services.
+
+## Address book and hostnames
+
+`--hosts FILE` supplies local `.i2p` hostname mappings. The address book also
+persists learned aliases inside the private router store when
+`persist.addressbook=true`. Resolution succeeds only for explicitly known
+local entries; Ghosts does not perform external DNS lookups or silently query
+public name services. Blinded/B33 names remain out of scope.
+
+## Service lifecycle
+
+In the UI, the Services page creates/updates/removes services and toggles
+stopped/started states. Through JSON-RPC use `ClientServices` with the
+`list`, `add`, `update`, `remove` and lifecycle actions supported by
+[M52.md](../M52.md). All actions validate addresses, destination hashes, ports
+and limits before touching runtime listeners.
+
+## Control and diagnostics
+
+`ClientServicesInfo` and `StateSnapshot` expose redacted service/status data,
+active connection counts and listener addresses for the dashboard. Logs are
+bounded and filtered through the UI or `LogsTail`; private keys and config
+secrets are never included.

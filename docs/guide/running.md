@@ -1,0 +1,86 @@
+# Running Ghosts
+
+The daemon is invoked explicitly; it does not auto-start by itself. Use
+`--daemon-init-live` for a new store and `--daemon-live` for subsequent runs.
+
+## Local development run
+
+This runs a private store under a private parent directory, listens on loopback,
+and advertises a synthetic public address for loopback testing. `--dial-peers 0`
+prevents outgoing peer attempts.
+
+```bash
+cd ~/Projects/i2pd/ghosts
+install -d -m 700 /tmp/ghosts-dev
+
+./target/release/ghosts --daemon-init-live /tmp/ghosts-dev/live \
+  --listen 127.0.0.1:14567 \
+  --advertise 8.8.8.8:4567 \
+  --dial-peers 0
+```
+
+The process runs in the foreground on the `mio` event loop. On subsequent runs,
+use the existing store:
+
+```bash
+./target/release/ghosts --daemon-live /tmp/ghosts-dev/live \
+  --listen 127.0.0.1:14567 \
+  --advertise 8.8.8.8:4567 \
+  --dial-peers 0
+```
+
+From another terminal:
+
+```bash
+./target/release/ghosts --status
+./target/release/ghosts --stop
+```
+
+`Ctrl+C` also stops a foreground run. The control socket is
+`$XDG_RUNTIME_DIR/ghosts/control.sock` (set `XDG_RUNTIME_DIR` consistently when
+using status/stop or the UI).
+
+## Desktop client
+
+Launch the separate Slint client in another terminal:
+
+```bash
+cargo run --offline -p ghosts-ui
+```
+
+Closing the window hides it to the tray; exiting or crashing the UI leaves the
+daemon running. `ghosts-ui --minimized` starts hidden to tray and
+`ghosts-ui --socket PATH` selects a control socket.
+
+## Optional SSU2 and client listeners
+
+Enable SSU2 UDP with `--ssu2-listen ADDR` and optionally advertise it with
+`--ssu2-advertise ADDR`. Local client interfaces are opt-in:
+
+```text
+--socks 127.0.0.1:4447 --http 127.0.0.1:4444
+--sam 127.0.0.1:7656 --sam-udp 127.0.0.1:7657
+--i2cp 127.0.0.1:7654
+--udp-forwarder LISTEN,DESTINATION,PORT
+```
+
+Use `--clients-config FILE` for structured client/forwarder declarations and
+`--hosts FILE` for local `.i2p` address-book entries.
+
+## Bootstrap and public-network mode
+
+A new store has no NetDb. For a controlled or public test, supply a signed
+reseed archive or an HTTPS URL plus trusted SU3 signer certificates:
+
+```bash
+./target/release/ghosts --daemon-live /abs/store \
+  --listen 0.0.0.0:4567 --advertise PUBLIC_IP:4567 \
+  --ssu2-listen 0.0.0.0:4568 --ssu2-advertise PUBLIC_IP:4568 \
+  --reseed-url https://reseed.example/i2pseeds.su3 \
+  --certs /path/to/reseed-certs \
+  --dial-peers 16
+```
+
+Inbound TCP/UDP reachability and firewall/NAT forwarding are the operator's
+responsibility. Public-network interoperability and real reseed validation
+remain external gates; Ghosts does not claim production anonymity.
