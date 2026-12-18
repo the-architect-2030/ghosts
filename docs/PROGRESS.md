@@ -2631,9 +2631,8 @@ Java I2P comparison remain external gates pending explicit network authorization
 - Added explanatory chapters under `docs/i2p/`, `docs/architecture/`,
   `docs/guide/` and `docs/development/`, plus the missing M11 module note.
 - Verified TOML parsing, all SUMMARY targets, all docs in navigation and zero
-  broken local Markdown links. `mdbook` itself is not installed in this
-  environment, so HTML preview build was not run; install `mdbook` and run
-  `mdbook serve . --open`.
+  broken local Markdown links. `mdbook build .` passes and writes ignored HTML
+  output under `book/`; preview with `mdbook serve . --open`.
 - Docs/config only; workspace tests, strict Clippy, formatting and release
   build remain passing from the preceding code batch. Packages not rebuilt.
 
