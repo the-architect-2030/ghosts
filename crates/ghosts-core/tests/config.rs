@@ -7,6 +7,13 @@ fn load(text: &str, args: &[&str]) -> Result<RouterConfig, ConfigError> {
 #[test]
 fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     let defaults = load("", &[]).unwrap();
+    assert!(defaults.conf.is_none());
+    assert!(defaults.family.is_empty());
+    assert!(!defaults.service && defaults.reservedrange && !defaults.insomnia);
+    assert_eq!(defaults.close_action, "ask");
+    assert!(defaults.openbsd_pledge_file.is_none() && defaults.openbsd_unveil_file.is_none());
+    assert!(defaults.openbsd_unveil_enabled && defaults.openbsd_pledge_enabled);
+    assert!(!defaults.unix_handle_sigtstp && !defaults.floodfill);
     assert!(defaults.host.is_none() && defaults.address4.is_none());
     assert!(defaults.ifname.is_none() && defaults.ifname4.is_none() && defaults.ifname6.is_none());
     assert!(defaults.address6.is_none());
@@ -129,6 +136,9 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert_eq!(defaults.shareddest_lease_set_type, 3);
     assert_eq!(defaults.shareddest_lease_set_enc_type, "4,0");
     assert_eq!(defaults.socksproxy_keys, "transient-proxy");
+    assert!(!defaults.socksproxy_outproxy_enabled);
+    assert_eq!(defaults.socksproxy_outproxy, "127.0.0.1");
+    assert_eq!(defaults.socksproxy_outproxy_port, 9050);
     assert_eq!(defaults.httpproxy_signaturetype, 7);
     assert_eq!(defaults.socksproxy_signaturetype, 7);
     assert_eq!(
@@ -266,6 +276,58 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
             .meshnets_yggaddress
             .is_none()
     );
+    let general = load(
+        "conf=/tmp/ghosts-main.conf\nfamily=\nservice=true\ninsomnia=true\nclose=minimize\nopenbsd.pledge_file=/tmp/pledge\nopenbsd.unveil_file=/tmp/unveil\nopenbsd.unveil_enabled=false\nopenbsd.pledge_enabled=false\nunix.handle_sigtstp=false\nfloodfill=false",
+        &[],
+    )
+    .unwrap();
+    assert_eq!(
+        general.conf.as_deref(),
+        Some(std::path::Path::new("/tmp/ghosts-main.conf"))
+    );
+    assert!(general.family.is_empty());
+    assert!(general.service && general.insomnia);
+    assert_eq!(general.close_action, "minimize");
+    assert_eq!(
+        general.openbsd_pledge_file.as_deref(),
+        Some(std::path::Path::new("/tmp/pledge"))
+    );
+    assert_eq!(
+        general.openbsd_unveil_file.as_deref(),
+        Some(std::path::Path::new("/tmp/unveil"))
+    );
+    assert!(!general.openbsd_unveil_enabled && !general.openbsd_pledge_enabled);
+    assert!(!general.unix_handle_sigtstp && !general.floodfill);
+    assert!(load("", &[]).unwrap().reload_requires_restart(&general));
+    assert!(load("", &["--service"]).unwrap().service);
+    assert!(load("", &["--insomnia"]).unwrap().insomnia);
+    assert!(
+        !load("", &["--openbsd.pledge_enabled=false"])
+            .unwrap()
+            .openbsd_pledge_enabled
+    );
+    let cleared_general = load(
+        "conf=\nopenbsd.pledge_file=\nopenbsd.unveil_file=\nclose=exit",
+        &[],
+    )
+    .unwrap();
+    assert!(cleared_general.conf.is_none());
+    assert!(cleared_general.openbsd_pledge_file.is_none());
+    assert!(cleared_general.openbsd_unveil_file.is_none());
+    assert_eq!(cleared_general.close_action, "exit");
+    let socks_compat = load(
+        "socksproxy.outproxy.enabled=false\nsocksproxy.outproxy=proxy.example\nsocksproxy.outproxyport=1080",
+        &[],
+    )
+    .unwrap();
+    assert!(!socks_compat.socksproxy_outproxy_enabled);
+    assert_eq!(socks_compat.socksproxy_outproxy, "proxy.example");
+    assert_eq!(socks_compat.socksproxy_outproxy_port, 1080);
+    assert!(
+        load("", &[])
+            .unwrap()
+            .reload_requires_restart(&socks_compat)
+    );
     let compat = load(
         "trust.family=\nssu2.proxy=\nprecomputation.elgamal=false\nmeshnets.yggdrasil=false",
         &[],
@@ -328,6 +390,15 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "host=2001:db8::1\nipv6=false",
         "nat=yes",
         "stan=maybe",
+        "service=yes",
+        "reservedrange=yes",
+        "insomnia=1",
+        "close=hide",
+        "close=EXIT",
+        "openbsd.unveil_enabled=yes",
+        "openbsd.pledge_enabled=0",
+        "floodfill=yes",
+        "unix.handle_sigtstp=maybe",
         "daemon=yes",
         "port=-1",
         "netid=0",
@@ -472,6 +543,15 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "socksproxy.enabled=yes",
         "socksproxy.address=::gg",
         "socksproxy.port=-1",
+        "socksproxy.outproxy.enabled=yes",
+        "socksproxy.outproxy=",
+        "socksproxy.outproxy=bad host",
+        "socksproxy.outproxy=.example.com",
+        "socksproxy.outproxy=example.com.",
+        "socksproxy.outproxy=bad/host",
+        "socksproxy.outproxyport=0",
+        "socksproxy.outproxyport=65536",
+        "socksproxy.outproxyport=-1",
         "http.enabled=yes",
         "http.auth=yes",
         "http.auth=true",
@@ -513,12 +593,32 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         ConfigError::UnsafeSetting
     );
     assert_eq!(
+        load("reservedrange=false", &[]).unwrap_err(),
+        ConfigError::UnsafeSetting
+    );
+    assert_eq!(
         load("trust.family=example", &[]).unwrap_err(),
         ConfigError::UnsupportedOption
     );
     assert_eq!(
         load("httpproxy.inbound.length=0", &[]).unwrap_err(),
         ConfigError::UnsafeSetting
+    );
+    assert_eq!(
+        load("family=example", &[]).unwrap_err(),
+        ConfigError::UnsupportedOption
+    );
+    assert_eq!(
+        load("unix.handle_sigtstp=true", &[]).unwrap_err(),
+        ConfigError::UnsupportedOption
+    );
+    assert_eq!(
+        load("floodfill=true", &[]).unwrap_err(),
+        ConfigError::UnsupportedOption
+    );
+    assert_eq!(
+        load("socksproxy.outproxy.enabled=true", &[]).unwrap_err(),
+        ConfigError::UnsupportedOption
     );
     assert_eq!(
         load("precomputation.elgamal=true", &[]).unwrap_err(),
@@ -1078,6 +1178,14 @@ fn bandwidth_values_and_reload_classification_are_typed() {
         "ifname6=eth1",
         "reseed.yggurls=http://[324::1]:7070/",
         "meshnets.yggaddress=324::1",
+        "conf=/tmp/main.conf",
+        "service=true",
+        "insomnia=true",
+        "close=exit",
+        "openbsd.pledge_file=/tmp/pledge",
+        "openbsd.unveil_enabled=false",
+        "socksproxy.outproxy=proxy.example",
+        "socksproxy.outproxyport=1080",
     ] {
         assert!(old.reload_requires_restart(&load(text, &[]).unwrap()));
     }

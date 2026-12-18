@@ -192,6 +192,21 @@ pub fn option_status(key: &str) -> OptionStatus {
     if matches!(
         key,
         "datadir"
+            | "reservedrange"
+            | "conf"
+            | "family"
+            | "service"
+            | "insomnia"
+            | "close"
+            | "openbsd.pledge_file"
+            | "openbsd.unveil_file"
+            | "openbsd.unveil_enabled"
+            | "openbsd.pledge_enabled"
+            | "unix.handle_sigtstp"
+            | "floodfill"
+            | "socksproxy.outproxy.enabled"
+            | "socksproxy.outproxy"
+            | "socksproxy.outproxyport"
             | "tunconf"
             | "tunnelsdir"
             | "certsdir"
@@ -407,6 +422,18 @@ pub enum Bandwidth {
 #[derive(Clone, PartialEq, Eq)]
 pub struct RouterConfig {
     pub data_dir: PathBuf,
+    pub conf: Option<PathBuf>,
+    pub family: String,
+    pub service: bool,
+    pub reservedrange: bool,
+    pub insomnia: bool,
+    pub close_action: String,
+    pub openbsd_pledge_file: Option<PathBuf>,
+    pub openbsd_unveil_file: Option<PathBuf>,
+    pub openbsd_unveil_enabled: bool,
+    pub openbsd_pledge_enabled: bool,
+    pub unix_handle_sigtstp: bool,
+    pub floodfill: bool,
     pub host: Option<IpAddr>,
     pub address4: Option<std::net::Ipv4Addr>,
     pub address6: Option<std::net::Ipv6Addr>,
@@ -486,6 +513,9 @@ pub struct RouterConfig {
     pub httpproxy_addresshelper: bool,
     pub httpproxy_senduseragent: bool,
     pub socksproxy_keys: String,
+    pub socksproxy_outproxy_enabled: bool,
+    pub socksproxy_outproxy: String,
+    pub socksproxy_outproxy_port: u16,
     pub socksproxy_signaturetype: u16,
     pub socksproxy_lease_set_type: u8,
     pub socksproxy_lease_set_enc_type: String,
@@ -554,6 +584,18 @@ impl Default for RouterConfig {
     fn default() -> Self {
         Self {
             data_dir: PathBuf::from("ghosts-data"),
+            conf: None,
+            family: String::new(),
+            service: false,
+            reservedrange: true,
+            insomnia: false,
+            close_action: "ask".to_owned(),
+            openbsd_pledge_file: None,
+            openbsd_unveil_file: None,
+            openbsd_unveil_enabled: true,
+            openbsd_pledge_enabled: true,
+            unix_handle_sigtstp: false,
+            floodfill: false,
             host: None,
             address4: None,
             address6: None,
@@ -633,6 +675,9 @@ impl Default for RouterConfig {
             httpproxy_addresshelper: true,
             httpproxy_senduseragent: false,
             socksproxy_keys: "transient-proxy".to_owned(),
+            socksproxy_outproxy_enabled: false,
+            socksproxy_outproxy: "127.0.0.1".to_owned(),
+            socksproxy_outproxy_port: 9050,
             socksproxy_signaturetype: 7,
             socksproxy_lease_set_type: 3,
             socksproxy_lease_set_enc_type: "4,0".to_owned(),
@@ -785,6 +830,17 @@ fn valid_lease_set_enc_type(value: &str) -> bool {
     entries.contains(&"4")
 }
 
+fn valid_outproxy_host(value: &str) -> bool {
+    value.parse::<IpAddr>().is_ok()
+        || (!value.is_empty()
+            && value.len() <= 253
+            && !value.starts_with('.')
+            && !value.ends_with('.')
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'-'))
+}
+
 fn valid_interface_name(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 15
@@ -920,6 +976,14 @@ impl RouterConfig {
                     | "ssu2.firewalled6"
                     | "precomputation.elgamal"
                     | "meshnets.yggdrasil"
+                    | "service"
+                    | "reservedrange"
+                    | "insomnia"
+                    | "floodfill"
+                    | "unix.handle_sigtstp"
+                    | "openbsd.unveil_enabled"
+                    | "openbsd.pledge_enabled"
+                    | "socksproxy.outproxy.enabled"
             ) {
                 (arg, "true")
             } else {
@@ -955,6 +1019,49 @@ impl RouterConfig {
                         return Err(ConfigError::InvalidValue);
                     }
                     config.data_dir = PathBuf::from(value);
+                }
+                "conf" => {
+                    config.conf = (!value.is_empty()).then(|| PathBuf::from(value));
+                }
+                "family" => {
+                    if !value.is_empty() {
+                        return Err(ConfigError::UnsupportedOption);
+                    }
+                    config.family.clear();
+                }
+                "service" => config.service = boolean(value)?,
+                "reservedrange" => {
+                    if !boolean(value)? {
+                        return Err(ConfigError::UnsafeSetting);
+                    }
+                    config.reservedrange = true;
+                }
+                "insomnia" => config.insomnia = boolean(value)?,
+                "close" => {
+                    if !matches!(value.as_str(), "ask" | "minimize" | "exit") {
+                        return Err(ConfigError::InvalidValue);
+                    }
+                    config.close_action = value.clone();
+                }
+                "openbsd.pledge_file" => {
+                    config.openbsd_pledge_file = (!value.is_empty()).then(|| PathBuf::from(value));
+                }
+                "openbsd.unveil_file" => {
+                    config.openbsd_unveil_file = (!value.is_empty()).then(|| PathBuf::from(value));
+                }
+                "openbsd.unveil_enabled" => config.openbsd_unveil_enabled = boolean(value)?,
+                "openbsd.pledge_enabled" => config.openbsd_pledge_enabled = boolean(value)?,
+                "unix.handle_sigtstp" => {
+                    if boolean(value)? {
+                        return Err(ConfigError::UnsupportedOption);
+                    }
+                    config.unix_handle_sigtstp = false;
+                }
+                "floodfill" => {
+                    if boolean(value)? {
+                        return Err(ConfigError::UnsupportedOption);
+                    }
+                    config.floodfill = false;
                 }
                 "host" => {
                     config.host = if value.is_empty() {
@@ -1266,6 +1373,21 @@ impl RouterConfig {
                         return Err(ConfigError::InvalidValue);
                     }
                     config.socksproxy_keys = value.clone();
+                }
+                "socksproxy.outproxy.enabled" => {
+                    if boolean(value)? {
+                        return Err(ConfigError::UnsupportedOption);
+                    }
+                    config.socksproxy_outproxy_enabled = false;
+                }
+                "socksproxy.outproxy" => {
+                    if !valid_outproxy_host(value) {
+                        return Err(ConfigError::InvalidValue);
+                    }
+                    config.socksproxy_outproxy = value.clone();
+                }
+                "socksproxy.outproxyport" => {
+                    config.socksproxy_outproxy_port = number(value)?;
                 }
                 "httpproxy.outproxy" => {
                     if value.is_empty() {
@@ -1605,6 +1727,7 @@ impl RouterConfig {
             || config.inbound_quantity > 16
             || (config.ssu2_mtu4 != 0 && !(1280..=1500).contains(&config.ssu2_mtu4))
             || (config.ssu2_mtu6 != 0 && !(1280..=1500).contains(&config.ssu2_mtu6))
+            || config.socksproxy_outproxy_port == 0
             || config.httpproxy_close_idle_ms > 86_400_000
             || (config.httpproxy_new_dest_on_resume && config.httpproxy_close_idle_ms == 0)
             || config.socksproxy_close_idle_ms > 86_400_000
@@ -1627,6 +1750,18 @@ impl RouterConfig {
     /// unsupported peer-derived time still require a restart.
     pub fn reload_requires_restart(&self, replacement: &Self) -> bool {
         self.data_dir != replacement.data_dir
+            || self.conf != replacement.conf
+            || self.family != replacement.family
+            || self.service != replacement.service
+            || self.reservedrange != replacement.reservedrange
+            || self.insomnia != replacement.insomnia
+            || self.close_action != replacement.close_action
+            || self.openbsd_pledge_file != replacement.openbsd_pledge_file
+            || self.openbsd_unveil_file != replacement.openbsd_unveil_file
+            || self.openbsd_unveil_enabled != replacement.openbsd_unveil_enabled
+            || self.openbsd_pledge_enabled != replacement.openbsd_pledge_enabled
+            || self.unix_handle_sigtstp != replacement.unix_handle_sigtstp
+            || self.floodfill != replacement.floodfill
             || self.host != replacement.host
             || self.address4 != replacement.address4
             || self.address6 != replacement.address6
@@ -1696,6 +1831,9 @@ impl RouterConfig {
             || self.httpproxy_close_idle_ms != replacement.httpproxy_close_idle_ms
             || self.httpproxy_new_dest_on_resume != replacement.httpproxy_new_dest_on_resume
             || self.socksproxy_keys != replacement.socksproxy_keys
+            || self.socksproxy_outproxy_enabled != replacement.socksproxy_outproxy_enabled
+            || self.socksproxy_outproxy != replacement.socksproxy_outproxy
+            || self.socksproxy_outproxy_port != replacement.socksproxy_outproxy_port
             || self.httpproxy_addresshelper != replacement.httpproxy_addresshelper
             || self.httpproxy_senduseragent != replacement.httpproxy_senduseragent
             || self.socksproxy_signaturetype != replacement.socksproxy_signaturetype

@@ -227,7 +227,12 @@ and serves bounded Unix control requests inside the poll loop.
   when `nat=false`, and suppress publication for limited-connectivity mode.
   `ifname`/`ifname4`/`ifname6` resolve an unset bind address from Linux
   interfaces at live startup through reviewed `nix::ifaddrs` wrappers; a missing
-  family address fails startup.
+  family address fails startup. Platform-compatibility keys (`service`,
+  `insomnia`, `close`, `openbsd.*`, `conf`) are validated/preserved but do not
+  apply foreign-platform behavior on Linux. `reservedrange=false`,
+  `floodfill=true`, `unix.handle_sigtstp=true`, `family=<nonempty>` and
+  `socksproxy.outproxy.enabled=true` fail closed pending their runtime
+  implementations.
 - `daemon=true` detaches the live daemon after config/limit validation and
   before opening the router store; the packaged systemd unit stays foreground.
 - Periodic NetDb cleanup honors `limits.zombies`: below the configured outbound

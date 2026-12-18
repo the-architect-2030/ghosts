@@ -4,7 +4,7 @@
 
 - **Stage:** Linux modern-core implementation complete (49/49 within documented
   scopes); active development is full pure-Rust i2pd router parity. Current
-  configuration inventory: **158 supported / 16 deferred / 16 rejected**.
+  configuration inventory: **172 supported / 2 deferred / 16 rejected**.
 - **User preference:** **finish one module at a time**, persisted in `AGENTS.md`
   following the latest request. Never replace exit evidence with batch-size claims.
 - **Scope expansion 2026-12-18:** full pure-Rust i2pd router parity is planned
@@ -3207,6 +3207,26 @@ Java I2P comparison remain external gates pending explicit network authorization
 - Added config defaults/validation/CLI/restart/serialization and pure interface
   selection tests. Workspace tests: 620 passed, 3 ignored; 6 doctests; strict
   Clippy, fmt and release build pass. Packages not rebuilt.
+
+## 2026-12-18 — platform/top-level compatibility configuration
+
+- Added supported `conf`, `family`, `service`, `reservedrange`, `insomnia`,
+  `close`, `openbsd.pledge_file`, `openbsd.unveil_file`,
+  `openbsd.unveil_enabled`, `openbsd.pledge_enabled`, `unix.handle_sigtstp`,
+  `floodfill`, `socksproxy.outproxy.enabled`, `socksproxy.outproxy` and
+  `socksproxy.outproxyport`: **172 supported / 2 deferred / 16 rejected**.
+  Corrected the inventory count to include `reservedrange`.
+- `conf`, `service`, Windows-only `insomnia`/`close` and OpenBSD keys are
+  validated, restart-rewritten and serialized as explicit cross-platform
+  compatibility settings without applying foreign-platform behavior on Linux.
+  `reservedrange=false` fails as `UnsafeSetting`; nonempty `family`,
+  `unix.handle_sigtstp=true`, `floodfill=true` and
+  `socksproxy.outproxy.enabled=true` fail closed as `UnsupportedOption` pending
+  their runtime implementations. SOCKS outproxy host/port defaults are
+  validated even while relay activation is disabled.
+- Added config defaults/validation/CLI/restart/serialization coverage.
+  Workspace tests: 620 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
+  release build pass. Packages not rebuilt.
 
 ## Future session template
 

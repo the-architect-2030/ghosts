@@ -21,7 +21,7 @@ Router configuration and private state are both safety-critical:
 `RouterConfig` in `ghosts-core::config` parses INI-like sections and typed
 values with explicit bounds. The option inventory classifies every baseline key:
 
-- **158 supported keys** currently cover identity/network and public/bind host
+- **172 supported keys** currently cover identity/network and public/bind host
   settings, proxy listener and local web-console endpoints, process limits, tunnel config
   files/directories, NTCP2/SSU2 transport
   publication/listening/MTU/reachability settings, log/level/file/format, PID
@@ -31,7 +31,8 @@ values with explicit bounds. The option inventory classifies every baseline key:
   `notransit`, `limits.transittunnels`, reseed verification/path/URLs/certs
   directory/redirect policy, SNTP, persistence, trust, proxy/shared-destination
   tunnel/streaming policies and exploratory tunnel pool settings.
-- **16 deferred keys** fail with `UnsupportedOption` rather than being ignored.
+- **2 deferred keys** (`addressbook.defaulturl`/`subscriptions`) fail with
+  `UnsupportedOption` rather than being ignored.
 - **16 rejected/aliases keys** are explicitly rejected, including retired web
   console, out-of-scope platform-specific options and
   CLI-only names.

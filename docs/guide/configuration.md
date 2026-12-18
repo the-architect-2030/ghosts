@@ -20,11 +20,11 @@ Validate a config file before starting:
 
 ## Supported main options
 
-The current supported set (158 keys) is grouped by purpose:
+The current supported set (172 keys) is grouped by purpose:
 
 | Group | Keys |
 | --- | --- |
-| Router identity/network | `datadir`, `host`, `address4`, `address6`, `ifname`, `ifname4`, `ifname6`, `nat`, `stan`, `daemon`, `netid`, `ipv4`, `ipv6`, `port` |
+| Router identity/network | `datadir`, `conf`, `host`, `address4`, `address6`, `ifname`, `ifname4`, `ifname6`, `family`, `service`, `reservedrange`, `nat`, `stan`, `daemon`, `netid`, `ipv4`, `ipv6`, `port`, `floodfill`, `unix.handle_sigtstp` |
 | Tunnel config | `tunconf`, `tunnelsdir` |
 | Transports | `ntcp2.enabled`, `ntcp2.published`, `ntcp2.port`, `ntcp2.addressv6`, `ntcp2.proxy`, `ntcp2.version`, `ssu2.enabled`, `ssu2.published`, `ssu2.port`, `ssu2.mtu4`, `ssu2.mtu6`, `ssu2.firewalled4`, `ssu2.firewalled6`, `ssu2.version` |
 | Logging/process | `loglevel`, `log`, `logfile`, `logclftime`, `pidfile` |
@@ -33,14 +33,14 @@ The current supported set (158 keys) is grouped by purpose:
 | Client listeners | `sam.enabled`, `sam.address`, `sam.port`, `sam.portudp`, `sam.singlethread`, `i2cp.enabled`, `i2cp.address`, `i2cp.port`, `i2cp.singlethread`, `i2cp.inboundlimit`, `i2cp.outboundlimit` |
 | I2PControl | `i2pcontrol.enabled`, `i2pcontrol.address`, `i2pcontrol.port`, `i2pcontrol.password`, `i2pcontrol.cert`, `i2pcontrol.key` |
 | Proxy listeners | `httpproxy.enabled`, `httpproxy.address`, `httpproxy.port`, `socksproxy.enabled`, `socksproxy.address`, `socksproxy.port` |
-| Proxy destination policy | `httpproxy.keys`, `socksproxy.keys`, `httpproxy.outproxy`, `httpproxy.addresshelper`, `httpproxy.senduseragent`, `httpproxy.signaturetype`, `socksproxy.signaturetype`, proxy/shared `i2cp.leaseSetType`/`leaseSetEncType`/`leaseSetPrivKey`, `httpproxy.*`/`socksproxy.*` `inbound`/`outbound` length/quantity/variance, `latency.min`/`max`, `i2p.streaming.maxOutboundSpeed`/`maxInboundSpeed`/`profile`/`maxWindowSize`, `i2cp.closeIdleTime`/`newDestOnResume`, and `shareddest.inbound`/`outbound` length/quantity, `i2cp.leaseSetType`/`leaseSetEncType`, `i2p.streaming.profile` |
+| Proxy destination policy | `httpproxy.keys`, `socksproxy.keys`, `httpproxy.outproxy`, `socksproxy.outproxy.enabled`/`outproxy`/`outproxyport`, `httpproxy.addresshelper`, `httpproxy.senduseragent`, `httpproxy.signaturetype`, `socksproxy.signaturetype`, proxy/shared `i2cp.leaseSetType`/`leaseSetEncType`/`leaseSetPrivKey`, `httpproxy.*`/`socksproxy.*` `inbound`/`outbound` length/quantity/variance, `latency.min`/`max`, `i2p.streaming.maxOutboundSpeed`/`maxInboundSpeed`/`profile`/`maxWindowSize`, `i2cp.closeIdleTime`/`newDestOnResume`, and `shareddest.inbound`/`outbound` length/quantity, `i2cp.leaseSetType`/`leaseSetEncType`, `i2p.streaming.profile` |
 | Local web console | `http.enabled`, `http.address`, `http.port`, `http.auth`, `http.user`, `http.pass`, `http.strictheaders`, `http.hostname`, `http.webroot`, `http.lang`, `http.showTotalTCSR`, `http.theme` |
 | Operation | `bandwidth`, `share`, `notransit`, `limits.coresize`, `limits.openfiles`, `limits.zombies`, `limits.transittunnels` |
 | Reseed | `reseed.verify`, `reseed.threshold`, `certsdir`, `reseed.file`, `reseed.zipfile`, `reseed.proxy`, `reseed.urls`, `reseed.yggurls`, `reseed.followredirect` |
 | Time/SNTP | `nettime.enabled`, `nettime.frompeers`, `nettime.ntpsyncinterval`, `nettime.ntpservers` |
 | Persistence | `persist.profiles`, `persist.addressbook`, `persist.netdbinterval` |
 | Trust policy | `trust.enabled`, `trust.routers`, `trust.hidden`, `trust.family` |
-| Compatibility/mesh | `precomputation.elgamal`, `meshnets.yggdrasil`, `meshnets.yggaddress`, `ssu2.proxy` |
+| Compatibility/mesh | `precomputation.elgamal`, `meshnets.yggdrasil`, `meshnets.yggaddress`, `ssu2.proxy`, `insomnia`, `close`, `openbsd.pledge_file`, `openbsd.unveil_file`, `openbsd.unveil_enabled`, `openbsd.pledge_enabled` |
 | Exploratory tunnels | `exploratory.inbound.length`, `exploratory.outbound.length`, `exploratory.inbound.quantity`, `exploratory.outbound.quantity` |
 
 Key behavior:
@@ -79,7 +79,15 @@ Key behavior:
 - `httpproxy.enabled=true` / `socksproxy.enabled=true` (default false) start the
   local HTTP/SOCKS proxy listeners at the configured address/port; CLI
   `--http`/`--socks` override these endpoints. Upstream SOCKS outproxy relay
-  options remain deferred/fail-closed.
+  options validate `outproxy`/`outproxyport` but `outproxy.enabled=true` fails
+  closed pending the local upstream SOCKS relay.
+- `reservedrange=true` is default; `false` fails closed as `UnsafeSetting`.
+  `conf` preserves an optional config-path string; `family=` accepts only
+  empty. `service`, Windows-only `insomnia`/`close` (`ask`/`minimize`/`exit`)
+  and OpenBSD `openbsd.*` keys are validated and preserved as platform
+  compatibility settings without applying foreign-platform behavior on Linux.
+  `floodfill=false` and `unix.handle_sigtstp=false` are accepted while `true`
+  fails closed pending their runtime implementations.
 - `daemon=true` backgrounds the live daemon after configuration and process
   limits are validated; systemd/foreground service operation keeps the default
   `false`.
@@ -197,7 +205,8 @@ The running daemon can reload live-editable settings through
 Changing the data directory, network id, listen ports/address families, trust
 policy, `nettime.frompeers`, `certsdir`, `reseed.file`, `reseed.urls`,
 `reseed.threshold`, `reseed.zipfile`, `reseed.proxy`, `reseed.yggurls`,
-`reseed.followredirect`, `ifname`, `ifname4`, `ifname6`,
+`reseed.followredirect`, `ifname`, `ifname4`, `ifname6`, `conf`, `service`,
+`reservedrange`, `openbsd.*`, `socksproxy.outproxy*`,
 `host`, `address4`, `address6`, `nat`, `stan`, `tunconf`, `tunnelsdir`,
 `limits.coresize`, `limits.openfiles`, `log`, `logfile`,
 `logclftime`, `pidfile`, `upnp.enabled`,
