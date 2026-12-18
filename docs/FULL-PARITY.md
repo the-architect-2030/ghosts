@@ -1,0 +1,42 @@
+# Full i2pd feature-parity roadmap (pure Rust)
+
+## Scope decision
+
+On 2026-12-18 the target was expanded from the bounded modern Linux core to
+full i2pd feature parity for the router/daemon, implemented **only in Rust**.
+The C++ implementation is never copied, linked or wrapped. The Slint UI
+workstream is intentionally deferred until router/daemon parity is solid.
+
+## Previously retired/out-of-scope areas now planned
+
+- Full configuration catalog compatibility (all 190 catalog keys; currently
+  44 supported, 130 deferred, 16 rejected runtime/legacy aliases)
+- Web console and i18n (`http.*`) in pure Rust
+- Torrent support and BOB
+- GOST and post-quantum features (requires approved pure-Rust providers and
+  dependency review; no native/assembly fallback)
+- Legacy DSA/ECDSA/RSA identity verification/signing
+- Legacy ECIES-P256 and B33 offline keys
+- Mesh/Yggdrasil interface/address handling and OpenBSD/platform option
+  compatibility where applicable
+- Remaining client/proxy/shared-destination schemas, I2PControl configuration,
+  NTCP2/SSU2 options, address-book subscriptions, reseed ZIP/proxy and limits
+
+Legacy/crypto additions must first pass `docs/PURE_RUST.md` provider review;
+until implemented those keys remain fail-closed (`UnsupportedOption`).
+
+## Working phases
+
+1. Catalog/roadmap restoration and retired-key re-enablement as deferred work.
+2. Transport and listener configuration (`ntcp2.*`, `ssu2.*`, `i2pcontrol.*`).
+3. Complete `httpproxy.*`, `socksproxy.*`, `shareddest.*` schemas and remaining
+   SAM/I2CP options.
+4. Web console/i18n, torrents, BOB and remaining top-level/network options.
+5. Provider-reviewed pure-Rust PQ/GOST and legacy crypto/identity/B33 support.
+6. Mesh/Yggdrasil, remaining limits/platform options and full config/section
+   parity tests.
+7. Only after router parity: return to deferred Slint UI polish.
+
+Each phase follows the normal batch workflow: bounded implementation, positive/
+negative/boundary/integration tests, `docs/PROGRESS.md` update, strict Clippy,
+formatting, doctests, release build and a commit.

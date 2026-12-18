@@ -3,17 +3,18 @@
 ## Scope
 
 - **Platform: Linux only.** Windows, Win32 and Haiku targets are out of scope.
-- **Linux modern core scope:** 49 active modules. Restored interoperability
-  pieces are bounded modern-scope support: SU3 RSA-raw verifier subset (M11),
-  ElGamal secret operations (M12), local SU3/ZIP reseed with pure-Rust HTTPS
-  transport (M25), RedDSA/blinding/b33 and encrypted/meta LeaseSets (M13/M18),
-  and UPnP/NAT-PMP mapping lifecycles (M53, mesh/interface part out of scope).
-- **Legacy boundary.** DSA/ECDSA/RSA legacy I2P identity signatures, legacy
-  ECIES-P256, B33 offline keys, and native/TLS-bypass fallbacks remain
-  unsupported and fail closed. Online reseed uses the adopted pure-Rust TLS 1.3
-  provider (`rustls` custom provider, RSA/Ed25519/ECDSA P-256/P-384/P-521
-  certificate verification, `rustls-webpki`, `webpki-roots`); never disable SU3
-  or certificate verification.
+- **Full pure-Rust router parity:** the target is now full i2pd feature parity
+  for the router/daemon, implemented only in Rust. Previously retired/out-of-
+  scope areas (web console/i18n, torrents, BOB, GOST/PQ, legacy DSA/ECDSA/RSA,
+  ECIES-P256, B33 offline keys, mesh/Yggdrasil and full config compatibility)
+  are planned in `docs/FULL-PARITY.md` and must use reviewed pure-Rust providers.
+- **UI deferred:** keep the Slint UI for later; do not work on UI changes until
+  router/daemon parity is solid.
+- **Legacy boundary.** Native/TLS-bypass fallbacks remain forbidden. Legacy
+  algorithms are only added through approved pure-Rust crates/providers with
+  dependency review; until implemented those settings fail closed. Online
+  reseed uses the pure-Rust TLS 1.3/1.2 provider; never disable SU3 or
+  certificate verification.
 - **Acceptance:** implementation-complete means the documented tests and
   reference-derived offline evidence pass; specialist/human review is not a
   blocker per user instruction.

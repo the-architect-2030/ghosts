@@ -48,6 +48,7 @@
 
 # Reference
 
+- [Full i2pd parity roadmap](FULL-PARITY.md)
 - [Documentation map](reference.md)
 - [Progress ledger](PROGRESS.md)
 - [Parity review](PARITY-REVIEW.md)

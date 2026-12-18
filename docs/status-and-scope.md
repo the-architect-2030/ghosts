@@ -24,23 +24,22 @@ The main i2pd configuration catalog is tracked in [M04](M04.md). Ghosts does
 not accept unknown or deferred options silently:
 
 - **44 supported** options are parsed, validated and exposed where applicable.
-- **109 deferred** options fail closed as unsupported.
-- **37 retired/deprecated** options are explicitly rejected.
+- **130 deferred** options fail closed as unsupported.
+- **16 rejected/aliases** options are explicitly rejected.
 
 `reseed.verify=false` and similar security downgrades are rejected outright.
 Changing trust policy, listen endpoints, network identity, data directory or
 address-family settings requires a restart; the listed log, bandwidth, SNTP,
 persistence and transit settings can be reloaded live.
 
-## Out of scope or explicitly retired
+## Full-parity expansion (2026-12-18)
 
-The project deliberately excludes:
-
-- Windows, Win32, Haiku, macOS and BSD platform integrations.
-- Post-quantum cryptography, GOST, BOB, the web console and torrent support.
-- Legacy DSA/ECDSA identities, legacy ECIES-P256 and B33 offline keys.
-- Mesh/Yggdrasil interface selection and native library fallbacks.
-- Any verification bypass for online reseed (TLS 1.2 and TLS 1.3 are supported).
+The router/daemon target is now full i2pd feature parity in pure Rust. Previously
+retired/out-of-scope areas are planned under [FULL-PARITY.md](FULL-PARITY.md):
+web console/i18n, torrents, BOB, GOST/PQ, legacy DSA/ECDSA/RSA, ECIES-P256, B33
+offline keys, mesh/Yggdrasil and all deferred configuration keys. Native/C++/
+FFI/native-TLS/assembly fallbacks and verification bypasses remain forbidden.
+The Slint UI remains deferred until router parity is solid.
 
 ## External validation gates
 

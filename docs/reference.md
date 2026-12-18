@@ -9,6 +9,7 @@ client services, NAT/reseed and UI/control boundaries.
 
 ## Reference documents
 
+- [Full i2pd parity roadmap](FULL-PARITY.md): expanded pure-Rust router scope, phases and retired features to restore.
 - [Progress ledger](PROGRESS.md): canonical module counts, completed batches,
   verification commands and next tasks.
 - [Parity review](PARITY-REVIEW.md): upstream i2pd comparison and cross-module

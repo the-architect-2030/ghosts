@@ -5,6 +5,9 @@
 - **Stage:** G0 scaffold plus initial G1 foundation work; G1 has not passed.
 - **User preference:** **finish one module at a time**, persisted in `AGENTS.md`
   following the latest request. Never replace exit evidence with batch-size claims.
+- **Scope expansion 2026-12-18:** full pure-Rust i2pd router parity is now
+  planned (`docs/FULL-PARITY.md`); previously retired/out-of-scope features are
+  tracked as new roadmap work and Slint UI remains deferred.
 - **Implementation-complete modules:** **49 / 49 Linux modern core modules**
   are complete within their documented modern Linux scopes, with restored
   interoperability scopes: M11 RSA-SU3 verifier subset, M12 ElGamal subset,
@@ -2847,6 +2850,16 @@ Java I2P comparison remain external gates pending explicit network authorization
   book test-count snapshot to 607 passed / 3 ignored.
 - Verified documentation links and `mdbook build .`. Packaging artifacts were
   not rebuilt.
+
+## 2026-12-18 — full parity roadmap and retired-key re-enablement
+
+- Expanded target to full pure-Rust i2pd router/daemon parity; Slint UI work
+  remains deferred. Added `docs/FULL-PARITY.md` and updated `AGENTS.md`.
+- Re-enabled 21 previously retired/out-of-scope config keys as deferred parity
+  work (web console/i18n `http.*`, OpenBSD hooks, mesh/Yggdrasil and reseed URLs,
+  `trust.family`, ElGamal precomputation). Catalog: 44 supported / 130 deferred
+  / 16 rejected aliases/runtime keys (190 total).
+- Workspace config tests pass; packages not rebuilt.
 
 ## Future session template
 
