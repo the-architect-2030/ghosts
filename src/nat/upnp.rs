@@ -6,8 +6,8 @@ use super::{NatError, PortProtocol, is_private_gateway_ip, validate_port};
 use ghosts_core::http::{HttpLimits, Response, Url};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
-use std::time::Duration;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, UdpSocket};
+use std::time::{Duration, Instant};
 
 pub const MAX_SSDP_PACKET: usize = 8 * 1024;
 pub const MAX_DESCRIPTION: usize = 64 * 1024;
@@ -130,6 +130,51 @@ pub fn parse_ssdp_response(packet: &[u8], source: IpAddr) -> Result<SsdpResponse
 }
 
 /// Builds a bounded SSDP search request for an IGD device/service.
+/// Discover a private UPnP IGD by sending one bounded SSDP M-SEARCH and
+/// accepting only a validated response from a private gateway address.
+pub fn discover_upnp(timeout: Duration) -> Result<(IpAddr, Vec<u8>), NatError> {
+    let socket = UdpSocket::bind("0.0.0.0:0").map_err(|_| NatError::Transport)?;
+    socket
+        .set_write_timeout(Some(timeout))
+        .map_err(|_| NatError::Transport)?;
+    let search = build_ssdp_search("urn:schemas-upnp-org:device:InternetGatewayDevice:2")?;
+    socket
+        .send_to(
+            &search,
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::new(239, 255, 255, 250)), 1900),
+        )
+        .map_err(|_| NatError::GatewayUnavailable)?;
+    let deadline = Instant::now() + timeout;
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(NatError::GatewayUnavailable);
+        }
+        socket
+            .set_read_timeout(Some(remaining))
+            .map_err(|_| NatError::Transport)?;
+        let mut buffer = [0u8; MAX_SSDP_PACKET + 1];
+        match socket.recv_from(&mut buffer) {
+            Ok((n, source)) if n <= MAX_SSDP_PACKET => {
+                if parse_ssdp_response(&buffer[..n], source.ip()).is_ok() {
+                    return Ok((source.ip(), buffer[..n].to_vec()));
+                }
+            }
+            Ok(_) => {}
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                return Err(NatError::GatewayUnavailable);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return Err(NatError::Transport),
+        }
+    }
+}
+
 pub fn build_ssdp_search(search_target: &str) -> Result<Vec<u8>, NatError> {
     if search_target.is_empty()
         || search_target.len() > 128

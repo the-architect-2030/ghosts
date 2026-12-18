@@ -216,6 +216,8 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "logfile"
             | "logclftime"
             | "pidfile"
+            | "upnp.enabled"
+            | "upnp.name"
             | "notransit"
             | "limits.transittunnels"
             | "exploratory.inbound.length"
@@ -282,6 +284,8 @@ pub struct RouterConfig {
     pub log_file: Option<PathBuf>,
     pub log_clftime: bool,
     pub pid_file: Option<PathBuf>,
+    pub upnp_enabled: bool,
+    pub upnp_name: String,
     pub bandwidth: Bandwidth,
     pub share: u8,
     pub ntp_interval_hours: u32,
@@ -322,6 +326,8 @@ impl Default for RouterConfig {
             log_file: None,
             log_clftime: false,
             pid_file: None,
+            upnp_enabled: false,
+            upnp_name: "I2Pd".to_owned(),
             bandwidth: Bandwidth::Limited(32),
             share: 100,
             ntp_interval_hours: 72,
@@ -515,6 +521,18 @@ impl RouterConfig {
                 "pidfile" => {
                     config.pid_file = (!value.is_empty()).then(|| PathBuf::from(value));
                 }
+                "upnp.enabled" => config.upnp_enabled = boolean(value)?,
+                "upnp.name" => {
+                    if value.is_empty()
+                        || value.len() > 64
+                        || !value
+                            .bytes()
+                            .all(|byte| byte.is_ascii_graphic() || byte == b' ')
+                    {
+                        return Err(ConfigError::InvalidValue);
+                    }
+                    config.upnp_name = value.clone();
+                }
                 "bandwidth" => {
                     config.bandwidth = match value.as_str() {
                         "L" => Bandwidth::Limited(32),
@@ -628,6 +646,8 @@ impl RouterConfig {
             || self.log_file != replacement.log_file
             || self.log_clftime != replacement.log_clftime
             || self.pid_file != replacement.pid_file
+            || self.upnp_enabled != replacement.upnp_enabled
+            || self.upnp_name != replacement.upnp_name
             || self.network_id != replacement.network_id
             || self.ipv4 != replacement.ipv4
             || self.ipv6 != replacement.ipv6

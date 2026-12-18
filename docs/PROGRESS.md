@@ -5,11 +5,12 @@
 - **Stage:** G0 scaffold plus initial G1 foundation work; G1 has not passed.
 - **User preference:** **finish one module at a time**, persisted in `AGENTS.md`
   following the latest request. Never replace exit evidence with batch-size claims.
-- **Implementation-complete modules:** **45 / 49 Linux modern core modules**
+- **Implementation-complete modules:** **46 / 49 Linux modern core modules**
   remain complete, with restored interoperability scopes: M11 RSA-SU3 verifier
   subset, M12 ElGamal subset, M25 local SU3/ZIP plus pure-Rust HTTPS reseed,
   M13 RedDSA/blinding/b33, M18 encrypted/meta LeaseSets, and M53
-  UPnP/NAT-PMP (mesh address selection remains out of scope). DSA/ECDSA,
+  UPnP/NAT-PMP plus live SSDP discovery/config (mesh address selection remains
+  out of scope). DSA/ECDSA,
   legacy ECIES-P256 and B33 offline keys remain unsupported. M21 covers the offline
   Kademlia index with routing keys, XOR order, bounded buckets/prefixes,
   migration, expiry, removal and bounded closest queries; M03 covers clocks,
@@ -25,8 +26,9 @@
   of scope), M12 (ElGamal done; ECIES-P256 out of scope), M25 (local SU3/ZIP
   and pure-Rust TLS 1.3 HTTPS reseed complete for RSA/Ed25519/ECDSA
   certificate chains; public-network validation and TLS 1.2 remain open),
-  M53 (UPnP/NAT-PMP done; mesh/interface selection out of scope). All active
-  modern logic is implemented, including live SNTP, SAM datagram/raw,
+  M53 is now complete for the documented UPnP/NAT-PMP scope (mesh/interface
+  selection out of scope; controlled-gateway validation remains external). All
+  active modern logic is implemented, including live SNTP, SAM datagram/raw,
   config-driven forwarders, expanded I2PControl, the first UI-01 revisioned
   snapshot/log/peer/service control core, live SSU2 Relay/PeerTest NAT flows,
   and the Slint service/control dashboard;
@@ -2757,6 +2759,21 @@ Java I2P comparison remain external gates pending explicit network authorization
   it still contains this process ID. Empty clears it; changes require restart.
 - Added validation/restart/config-roundtrip coverage and a unit test for private
   permissions, PID contents and cleanup.
+- Workspace tests: 606 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
+  release build pass. Packages not rebuilt.
+
+## 2026-12-18 — M53 live UPnP discovery and configuration
+
+- Added supported `upnp.enabled` (default false) and `upnp.name` (default
+  `I2Pd`, bounded printable 1–64 bytes) options (34 supported / 142 deferred).
+- Added bounded `discover_upnp` SSDP M-SEARCH over UDP with validated private
+  gateway response selection; live `enable_upnp_discovered` chooses the local
+  IPv4 address facing the gateway, then probes/maps the live TCP listener using
+  `TcpUpnpTransport` and retains renewal/shutdown cleanup.
+- Wired `upnp.enabled`/`upnp.name` into live startup, config serialization and
+  restart classification with parser/roundtrip tests. M53 is now complete for
+  the documented UPnP/NAT-PMP scope; mesh/Yggdrasil and live controlled-gateway
+  validation remain explicitly external.
 - Workspace tests: 606 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
   release build pass. Packages not rebuilt.
 

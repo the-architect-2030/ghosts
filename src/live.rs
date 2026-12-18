@@ -530,6 +530,8 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     if let Some(path) = &config.pid_file {
         out.push_str(&format!("pidfile={}\n", path.to_str()?));
     }
+    out.push_str(&format!("upnp.enabled={}\n", config.upnp_enabled));
+    out.push_str(&format!("upnp.name={}\n", config.upnp_name));
     out.push_str(&format!("bandwidth={}\n", bandwidth_kbps(config)));
     out.push_str(&format!("share={}\n", config.share));
     out.push_str(&format!("notransit={}\n", config.notransit));
@@ -613,6 +615,8 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.log_file == config.log_file
                 && parsed.log_clftime == config.log_clftime
                 && parsed.pid_file == config.pid_file
+                && parsed.upnp_enabled == config.upnp_enabled
+                && parsed.upnp_name == config.upnp_name
                 && parsed.bandwidth == config.bandwidth
                 && parsed.share == config.share
                 && parsed.notransit == config.notransit
@@ -4246,6 +4250,36 @@ impl LiveNode {
 
     /// Probe an already-discovered UPnP IGD endpoint, refresh external address,
     /// map the live TCP port and retain renewal/cleanup state.
+    /// Discover a UPnP IGD over SSDP, determine the local IPv4 address facing
+    /// that private gateway, and map the live TCP listener through the
+    /// pure-Rust HTTP/SOAP transport.
+    pub fn enable_upnp_discovered(
+        &mut self,
+        description: &str,
+        lease_secs: u32,
+    ) -> Result<(), LiveError> {
+        use crate::nat::upnp::{TcpUpnpTransport, discover_upnp};
+        let (source, packet) = discover_upnp(Duration::from_secs(3))?;
+        let IpAddr::V4(gateway) = source else {
+            return Err(crate::nat::NatError::NotPrivateGateway.into());
+        };
+        let socket = std::net::UdpSocket::bind("0.0.0.0:0")?;
+        socket.connect(std::net::SocketAddr::new(source, 1900))?;
+        let internal_client = match socket.local_addr()?.ip() {
+            IpAddr::V4(address) if !address.is_unspecified() => address,
+            _ => return Err(crate::nat::NatError::InvalidAddress.into()),
+        };
+        let _ = gateway;
+        self.enable_upnp(
+            source,
+            &packet,
+            Box::new(TcpUpnpTransport::new(Duration::from_secs(5))),
+            internal_client,
+            lease_secs,
+            description,
+        )
+    }
+
     pub fn enable_upnp(
         &mut self,
         source: IpAddr,
@@ -6732,7 +6766,7 @@ mod config_format_tests {
     #[test]
     fn config_serialization_preserves_reseed_settings() {
         let config = RouterConfig::load(
-            "certsdir=/tmp/ghosts-certs\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\npidfile=/tmp/ghosts.pid",
+            "certsdir=/tmp/ghosts-certs\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\npidfile=/tmp/ghosts.pid\nupnp.enabled=true\nupnp.name=Ghosts UPnP",
             &[],
             ParseLimits::default(),
         )
@@ -6745,6 +6779,8 @@ mod config_format_tests {
         assert!(text.contains("logfile=/tmp/ghosts.log\n"));
         assert!(text.contains("logclftime=true\n"));
         assert!(text.contains("pidfile=/tmp/ghosts.pid\n"));
+        assert!(text.contains("upnp.enabled=true\n"));
+        assert!(text.contains("upnp.name=Ghosts UPnP\n"));
         let parsed = RouterConfig::load(&text, &[], ParseLimits::default()).unwrap();
         assert_eq!(parsed.certs_dir, config.certs_dir);
         assert_eq!(parsed.reseed_file, config.reseed_file);
@@ -6752,6 +6788,8 @@ mod config_format_tests {
         assert_eq!(parsed.log_file, config.log_file);
         assert_eq!(parsed.log_clftime, config.log_clftime);
         assert_eq!(parsed.pid_file, config.pid_file);
+        assert_eq!(parsed.upnp_enabled, config.upnp_enabled);
+        assert_eq!(parsed.upnp_name, config.upnp_name);
         assert_eq!(
             parsed.reseed_follow_redirects,
             config.reseed_follow_redirects

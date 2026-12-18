@@ -15,7 +15,7 @@ The active Linux modern core contains 49 module IDs. The current ledger marks
 | M11 | RSA-SU3 verifier subset complete | DSA/ECDSA legacy verification and signing out of scope |
 | M12 | ElGamal subset complete | Legacy ECIES-P256 out of scope |
 | M25 | Local SU3/ZIP and pure-Rust TLS 1.3 HTTPS reseed complete | TLS 1.2 and public-network reseed validation remain external |
-| M53 | UPnP IGD and NAT-PMP complete | Mesh/interface selection out of scope; live controlled-gateway validation external |
+| M53 | UPnP IGD/NAT-PMP complete including live SSDP discovery/config | Mesh/interface selection out of scope; live controlled-gateway validation external |
 
 The remaining 45 module scopes cover wire primitives, cryptography, NetDb,
 transports, tunnels, destinations, streaming, datagrams, client interfaces,
@@ -28,8 +28,8 @@ security review or public interoperability testing.
 The main i2pd configuration catalog is tracked in [M04](M04.md). Ghosts does
 not accept unknown or deferred options silently:
 
-- **32 supported** options are parsed, validated and exposed where applicable.
-- **144 deferred** options fail closed as unsupported.
+- **34 supported** options are parsed, validated and exposed where applicable.
+- **142 deferred** options fail closed as unsupported.
 - **14 deprecated** options are explicitly rejected.
 
 `reseed.verify=false` and similar security downgrades are rejected outright.

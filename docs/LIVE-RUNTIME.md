@@ -170,7 +170,9 @@ and serves bounded Unix control requests inside the poll loop.
 - UPnP runtime: `enable_upnp` consumes a validated SSDP response, probes the
   IGD description via the injected transport, refreshes the external address,
   adds the listener TCP mapping, renews on the poll loop and deletes cleanup
-  mappings on shutdown.
+  mappings on shutdown. `discover_upnp` provides bounded UDP SSDP discovery and
+  `enable_upnp_discovered` (enabled by `upnp.enabled`, description `upnp.name`)
+  selects the local gateway-facing IPv4 address and uses `TcpUpnpTransport`.
 
 ## Live SSU2 UDP loopback adapter
 

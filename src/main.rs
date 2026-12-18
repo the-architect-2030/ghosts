@@ -1316,6 +1316,13 @@ fn main() -> ExitCode {
                     let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
                     return ExitCode::FAILURE;
                 }
+                if config.upnp_enabled
+                    && let Err(error) = node.enable_upnp_discovered(&config.upnp_name, 3600)
+                {
+                    node.shutdown();
+                    let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                    return ExitCode::FAILURE;
+                }
                 if let Some(url) = reseed_url {
                     let Some(certs_path) = certs else {
                         node.shutdown();

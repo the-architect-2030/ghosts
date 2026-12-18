@@ -25,6 +25,8 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(defaults.log_file.is_none());
     assert!(!defaults.log_clftime);
     assert!(defaults.pid_file.is_none());
+    assert!(!defaults.upnp_enabled);
+    assert_eq!(defaults.upnp_name, "I2Pd");
     assert!(!defaults.notransit);
     assert_eq!(defaults.max_transit_tunnels, 25_000);
     assert_eq!(
@@ -123,6 +125,8 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "reseed.urls=https://a.example/x,,https://b.example/y",
         "reseed.urls=https://",
         "logclftime=yes",
+        "upnp.enabled=yes",
+        "upnp.name=",
     ] {
         assert_eq!(load(text, &[]).unwrap_err(), ConfigError::InvalidValue);
     }
@@ -202,6 +206,18 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     assert!(no_logfile.log_file.is_none());
     assert!(no_logfile.pid_file.is_none());
     assert!(!no_logfile.log_clftime);
+    assert_eq!(
+        load(
+            "upnp.name=01234567890123456789012345678901234567890123456789012345678901234",
+            &[]
+        )
+        .unwrap_err(),
+        ConfigError::InvalidValue
+    );
+    let upnp = load("upnp.enabled=true\nupnp.name=Ghosts Router", &[]).unwrap();
+    assert!(upnp.upnp_enabled);
+    assert_eq!(upnp.upnp_name, "Ghosts Router");
+    assert!(load("", &[]).unwrap().reload_requires_restart(&upnp));
 }
 
 #[test]
