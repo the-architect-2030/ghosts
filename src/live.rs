@@ -54,7 +54,7 @@ use ghosts_destination::{
             table::Table,
         },
         oneway::{
-            ReplyKey as OneWayReplyKey, RouterReceiver,
+            PendingReply, ReplyKey as OneWayReplyKey, RouterReceiver,
             lookup::{
                 Answer as OneWayAnswer, Attempt as OneWayAttempt, Query as OneWayQuery,
                 Registry as OneWayLookupRegistry,
@@ -63,9 +63,9 @@ use ghosts_destination::{
     },
     receipts::SessionId,
     streaming::{
-        Connection as StreamConnection, Error as StreamError, FLAG_SYN,
-        MAX_PACKET_SIZE as STREAM_MAX_PACKET_SIZE, MTU as STREAM_MTU, Packet as StreamPacket,
-        State as StreamState,
+        Connection as StreamConnection, Error as StreamError, FLAG_FROM_INCLUDED,
+        FLAG_MAX_PACKET_SIZE, FLAG_SYN, MAX_PACKET_SIZE as STREAM_MAX_PACKET_SIZE,
+        MTU as STREAM_MTU, Packet as StreamPacket, State as StreamState,
     },
 };
 use ghosts_netdb::{
@@ -1410,8 +1410,26 @@ pub fn ensure_ntcp2_address(
     Ok(router.descriptor()?.to_vec())
 }
 
+fn should_replace_ntcp2_connection(
+    local: RouterHash,
+    peer: RouterHash,
+    existing_outbound: bool,
+    new_outbound: bool,
+) -> bool {
+    if existing_outbound == new_outbound {
+        return false;
+    }
+    let prefer_outbound = local.as_bytes() < peer.as_bytes();
+    if new_outbound {
+        prefer_outbound
+    } else {
+        !prefer_outbound
+    }
+}
+
 struct Connection {
     id: usize,
+    outbound: bool,
     stream: TcpStream,
     state: State,
     read_buf: Vec<u8>,
@@ -1727,6 +1745,7 @@ pub struct LiveNode {
     engine: RouterEngine,
     router_receiver: RouterReceiver,
     lookup_replies: OneWayLookupRegistry,
+    build_replies: BTreeMap<[u8; 8], PendingReply>,
     clock: SystemClock,
     poll: Poll,
     events: Events,
@@ -1757,6 +1776,8 @@ pub struct LiveNode {
     lookup_results: Vec<(RouterHash, bool)>,
     local_destinations: BTreeMap<Hash32, LocalDestination>,
     remote_destinations: BTreeMap<Hash32, RemoteLeaseInfo>,
+    remote_lease_cursor: BTreeMap<Hash32, usize>,
+    inbound_lease_cursor: usize,
     destination_pending: BTreeMap<Hash32, Vec<(Hash32, Waiting)>>,
     destination_sessions: BTreeMap<(Hash32, Hash32), SessionId>,
     destination_received: Vec<DestinationReceived>,
@@ -1764,7 +1785,6 @@ pub struct LiveNode {
     streams: BTreeMap<u32, LiveStream>,
     stream_index: BTreeMap<(Hash32, Hash32, u32), u32>,
     stream_accepted: Vec<u32>,
-    next_stream_id: u32,
     outbound_pool: Option<Pool>,
     inbound_pending: BTreeMap<MessageId, InboundPending>,
     inbound_ready: BTreeMap<TunnelId, InboundEstablished>,
@@ -2161,6 +2181,7 @@ impl LiveNode {
             engine,
             router_receiver,
             lookup_replies,
+            build_replies: BTreeMap::new(),
             clock,
             poll,
             events,
@@ -2191,6 +2212,8 @@ impl LiveNode {
             lookup_results: Vec::new(),
             local_destinations,
             remote_destinations: BTreeMap::new(),
+            remote_lease_cursor: BTreeMap::new(),
+            inbound_lease_cursor: 0,
             destination_pending: BTreeMap::new(),
             destination_sessions: BTreeMap::new(),
             destination_received: Vec::new(),
@@ -2198,7 +2221,6 @@ impl LiveNode {
             streams: BTreeMap::new(),
             stream_index: BTreeMap::new(),
             stream_accepted: Vec::new(),
-            next_stream_id: 1,
             outbound_pool,
             inbound_pending: BTreeMap::new(),
             inbound_ready: BTreeMap::new(),
@@ -2315,6 +2337,7 @@ impl LiveNode {
             }
             self.inbound_pending.clear();
             self.inbound_ready.clear();
+            self.build_replies.clear();
             self.inbound_next_attempt = Instant::now();
             self.last_dial = Instant::now();
             self.note_log("info", "transport", "network suspended (SIGTSTP)");
@@ -2589,6 +2612,58 @@ impl LiveNode {
         Ok(())
     }
 
+    fn process_build_reply_garlic(
+        &mut self,
+        message: &Message<'_>,
+        wall: Timestamp,
+    ) -> Result<(), LiveError> {
+        if self.build_replies.is_empty() || message.kind() != Kind::Garlic {
+            return Ok(());
+        }
+        let tag = match message.decode(wall)? {
+            Payload::Garlic(data) if data.len() >= 8 => {
+                let mut tag = [0u8; 8];
+                tag.copy_from_slice(&data[..8]);
+                tag
+            }
+            _ => return Ok(()),
+        };
+        if !self.build_replies.contains_key(&tag) {
+            return Ok(());
+        }
+        let mono = self.mono()?;
+        let (opened, spent) = {
+            let pending = self.build_replies.get_mut(&tag).expect("checked");
+            let opened = pending.open(message, wall, mono, |inner| {
+                (
+                    inner.kind(),
+                    inner.id(),
+                    inner.expires(),
+                    inner.payload().to_vec(),
+                )
+            });
+            let spent = match &opened {
+                Ok(_) => true,
+                Err(_) => matches!(pending.expire(mono), Ok(true)),
+            };
+            (opened, spent)
+        };
+        if spent {
+            self.build_replies.remove(&tag);
+        }
+        let Ok((kind, id, expires, payload)) = opened else {
+            return Ok(());
+        };
+        if kind != Kind::ShortTunnelBuildReply {
+            return Ok(());
+        }
+        let inner = Message::new(kind, id, expires, &payload)?;
+        if let Some(pool) = self.outbound_pool.as_mut() {
+            let _ = pool.finish(&inner, wall, mono);
+        }
+        Ok(())
+    }
+
     fn process_router_garlic(
         &mut self,
         message: &Message<'_>,
@@ -2639,6 +2714,8 @@ impl LiveNode {
             self.lookups.insert(key, job);
             return Ok(());
         };
+        let lease_set_lookup = job.lease_set;
+        let reply_gateway = self.inbound_lease().map(|(gateway, _)| gateway);
         match completion.answer {
             Ok(OneWayAnswer::Hints(hints)) => {
                 let stored: Vec<RouterHash> = self
@@ -2649,13 +2726,20 @@ impl LiveNode {
                     .collect();
                 let restricted = self.trust_restricted();
                 let trust = self.config.trust_routers.clone();
+                let local_id = self.identity();
                 let accepted = self.engine.requests.search_reply(
                     attempt,
                     attempt.peer(),
                     &hints,
                     mono,
                     |candidate| {
-                        stored.contains(&candidate) && (!restricted || trust.contains(&candidate))
+                        if candidate == local_id
+                            || reply_gateway == Some(candidate)
+                            || (restricted && !trust.contains(&candidate))
+                        {
+                            return false;
+                        }
+                        lease_set_lookup || stored.contains(&candidate)
                     },
                 );
                 if accepted.is_err() {
@@ -2671,6 +2755,14 @@ impl LiveNode {
                     let _ = self.engine.requests.failed(attempt, mono);
                 }
             }
+            Ok(OneWayAnswer::Leases(raw)) => match self.engine.admit_lease_set(&raw, wall) {
+                Err(_) => {
+                    let _ = self.engine.requests.failed(attempt, mono);
+                }
+                Ok(_) => {
+                    self.remember_remote_leaseset(&raw, wall);
+                }
+            },
             Err(_) => {
                 let _ = self.engine.requests.failed(attempt, mono);
             }
@@ -2689,15 +2781,7 @@ impl LiveNode {
             Duration::from_secs(120),
         )
         .ok()?;
-        info.addresses()
-            .iter()
-            .filter(|address| matches!(address.transport, Transport::Ntcp2 | Transport::Ssu2))
-            .find_map(|address| {
-                address
-                    .check_with_reserved_policy(wall, self.config.reservedrange)
-                    .ok()
-                    .map(|checked| X25519Public::from_bytes(checked.static_key))
-            })
+        info.x25519_encryption_key().map(X25519Public::from_bytes)
     }
 
     fn send_encrypted_lookup_query(
@@ -2730,6 +2814,49 @@ impl LiveNode {
         let reply_attempt = offer.commit();
         let outer = Message::new(Kind::Garlic, Self::random_message_id()?, expires, &wire)?;
         match self.send_via_tunnel(attempt.peer(), &outer) {
+            Ok(sent) if sent > 0 => Ok(Some(reply_attempt)),
+            _ => {
+                self.lookup_replies.cancel(reply_attempt);
+                Ok(None)
+            }
+        }
+    }
+
+    fn send_leaseset_lookup_query(
+        &mut self,
+        attempt: Attempt,
+        lookup: Lookup<'_>,
+        wall: Timestamp,
+        mono: Monotonic,
+    ) -> Result<Option<OneWayAttempt>, LiveError> {
+        if lookup.kind != LookupKind::LeaseSet {
+            return Ok(None);
+        }
+        let expires = Timestamp::from_millis(wall.millis().saturating_add(10_000));
+        let query = OneWayQuery {
+            peer: attempt.peer(),
+            id: Self::random_message_id()?,
+            expires,
+            until: Monotonic::from_micros(mono.micros().saturating_add(10_000_000)),
+            network: self.network(),
+            max_age: Duration::from_secs(27 * 3600),
+            future_skew: Duration::from_secs(120),
+        };
+        let Ok(offer) = self.lookup_replies.prepare_plain(query, lookup, wall, mono) else {
+            return Ok(None);
+        };
+        let payload = offer.bytes().to_vec();
+        let reply_attempt = offer.commit();
+        let Ok(message) = Message::new(
+            Kind::DatabaseLookup,
+            Self::random_message_id()?,
+            expires,
+            &payload,
+        ) else {
+            self.lookup_replies.cancel(reply_attempt);
+            return Ok(None);
+        };
+        match self.send_via_tunnel(attempt.peer(), &message) {
             Ok(sent) if sent > 0 => Ok(Some(reply_attempt)),
             _ => {
                 self.lookup_replies.cancel(reply_attempt);
@@ -2828,6 +2955,8 @@ impl LiveNode {
                                 tunnel,
                                 id,
                                 payload,
+                                garlic_tag,
+                                garlic_key,
                             } => {
                                 let reply = Message::new(
                                     Kind::ShortTunnelBuildReply,
@@ -2835,19 +2964,15 @@ impl LiveNode {
                                     expires,
                                     &payload,
                                 )?;
-                                if tunnel.value() == 1 {
-                                    self.pending_outbound.push(PendingOutbound {
-                                        peer: to,
-                                        kind: reply.kind(),
-                                        id: reply.id(),
-                                        expires: reply.expires(),
-                                        payload: reply.payload().to_vec(),
-                                    });
-                                } else if to == self.identity() {
-                                    let frames = self.transit.as_mut().map(|registry| {
-                                        registry.gateway_message(tunnel, &reply, wall, mono)
-                                    });
-                                    if let Some(Ok(frames)) = frames {
+                                if to == self.identity() {
+                                    if tunnel.value() == 1 {
+                                        if let Some(pool) = self.outbound_pool.as_mut() {
+                                            let _ = pool.finish(&reply, wall, mono);
+                                        }
+                                    } else if let Some(registry) = self.transit.as_mut()
+                                        && let Ok(frames) =
+                                            registry.gateway_message(tunnel, &reply, wall, mono)
+                                    {
                                         for (router, frame) in frames {
                                             let forwarded = Message::parse(Format::Full, &frame)?;
                                             self.pending_outbound.push(PendingOutbound {
@@ -2860,7 +2985,19 @@ impl LiveNode {
                                         }
                                     }
                                 } else {
-                                    let wrapped = tunnel_gateway(tunnel, &reply)?;
+                                    let key =
+                                        OneWayReplyKey::new(Zeroizing::new(garlic_key), garlic_tag)
+                                            .map_err(|_| LiveError::Encrypted)?;
+                                    let wire = key
+                                        .seal(reply, wall, MAX_PAYLOAD)
+                                        .map_err(|_| LiveError::Encrypted)?;
+                                    let garlic = Message::new(
+                                        Kind::Garlic,
+                                        Self::random_message_id()?,
+                                        expires,
+                                        &wire,
+                                    )?;
+                                    let wrapped = tunnel_gateway(tunnel, &garlic)?;
                                     let wrapper = Message::new(
                                         Kind::TunnelGateway,
                                         Self::random_message_id()?,
@@ -2925,19 +3062,34 @@ impl LiveNode {
             }
             Kind::TunnelGateway => {
                 let mono = self.mono()?;
-                if let Payload::TunnelGateway { tunnel, inner } = message.decode(wall)?
-                    && let Some(registry) = self.transit.as_mut()
-                    && let Ok(frames) = registry.gateway_message(tunnel, &inner, wall, mono)
-                {
-                    for (router, frame) in frames {
-                        let forwarded = Message::parse(Format::Full, &frame)?;
-                        self.pending_outbound.push(PendingOutbound {
-                            peer: router,
-                            kind: forwarded.kind(),
-                            id: forwarded.id(),
-                            expires: forwarded.expires(),
-                            payload: forwarded.payload().to_vec(),
-                        });
+                if let Payload::TunnelGateway { tunnel, inner } = message.decode(wall)? {
+                    if tunnel.value() == 1 {
+                        match inner.kind() {
+                            Kind::Garlic => {
+                                self.process_build_reply_garlic(&inner, wall)?;
+                                self.process_router_garlic(&inner, wall)?;
+                                self.process_encrypted_lookup_reply(&inner, wall)?;
+                            }
+                            Kind::ShortTunnelBuildReply => {
+                                if let Some(pool) = self.outbound_pool.as_mut() {
+                                    let _ = pool.finish(&inner, wall, mono);
+                                }
+                            }
+                            _ => {}
+                        }
+                    } else if let Some(registry) = self.transit.as_mut()
+                        && let Ok(frames) = registry.gateway_message(tunnel, &inner, wall, mono)
+                    {
+                        for (router, frame) in frames {
+                            let forwarded = Message::parse(Format::Full, &frame)?;
+                            self.pending_outbound.push(PendingOutbound {
+                                peer: router,
+                                kind: forwarded.kind(),
+                                id: forwarded.id(),
+                                expires: forwarded.expires(),
+                                payload: forwarded.payload().to_vec(),
+                            });
+                        }
                     }
                 }
             }
@@ -3015,6 +3167,7 @@ impl LiveNode {
             }
             Kind::Garlic => {
                 let _ = message.decode(wall)?;
+                self.process_build_reply_garlic(&message, wall)?;
                 self.process_router_garlic(&message, wall)?;
                 self.process_encrypted_lookup_reply(&message, wall)?;
             }
@@ -3785,12 +3938,15 @@ impl LiveNode {
     }
 
     fn allocate_stream_id(&mut self) -> Result<u32, LiveError> {
-        let id = self.next_stream_id;
-        if id == 0 || self.streams.contains_key(&id) {
-            return Err(LiveError::Capacity);
+        for _ in 0..64 {
+            let id = u32::from_be_bytes(
+                ghosts_crypto::modern::rng::random_array::<4>().map_err(|_| LiveError::Entropy)?,
+            );
+            if id != 0 && !self.streams.contains_key(&id) {
+                return Ok(id);
+            }
         }
-        self.next_stream_id = id.checked_add(1).ok_or(LiveError::Capacity)?;
-        Ok(id)
+        Err(LiveError::Capacity)
     }
 
     fn remove_stream(&mut self, id: u32) -> Option<LiveStream> {
@@ -3905,7 +4061,17 @@ impl LiveNode {
         let id = self.allocate_stream_id()?;
         let options = self.stream_policies.get(&local_destination).cloned();
         let mut connection = new_stream_connection(id, options.as_ref());
-        let syn = connection.connect()?;
+        let mut syn = connection.connect()?;
+        syn.flags |= FLAG_FROM_INCLUDED | FLAG_MAX_PACKET_SIZE;
+        syn.options = self
+            .local_destinations
+            .get(&local_destination)
+            .ok_or(LiveError::NotConfigured)?
+            .keys
+            .identity()
+            .to_bytes();
+        syn.options
+            .extend_from_slice(&(STREAM_MTU as u16).to_be_bytes());
         let wire = encode_data_message(
             0,
             0,
@@ -4080,7 +4246,7 @@ impl LiveNode {
         let Ok(packet) = StreamPacket::decode(payload) else {
             return Ok(None);
         };
-        if packet.flags & FLAG_SYN == 0 || packet.receive_stream != 0 {
+        if packet.flags & FLAG_SYN == 0 || packet.send_stream != 0 || packet.receive_stream == 0 {
             return Ok(None);
         }
         let id = self.allocate_stream_id()?;
@@ -4132,7 +4298,7 @@ impl LiveNode {
         };
         let id = self
             .stream_index
-            .get(&(local_destination, remote_destination, packet.receive_stream))
+            .get(&(local_destination, remote_destination, packet.send_stream))
             .copied();
         if let Some(id) = id {
             let Some(mut stream) = self.remove_stream(id) else {
@@ -4143,9 +4309,7 @@ impl LiveNode {
                     if !data.is_empty() {
                         stream.inbound.extend_from_slice(&data);
                     }
-                    let now = Instant::now();
-                    stream.last_activity = now;
-                    stream.last_send = now;
+                    stream.last_activity = Instant::now();
                     let state = stream.connection.state;
                     let key = (
                         stream.destination,
@@ -4243,9 +4407,10 @@ impl LiveNode {
                 let Some(stream) = self.streams.get_mut(&id) else {
                     continue;
                 };
+                let nacked = stream.connection.take_resend_request();
                 if stream.connection.state != StreamState::Established
                     || stream.connection.unacked() == 0
-                    || now.duration_since(stream.last_send) < Duration::from_millis(250)
+                    || (!nacked && now.duration_since(stream.last_send) < Duration::from_secs(9))
                 {
                     None
                 } else {
@@ -4301,35 +4466,91 @@ impl LiveNode {
             .get(&remote_destination)
             .cloned()
             .ok_or(LiveError::NotConfigured)?;
-        let (gateway, tunnel) = *info.leases.first().ok_or(LiveError::NotConfigured)?;
-        let local = self
-            .local_destinations
-            .get(&local_destination)
-            .ok_or(LiveError::NotConfigured)?;
+        let lease_payload = if self.inbound_ready.is_empty() {
+            None
+        } else {
+            let body = self.build_local_leaseset(local_destination)?;
+            let set = LeaseSet::parse(STANDARD, &body)?;
+            if set.flags().is_none_or(|flags| flags & 6 == 0) {
+                Some(database_store(STANDARD, &body, None)?)
+            } else {
+                None
+            }
+        };
         let inner = Message::new(
             message.kind(),
             message.id(),
             message.expires(),
             message.payload(),
         )?;
-        let (initiation, waiting) = handshake::initiate(
-            &local.encryption,
-            &X25519Public::from_bytes(info.key),
-            inner,
-            wall,
-            mono,
-        )
-        .map_err(|_| LiveError::Encrypted)?;
-        let wire = initiation
-            .encode(65_519)
+        let message_expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
+        let (wire, waiting) = {
+            let local = self
+                .local_destinations
+                .get(&local_destination)
+                .ok_or(LiveError::NotConfigured)?;
+            let data_clove = Clove {
+                delivery: GarlicDelivery::Destination(DestinationHash::from_bytes(
+                    *remote_destination.as_bytes(),
+                )),
+                message: inner,
+            };
+            let (initiation, waiting) = if let Some(payload) = lease_payload.as_deref() {
+                let lease_message = Message::new(
+                    Kind::DatabaseStore,
+                    Self::random_message_id()?,
+                    message_expires,
+                    payload,
+                )?;
+                let lease_clove = Clove {
+                    delivery: GarlicDelivery::Local,
+                    message: lease_message,
+                };
+                handshake::initiate_cloves(
+                    &local.encryption,
+                    &X25519Public::from_bytes(info.key),
+                    &[lease_clove, data_clove],
+                    wall,
+                    mono,
+                )
+            } else {
+                handshake::initiate_cloves(
+                    &local.encryption,
+                    &X25519Public::from_bytes(info.key),
+                    &[data_clove],
+                    wall,
+                    mono,
+                )
+            }
             .map_err(|_| LiveError::Encrypted)?;
+            (
+                initiation
+                    .encode(65_519)
+                    .map_err(|_| LiveError::Encrypted)?,
+                waiting,
+            )
+        };
         let outer = Message::new(
             Kind::Garlic,
             Self::random_message_id()?,
-            Timestamp::from_millis(wall.millis().saturating_add(60_000)),
+            message_expires,
             &wire,
         )?;
-        self.send_to_lease(gateway, tunnel, &outer)?;
+        let mut last_error = LiveError::NoTunnel;
+        let mut sent_any = false;
+        for (lease_gateway, lease_tunnel) in &info.leases {
+            match self.send_to_lease(*lease_gateway, *lease_tunnel, &outer) {
+                Ok(sent) => {
+                    sent_any |= sent > 0;
+                }
+                Err(error) => {
+                    last_error = error;
+                }
+            }
+        }
+        if !sent_any {
+            return Err(last_error);
+        }
         self.destination_pending
             .entry(local_destination)
             .or_default()
@@ -4356,7 +4577,19 @@ impl LiveNode {
             .get(&remote_destination)
             .cloned()
             .ok_or(LiveError::NotConfigured)?;
-        let (gateway, tunnel) = *info.leases.first().ok_or(LiveError::NotConfigured)?;
+        if info.leases.is_empty() {
+            return Err(LiveError::NotConfigured);
+        }
+        let lease_index = {
+            let cursor = self
+                .remote_lease_cursor
+                .entry(remote_destination)
+                .or_insert(0);
+            let index = *cursor % info.leases.len();
+            *cursor = cursor.wrapping_add(1);
+            index
+        };
+        let (gateway, tunnel) = info.leases[lease_index];
         let inner = Message::new(
             message.kind(),
             message.id(),
@@ -4369,7 +4602,9 @@ impl LiveNode {
                 .get_mut(&local_destination)
                 .ok_or(LiveError::NotConfigured)?;
             let clove = Clove {
-                delivery: GarlicDelivery::Local,
+                delivery: GarlicDelivery::Destination(DestinationHash::from_bytes(
+                    *remote_destination.as_bytes(),
+                )),
                 message: inner,
             };
             let outgoing = local
@@ -4432,14 +4667,24 @@ impl LiveNode {
         }
         // 2. Handshake reply completion.
         if let Ok(reply) = Reply::parse(message, wall) {
+            let reply_tag = reply.tag();
             for local_hash in &local_hashes {
                 let Some(pending) = self.destination_pending.remove(local_hash) else {
                     continue;
                 };
+                let (matched, kept): (Vec<_>, Vec<_>) = pending
+                    .into_iter()
+                    .partition(|(_, waiting)| waiting.matches_tag(reply_tag));
+                if !kept.is_empty() {
+                    self.destination_pending.insert(*local_hash, kept);
+                }
+                if matched.is_empty() {
+                    continue;
+                }
                 let receive_window = self.ratchet_receive_window(*local_hash);
                 let mut response_events = Vec::new();
                 let mut any_success = false;
-                for (remote, waiting) in pending {
+                for (remote, waiting) in matched {
                     let sid = self.allocate_session()?;
                     let finished = waiting.finish_with_window(
                         &reply,
@@ -4726,7 +4971,9 @@ impl LiveNode {
         Ok(())
     }
 
-    /// Start a bounded iterative LeaseSet lookup using connected peers.
+    /// Start a bounded iterative LeaseSet lookup. Prefer tunneled encrypted
+    /// floodfill queries when an inbound reply lease and outbound tunnel exist,
+    /// falling back to direct connected peers otherwise.
     pub fn lookup_leaseset(&mut self, destination: Hash32) -> Result<(), LiveError> {
         if self.lookups.contains_key(&destination) {
             return Ok(());
@@ -4737,7 +4984,50 @@ impl LiveNode {
                 .push((RouterHash::from_bytes(*destination.as_bytes()), true));
             return Ok(());
         }
-        let seeds = self.established_peers();
+        let gateway = self.inbound_lease().map(|(gateway, _)| gateway);
+        let tunneled_ready = gateway.is_some()
+            && self
+                .outbound_pool
+                .as_ref()
+                .is_some_and(|pool| pool.active() > 0);
+        let mut tunneled = false;
+        let mut seeds = Vec::new();
+        if tunneled_ready {
+            let destination_bytes = *destination.as_bytes();
+            let mut floodfills: Vec<(RouterHash, [u8; 32])> = Vec::new();
+            for (peer, raw) in self.engine.stored_routers(wall)? {
+                if peer == self.identity()
+                    || Some(peer) == gateway
+                    || !self.is_trusted_router(&peer)
+                {
+                    continue;
+                }
+                let Ok(info) = RouterInfo::parse(&raw) else {
+                    continue;
+                };
+                if !info.capabilities().is_some_and(|caps| caps.contains('f')) {
+                    continue;
+                }
+                let mut distance = [0u8; 32];
+                for (byte, (peer_byte, target_byte)) in distance
+                    .iter_mut()
+                    .zip(peer.as_bytes().iter().zip(destination_bytes.iter()))
+                {
+                    *byte = peer_byte ^ target_byte;
+                }
+                floodfills.push((peer, distance));
+            }
+            floodfills.sort_by_key(|a| a.1);
+            seeds = floodfills
+                .into_iter()
+                .take(16)
+                .map(|(peer, _)| peer)
+                .collect();
+            tunneled = !seeds.is_empty();
+        }
+        if !tunneled {
+            seeds = self.established_peers();
+        }
         if seeds.is_empty() {
             return Err(LiveError::NotConnected);
         }
@@ -4753,7 +5043,7 @@ impl LiveNode {
                 current_attempt: None,
                 encrypted: None,
                 lease_set: true,
-                tunneled: false,
+                tunneled,
             },
         );
         self.drive_lookups()?;
@@ -4808,7 +5098,11 @@ impl LiveNode {
                         self.lookup_replies.cancel(old);
                     }
                     let sent = if job.tunneled {
-                        let query = match self.inbound_lease() {
+                        let query = match self.next_inbound_lease() {
+                            Some((gateway, tunnel)) if job.lease_set => self
+                                .engine
+                                .requests
+                                .lease_set_query(attempt, gateway, tunnel, mono),
                             Some((gateway, tunnel)) => self
                                 .engine
                                 .requests
@@ -4817,7 +5111,12 @@ impl LiveNode {
                         };
                         match query {
                             Ok(query) => {
-                                match self.send_encrypted_lookup_query(attempt, query, wall, mono) {
+                                let result = if job.lease_set {
+                                    self.send_leaseset_lookup_query(attempt, query, wall, mono)
+                                } else {
+                                    self.send_encrypted_lookup_query(attempt, query, wall, mono)
+                                };
+                                match result {
                                     Ok(Some(reply_attempt)) => {
                                         job.encrypted = Some(reply_attempt);
                                         true
@@ -4921,6 +5220,21 @@ impl LiveNode {
         self.inbound_ready
             .values()
             .next()
+            .map(|tunnel| (tunnel.gateway().router, tunnel.gateway().tunnel))
+    }
+
+    /// Rotate reply tunnel selection across established inbound tunnels so a
+    /// single broken inbound path does not stall every lookup.
+    fn next_inbound_lease(&mut self) -> Option<(RouterHash, TunnelId)> {
+        let count = self.inbound_ready.len();
+        if count == 0 {
+            return None;
+        }
+        let index = self.inbound_lease_cursor % count;
+        self.inbound_lease_cursor = self.inbound_lease_cursor.wrapping_add(1);
+        self.inbound_ready
+            .values()
+            .nth(index)
             .map(|tunnel| (tunnel.gateway().router, tunnel.gateway().tunnel))
     }
 
@@ -5067,6 +5381,9 @@ impl LiveNode {
             {
                 continue;
             }
+            let Some(x25519) = info.x25519_encryption_key() else {
+                continue;
+            };
             let Some(checked) = info
                 .addresses()
                 .iter()
@@ -5082,7 +5399,7 @@ impl LiveNode {
             let observed = checked.endpoint.map_or(observed, |endpoint| endpoint.ip());
             peers.push(PoolPeer {
                 candidate: Candidate { peer, observed },
-                key: X25519Public::from_bytes(checked.static_key),
+                key: X25519Public::from_bytes(x25519),
             });
         }
         Ok(peers)
@@ -5095,6 +5412,28 @@ impl LiveNode {
         let wall = self.wall()?;
         let mono = self.mono()?;
         self.inbound_ready.retain(|_, tunnel| !tunnel.expired(mono));
+        let expired = {
+            self.build_replies
+                .iter_mut()
+                .filter_map(|(tag, pending)| {
+                    matches!(pending.expire(mono), Ok(true)).then_some(*tag)
+                })
+                .collect::<Vec<_>>()
+        };
+        for tag in expired {
+            self.build_replies.remove(&tag);
+        }
+        let stale = self
+            .inbound_pending
+            .iter()
+            .filter(|(_, pending)| {
+                mono.micros().saturating_sub(pending.started().micros()) >= 30_000_000
+            })
+            .map(|(reply, _)| *reply)
+            .collect::<Vec<_>>();
+        for reply in stale {
+            self.inbound_pending.remove(&reply);
+        }
         if self.settings.inbound_quantity > 0 {
             self.try_build_inbound(wall, mono)?;
         }
@@ -5131,8 +5470,19 @@ impl LiveNode {
                 &policy,
             )
         };
-        if let Ok(Some(_)) = &request {}
         if let Ok(Some(request)) = request {
+            if let Some((tag, key)) = request.reply_credential {
+                if self.build_replies.len() >= 64 || self.build_replies.contains_key(&tag) {
+                    return Ok(());
+                }
+                let until = Monotonic::from_micros(mono.micros().saturating_add(30_000_000));
+                let Ok(pending) = OneWayReplyKey::new(Zeroizing::new(key), tag)
+                    .and_then(|key| key.expect(mono, until))
+                else {
+                    return Ok(());
+                };
+                self.build_replies.insert(tag, pending);
+            }
             let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
             let message = Message::new(
                 Kind::ShortTunnelBuild,
@@ -5256,10 +5606,20 @@ impl LiveNode {
             Duration::from_secs(120),
         )?;
         let observed = IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED);
+        let mut imported = 0usize;
         for bytes in &batch.routers {
-            let _ = self.engine.admit_router(bytes, observed, wall, mono)?;
+            if self
+                .engine
+                .admit_router(bytes, observed, wall, mono)
+                .is_ok()
+            {
+                imported += 1;
+            }
         }
-        Ok(batch.routers.len())
+        if imported == 0 {
+            return Err(LiveError::Store);
+        }
+        Ok(imported)
     }
 
     /// Import a local operator-supplied ZIP of self-signed RouterInfos after
@@ -5275,10 +5635,20 @@ impl LiveNode {
             Duration::from_secs(120),
         )?;
         let observed = IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED);
+        let mut imported = 0usize;
         for bytes in &batch.routers {
-            let _ = self.engine.admit_router(bytes, observed, wall, mono)?;
+            if self
+                .engine
+                .admit_router(bytes, observed, wall, mono)
+                .is_ok()
+            {
+                imported += 1;
+            }
         }
-        Ok(batch.routers.len())
+        if imported == 0 {
+            return Err(LiveError::Store);
+        }
+        Ok(imported)
     }
 
     /// Verify and admit a single RouterInfo record (e.g. operator-provided seed).
@@ -6805,16 +7175,39 @@ impl LiveNode {
         Ok(true)
     }
 
-    fn close_connection(&mut self, mut connection: Connection) {
-        if let Some(handle) = connection.handle
-            && let Ok(mono) = self.mono()
-        {
-            let _ = self.engine.disconnect_session(handle, mono);
+    fn should_replace_connection(
+        &self,
+        peer: RouterHash,
+        existing_id: usize,
+        new_outbound: bool,
+    ) -> bool {
+        let Some(existing) = self.connections.get(&existing_id) else {
+            return true;
+        };
+        should_replace_ntcp2_connection(self.identity(), peer, existing.outbound, new_outbound)
+    }
+
+    fn drop_superseded_connection(&mut self, id: usize) {
+        if let Some(mut old) = self.connections.remove(&id) {
+            let _ = self.poll.registry().deregister(&mut old.stream);
+            old.state = State::Closed;
         }
-        if let Some(peer) = connection.peer
-            && self.by_peer.get(&peer) == Some(&connection.id)
-        {
-            self.by_peer.remove(&peer);
+    }
+
+    fn close_connection(&mut self, mut connection: Connection) {
+        let owns_peer = match connection.peer {
+            Some(peer) => self.by_peer.get(&peer) == Some(&connection.id),
+            None => true,
+        };
+        if owns_peer {
+            if let Some(peer) = connection.peer {
+                self.by_peer.remove(&peer);
+            }
+            if let Some(handle) = connection.handle
+                && let Ok(mono) = self.mono()
+            {
+                let _ = self.engine.disconnect_session(handle, mono);
+            }
         }
         connection.state = State::Closed;
     }
@@ -6870,6 +7263,7 @@ impl LiveNode {
         let now = Instant::now();
         let connection = Connection {
             id,
+            outbound: true,
             stream,
             state: State::Connecting {
                 remote_record,
@@ -6918,6 +7312,7 @@ impl LiveNode {
                         id,
                         Connection {
                             id,
+                            outbound: false,
                             stream,
                             state: State::ResponderWaitRequest,
                             read_buf: Vec::new(),
@@ -7183,6 +7578,7 @@ impl LiveNode {
                     self.process_local_destination_message(&message, wall)?;
                     self.process_local_database_message(&message, wall)?;
                     if message.kind() == Kind::Garlic {
+                        self.process_build_reply_garlic(&message, wall)?;
                         self.process_router_garlic(&message, wall)?;
                         self.process_encrypted_lookup_reply(&message, wall)?;
                     }
@@ -7352,8 +7748,21 @@ impl LiveNode {
                         return Err(LiveError::Untrusted);
                     }
                     let peer_record = session.peer_record().to_vec();
+                    let existing = self
+                        .by_peer
+                        .get(&peer)
+                        .copied()
+                        .filter(|id| *id != connection.id);
+                    if let Some(old_id) = existing
+                        && !self.should_replace_connection(peer, old_id, false)
+                    {
+                        return Err(LiveError::NotConnected);
+                    }
                     let handle = self.engine.reserve_session(peer, Mode::Ntcp2, time.mono)?;
                     self.engine.establish_session(handle, peer, time.mono)?;
+                    if let Some(old_id) = existing {
+                        self.drop_superseded_connection(old_id);
+                    }
                     connection.read_buf.drain(..needed);
                     connection.peer = Some(peer);
                     connection.handle = Some(handle);
@@ -7389,12 +7798,26 @@ impl LiveNode {
                     else {
                         unreachable!()
                     };
+                    let existing = self
+                        .by_peer
+                        .get(&remote_id)
+                        .copied()
+                        .filter(|id| *id != connection.id);
+                    if let Some(old_id) = existing
+                        && !self.should_replace_connection(remote_id, old_id, true)
+                    {
+                        return Err(LiveError::NotConnected);
+                    }
                     let (confirmation, session) = initiator.confirm(&created, time)?;
                     let peer_record = session.peer_record().to_vec();
                     connection.read_buf.drain(..needed);
                     Self::queue_write(connection, &confirmation)?;
                     self.engine
                         .establish_session(handle, remote_id, time.mono)?;
+                    if let Some(old_id) = existing {
+                        self.drop_superseded_connection(old_id);
+                    }
+                    self.by_peer.insert(remote_id, connection.id);
                     let _ = self.admit_peer_record(connection, &peer_record, time.wall);
                     connection.state = State::Data { session };
                     self.note_log(
@@ -7507,11 +7930,11 @@ impl LiveNode {
                 continue;
             }
             let Some(&conn_id) = self.by_peer.get(&peer) else {
-                self.engine.disconnect_session(handle, time.mono)?;
+                let _ = self.engine.disconnect_session(handle, time.mono);
                 continue;
             };
             let Some(mut connection) = self.connections.remove(&conn_id) else {
-                self.engine.disconnect_session(handle, time.mono)?;
+                let _ = self.engine.disconnect_session(handle, time.mono);
                 continue;
             };
             let result = match &mut connection.state {
@@ -8006,7 +8429,19 @@ impl LiveNode {
         } else {
             self.ssu2_handle(&peer).ok_or(LiveError::NotConnected)?
         };
-        self.engine.enqueue(handle, message, wall)?;
+        match self.engine.enqueue(handle, message, wall) {
+            Ok(()) => {}
+            Err(EngineError::Transport(ManagerError::Stale)) => {
+                if let Some(conn_id) = self.by_peer.get(&peer).copied() {
+                    self.by_peer.remove(&peer);
+                    if let Some(connection) = self.connections.remove(&conn_id) {
+                        self.close_connection(connection);
+                    }
+                }
+                return Err(LiveError::NotConnected);
+            }
+            Err(error) => return Err(error.into()),
+        }
         self.pump_outbound()
     }
 
@@ -8072,11 +8507,27 @@ impl LiveNode {
 #[cfg(test)]
 mod config_format_tests {
     use super::{
-        format_config_file, refill_stream_budget, subscription_response_body,
-        zombie_cleanup_allowed,
+        format_config_file, refill_stream_budget, should_replace_ntcp2_connection,
+        subscription_response_body, zombie_cleanup_allowed,
     };
     use ghosts_core::config::{ParseLimits, RouterConfig};
     use std::time::Duration;
+
+    #[test]
+    fn duplicate_ntcp2_connection_preference_is_complementary() {
+        use ghosts_core::wire::RouterHash;
+        let low = RouterHash::from_bytes([1; 32]);
+        let high = RouterHash::from_bytes([2; 32]);
+        // The lower router hash keeps outbound and the higher keeps inbound,
+        // so simultaneous cross-connections converge on one link.
+        assert!(!should_replace_ntcp2_connection(low, high, true, false));
+        assert!(should_replace_ntcp2_connection(low, high, false, true));
+        assert!(should_replace_ntcp2_connection(high, low, true, false));
+        assert!(!should_replace_ntcp2_connection(high, low, false, true));
+        // Same-direction duplicates always keep the existing connection.
+        assert!(!should_replace_ntcp2_connection(low, high, true, true));
+        assert!(!should_replace_ntcp2_connection(low, high, false, false));
+    }
 
     #[test]
     fn config_serialization_preserves_reseed_settings() {

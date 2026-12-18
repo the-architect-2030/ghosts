@@ -78,7 +78,7 @@ fn handshake_data_reordering_window_resend_and_close() {
     }
     assert_eq!(e.write(b"x").err(), Some(Error::Window));
     let resend = e.resend().unwrap().unwrap();
-    assert_eq!(resend.seqn, 0);
+    assert_eq!(resend.seqn, 1);
     let close = a.close().unwrap();
     assert_eq!(close.flags & FLAG_CLOSE, FLAG_CLOSE);
     assert_eq!(a.state, State::Closed);
@@ -133,4 +133,47 @@ fn pure_acks_do_not_loop_and_window_reopens() {
     let packet = a.write(b"after-window").unwrap().remove(0);
     b.receive(packet).unwrap();
     assert!(b.received().ends_with(b"after-window"));
+}
+
+#[test]
+fn gap_acks_nack_missing_packets_and_retransmit_recovers_in_order() {
+    let mut a = Connection::new(30);
+    let mut b = Connection::new(40);
+    let syn = a.connect().unwrap();
+    let (_, reply) = b.receive(syn).unwrap();
+    let (_, ack) = a.receive(reply.unwrap()).unwrap();
+    b.receive(ack.unwrap()).unwrap();
+    let first = a.write(b"first").unwrap().remove(0);
+    let second = a.write(b"second").unwrap().remove(0);
+    let third = a.write(b"third").unwrap().remove(0);
+    let fourth = a.write(b"fourth").unwrap().remove(0);
+    // Deliver seq 2, 3 and 4 while seq 1 is missing. The ACK advertises the
+    // highest seen sequence but NACKs only the missing packet so the sender keeps it.
+    let (data, reply) = b.receive(second.clone()).unwrap();
+    assert!(data.is_empty());
+    let gap_ack = reply.unwrap();
+    assert_eq!(gap_ack.ack_through, second.seqn);
+    assert_eq!(gap_ack.nacks, vec![first.seqn]);
+    let (_, reply) = b.receive(third.clone()).unwrap();
+    assert_eq!(reply.unwrap().nacks, vec![first.seqn]);
+    let (_, reply) = b.receive(fourth.clone()).unwrap();
+    let fourth_ack = reply.unwrap();
+    assert_eq!(fourth_ack.nacks, vec![first.seqn]);
+    let _ = gap_ack;
+    // The sender must not discard NACKed packets even when ack_through is higher.
+    let (_, reply) = a.receive(gap_ack).unwrap();
+    assert!(reply.is_none());
+    assert!(a.take_resend_request());
+    let resend = a.resend().unwrap().unwrap();
+    assert_eq!(resend.seqn, first.seqn);
+    let (data, _) = b.receive(resend).unwrap();
+    assert_eq!(data, b"firstsecondthirdfourth");
+    assert_eq!(b.take_received(), b"firstsecondthirdfourth");
+    // A close retransmission is re-ACKed and does not error.
+    let close = a.close().unwrap();
+    let (_, reply) = b.receive(close.clone()).unwrap();
+    assert!(reply.is_some());
+    assert_eq!(b.state, State::Closed);
+    let (_, reply) = b.receive(close).unwrap();
+    assert!(reply.is_some());
 }

@@ -81,16 +81,23 @@
   destinations, ratchet delivery, streaming and local client listeners are
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
-  tag-not-found rejection when explicitly enabled.
-- **Tests:** **637 passed, 3 ignored + 6 doctests**; three intentionally ignored
+  tag-not-found rejection when explicitly enabled. An authorized public-network
+  live pilot reached public NTCP2 peers, stored 75-77 routers, built 3 outbound
+  and 3 inbound 2-hop tunnels, fetched local i2pd HTTP/SOCKS content exactly,
+  and fetched public `blossom.i2p` HTTP pages; fresh-NS public interoperability
+  remains partial (see the latest ledger entry).
+- **Tests:** **642 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
   Ed25519/ECDSA interop) return early unless `GHOSTS_RUN_REFERENCE_TESTS=1`.
   Strict Clippy, formatting and release workspace builds pass; packages are not
   rebuilt by tests.
-- **Not implemented / deferred:** public-network interoperability and Java I2P
-  comparison, actual systemd/KDE user-session installation and cross-distro
+- **Not implemented / deferred:** full public-network interoperability with
+  Java I2P and all i2pd peers (the authorized live pilot validated NTCP2 peers,
+  NetDB, tunnels, local i2pd 3.0.0 HTTP/SOCKS and public `blossom.i2p`; fresh
+  NSR to `stats.i2p` and full SSU2/Java I2P coverage remain open), actual
+  systemd/KDE user-session installation and cross-distro
   package validation, full-parity modules (web console/i18n, torrents, BOB,
   GOST/PQ, legacy DSA/ECDSA/RSA, ECIES-P256, B33 offline keys, mesh/Yggdrasil),
   runtime activation for compatibility-gated options (floodfill forwarding,
@@ -3388,6 +3395,45 @@ explicit environments/network authorization.
   explicit-peer test building shorter inbound and outbound tunnels through the
   selected peer. Workspace tests: 637 passed, 3 ignored; 6 doctests; strict
   Clippy, fmt and release build pass. Packages not rebuilt.
+
+## 2026-12-18 — public-network live pilot and end-to-end destination/streaming fixes
+
+- Fixed live public-network admission and delivery paths: tolerate mixed
+  valid/invalid RouterInfo addresses in NetDB storage, skip invalid SU3/ZIP
+  reseed records instead of aborting the archive, use the identity's
+  ECIES-X25519 key (not an address static key) for destination/tunnel peers,
+  derive and route one-way `RGarlicKeyAndTag` tunnel-build replies, and attach
+  the local public LeaseSet2 clove before the Data clove in ratchet NS/NSR
+  exchanges.
+- Fixed I2P streaming wire interop discovered against local i2pd and public
+  services: correct SYN/data stream-ID direction, SYN `FROM_INCLUDED`/MTU
+  options, pure ACK `seqn=0` handling without consuming peer sequence space,
+  gap ACKs with bounded NACK lists, duplicate/out-of-order/close handling,
+  9-second retransmission pacing, and sender-side NACK retention/fast resend.
+  Added regression tests for gap NACK retransmit recovery and complementary
+  duplicate-NTCP2-connection preference behavior.
+- Fixed live daemon resilience during public sessions: deterministic
+  lower-hash-outbound/higher-hash-inbound duplicate NTCP2 session resolution,
+  ownership-safe connection close so stale handles cannot disconnect another
+  session, stale transport handles map to `NotConnected`/deferred send instead
+  of terminating the daemon, remote destination lease rotation for
+  reset/reliability, and inbound reply-lease rotation for tunneled lookups.
+- Authorized live validation (Linux x86_64 release binary, public netid 2,
+  temporary store under `/tmp/opencode`): connected to 22-32 public NTCP2
+  peers (SSU2 enabled/published), stored 75-77 NetDB routers, built 3 outbound
+  and 3 inbound 2-hop tunnels, performed tunneled LeaseSet lookups with ECIES
+  replies, completed ratchet handshakes through a local i2pd 3.0.0 destination
+  and fetched its 131,098-byte HTTP body byte-identically through both the HTTP
+  and SOCKS5 proxies, and fetched `blossom.i2p` (999,962 bytes, HTTP 200,
+  61.4 s on the 32 KiB/s live limit) through the HTTP proxy after retrying
+  lost NS deliveries. Fresh ratchet NS to `stats.i2p` got its LeaseSet and
+  sent to both leases but received no NSR within the 30 s client window;
+  local destination LeaseSet publication to floodfills, old DSA/SHA1 sites and
+  public SSU2/Java I2P coverage remain open.
+- Removed temporary `GHOSTSDBG`/`GHOSTSSTREAM` instrumentation and debug test
+  hooks; no debug files or messages remain. Workspace tests: **642 passed,
+  3 ignored**; **6 doctests**; strict Clippy, fmt, release build, `mdbook build
+  .` and `git diff --check` pass. Packages were not rebuilt.
 
 ## Future session template
 

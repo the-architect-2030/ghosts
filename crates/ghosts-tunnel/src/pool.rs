@@ -28,6 +28,9 @@ pub struct Request {
     pub first: RouterHash,
     pub reply: MessageId,
     pub payload: Vec<u8>,
+    /// Endpoint reply credential `(tag, key)` for the build, when the reply
+    /// target differs from the endpoint hop. Must be registered before sending.
+    pub reply_credential: Option<([u8; 8], [u8; 32])>,
 }
 struct Waiting {
     id: MessageId,
@@ -216,6 +219,7 @@ impl Pool {
             return Err(Error::Reply);
         }
         let (build, payload) = Outbound::new(hops, reply)?.request(id, wall, now)?;
+        let reply_credential = build.reply_credential();
         self.waiting.push(Waiting {
             id,
             started: now,
@@ -226,6 +230,7 @@ impl Pool {
             first,
             reply: id,
             payload,
+            reply_credential,
         }))
     }
     /// Only a matching reply may consume pending state. Replace the oldest

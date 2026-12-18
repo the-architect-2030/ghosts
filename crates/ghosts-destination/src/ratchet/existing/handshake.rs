@@ -3,7 +3,10 @@ use super::{
     Chain, DEFAULT_RECEIVE_WINDOW, Error, Existing, Key, MAX_PAYLOAD, Message, Monotonic, Role,
     SessionId, Timestamp, aead_decrypt, aead_encrypt, split,
 };
-use crate::ratchet::oneway;
+use crate::{
+    garlic::{Clove, Delivery},
+    ratchet::oneway,
+};
 use ghosts_crypto::{
     blinding,
     modern::x25519::{X25519Private as Private, X25519Public as Public},
@@ -102,7 +105,7 @@ impl Initiation {
     }
 }
 impl Reply {
-    pub(crate) fn tag(&self) -> [u8; 8] {
+    pub fn tag(&self) -> [u8; 8] {
         self.tag
     }
     pub fn encode(&self, budget: usize) -> Result<Vec<u8>, Error> {
@@ -171,9 +174,21 @@ fn payload(
     wall: Timestamp,
     overhead: usize,
 ) -> Result<Zeroizing<Vec<u8>>, Error> {
-    // Reuse the one-local-clove + DateTime profile. Its router wrapper
-    // reserves 52 bytes; adjust for the larger NS or NSR envelope.
-    oneway::encode(msg, wall, true, MAX_PAYLOAD - overhead + 52).map_err(|_| Error::Length)
+    let clove = Clove {
+        delivery: Delivery::Local,
+        message: msg,
+    };
+    payload_cloves(&[clove], wall, overhead)
+}
+fn payload_cloves(
+    cloves: &[Clove<'_>],
+    wall: Timestamp,
+    overhead: usize,
+) -> Result<Zeroizing<Vec<u8>>, Error> {
+    // DateTime profile; its router wrapper reserves 52 bytes; adjust for the
+    // larger NS or NSR envelope.
+    oneway::encode_cloves(cloves, wall, true, MAX_PAYLOAD - overhead + 52)
+        .map_err(|_| Error::Length)
 }
 /// Pin the responder static key before creating the first flight.
 pub fn initiate(
@@ -183,7 +198,22 @@ pub fn initiate(
     wall: Timestamp,
     now: Monotonic,
 ) -> Result<(Initiation, Waiting), Error> {
-    let plain = payload(message, wall, 4 + 32 + 48 + 16)?;
+    let clove = Clove {
+        delivery: Delivery::Local,
+        message,
+    };
+    initiate_cloves(identity, responder, &[clove], wall, now)
+}
+/// Pin the responder static key and send explicit cloves in the NS payload
+/// (for example a local LeaseSet DatabaseStore followed by the data clove).
+pub fn initiate_cloves(
+    identity: &Private,
+    responder: &Public,
+    cloves: &[Clove<'_>],
+    wall: Timestamp,
+    now: Monotonic,
+) -> Result<(Initiation, Waiting), Error> {
+    let plain = payload_cloves(cloves, wall, 4 + 32 + 48 + 16)?;
     let (ephemeral, representative) = fresh()?;
     let public = ephemeral.public_key();
     let mut state = start(responder, &public);
@@ -195,6 +225,7 @@ pub fn initiate(
     let payload = state
         .encrypt_and_hash(&plain)
         .map_err(|_| Error::Authentication)?;
+    let tags = reply_tags(&state)?;
     Ok((
         Initiation {
             representative,
@@ -203,7 +234,7 @@ pub fn initiate(
             payload,
         },
         Waiting {
-            tags: reply_tags(&state)?,
+            tags,
             identity: Private::from_bytes(&identity.to_bytes()),
             ephemeral,
             state,
@@ -261,7 +292,8 @@ impl Listener {
                 .decrypt_and_hash(&first.payload)
                 .map_err(|_| Error::Authentication)?,
         );
-        let (date, message) = oneway::local(&plain, wall).map_err(|_| Error::Authentication)?;
+        let (date, message) =
+            oneway::handshake_local(&plain, wall).map_err(|_| Error::Authentication)?;
         let date = date.ok_or(Error::Time)?;
         self.seen
             .insert(*first.ephemeral.as_bytes(), u64::from(date) + 60);
@@ -361,6 +393,10 @@ impl Waiting {
     pub(crate) fn tags(&self) -> &[[u8; 8]; REPLY_WINDOW] {
         &self.tags
     }
+    /// Whether `tag` is one of this pending handshake's expected reply tags.
+    pub fn matches_tag(&self, tag: [u8; 8]) -> bool {
+        self.tags.contains(&tag)
+    }
     /// A failed attempt consumes this pending handshake. Restart with a new
     /// ephemeral instead of retrying a modified transcript.
     pub fn finish<T>(
@@ -430,7 +466,8 @@ impl Waiting {
             )
             .map_err(|_| Error::Authentication)?,
         );
-        let (date, message) = oneway::local(&plain, wall).map_err(|_| Error::Authentication)?;
+        let (date, message) =
+            oneway::handshake_local(&plain, wall).map_err(|_| Error::Authentication)?;
         date.ok_or(Error::Time)?;
         let established = Existing::new_with_window(
             Zeroizing::new(state.chaining_key()),

@@ -11,6 +11,7 @@ use ghosts_protocol::{
         FULL_HEADER, Format, Kind, Lookup, LookupKind, Message, Payload, ReplyEncryption,
         SearchReply, StoreRecord,
     },
+    lease_set::{LeaseSet, STANDARD},
     router_info::RouterInfo,
 };
 use std::{
@@ -31,6 +32,7 @@ pub struct Query {
 pub struct Pending {
     query: Query,
     target: Hash32,
+    lease_set: bool,
     reply: PendingReply,
 }
 pub enum Answer {
@@ -38,19 +40,17 @@ pub enum Answer {
     Hints(SearchReply),
     /// Signature, network, publication window and requested identity matched.
     Router(Vec<u8>),
+    /// Signed, current standard LeaseSet for the requested destination hash.
+    Leases(Vec<u8>),
 }
 impl Query {
-    /// Attach one newly generated reply credential to an unencrypted M19 lookup.
-    /// Return only ciphertext and a non-cloneable pending attempt.
-    pub fn seal(
+    fn prepare(
         self,
         lookup: Lookup<'_>,
-        public: &X25519Public,
         wall: Timestamp,
         now: Monotonic,
-        budget: usize,
-    ) -> Result<(Vec<u8>, Pending), Error> {
-        if lookup.kind != LookupKind::RouterInfo
+    ) -> Result<(Zeroizing<Vec<u8>>, Pending), Error> {
+        if !matches!(lookup.kind, LookupKind::RouterInfo | LookupKind::LeaseSet)
             || lookup.tunnel.is_none()
             || lookup.encryption.is_some()
             || lookup.from == self.peer
@@ -65,6 +65,7 @@ impl Query {
         fill_random(&mut *key).map_err(|_| Error::Entropy)?;
         fill_random(&mut tag).map_err(|_| Error::Entropy)?;
         let target = lookup.key;
+        let lease_set = lookup.kind == LookupKind::LeaseSet;
         let payload = Lookup {
             encryption: Some(ReplyEncryption::Ecies {
                 session: &key,
@@ -75,17 +76,49 @@ impl Query {
         .encode()
         .map_err(|_| Error::Invalid)?;
         let reply = ReplyKey::new(key, tag)?.expect(now, self.until)?;
-        let msg = Message::new(Kind::DatabaseLookup, self.id, self.expires, &payload)
-            .map_err(|_| Error::Length)?;
-        let wire = seal_router(public, msg, wall, budget)?;
+        let _ = wall;
         Ok((
-            wire,
+            payload,
             Pending {
                 query: self,
                 target,
+                lease_set,
                 reply,
             },
         ))
+    }
+    /// Attach one newly generated reply credential to an unencrypted M19 lookup
+    /// and wrap it in Noise_N router garlic. Return only ciphertext and a
+    /// non-cloneable pending attempt.
+    pub fn seal(
+        self,
+        lookup: Lookup<'_>,
+        public: &X25519Public,
+        wall: Timestamp,
+        now: Monotonic,
+        budget: usize,
+    ) -> Result<(Vec<u8>, Pending), Error> {
+        let (payload, pending) = self.prepare(lookup, wall, now)?;
+        let msg = Message::new(
+            Kind::DatabaseLookup,
+            pending.query.id,
+            pending.query.expires,
+            &payload,
+        )
+        .map_err(|_| Error::Length)?;
+        let wire = seal_router(public, msg, wall, budget)?;
+        Ok((wire, pending))
+    }
+    /// Build only the DatabaseLookup payload with an ECIES reply credential.
+    /// Used when the query itself travels through a tunnel to an arbitrary
+    /// floodfill hash without requiring that router's encryption key.
+    pub fn prepare_plain(
+        self,
+        lookup: Lookup<'_>,
+        wall: Timestamp,
+        now: Monotonic,
+    ) -> Result<(Zeroizing<Vec<u8>>, Pending), Error> {
+        self.prepare(lookup, wall, now)
     }
 }
 impl Pending {
@@ -107,19 +140,31 @@ impl Pending {
                     Ok(Answer::Hints(hints))
                 }
                 Payload::Store(store) if store.key == self.target && store.reply.is_none() => {
-                    let StoreRecord::Router(raw) = store.record else {
-                        return Err(Error::Invalid);
-                    };
-                    RouterInfo::parse(&raw)
-                        .map_err(|_| Error::Invalid)?
-                        .verify_envelope(
-                            self.query.network,
-                            wall,
-                            self.query.max_age,
-                            self.query.future_skew,
-                        )
-                        .map_err(|_| Error::Invalid)?;
-                    Ok(Answer::Router(raw))
+                    if self.lease_set {
+                        let StoreRecord::Leases(lease) = store.record else {
+                            return Err(Error::Invalid);
+                        };
+                        let raw = lease.raw_bytes().to_vec();
+                        let parsed = LeaseSet::parse(STANDARD, &raw).map_err(|_| Error::Invalid)?;
+                        parsed
+                            .verify(wall, self.query.future_skew)
+                            .map_err(|_| Error::Invalid)?;
+                        Ok(Answer::Leases(raw))
+                    } else {
+                        let StoreRecord::Router(raw) = store.record else {
+                            return Err(Error::Invalid);
+                        };
+                        RouterInfo::parse(&raw)
+                            .map_err(|_| Error::Invalid)?
+                            .verify_envelope(
+                                self.query.network,
+                                wall,
+                                self.query.max_age,
+                                self.query.future_skew,
+                            )
+                            .map_err(|_| Error::Invalid)?;
+                        Ok(Answer::Router(raw))
+                    }
                 }
                 _ => Err(Error::Invalid),
             }
@@ -231,6 +276,20 @@ impl Registry {
         let (wire, pending) = query.seal(lookup, public, wall, now, budget)?;
         self.reserve(wire, pending, now)
     }
+    /// Build a plain DatabaseLookup payload (no router garlic wrapper) for a
+    /// tunneled query to a floodfill hash. The returned bytes replace only the
+    /// I2NP body; the caller frames the DatabaseLookup message.
+    pub fn prepare_plain(
+        &mut self,
+        query: Query,
+        lookup: Lookup<'_>,
+        wall: Timestamp,
+        now: Monotonic,
+    ) -> Result<Handoff<'_>, Error> {
+        self.check_capacity(now)?;
+        let (wire, pending) = query.prepare_plain(lookup, wall, now)?;
+        self.reserve(wire.to_vec(), pending, now)
+    }
     /// Use the query deadline for the outer message, rounded down to the
     /// same whole second as the embedded compact message.
     pub fn prepare_full(
@@ -339,6 +398,7 @@ mod tests {
                 future_skew: Duration::ZERO,
             },
             target: Hash32::filled(2),
+            lease_set: false,
             reply: ReplyKey::new(Zeroizing::new([3; 32]), [4; 8])
                 .unwrap()
                 .expect(now, until)

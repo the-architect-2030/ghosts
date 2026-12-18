@@ -36,15 +36,32 @@ pub(super) fn encode(
     router: bool,
     budget: usize,
 ) -> Result<Zeroizing<Vec<u8>>, Error> {
-    let body = garlic::encode_modern(
-        &Clove {
-            delivery: Delivery::Local,
-            message,
-        },
-        wall,
-    )
-    .map_err(|_| Error::Invalid)?;
-    let len = body.len() + 3 + if router { 7 } else { 0 };
+    let clove = Clove {
+        delivery: Delivery::Local,
+        message,
+    };
+    encode_cloves(&[clove], wall, router, budget)
+}
+
+/// Frame one or more modern garlic cloves with an optional DateTime block.
+/// Used by destination NS payloads that attach a LeaseSet clove ahead of data.
+pub(crate) fn encode_cloves(
+    cloves: &[Clove<'_>],
+    wall: Timestamp,
+    router: bool,
+    budget: usize,
+) -> Result<Zeroizing<Vec<u8>>, Error> {
+    if cloves.is_empty() {
+        return Err(Error::Invalid);
+    }
+    let datetime: usize = if router { 7 } else { 0 };
+    let mut bodies = Vec::with_capacity(cloves.len());
+    let mut len = datetime;
+    for clove in cloves {
+        let body = garlic::encode_modern(clove, wall).map_err(|_| Error::Invalid)?;
+        len = len.checked_add(3 + body.len()).ok_or(Error::Length)?;
+        bodies.push(body);
+    }
     let overhead = if router { 52 } else { 28 };
     if len + overhead > budget.min(MAX_PAYLOAD) {
         return Err(Error::Length);
@@ -55,9 +72,11 @@ pub(super) fn encode(
         out.extend_from_slice(&[0, 0, 4]);
         out.extend_from_slice(&secs.to_be_bytes());
     }
-    out.push(11);
-    out.extend_from_slice(&(body.len() as u16).to_be_bytes());
-    out.extend_from_slice(&body);
+    for body in bodies {
+        out.push(11);
+        out.extend_from_slice(&(body.len() as u16).to_be_bytes());
+        out.extend_from_slice(&body);
+    }
     Ok(out)
 }
 fn frame(prefix: &[u8], cipher: &[u8]) -> Vec<u8> {
@@ -98,6 +117,33 @@ pub(super) fn local(plain: &[u8], wall: Timestamp) -> Result<(Option<u32>, Messa
     if clove.delivery != Delivery::Local {
         return Err(Error::Invalid);
     }
+    clove.local_status(wall).map_err(|_| Error::Invalid)?;
+    Ok((blocks.datetime, clove.message))
+}
+
+/// Handshake payload parser: accept DateTime/control blocks and one or more
+/// Local/Destination cloves. Returns the last non-DatabaseStore clove (the
+/// application message) when a LeaseSet clove is attached ahead of it.
+pub(super) fn handshake_local(
+    plain: &[u8],
+    wall: Timestamp,
+) -> Result<(Option<u32>, Message<'_>), Error> {
+    let mut blocks = super::parse(plain, wall).map_err(|_| Error::Invalid)?;
+    if blocks.cloves.is_empty() {
+        return Err(Error::Invalid);
+    }
+    for clove in &blocks.cloves {
+        if !matches!(clove.delivery, Delivery::Local | Delivery::Destination(_)) {
+            return Err(Error::Invalid);
+        }
+        clove.local_status(wall).map_err(|_| Error::Invalid)?;
+    }
+    let index = blocks
+        .cloves
+        .iter()
+        .rposition(|clove| clove.message.kind() != ghosts_protocol::i2np::Kind::DatabaseStore)
+        .unwrap_or(0);
+    let clove = blocks.cloves.swap_remove(index);
     clove.local_status(wall).map_err(|_| Error::Invalid)?;
     Ok((blocks.datetime, clove.message))
 }

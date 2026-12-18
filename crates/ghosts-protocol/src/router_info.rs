@@ -7,7 +7,7 @@ pub use builder::{
     build_unpublished,
 };
 
-use crate::identity::{IdentityError, IdentityEx};
+use crate::identity::{CryptoKeyType, IdentityError, IdentityEx};
 use crate::mapping::{mapping, string};
 use ghosts_core::{
     time::Timestamp,
@@ -159,6 +159,19 @@ impl<'a> RouterInfo<'a> {
     }
     pub fn signature(&self) -> &'a [u8] {
         self.signature
+    }
+
+    /// The router identity's long-term X25519 encryption key for ECIES-X25519
+    /// tunnel builds and router garlic. This is the identity key, not the
+    /// per-transport address static key (`s`).
+    pub fn x25519_encryption_key(&self) -> Option<[u8; 32]> {
+        if self.identity.crypto_key_type() != CryptoKeyType::EciesX25519Aead {
+            return None;
+        }
+        let key: [u8; 32] = self.identity.standard().encryption_public_key()[..32]
+            .try_into()
+            .ok()?;
+        (key != [0; 32] && key[31] & 0x80 == 0).then_some(key)
     }
 
     /// Check only network, inclusive publication window and signature. Does not

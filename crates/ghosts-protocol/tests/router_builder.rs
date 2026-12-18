@@ -21,6 +21,10 @@ fn deterministic_signed_prefix_and_no_transport_claims() {
     );
     info.verify_envelope(2, now, Duration::ZERO, Duration::ZERO)
         .unwrap();
+    assert_eq!(
+        info.x25519_encryption_key(),
+        Some(*keys.encryption_key().public_key().as_bytes())
+    );
 }
 
 #[test]

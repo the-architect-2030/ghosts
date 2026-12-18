@@ -66,6 +66,80 @@ fn reserved_policy_controls_private_router_address_admission() {
 }
 
 #[test]
+fn mixed_valid_and_invalid_addresses_keep_record_but_all_invalid_reject() {
+    let keys = PrivateKeys::generate(KeyRole::Router).unwrap();
+    let key = Key::Router(*keys.identity().ident_hash());
+    let b64 = |bytes: &[u8]| {
+        use ghosts_core::encoding::{Limits, base64_encode};
+        let mut out = [0u8; 44];
+        let n = base64_encode(
+            bytes,
+            &mut out,
+            Limits {
+                input: bytes.len(),
+                output: 44,
+            },
+        )
+        .unwrap();
+        String::from_utf8(out[..n].to_vec()).unwrap()
+    };
+    let static_text = b64(&[1; 32]);
+    let iv_text = b64(&[2; 16]);
+    fn make_address<'a>(
+        host: &'a str,
+        port: &'a str,
+        s: &'a str,
+        i: &'a str,
+        expires: Timestamp,
+    ) -> BuildAddress<'a> {
+        let mut options = Options::new();
+        options.insert("host", host);
+        options.insert("i", i);
+        options.insert("port", port);
+        options.insert("s", s);
+        options.insert("v", "2");
+        BuildAddress {
+            cost: 3,
+            expires,
+            transport: "NTCP2",
+            options,
+        }
+    }
+    let valid = make_address("8.8.8.8", "12345", &static_text, &iv_text, ts(0));
+    let short = make_address("8.8.4.4", "12345", &static_text, &iv_text, ts(20));
+    let mixed = build_router_info_with_reserved_policy(
+        &keys,
+        ts(10),
+        2,
+        &Options::new(),
+        &[valid, short],
+        true,
+    )
+    .unwrap();
+    let mut store = Store::new(2, 2, budget(8192)).unwrap();
+    assert_eq!(store.admit(key, &mixed, ts(20)), Ok(Change::Inserted));
+    let expired = make_address("8.8.4.4", "12345", &static_text, &iv_text, ts(20));
+    let other = PrivateKeys::generate(KeyRole::Router).unwrap();
+    let only_invalid = build_router_info_with_reserved_policy(
+        &other,
+        ts(10),
+        2,
+        &Options::new(),
+        &[expired],
+        true,
+    )
+    .unwrap();
+    assert_eq!(
+        store.admit(
+            Key::Router(*other.identity().ident_hash()),
+            &only_invalid,
+            ts(20)
+        ),
+        Err(Error::InvalidAddress)
+    );
+}
+
+#[test]
 fn stale_conflicting_wrong_network_and_corrupt_cannot_replace() {
     let keys = PrivateKeys::generate(KeyRole::Router).unwrap();
     let key = Key::Router(*keys.identity().ident_hash());

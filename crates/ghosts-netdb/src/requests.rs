@@ -88,6 +88,16 @@ impl Pending {
             self.queue.push_back(peer);
         }
     }
+    /// Closer floodfills learned from a search reply jump ahead of stale
+    /// initial seeds; the queue remains bounded.
+    fn enqueue_front(&mut self, peer: RouterHash) {
+        if !self.queue.contains(&peer) && !self.tried.contains(&peer) {
+            self.queue.push_front(peer);
+            while self.queue.len() > MAX_CANDIDATES {
+                self.queue.pop_back();
+            }
+        }
+    }
 }
 
 pub struct Requests {
@@ -277,6 +287,36 @@ impl Requests {
         })
     }
 
+    /// Issue no more than one tunneled LeaseSet query per current attempt.
+    /// The reply tunnel gateway and ID are the only return address on the wire.
+    pub fn lease_set_query(
+        &mut self,
+        attempt: Attempt,
+        gateway: RouterHash,
+        tunnel: TunnelId,
+        now: Monotonic,
+    ) -> Result<Lookup<'static>, Error> {
+        if !self.allowed(gateway) || gateway == attempt.peer || tunnel.value() == 0 {
+            return Err(Error::InvalidRoute);
+        }
+        let Key::LeaseSet(key) = attempt.ticket.key else {
+            return Err(Error::InvalidRoute);
+        };
+        let p = self.active(attempt, now)?;
+        if p.issued {
+            return Err(Error::StaleAttempt);
+        }
+        p.issued = true;
+        Ok(Lookup {
+            key,
+            from: gateway,
+            kind: LookupKind::LeaseSet,
+            tunnel: Some(tunnel),
+            excluded: p.tried[..p.tried.len() - 1].to_vec(),
+            encryption: None,
+        })
+    }
+
     /// Issue no more than one tunneled RouterInfo query per current attempt.
     /// The supplied inbound gateway is the only return address on the wire.
     /// LeaseSet lookups need a separate encrypted-reply path.
@@ -329,9 +369,9 @@ impl Requests {
         if reply.routers.len() > MAX_CANDIDATES {
             return Err(Error::Limit);
         }
-        for &peer in &reply.routers {
+        for &peer in reply.routers.iter().rev() {
             if peer != local && peer.as_bytes() != &[0; 32] && eligible(peer) {
-                p.enqueue(peer);
+                p.enqueue_front(peer);
             }
         }
         p.flight = None;

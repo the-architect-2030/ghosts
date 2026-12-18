@@ -164,12 +164,26 @@ impl Store {
                 }
                 info.verify_envelope(self.network, now, Duration::from_millis(RI_AGE - 1), SKEW)
                     .map_err(|_| Error::InvalidRouter)?;
+                let mut known_addresses = 0usize;
+                let mut valid_addresses = 0usize;
                 for address in info.addresses() {
                     if !matches!(address.transport, Transport::Unknown(_)) {
-                        address
+                        known_addresses += 1;
+                        if address
                             .check_with_reserved_policy(now, self.check_reserved)
-                            .map_err(|_| Error::InvalidAddress)?;
+                            .is_ok()
+                        {
+                            valid_addresses += 1;
+                        }
                     }
+                }
+                // Public RouterInfos may carry mesh/mapped or stale transport
+                // addresses alongside usable ones. Keep the signed record if
+                // at least one known address passes policy; reject records
+                // whose known addresses all fail (including strict reserved
+                // range policy).
+                if known_addresses > 0 && valid_addresses == 0 {
+                    return Err(Error::InvalidAddress);
                 }
                 let published = info.published();
                 (

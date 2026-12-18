@@ -4,7 +4,10 @@ use ghosts_core::{
 };
 use ghosts_crypto::modern::x25519::{X25519Private, X25519Public};
 use ghosts_destination::ratchet::oneway::*;
-use ghosts_protocol::i2np::{Kind, Message, Payload, ReplyEncryption};
+use ghosts_protocol::{
+    i2np::{Kind, Message, Payload, ReplyEncryption, database_store},
+    lease_set::{Publication, STANDARD, build_standard},
+};
 use zeroize::Zeroizing;
 const WALL: Timestamp = Timestamp::from_millis(100_000);
 fn t(n: u64) -> Monotonic {
@@ -548,4 +551,72 @@ fn full_frame_exact_budget_and_queue_rejection() {
     assert_eq!(result.attempt, id);
     assert!(matches!(result.answer, Ok(Answer::Hints(_))));
     assert!(registry.expire(t(10)).unwrap().is_empty());
+}
+
+#[test]
+fn tunneled_leaseset_lookup_returns_verified_signed_store() {
+    let keys = PrivateKeys::generate(KeyRole::Destination).unwrap();
+    let encryption = X25519Private::from_bytes(&[9; 32]);
+    let published = Timestamp::from_millis(90_000);
+    let expires = Timestamp::from_millis(180_000);
+    let body = build_standard(
+        &keys,
+        &encryption,
+        published,
+        Publication::Public,
+        &[ghosts_protocol::lease_set::Lease {
+            gateway: RouterHash::from_bytes([3; 32]),
+            tunnel: TunnelId::new(5),
+            expires,
+        }],
+    )
+    .unwrap();
+    let target = Hash32::from_bytes(*keys.identity().ident_hash().as_bytes());
+    let lookup = Lookup {
+        key: target,
+        from: RouterHash::from_bytes([2; 32]),
+        kind: LookupKind::LeaseSet,
+        tunnel: Some(TunnelId::new(3)),
+        excluded: vec![],
+        encryption: None,
+    };
+    let (payload, mut pending) = query().prepare_plain(lookup, WALL, t(0)).unwrap();
+    let request = Message::new(
+        Kind::DatabaseLookup,
+        MessageId::new(1),
+        Timestamp::from_millis(110_000),
+        &payload,
+    )
+    .unwrap();
+    let Payload::Lookup(parsed) = request.decode(WALL).unwrap() else {
+        panic!()
+    };
+    assert_eq!(parsed.kind, LookupKind::LeaseSet);
+    assert_eq!(parsed.key, target);
+    let Some(ReplyEncryption::Ecies {
+        session,
+        tags: [tag],
+    }) = parsed.encryption
+    else {
+        panic!()
+    };
+    let reply_key = ReplyKey::new(Zeroizing::new(*session), *tag).unwrap();
+    let store = database_store(STANDARD, &body, None).unwrap();
+    let store_message = Message::new(
+        Kind::DatabaseStore,
+        MessageId::new(7),
+        Timestamp::from_millis(110_000),
+        &store,
+    )
+    .unwrap();
+    let wire = reply_key.seal(store_message, WALL, 4096).unwrap();
+    let outer = Message::new(
+        Kind::Garlic,
+        MessageId::new(8),
+        Timestamp::from_millis(110_000),
+        &wire,
+    )
+    .unwrap();
+    let answer = pending.open(&outer, WALL, t(1)).unwrap();
+    assert!(matches!(answer, Answer::Leases(raw) if raw == body));
 }

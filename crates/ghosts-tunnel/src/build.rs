@@ -31,6 +31,7 @@ struct State {
     key: Key,
     hash: [u8; 32],
     layer: Layer,
+    garlic: Option<(Key, [u8; 8])>,
 }
 fn expand(chain: &mut Key, label: &[u8]) -> Key {
     let mut bytes = Zeroizing::new([0; 64]);
@@ -38,29 +39,49 @@ fn expand(chain: &mut Key, label: &[u8]) -> Key {
     chain.copy_from_slice(&bytes[..32]);
     Zeroizing::new(bytes[32..].try_into().expect("second half"))
 }
-fn derive_parts(
-    noise: &SymmetricState,
-    endpoint: bool,
-) -> Result<(Key, [u8; 32], Key, Key), Error> {
+struct Derived {
+    reply_key: Key,
+    hash: [u8; 32],
+    layer_key: Key,
+    layer_iv: Key,
+    garlic: Option<(Key, [u8; 8])>,
+}
+fn derive_parts(noise: &SymmetricState, endpoint: bool) -> Result<Derived, Error> {
     let mut chain = Zeroizing::new(noise.chaining_key());
-    let key = expand(&mut chain, b"SMTunnelReplyKey");
-    let layer = expand(&mut chain, b"SMTunnelLayerKey");
-    let iv = if endpoint {
-        expand(&mut chain, b"TunnelLayerIVKey")
+    let reply_key = expand(&mut chain, b"SMTunnelReplyKey");
+    let layer_key = expand(&mut chain, b"SMTunnelLayerKey");
+    if endpoint {
+        let layer_iv = expand(&mut chain, b"TunnelLayerIVKey");
+        let garlic_key = expand(&mut chain, b"RGarlicKeyAndTag");
+        let mut garlic_tag = [0u8; 8];
+        garlic_tag.copy_from_slice(&chain[..8]);
+        Ok(Derived {
+            reply_key,
+            hash: noise.handshake_hash(),
+            layer_key,
+            layer_iv,
+            garlic: Some((garlic_key, garlic_tag)),
+        })
     } else {
-        chain
-    };
-    Ok((key, noise.handshake_hash(), layer, iv))
+        Ok(Derived {
+            reply_key,
+            hash: noise.handshake_hash(),
+            layer_key,
+            layer_iv: chain,
+            garlic: None,
+        })
+    }
 }
 
 impl State {
     fn derive(noise: SymmetricState, index: usize, endpoint: bool) -> Result<Self, Error> {
-        let (key, hash, layer, iv) = derive_parts(&noise, endpoint)?;
+        let parts = derive_parts(&noise, endpoint)?;
         Ok(Self {
             index,
-            key,
-            hash,
-            layer: Layer::new(layer, iv)?,
+            key: parts.reply_key,
+            hash: parts.hash,
+            layer: Layer::new(parts.layer_key, parts.layer_iv)?,
+            garlic: parts.garlic,
         })
     }
     fn mask(&self, index: usize, record: &mut [u8]) {
@@ -106,6 +127,14 @@ impl Pending {
     }
     pub fn started(&self) -> Monotonic {
         self.started
+    }
+    /// One-time RGarlicKeyAndTag derived by the endpoint hop for an outbound
+    /// build reply, as `(tag, key)` when the reply target is remote.
+    pub fn reply_credential(&self) -> Option<([u8; 8], [u8; 32])> {
+        self.states
+            .iter()
+            .rev()
+            .find_map(|state| state.garlic.as_ref().map(|(key, tag)| (*tag, **key)))
     }
 }
 impl Established {
@@ -499,12 +528,16 @@ pub enum RelayAction {
         id: MessageId,
         payload: Vec<u8>,
     },
-    /// Endpoint hop: return transformed build reply to `to`/`tunnel`.
+    /// Endpoint hop: return transformed build reply to `to`/`tunnel`. The
+    /// caller seals the reply with the one-time `garlic_tag`/`garlic_key` and
+    /// sends it as a TunnelGateway to a remote reply router.
     Reply {
         to: RouterHash,
         tunnel: TunnelId,
         id: MessageId,
         payload: Vec<u8>,
+        garlic_tag: [u8; 8],
+        garlic_key: [u8; 32],
     },
 }
 
@@ -576,7 +609,11 @@ pub fn relay_short_build(
     if !endpoint && next_router == *local_router {
         return Err(Error::Route);
     }
-    let (reply_key, hash, layer_key, layer_iv) = derive_parts(&noise, endpoint)?;
+    let parts = derive_parts(&noise, endpoint)?;
+    let reply_key = parts.reply_key;
+    let hash = parts.hash;
+    let layer_key = parts.layer_key;
+    let layer_iv = parts.layer_iv;
     let target = Target {
         router: next_router,
         tunnel: TunnelId::new(next_id),
@@ -632,11 +669,14 @@ pub fn relay_short_build(
     }
     let payload = bytes.to_vec();
     if endpoint {
+        let (garlic_key, garlic_tag) = parts.garlic.ok_or(Error::Key)?;
         Ok(RelayAction::Reply {
             to: next_router,
             tunnel: target.tunnel,
             id: send_id,
             payload,
+            garlic_tag,
+            garlic_key: *garlic_key,
         })
     } else {
         Ok(RelayAction::Forward {

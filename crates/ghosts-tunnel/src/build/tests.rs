@@ -332,3 +332,52 @@ fn lookup_to_outbound_cell_to_synthetic_endpoint() {
         Some(Error::Reply)
     );
 }
+
+#[test]
+fn endpoint_reply_credential_matches_relay_endpoint() {
+    use crate::transit::{Policy, Registry};
+    let width = 1u8;
+    let reply = target(99);
+    let (pending, data) = Outbound::new(route(width), reply)
+        .unwrap()
+        .request(ID, WALL, t(1))
+        .unwrap();
+    let (tag, key) = pending.reply_credential().unwrap();
+    let policy = Policy {
+        enabled: true,
+        tunnels: 8,
+        per_peer: 4,
+        bytes_per_second: 1_000_000,
+        peer_bytes_per_second: 1_000_000,
+        burst: 65536,
+        cells_per_tunnel: 256,
+    };
+    let mut registry = Registry::new(target(width).router, policy, t(1)).unwrap();
+    let action = relay_short_build(
+        &data,
+        &private(width),
+        &target(width).router,
+        WALL,
+        t(2),
+        target(7).router,
+        Some(&mut registry),
+    )
+    .unwrap();
+    let RelayAction::Reply {
+        to,
+        tunnel,
+        id,
+        garlic_tag,
+        garlic_key,
+        ..
+    } = action
+    else {
+        panic!("endpoint must produce a reply action");
+    };
+    assert_eq!(to, reply.router);
+    assert_eq!(tunnel, reply.tunnel);
+    assert_eq!(id, ID);
+    assert_eq!(garlic_tag, tag);
+    assert_eq!(garlic_key, key);
+    assert!(pending.reply_credential().is_some());
+}

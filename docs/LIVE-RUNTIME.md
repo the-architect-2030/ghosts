@@ -46,6 +46,19 @@ TCP loopback connection, completes the full NTCP2 XK handshake, exchanges a
 verified I2NP Data message in both directions, rejects a tampered RouterInfo,
 and serves bounded Unix control requests inside the poll loop.
 
+## Live daemon resilience
+
+- Duplicate NTCP2 sessions for one peer resolve deterministically by router
+  hash: the lower hash keeps the outbound connection and the higher hash keeps
+  the inbound one, so simultaneous cross-dials converge on a single link.
+  Connection close only disconnects the transport supervisor session when that
+  connection still owns the `by_peer` mapping; stale manager handles from
+  closed/replaced sessions map to `NotConnected` and deferred delivery instead
+  of terminating the live daemon.
+- Destination messages and stream packets rotate across all advertised remote
+  leases, and tunneled lookup replies rotate across established inbound reply
+  leases so one stale lease or tunnel does not stall a stream or lookup.
+
 ## Cache and refresh
 
 - `RouterEngine::save_cache`/`restore_cache` persist and revalidate the public
@@ -332,12 +345,19 @@ and serves bounded Unix control requests inside the poll loop.
   sender window permits; received bytes drain through `stream_read`;
   `stream_close` / `stream_reset` propagate control packets; `stream_peer` and
   `stream_state` expose lifecycle metadata.
-- Incoming packets generate ACK replies while pure ACKs do not (preventing ACK
-  loops); the stream tick retries unacknowledged packets with bounded attempts
-  and resumes buffered writes when ACKs reopen the window.
+- Incoming packets generate gap ACK replies (highest seen sequence in
+  `ackThrough` plus bounded NACK lists for missing packets) while seqn-0 pure
+  ACKs do not loop or consume sequence space. Out-of-order packets are bounded
+  and reassembled in order; duplicate close packets are re-ACKed; the stream
+  tick retries unacknowledged packets with a 9-second RTO and bounded attempts,
+  fast-retransmits NACKed packets, and resumes buffered writes when ACKs reopen
+  the window.
 - Test: A and B establish an encrypted destination session through X, complete
   the streaming SYN/SYN-ACK/ACK handshake, transfer a 5000-byte multi-packet
-  stream A→B, send B→A bytes on the same connection, and propagate CLOSE.
+  stream A→B, send B→A bytes on the same connection, propagate CLOSE, and
+  recover a deliberately dropped packet through NACK retransmission. Live
+  validation against local i2pd 3.0.0 and public `blossom.i2p` is recorded in
+  the latest progress-ledger entry.
 - Client-service depth: richer I2CP/HTTP option matrices and full SAM
   master-subsession option coverage remain follow-up.
 
@@ -469,14 +489,20 @@ and serves bounded Unix control requests inside the poll loop.
 
 ## Remaining work
 
-- Local loopback i2pd interop is automated; external Java I2P/i2pd public
-  network interoperability requires explicit network authorization and is not
-  run in offline tests.
+- Local loopback i2pd interop is automated. An explicitly authorized public
+  live pilot reached public NTCP2 peers, 3+3 two-hop tunnels, completed
+  destination streaming to a local i2pd 3.0.0 server and public `blossom.i2p`,
+  and fetched full HTTP bodies through both HTTP and SOCKS5 proxies. It also
+  showed remaining public gaps: fresh ratchet NS to `stats.i2p` received no
+  NSR within 30 s, local destination LeaseSets are not yet published through
+  floodfill outbound tunnels, NS handshakes have no automatic retry timer, and
+  older DSA/SHA1 sites and broad SSU2/Java I2P interoperability remain
+  unvalidated. Offline tests still never contact the public network.
 - Public-network HTTPS reseed validation, real controlled UPnP/NAT-PMP gateway
-  tests, actual systemd/KDE user-session installation and public-network
-  deployment checks remain external gates. TLS 1.3/1.2 local interop covers RSA,
-  Ed25519 and ECDSA chains; TLS 1.2 local interop covers RSA
-  ChaCha20-Poly1305.
+  tests, actual systemd/KDE user-session installation and remaining
+  public-network deployment checks remain external gates. TLS 1.3/1.2 local
+  interop covers RSA, Ed25519 and ECDSA chains; TLS 1.2 local interop covers
+  RSA ChaCha20-Poly1305.
 - Full-parity features still open: full web console/i18n, torrents, BOB,
   provider-reviewed pure-Rust GOST/PQ, legacy DSA/ECDSA/RSA identities and
   offline signing, ECIES-P256, B33 offline keys and Yggdrasil mesh transport.
