@@ -108,6 +108,10 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
         (defaults.limits_coresize, defaults.limits_openfiles),
         (0, 0)
     );
+    assert_eq!(defaults.limits_zombies_micros, 0);
+    assert_eq!(format_percent_micros(12_500_000), "12.5");
+    assert_eq!(parse_percent_micros("100").unwrap(), 100_000_000);
+    assert_eq!(parse_percent_micros("0.000001").unwrap(), 1);
     assert_eq!(defaults.max_transit_tunnels, 25_000);
     assert_eq!(
         (
@@ -237,6 +241,13 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "limits.openfiles=-1",
         "limits.openfiles=65536",
         "limits.openfiles=abc",
+        "limits.zombies=-1",
+        "limits.zombies=100.1",
+        "limits.zombies=NaN",
+        "limits.zombies=1e2",
+        "limits.zombies=.5",
+        "limits.zombies=5.",
+        "limits.zombies=0.1234567",
         "limits.transittunnels=0",
         "limits.transittunnels=1",
         "limits.transittunnels=25001",
@@ -697,7 +708,12 @@ fn bandwidth_values_and_reload_classification_are_typed() {
     )
     .unwrap();
     assert!(!old.reload_requires_restart(&reload));
-    let process_limits = load("limits.coresize=1024\nlimits.openfiles=4096", &[]).unwrap();
+    let process_limits = load(
+        "limits.coresize=1024\nlimits.openfiles=4096\nlimits.zombies=12.5",
+        &[],
+    )
+    .unwrap();
+    assert_eq!(process_limits.limits_zombies_micros, 12_500_000);
     assert_eq!(
         (
             process_limits.limits_coresize,

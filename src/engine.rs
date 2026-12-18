@@ -190,6 +190,9 @@ impl RouterEngine {
     pub fn router_count(&self) -> usize {
         self.store.resident()
     }
+    pub fn clean_store(&mut self, wall: Timestamp) -> Result<usize, Error> {
+        Ok(self.store.clean(wall)?)
+    }
 
     pub(crate) fn data_dir(&self) -> &DataDir {
         self.router.data_dir()

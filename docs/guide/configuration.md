@@ -20,7 +20,7 @@ Validate a config file before starting:
 
 ## Supported main options
 
-The current supported set (108 keys) is grouped by purpose:
+The current supported set (109 keys) is grouped by purpose:
 
 | Group | Keys |
 | --- | --- |
@@ -34,7 +34,7 @@ The current supported set (108 keys) is grouped by purpose:
 | I2PControl | `i2pcontrol.enabled`, `i2pcontrol.address`, `i2pcontrol.port`, `i2pcontrol.password`, `i2pcontrol.cert`, `i2pcontrol.key` |
 | Proxy listeners | `httpproxy.enabled`, `httpproxy.address`, `httpproxy.port`, `socksproxy.enabled`, `socksproxy.address`, `socksproxy.port` |
 | Local web console | `http.enabled`, `http.address`, `http.port`, `http.auth`, `http.user`, `http.pass`, `http.strictheaders`, `http.hostname`, `http.webroot`, `http.lang`, `http.showTotalTCSR`, `http.theme` |
-| Operation | `bandwidth`, `share`, `notransit`, `limits.coresize`, `limits.openfiles`, `limits.transittunnels` |
+| Operation | `bandwidth`, `share`, `notransit`, `limits.coresize`, `limits.openfiles`, `limits.zombies`, `limits.transittunnels` |
 | Reseed | `reseed.verify`, `reseed.threshold`, `certsdir`, `reseed.file`, `reseed.zipfile`, `reseed.proxy`, `reseed.urls`, `reseed.followredirect` |
 | Time/SNTP | `nettime.enabled`, `nettime.frompeers`, `nettime.ntpsyncinterval`, `nettime.ntpservers` |
 | Persistence | `persist.profiles`, `persist.addressbook`, `persist.netdbinterval` |
@@ -114,7 +114,10 @@ Key behavior:
   description (default `I2Pd`).
 - `limits.coresize` (KB) and `limits.openfiles` set daemon process soft
   limits when nonzero; values above the existing hard limit fail startup instead
-  of being silently clamped. `limits.zombies` remains deferred.
+  of being silently clamped. `limits.zombies` accepts 0..=100 percent (up to six
+  decimal places) and pauses periodic NetDb expired-entry cleanup while the
+  outbound tunnel-build success rate is below that threshold; 0 disables the
+  pause.
 - `share` controls transit participation; `share=0` or `notransit=true`
   disables transit. `limits.transittunnels` bounds active transit tunnels
   (default 25000, range `2..=25000`).

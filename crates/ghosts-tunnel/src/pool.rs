@@ -93,6 +93,18 @@ impl Pool {
     pub fn build_stats(&self) -> (u64, u64) {
         (self.started_builds, self.successful_builds)
     }
+    /// Successful-build percentage in millionths of a percent (0..=100_000_000).
+    pub fn creation_success_rate_micros(&self) -> Option<u32> {
+        if self.started_builds == 0 {
+            return None;
+        }
+        let value = self
+            .successful_builds
+            .min(self.started_builds)
+            .saturating_mul(100_000_000)
+            / self.started_builds;
+        Some(value as u32)
+    }
     pub fn active_statuses(&self, now: Monotonic) -> Vec<TunnelInfo> {
         self.live
             .iter()

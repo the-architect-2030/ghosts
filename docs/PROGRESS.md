@@ -3124,6 +3124,19 @@ Java I2P comparison remain external gates pending explicit network authorization
   serialization coverage. Workspace tests: 617 passed, 3 ignored; 6 doctests;
   strict Clippy, fmt and release build pass. Packages not rebuilt.
 
+## 2026-12-18 — limits.zombies tunnel-success cleanup gate
+
+- Added supported `limits.zombies` (109 supported / 65 deferred / 16 rejected)
+  parsed as 0..=100 percent with up to six decimal places and stored as
+  micro-percent; periodic live NetDb cleanup now pauses while the outbound
+  tunnel pool's successful-build rate is below the threshold (0 disables; no
+  build history allows cleanup). Exposed `Pool::creation_success_rate_micros`
+  and `RouterEngine::clean_store`. Config serialization/restart validation
+  updated.
+- Added parser/format/default/range/serialization/cleanup-gate coverage.
+  Workspace tests: 617 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
+  release build pass. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

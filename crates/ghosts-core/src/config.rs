@@ -294,6 +294,7 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "notransit"
             | "limits.coresize"
             | "limits.openfiles"
+            | "limits.zombies"
             | "limits.transittunnels"
             | "exploratory.inbound.length"
             | "exploratory.outbound.length"
@@ -459,6 +460,7 @@ pub struct RouterConfig {
     pub notransit: bool,
     pub limits_coresize: u32,
     pub limits_openfiles: u16,
+    pub limits_zombies_micros: u32,
     pub max_transit_tunnels: u32,
     pub outbound_length: u8,
     pub outbound_quantity: u8,
@@ -575,6 +577,7 @@ impl Default for RouterConfig {
             notransit: false,
             limits_coresize: 0,
             limits_openfiles: 0,
+            limits_zombies_micros: 0,
             max_transit_tunnels: 25_000,
             outbound_length: 2,
             outbound_quantity: 3,
@@ -597,6 +600,58 @@ fn number<T: std::str::FromStr>(value: &str) -> Result<T, ConfigError> {
     }
     value.parse().map_err(|_| ConfigError::InvalidValue)
 }
+pub fn parse_percent_micros(value: &str) -> Result<u32, ConfigError> {
+    let (whole_text, frac_text) = match value.split_once('.') {
+        Some((whole, frac)) => (whole, Some(frac)),
+        None => (value, None),
+    };
+    if whole_text.is_empty() || !whole_text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(ConfigError::InvalidValue);
+    }
+    let whole = whole_text
+        .parse::<u32>()
+        .map_err(|_| ConfigError::InvalidValue)?;
+    if whole > 100 {
+        return Err(ConfigError::InvalidValue);
+    }
+    let frac = if let Some(frac_text) = frac_text {
+        if frac_text.is_empty()
+            || frac_text.len() > 6
+            || !frac_text.bytes().all(|byte| byte.is_ascii_digit())
+        {
+            return Err(ConfigError::InvalidValue);
+        }
+        let mut padded = String::with_capacity(6);
+        padded.push_str(frac_text);
+        while padded.len() < 6 {
+            padded.push('0');
+        }
+        padded
+            .parse::<u32>()
+            .map_err(|_| ConfigError::InvalidValue)?
+    } else {
+        0
+    };
+    let micros = whole
+        .checked_mul(1_000_000)
+        .and_then(|value| value.checked_add(frac))
+        .ok_or(ConfigError::InvalidValue)?;
+    if micros > 100_000_000 {
+        return Err(ConfigError::InvalidValue);
+    }
+    Ok(micros)
+}
+
+pub fn format_percent_micros(micros: u32) -> String {
+    let whole = micros / 1_000_000;
+    let fraction = micros % 1_000_000;
+    if fraction == 0 {
+        return whole.to_string();
+    }
+    let fraction = format!("{fraction:06}");
+    format!("{whole}.{}", fraction.trim_end_matches('0'))
+}
+
 fn valid_proxy_url(value: &str) -> bool {
     if value.is_empty()
         || value.len() > 2048
@@ -1150,6 +1205,7 @@ impl RouterConfig {
                 "notransit" => config.notransit = boolean(value)?,
                 "limits.coresize" => config.limits_coresize = number(value)?,
                 "limits.openfiles" => config.limits_openfiles = number(value)?,
+                "limits.zombies" => config.limits_zombies_micros = parse_percent_micros(value)?,
                 "limits.transittunnels" => config.max_transit_tunnels = number(value)?,
                 "trust.routers" => {
                     config.trust_routers.clear();
@@ -1337,5 +1393,6 @@ impl RouterConfig {
             || self.trust_routers != replacement.trust_routers
             || self.limits_coresize != replacement.limits_coresize
             || self.limits_openfiles != replacement.limits_openfiles
+            || self.limits_zombies_micros != replacement.limits_zombies_micros
     }
 }

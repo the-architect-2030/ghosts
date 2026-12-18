@@ -526,6 +526,10 @@ fn build_ntp_runtime(config: &RouterConfig) -> Result<Option<NtpRuntime>, LiveEr
     }))
 }
 
+fn zombie_cleanup_allowed(threshold_micros: u32, success_micros: Option<u32>) -> bool {
+    threshold_micros == 0 || success_micros.is_none_or(|rate| rate >= threshold_micros)
+}
+
 fn format_config_file(config: &RouterConfig) -> Option<String> {
     let mut out = String::new();
     out.push_str("# Ghosts main configuration (managed by daemon ConfigApply)\n");
@@ -711,6 +715,10 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     out.push_str(&format!("limits.coresize={}\n", config.limits_coresize));
     out.push_str(&format!("limits.openfiles={}\n", config.limits_openfiles));
     out.push_str(&format!(
+        "limits.zombies={}\n",
+        ghosts_core::config::format_percent_micros(config.limits_zombies_micros)
+    ));
+    out.push_str(&format!(
         "exploratory.outbound.length={}\n",
         config.outbound_length
     ));
@@ -873,6 +881,7 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.max_transit_tunnels == config.max_transit_tunnels
                 && parsed.limits_coresize == config.limits_coresize
                 && parsed.limits_openfiles == config.limits_openfiles
+                && parsed.limits_zombies_micros == config.limits_zombies_micros
                 && parsed.ntp_enabled == config.ntp_enabled
                 && parsed.ntp_from_peers == config.ntp_from_peers
                 && parsed.persist_profiles == config.persist_profiles
@@ -6836,6 +6845,15 @@ impl LiveNode {
         if !self.settings.cache_save_interval.is_zero()
             && self.last_cache_save.elapsed() >= self.settings.cache_save_interval
         {
+            let allowed = zombie_cleanup_allowed(
+                self.config.limits_zombies_micros,
+                self.outbound_pool
+                    .as_ref()
+                    .and_then(|pool| pool.creation_success_rate_micros()),
+            );
+            if allowed && let Ok(wall) = self.wall() {
+                let _ = self.engine.clean_store(wall);
+            }
             let _ = self.save_cache();
             if self.config.persist_profiles {
                 let _ = self.engine.save_profiles();
@@ -7154,13 +7172,13 @@ impl LiveNode {
 
 #[cfg(test)]
 mod config_format_tests {
-    use super::format_config_file;
+    use super::{format_config_file, zombie_cleanup_allowed};
     use ghosts_core::config::{ParseLimits, RouterConfig};
 
     #[test]
     fn config_serialization_preserves_reseed_settings() {
         let config = RouterConfig::load(
-            "certsdir=/tmp/ghosts-certs\nhost=8.8.8.8\naddress4=127.0.0.1\nnat=false\nstan=true\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nlimits.coresize=1024\nlimits.openfiles=4096\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nhttpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\nhttp.enabled=true\nhttp.address=127.0.0.7\nhttp.port=7071\nhttp.auth=true\nhttp.user=console-user\nhttp.pass=console-password\nhttp.strictheaders=true\nhttp.hostname=console.local\nhttp.webroot=/console\nhttp.lang=english\nhttp.showTotalTCSR=true\nhttp.theme=dark\nhttpproxy.signaturetype=7\nhttpproxy.i2cp.leaseSetType=3\nhttpproxy.i2cp.leaseSetEncType=4,0\nhttpproxy.i2cp.leaseSetPrivKey=\nsocksproxy.signaturetype=7\nsocksproxy.i2cp.leaseSetType=3\nsocksproxy.i2cp.leaseSetEncType=4,0\nsocksproxy.i2cp.leaseSetPrivKey=\nhttpproxy.addresshelper=true\nhttpproxy.senduseragent=false\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nntcp2.proxy=socks5://127.0.0.9:1080\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
+            "certsdir=/tmp/ghosts-certs\nhost=8.8.8.8\naddress4=127.0.0.1\nnat=false\nstan=true\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nlimits.coresize=1024\nlimits.openfiles=4096\nlimits.zombies=12.5\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nhttpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\nhttp.enabled=true\nhttp.address=127.0.0.7\nhttp.port=7071\nhttp.auth=true\nhttp.user=console-user\nhttp.pass=console-password\nhttp.strictheaders=true\nhttp.hostname=console.local\nhttp.webroot=/console\nhttp.lang=english\nhttp.showTotalTCSR=true\nhttp.theme=dark\nhttpproxy.signaturetype=7\nhttpproxy.i2cp.leaseSetType=3\nhttpproxy.i2cp.leaseSetEncType=4,0\nhttpproxy.i2cp.leaseSetPrivKey=\nsocksproxy.signaturetype=7\nsocksproxy.i2cp.leaseSetType=3\nsocksproxy.i2cp.leaseSetEncType=4,0\nsocksproxy.i2cp.leaseSetPrivKey=\nhttpproxy.addresshelper=true\nhttpproxy.senduseragent=false\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nntcp2.proxy=socks5://127.0.0.9:1080\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
             &[],
             ParseLimits::default(),
         )
@@ -7185,6 +7203,7 @@ mod config_format_tests {
         assert!(text.contains("pidfile=/tmp/ghosts.pid\n"));
         assert!(text.contains("limits.coresize=1024\n"));
         assert!(text.contains("limits.openfiles=4096\n"));
+        assert!(text.contains("limits.zombies=12.5\n"));
         assert!(text.contains("upnp.enabled=true\n"));
         assert!(text.contains("upnp.name=Ghosts UPnP\n"));
         assert!(text.contains("addressbook.enabled=false\n"));
@@ -7232,6 +7251,11 @@ mod config_format_tests {
         assert_eq!(parsed.pid_file, config.pid_file);
         assert_eq!(parsed.limits_coresize, config.limits_coresize);
         assert_eq!(parsed.limits_openfiles, config.limits_openfiles);
+        assert_eq!(parsed.limits_zombies_micros, config.limits_zombies_micros);
+        assert!(zombie_cleanup_allowed(0, None));
+        assert!(zombie_cleanup_allowed(1_000_000, None));
+        assert!(zombie_cleanup_allowed(1_000_000, Some(1_000_000)));
+        assert!(!zombie_cleanup_allowed(1_000_001, Some(1_000_000)));
         assert_eq!(parsed.upnp_enabled, config.upnp_enabled);
         assert_eq!(parsed.upnp_name, config.upnp_name);
         assert_eq!(parsed.addressbook_enabled, config.addressbook_enabled);
