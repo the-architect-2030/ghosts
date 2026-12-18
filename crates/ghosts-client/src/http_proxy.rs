@@ -35,6 +35,7 @@ pub struct ProxyRequest {
     pub target: String,
     pub headers: Vec<(String, String)>,
     pub connect: bool,
+    pub i2p: bool,
 }
 
 fn parse_authority(authority: &str, default_port: u16) -> Result<(String, u16), Error> {
@@ -98,6 +99,16 @@ pub fn parse_proxy_request(
     input: &[u8],
     limits: &HttpLimits,
 ) -> Result<Option<ProxyRequest>, Error> {
+    parse_proxy_request_with_policy(input, limits, false)
+}
+
+/// Parse one request while optionally allowing non-I2P targets for a configured
+/// upstream HTTP outproxy.
+pub fn parse_proxy_request_with_policy(
+    input: &[u8],
+    limits: &HttpLimits,
+    allow_clearnet: bool,
+) -> Result<Option<ProxyRequest>, Error> {
     let Some((request, _)) = Request::parse(input, limits)? else {
         return Ok(None);
     };
@@ -137,8 +148,23 @@ pub fn parse_proxy_request(
         let (host, port) = parse_authority(host_header, 80)?;
         (host, port, request.uri.clone())
     };
-    if !is_i2p_host(&host) {
+    let i2p = is_i2p_host(&host);
+    if !i2p && !allow_clearnet {
         return Err(Error::NonI2pTarget);
+    }
+    if !i2p
+        && (host.is_empty()
+            || host.len() > 253
+            || host.bytes().any(|byte| {
+                !(byte.is_ascii_alphanumeric()
+                    || byte == b'.'
+                    || byte == b'-'
+                    || byte == b':'
+                    || byte == b'['
+                    || byte == b']')
+            }))
+    {
+        return Err(Error::InvalidHost);
     }
     let mut headers = Vec::new();
     for (name, value) in request.headers.iter() {
@@ -157,6 +183,7 @@ pub fn parse_proxy_request(
         target,
         headers,
         connect,
+        i2p,
     }))
 }
 

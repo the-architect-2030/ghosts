@@ -1,6 +1,8 @@
 use ghosts_client::{
     address_book::{AddressBook, Error as BookError},
-    http_proxy::{Error as ProxyError, error_response, parse_proxy_request},
+    http_proxy::{
+        Error as ProxyError, error_response, parse_proxy_request, parse_proxy_request_with_policy,
+    },
     manager::{Error as ManagerError, Manager, ServiceKind, ServiceState},
     socks_proxy::*,
 };
@@ -169,6 +171,15 @@ fn http_proxy_targets_headers_and_errors() {
             .any(|(k, _)| k.eq_ignore_ascii_case("proxy-authorization"))
     );
     assert!(parsed.headers.iter().any(|(k, _)| k == "X-Test"));
+    let clearnet = b"GET http://example.com/path?q=1 HTTP/1.1\r\nHost: example.com\r\n\r\n";
+    assert!(parse_proxy_request(clearnet, &limits).is_err());
+    let outproxy = parse_proxy_request_with_policy(clearnet, &limits, true)
+        .unwrap()
+        .unwrap();
+    assert!(!outproxy.i2p);
+    assert_eq!(outproxy.host, "example.com");
+    assert_eq!(outproxy.target, "/path?q=1");
+    assert!(parsed.i2p);
     let connect = b"CONNECT img.b32.i2p:443 HTTP/1.1\r\nHost: img.b32.i2p:443\r\n\r\n";
     let parsed = parse_proxy_request(connect, &limits).unwrap().unwrap();
     assert!(parsed.connect);

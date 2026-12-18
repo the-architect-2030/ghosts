@@ -72,6 +72,7 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(!defaults.http_show_total_tcsr);
     assert_eq!(defaults.http_theme, "light");
     assert_eq!(defaults.httpproxy_keys, "transient-proxy");
+    assert!(defaults.httpproxy_outproxy.is_none());
     assert_eq!(defaults.socksproxy_keys, "transient-proxy");
     assert_eq!(defaults.httpproxy_signaturetype, 7);
     assert_eq!(defaults.socksproxy_signaturetype, 7);
@@ -610,6 +611,20 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     assert_eq!(
         load("socksproxy.i2cp.leaseSetPrivKey=opaque", &[]).unwrap_err(),
         ConfigError::UnsupportedOption
+    );
+    let outproxy = load("httpproxy.outproxy=http://outproxy.i2p:4444", &[]).unwrap();
+    assert_eq!(
+        outproxy.httpproxy_outproxy.as_deref(),
+        Some("http://outproxy.i2p:4444")
+    );
+    assert!(load("", &[]).unwrap().reload_requires_restart(&outproxy));
+    assert_eq!(
+        load("httpproxy.outproxy=https://outproxy.i2p", &[]).unwrap_err(),
+        ConfigError::InvalidValue
+    );
+    assert_eq!(
+        load("httpproxy.outproxy=http://example.com:80", &[]).unwrap_err(),
+        ConfigError::InvalidValue
     );
     let keys = load(
         "httpproxy.keys=proxy.keys\nsocksproxy.keys=transient-socks",

@@ -273,6 +273,7 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "httpproxy.i2cp.leaseSetEncType"
             | "httpproxy.i2cp.leaseSetPrivKey"
             | "httpproxy.keys"
+            | "httpproxy.outproxy"
             | "httpproxy.addresshelper"
             | "httpproxy.senduseragent"
             | "socksproxy.keys"
@@ -430,6 +431,7 @@ pub struct RouterConfig {
     pub httpproxy_lease_set_enc_type: String,
     pub httpproxy_lease_set_priv_key: String,
     pub httpproxy_keys: String,
+    pub httpproxy_outproxy: Option<String>,
     pub httpproxy_addresshelper: bool,
     pub httpproxy_senduseragent: bool,
     pub socksproxy_keys: String,
@@ -550,6 +552,7 @@ impl Default for RouterConfig {
             httpproxy_lease_set_enc_type: "4,0".to_owned(),
             httpproxy_lease_set_priv_key: String::new(),
             httpproxy_keys: "transient-proxy".to_owned(),
+            httpproxy_outproxy: None,
             httpproxy_addresshelper: true,
             httpproxy_senduseragent: false,
             socksproxy_keys: "transient-proxy".to_owned(),
@@ -1102,6 +1105,32 @@ impl RouterConfig {
                     }
                     config.socksproxy_keys = value.clone();
                 }
+                "httpproxy.outproxy" => {
+                    if value.is_empty() {
+                        config.httpproxy_outproxy = None;
+                    } else if value.len() > 2048
+                        || value
+                            .bytes()
+                            .any(|byte| byte.is_ascii_control() || byte == b' ')
+                    {
+                        return Err(ConfigError::InvalidValue);
+                    } else {
+                        let mut url = crate::http::Url::default();
+                        if !url.parse(value)
+                            || url.schema != "http"
+                            || !url.host.ends_with(".i2p")
+                            || url.host.len() > 255
+                            || !url.user.is_empty()
+                            || !url.pass.is_empty()
+                            || (!url.path.is_empty() && url.path != "/")
+                            || url.has_query
+                            || !url.frag.is_empty()
+                        {
+                            return Err(ConfigError::InvalidValue);
+                        }
+                        config.httpproxy_outproxy = Some(value.clone());
+                    }
+                }
                 "httpproxy.addresshelper" => config.httpproxy_addresshelper = boolean(value)?,
                 "httpproxy.senduseragent" => config.httpproxy_senduseragent = boolean(value)?,
                 "httpproxy.i2cp.leaseSetPrivKey" | "socksproxy.i2cp.leaseSetPrivKey" => {
@@ -1384,6 +1413,7 @@ impl RouterConfig {
             || self.httpproxy_lease_set_enc_type != replacement.httpproxy_lease_set_enc_type
             || self.httpproxy_lease_set_priv_key != replacement.httpproxy_lease_set_priv_key
             || self.httpproxy_keys != replacement.httpproxy_keys
+            || self.httpproxy_outproxy != replacement.httpproxy_outproxy
             || self.socksproxy_keys != replacement.socksproxy_keys
             || self.httpproxy_addresshelper != replacement.httpproxy_addresshelper
             || self.httpproxy_senduseragent != replacement.httpproxy_senduseragent

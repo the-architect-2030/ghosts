@@ -3,7 +3,7 @@
 use super::*;
 use ghosts_client::{
     address_book::decode_destination,
-    http_proxy::{self, parse_proxy_request},
+    http_proxy::{self, parse_proxy_request_with_policy},
     i2cp::{
         CREATE_SESSION, DESTROY_SESSION, I2cpServer, SEND_MESSAGE, SESSION_STATUS, STATUS_CREATED,
         STATUS_DESTROYED, STATUS_REFUSED, encode_frame,
@@ -1378,8 +1378,11 @@ impl LiveNode {
                     }
                     return Ok(());
                 };
-                let parsed =
-                    parse_proxy_request(&conn.read_buf[..header_end], &HttpLimits::default());
+                let parsed = parse_proxy_request_with_policy(
+                    &conn.read_buf[..header_end],
+                    &HttpLimits::default(),
+                    self.config.httpproxy_outproxy.is_some(),
+                );
                 let mut request = match parsed {
                     Ok(Some(request)) => request,
                     Ok(None) => {
@@ -1400,7 +1403,7 @@ impl LiveNode {
                         return Ok(());
                     }
                 };
-                if self.config.httpproxy_addresshelper && !request.connect {
+                if self.config.httpproxy_addresshelper && request.i2p && !request.connect {
                     let mut target_url = ghosts_core::http::Url::default();
                     if target_url.parse(&request.target) {
                         let params = target_url.parse_query();
@@ -1441,18 +1444,45 @@ impl LiveNode {
                         }
                     }
                 }
-                let Some(target) = self.resolve_i2p_host(&request.host) else {
-                    conn.queue(&http_proxy::error_response(
-                        502,
-                        "destination name not found",
-                    ))?;
-                    conn.close_after_write = true;
-                    conn.mode = ClientMode::Closing;
-                    return Ok(());
+                let target = if request.i2p {
+                    let Some(target) = self.resolve_i2p_host(&request.host) else {
+                        conn.queue(&http_proxy::error_response(
+                            502,
+                            "destination name not found",
+                        ))?;
+                        conn.close_after_write = true;
+                        conn.mode = ClientMode::Closing;
+                        return Ok(());
+                    };
+                    target
+                } else {
+                    let Some(outproxy) = self.config.httpproxy_outproxy.as_deref() else {
+                        conn.queue(&http_proxy::error_response(502, "outproxy not configured"))?;
+                        conn.close_after_write = true;
+                        conn.mode = ClientMode::Closing;
+                        return Ok(());
+                    };
+                    let mut url = ghosts_core::http::Url::default();
+                    if !url.parse(outproxy) {
+                        conn.queue(&http_proxy::error_response(502, "invalid outproxy"))?;
+                        conn.close_after_write = true;
+                        conn.mode = ClientMode::Closing;
+                        return Ok(());
+                    }
+                    let Some(target) = self.resolve_i2p_host(&url.host.to_ascii_lowercase()) else {
+                        conn.queue(&http_proxy::error_response(
+                            502,
+                            "outproxy destination not found",
+                        ))?;
+                        conn.close_after_write = true;
+                        conn.mode = ClientMode::Closing;
+                        return Ok(());
+                    };
+                    target
                 };
                 let extra = conn.read_buf.split_off(header_end);
                 conn.read_buf.clear();
-                if request.connect {
+                if request.connect && request.i2p {
                     self.start_pending(
                         conn,
                         PendingProtocol::HttpConnect,
@@ -1461,8 +1491,31 @@ impl LiveNode {
                         extra,
                     );
                 } else {
+                    let authority = |host: &str, port: u16| {
+                        let host = if host.contains(':') {
+                            format!("[{host}]")
+                        } else {
+                            host.to_owned()
+                        };
+                        if port == 80 {
+                            host
+                        } else {
+                            format!("{host}:{port}")
+                        }
+                    };
+                    let request_target = if request.connect {
+                        authority(&request.host, request.port)
+                    } else if request.i2p {
+                        request.target.clone()
+                    } else {
+                        format!(
+                            "http://{}{}",
+                            authority(&request.host, request.port),
+                            request.target
+                        )
+                    };
                     let mut bytes =
-                        format!("{} {} HTTP/1.1\r\n", request.method, request.target).into_bytes();
+                        format!("{} {request_target} HTTP/1.1\r\n", request.method).into_bytes();
                     for (name, value) in &request.headers {
                         if !self.config.httpproxy_senduseragent
                             && name.eq_ignore_ascii_case("user-agent")

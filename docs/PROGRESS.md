@@ -3161,6 +3161,18 @@ Java I2P comparison remain external gates pending explicit network authorization
   Workspace tests: 617 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
   release build pass. Packages not rebuilt.
 
+## 2026-12-18 — HTTP proxy outproxy configuration
+
+- Added supported `httpproxy.outproxy` (113 supported / 61 deferred / 16
+  rejected) accepting `http://*.i2p[:port]`. Clearnet HTTP requests now route
+  through the resolved outproxy destination with absolute-URI forwarding;
+  outproxy CONNECT requests are passed through and I2P targets remain direct.
+  Parser exposes policy-controlled clearnet parsing with an explicit I2P target
+  marker; invalid/non-http/credentialed/query outproxy URLs fail closed.
+- Added config validation/restart/serialization and parser policy coverage.
+  Workspace tests: 617 passed, 3 ignored; 6 doctests; strict Clippy, fmt and
+  release build pass. Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:
