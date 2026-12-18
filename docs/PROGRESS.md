@@ -2898,6 +2898,19 @@ Java I2P comparison remain external gates pending explicit network authorization
   forced-firewalled reporting. Workspace tests: 610 passed, 3 ignored; 6
   doctests; strict Clippy, fmt and release build pass. Packages not rebuilt.
 
+## 2026-12-18 — SAM/I2CP compatibility and I2CP bandwidth limits
+
+- Added supported `sam.singlethread`, `i2cp.singlethread`, `i2cp.inboundlimit`
+  and `i2cp.outboundlimit` (67 supported / 107 deferred / 16 rejected).
+  Single-thread keys accept the architecture's default `true` and fail closed
+  on `false`; I2CP limits populate the 64-byte `BandwidthLimitsMessage`
+  (0 falls back to the router bandwidth) through a new `I2cpServer` constructor
+  and setter wired into live I2CP client connections.
+- Added config parse/default/range/restart/serialization coverage and an I2CP
+  frame test for default/configured bandwidth limits. Workspace tests: 611
+  passed, 3 ignored; 6 doctests; strict Clippy, fmt and release build pass.
+  Packages not rebuilt.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

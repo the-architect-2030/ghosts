@@ -1077,6 +1077,18 @@ impl LiveNode {
         }
         .ok_or(LiveError::NotConfigured)?;
         let local_destination = service.local_destination;
+        let i2cp_limit = |configured: u32| {
+            if configured != 0 {
+                configured
+            } else {
+                match self.config.bandwidth {
+                    ghosts_core::config::Bandwidth::Limited(kbps) => kbps,
+                    ghosts_core::config::Bandwidth::Unlimited => 0,
+                }
+            }
+        };
+        let i2cp_inbound = i2cp_limit(self.config.i2cp_inbound_limit);
+        let i2cp_outbound = i2cp_limit(self.config.i2cp_outbound_limit);
         let result = (|| -> Result<(), LiveError> {
             loop {
                 match service.listener.accept() {
@@ -1112,7 +1124,10 @@ impl LiveNode {
                                 pending_send: None,
                             },
                             ServiceKind::I2cp => ClientMode::I2cp {
-                                server: I2cpServer::new(),
+                                server: I2cpServer::with_bandwidth_limits(
+                                    i2cp_inbound,
+                                    i2cp_outbound,
+                                ),
                                 sessions: BTreeMap::new(),
                                 next_incoming: 1,
                             },

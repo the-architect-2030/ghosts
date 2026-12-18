@@ -97,6 +97,29 @@ fn i2cp_framing_getdate_create_message_reconfigure_destroy() {
 }
 
 #[test]
+fn bandwidth_limits_frame_reports_configured_inbound_and_outbound_kbps() {
+    let mut server = I2cpServer::new();
+    let responses = server.handle(GET_BANDWIDTH_LIMITS, &[], 1).unwrap();
+    let (kind, payload) = decode_frame(&responses[0]);
+    assert_eq!(kind, BANDWIDTH_LIMITS);
+    assert_eq!(payload.len(), 64);
+    assert_eq!(&payload[..8], &[0; 8]);
+    assert!(payload[8..].iter().all(|byte| *byte == 0));
+    server.set_bandwidth_limits(128, 256);
+    let responses = server.handle(GET_BANDWIDTH_LIMITS, &[], 2).unwrap();
+    let (kind, payload) = decode_frame(&responses[0]);
+    assert_eq!(kind, BANDWIDTH_LIMITS);
+    assert_eq!(&payload[..4], &128u32.to_be_bytes());
+    assert_eq!(&payload[4..8], &256u32.to_be_bytes());
+    let mut configured = I2cpServer::with_bandwidth_limits(1024, 2048);
+    let responses = configured.handle(GET_BANDWIDTH_LIMITS, &[], 3).unwrap();
+    let (kind, payload) = decode_frame(&responses[0]);
+    assert_eq!(kind, BANDWIDTH_LIMITS);
+    assert_eq!(&payload[..4], &1024u32.to_be_bytes());
+    assert_eq!(&payload[4..8], &2048u32.to_be_bytes());
+}
+
+#[test]
 fn incoming_message_payload_frame_and_limits() {
     let mut server = I2cpServer::new();
     let keys = PrivateKeys::generate(KeyRole::Destination).unwrap();

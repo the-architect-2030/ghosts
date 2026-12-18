@@ -21,14 +21,14 @@ Router configuration and private state are both safety-critical:
 `RouterConfig` in `ghosts-core::config` parses INI-like sections and typed
 values with explicit bounds. The option inventory classifies every baseline key:
 
-- **63 supported keys** currently cover identity/network, NTCP2/SSU2 transport
+- **67 supported keys** currently cover identity/network, NTCP2/SSU2 transport
   publication/listening/MTU/reachability settings, log/level/file/format, PID
-  file, UPnP, address book, SAM/I2CP listener endpoints, I2PControl HTTPS
-  settings, bandwidth, share,
+  file, UPnP, address book, SAM/I2CP listener endpoints and I2CP limit/thread
+  compatibility settings, I2PControl HTTPS settings, bandwidth, share,
   `notransit`, `limits.transittunnels`, reseed verification/path/URLs/certs
   directory/redirect policy, SNTP, persistence, trust and exploratory tunnel
   pool settings.
-- **111 deferred keys** fail with `UnsupportedOption` rather than being ignored.
+- **107 deferred keys** fail with `UnsupportedOption` rather than being ignored.
 - **16 rejected/aliases keys** are explicitly rejected, including retired web
   console, out-of-scope platforms/mesh, legacy crypto precomputation and
   CLI-only names.

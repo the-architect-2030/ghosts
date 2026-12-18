@@ -578,6 +578,16 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     out.push_str(&format!("i2cp.enabled={}\n", config.i2cp_enabled));
     out.push_str(&format!("i2cp.address={}\n", config.i2cp_address));
     out.push_str(&format!("i2cp.port={}\n", config.i2cp_port));
+    out.push_str(&format!("sam.singlethread={}\n", config.sam_singlethread));
+    out.push_str(&format!("i2cp.singlethread={}\n", config.i2cp_singlethread));
+    out.push_str(&format!(
+        "i2cp.inboundlimit={}\n",
+        config.i2cp_inbound_limit
+    ));
+    out.push_str(&format!(
+        "i2cp.outboundlimit={}\n",
+        config.i2cp_outbound_limit
+    ));
     out.push_str(&format!(
         "i2pcontrol.enabled={}\n",
         config.i2pcontrol_enabled
@@ -708,6 +718,10 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.i2cp_enabled == config.i2cp_enabled
                 && parsed.i2cp_address == config.i2cp_address
                 && parsed.i2cp_port == config.i2cp_port
+                && parsed.sam_singlethread == config.sam_singlethread
+                && parsed.i2cp_singlethread == config.i2cp_singlethread
+                && parsed.i2cp_inbound_limit == config.i2cp_inbound_limit
+                && parsed.i2cp_outbound_limit == config.i2cp_outbound_limit
                 && parsed.i2pcontrol_enabled == config.i2pcontrol_enabled
                 && parsed.i2pcontrol_address == config.i2pcontrol_address
                 && parsed.i2pcontrol_port == config.i2pcontrol_port
@@ -6943,7 +6957,7 @@ mod config_format_tests {
     #[test]
     fn config_serialization_preserves_reseed_settings() {
         let config = RouterConfig::load(
-            "certsdir=/tmp/ghosts-certs\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\npidfile=/tmp/ghosts.pid\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
+            "certsdir=/tmp/ghosts-certs\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nlogfile=/tmp/ghosts.log\nlogclftime=true\npidfile=/tmp/ghosts.pid\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2",
             &[],
             ParseLimits::default(),
         )
@@ -6965,6 +6979,9 @@ mod config_format_tests {
             "sam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\n"
         ));
         assert!(text.contains("i2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\n"));
+        assert!(text.contains(
+            "sam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\n"
+        ));
         assert!(text.contains(
             "i2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\n"
         ));
@@ -6990,6 +7007,10 @@ mod config_format_tests {
         assert_eq!(parsed.i2cp_enabled, config.i2cp_enabled);
         assert_eq!(parsed.i2cp_address, config.i2cp_address);
         assert_eq!(parsed.i2cp_port, config.i2cp_port);
+        assert_eq!(parsed.sam_singlethread, config.sam_singlethread);
+        assert_eq!(parsed.i2cp_singlethread, config.i2cp_singlethread);
+        assert_eq!(parsed.i2cp_inbound_limit, config.i2cp_inbound_limit);
+        assert_eq!(parsed.i2cp_outbound_limit, config.i2cp_outbound_limit);
         assert_eq!(parsed.i2pcontrol_enabled, config.i2pcontrol_enabled);
         assert_eq!(parsed.i2pcontrol_address, config.i2pcontrol_address);
         assert_eq!(parsed.i2pcontrol_port, config.i2pcontrol_port);

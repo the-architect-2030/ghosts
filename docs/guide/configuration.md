@@ -20,7 +20,7 @@ Validate a config file before starting:
 
 ## Supported main options
 
-The current supported set (63 keys) is grouped by purpose:
+The current supported set (67 keys) is grouped by purpose:
 
 | Group | Keys |
 | --- | --- |
@@ -29,7 +29,7 @@ The current supported set (63 keys) is grouped by purpose:
 | Logging/process | `loglevel`, `logfile`, `logclftime`, `pidfile` |
 | NAT | `upnp.enabled`, `upnp.name` |
 | Address book | `addressbook.enabled`, `addressbook.hostsfile` |
-| Client listeners | `sam.enabled`, `sam.address`, `sam.port`, `sam.portudp`, `i2cp.enabled`, `i2cp.address`, `i2cp.port` |
+| Client listeners | `sam.enabled`, `sam.address`, `sam.port`, `sam.portudp`, `sam.singlethread`, `i2cp.enabled`, `i2cp.address`, `i2cp.port`, `i2cp.singlethread`, `i2cp.inboundlimit`, `i2cp.outboundlimit` |
 | I2PControl | `i2pcontrol.enabled`, `i2pcontrol.address`, `i2pcontrol.port`, `i2pcontrol.password`, `i2pcontrol.cert`, `i2pcontrol.key` |
 | Operation | `bandwidth`, `share`, `notransit`, `limits.transittunnels` |
 | Reseed | `reseed.verify`, `reseed.threshold`, `certsdir`, `reseed.file`, `reseed.urls`, `reseed.followredirect` |
@@ -58,6 +58,10 @@ Key behavior:
   URL keys remain deferred/fail-closed.
 - `sam.enabled=true` (default false; explicit opt-in) configures the SAM
   TCP/UDP listener; `i2cp.enabled=true` (default false) configures I2CP.
+  `sam.singlethread`/`i2cp.singlethread` accept only `true` in Ghosts'
+  single-event-loop runtime; `false` fails closed. `i2cp.inboundlimit` and
+  `i2cp.outboundlimit` (KB/s, 0 = router bandwidth) are returned in I2CP
+  `BandwidthLimitsMessage`.
 - `i2pcontrol.enabled=true` (default false) starts the HTTPS I2PControl listener
   at `i2pcontrol.address:i2pcontrol.port` using certificate/key files (default
   names `i2pcontrol.crt.pem`/`i2pcontrol.key.pem`, relative to the live data

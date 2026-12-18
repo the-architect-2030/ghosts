@@ -36,6 +36,11 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(!defaults.i2cp_enabled);
     assert_eq!(defaults.i2cp_address.to_string(), "127.0.0.1");
     assert_eq!(defaults.i2cp_port, 7654);
+    assert!(defaults.sam_singlethread && defaults.i2cp_singlethread);
+    assert_eq!(
+        (defaults.i2cp_inbound_limit, defaults.i2cp_outbound_limit),
+        (0, 0)
+    );
     assert!(!defaults.i2pcontrol_enabled);
     assert_eq!(defaults.i2pcontrol_address.to_string(), "127.0.0.1");
     assert_eq!(defaults.i2pcontrol_port, 7650);
@@ -170,6 +175,11 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "i2cp.enabled=yes",
         "i2cp.address=::gg",
         "i2cp.port=65536",
+        "i2cp.inboundlimit=-1",
+        "i2cp.inboundlimit=abc",
+        "i2cp.outboundlimit=4294967296",
+        "sam.singlethread=yes",
+        "i2cp.singlethread=no",
         "i2pcontrol.enabled=yes",
         "i2pcontrol.address=not-an-ip",
         "i2pcontrol.port=65536",
@@ -208,6 +218,14 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     );
     assert_eq!(
         load("ssu2.version=4", &[]).unwrap_err(),
+        ConfigError::UnsupportedOption
+    );
+    assert_eq!(
+        load("sam.singlethread=false", &[]).unwrap_err(),
+        ConfigError::UnsupportedOption
+    );
+    assert_eq!(
+        load("i2cp.singlethread=false", &[]).unwrap_err(),
         ConfigError::UnsupportedOption
     );
     assert_eq!(
@@ -369,6 +387,26 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         1280
     );
     assert!(load("", &["--ssu2.enabled"]).unwrap().ssu2_enabled);
+    let i2cp_limits = load(
+        "sam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256",
+        &[],
+    )
+    .unwrap();
+    assert!(i2cp_limits.sam_singlethread && i2cp_limits.i2cp_singlethread);
+    assert_eq!(
+        (
+            i2cp_limits.i2cp_inbound_limit,
+            i2cp_limits.i2cp_outbound_limit
+        ),
+        (128, 256)
+    );
+    assert!(load("", &[]).unwrap().reload_requires_restart(&i2cp_limits));
+    assert_eq!(
+        load("i2cp.inboundlimit=4294967295", &[])
+            .unwrap()
+            .i2cp_inbound_limit,
+        u32::MAX
+    );
 }
 
 #[test]

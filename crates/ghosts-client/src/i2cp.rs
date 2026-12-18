@@ -142,6 +142,8 @@ pub struct I2cpServer {
     frame: Framer,
     outgoing: Vec<OutgoingMessage>,
     now_ms: u64,
+    inbound_limit_kbps: u32,
+    outbound_limit_kbps: u32,
 }
 impl I2cpServer {
     pub fn new() -> Self {
@@ -150,7 +152,20 @@ impl I2cpServer {
             frame: Framer::new(),
             outgoing: Vec::new(),
             now_ms: 0,
+            inbound_limit_kbps: 0,
+            outbound_limit_kbps: 0,
         }
+    }
+    pub fn with_bandwidth_limits(inbound_kbps: u32, outbound_kbps: u32) -> Self {
+        Self {
+            inbound_limit_kbps: inbound_kbps,
+            outbound_limit_kbps: outbound_kbps,
+            ..Self::new()
+        }
+    }
+    pub fn set_bandwidth_limits(&mut self, inbound_kbps: u32, outbound_kbps: u32) {
+        self.inbound_limit_kbps = inbound_kbps;
+        self.outbound_limit_kbps = outbound_kbps;
     }
     /// Encode an inbound router-to-client MessagePayload frame for a live
     /// session. Format: session ID (2) + message ID (4) + payload length (4) +
@@ -232,7 +247,12 @@ impl I2cpServer {
                 out.push(0);
                 Ok(vec![encode_frame(HOST_REPLY, &out)?])
             }
-            GET_BANDWIDTH_LIMITS => Ok(vec![encode_frame(BANDWIDTH_LIMITS, &[0; 64])?]),
+            GET_BANDWIDTH_LIMITS => {
+                let mut limits = [0u8; 64];
+                limits[..4].copy_from_slice(&self.inbound_limit_kbps.to_be_bytes());
+                limits[4..8].copy_from_slice(&self.outbound_limit_kbps.to_be_bytes());
+                Ok(vec![encode_frame(BANDWIDTH_LIMITS, &limits)?])
+            }
             _ => Err(Error::Unsupported),
         }
     }

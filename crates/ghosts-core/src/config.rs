@@ -229,6 +229,10 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "i2cp.enabled"
             | "i2cp.address"
             | "i2cp.port"
+            | "sam.singlethread"
+            | "i2cp.singlethread"
+            | "i2cp.inboundlimit"
+            | "i2cp.outboundlimit"
             | "i2pcontrol.enabled"
             | "i2pcontrol.address"
             | "i2pcontrol.port"
@@ -328,6 +332,10 @@ pub struct RouterConfig {
     pub i2cp_enabled: bool,
     pub i2cp_address: IpAddr,
     pub i2cp_port: u16,
+    pub sam_singlethread: bool,
+    pub i2cp_singlethread: bool,
+    pub i2cp_inbound_limit: u32,
+    pub i2cp_outbound_limit: u32,
     pub i2pcontrol_enabled: bool,
     pub i2pcontrol_address: IpAddr,
     pub i2pcontrol_port: u16,
@@ -399,6 +407,10 @@ impl Default for RouterConfig {
             i2cp_enabled: false,
             i2cp_address: IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
             i2cp_port: 7654,
+            sam_singlethread: true,
+            i2cp_singlethread: true,
+            i2cp_inbound_limit: 0,
+            i2cp_outbound_limit: 0,
             i2pcontrol_enabled: false,
             i2pcontrol_address: IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
             i2pcontrol_port: 7650,
@@ -654,6 +666,13 @@ impl RouterConfig {
                         .map_err(|_| ConfigError::InvalidValue)?
                 }
                 "i2cp.port" => config.i2cp_port = number(value)?,
+                "sam.singlethread" | "i2cp.singlethread" => {
+                    if !boolean(value)? {
+                        return Err(ConfigError::UnsupportedOption);
+                    }
+                }
+                "i2cp.inboundlimit" => config.i2cp_inbound_limit = number(value)?,
+                "i2cp.outboundlimit" => config.i2cp_outbound_limit = number(value)?,
                 "i2pcontrol.enabled" => config.i2pcontrol_enabled = boolean(value)?,
                 "i2pcontrol.address" => {
                     config.i2pcontrol_address = value
@@ -859,6 +878,10 @@ impl RouterConfig {
             || self.i2cp_enabled != replacement.i2cp_enabled
             || self.i2cp_address != replacement.i2cp_address
             || self.i2cp_port != replacement.i2cp_port
+            || self.sam_singlethread != replacement.sam_singlethread
+            || self.i2cp_singlethread != replacement.i2cp_singlethread
+            || self.i2cp_inbound_limit != replacement.i2cp_inbound_limit
+            || self.i2cp_outbound_limit != replacement.i2cp_outbound_limit
             || self.i2pcontrol_enabled != replacement.i2pcontrol_enabled
             || self.i2pcontrol_address != replacement.i2pcontrol_address
             || self.i2pcontrol_port != replacement.i2pcontrol_port
