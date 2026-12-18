@@ -82,7 +82,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **621 passed, 3 ignored + 6 doctests**; three intentionally ignored
+- **Tests:** **623 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -94,15 +94,15 @@
   package validation, full-parity modules (web console/i18n, torrents, BOB,
   GOST/PQ, legacy DSA/ECDSA/RSA, ECIES-P256, B33 offline keys, mesh/Yggdrasil),
   runtime activation for compatibility-gated options (SOCKS outproxy relay,
-  SSU2 proxy, floodfill forwarding, SIGTSTP handling, nonempty router family and
-  Yggdrasil mesh transport), non-Linux-x86_64 filesystem backends,
+  SSU2 proxy, floodfill forwarding, nonempty router family and Yggdrasil mesh
+  transport), non-Linux-x86_64 filesystem backends,
   actual power-loss testing, legacy identity offline signing, or anonymity
   protection. TLS 1.3 and TLS 1.2 reseed are implemented (public endpoints
   remain unvalidated).
 - **Dependencies:** external crates adopted for M07/M09/M10 (OS selector `mio`,
   RustCrypto, dalek and `getrandom`), the M25 pure-Rust TLS chain (`rustls`,
   `rustls-webpki`, `rustls-pki-types`, `untrusted`, `webpki-roots`), OS resource
-  limits/daemon/interface lookup (`nix`: resource, process, net features) and Slint UI, reviewed in
+  limits/daemon/interface lookup (`nix`: resource, process, net features), SIGTSTP/SIGCONT flags (`signal-hook`) and Slint UI, reviewed in
   `docs/DEPENDENCIES.md`; the workspace has local `ghosts`, `ghosts-core`,
   `ghosts-crypto`, `ghosts-protocol`, `ghosts-netdb`, `ghosts-transport`,
   `ghosts-tunnel`, `ghosts-destination`, `ghosts-client` and `ghosts-ui`
@@ -3270,6 +3270,23 @@ Java I2P comparison remain external gates pending explicit network authorization
   notes, implemented feature checklists, partial/compatibility-gated options,
   remaining full-parity features, external validation gates and UI follow-ups.
 - `mdbook build .` and `git diff --check` pass; no code changed.
+
+## 2026-12-18 — SIGTSTP/SIGCONT transport suspend and resume
+
+- Implemented `unix.handle_sigtstp=true`: the live daemon registers reviewed
+  `signal-hook` atomic flags for SIGTSTP/SIGCONT, polls the online state in
+  `LiveNode::poll_once`, and exposes `set_online`/`is_online`. SIGTSTP closes
+  NTCP2 connections, clears SSU2 sessions/pending state, shuts down and later
+  rebuilds outbound/inbound tunnel pools, and suppresses accepts/dials/lookups
+  while suspended; SIGCONT restores pools and auto-dials stored peers while
+  control/client listeners remain bound. The CLI maps `--dial-peers` to
+  `LiveSettings.auto_dial` for reconnect recovery.
+- Added `signal-hook` 0.3.18 (`default-features=false`) to the root daemon with
+  dependency review; no native library/compiler subprocess is added and project
+  code remains `unsafe_code = "forbid"`.
+- Added config accept/default/restart/serialization and loopback NTCP2/SSU2
+  suspend/resume tests. Workspace tests: 623 passed, 3 ignored; 6 doctests;
+  strict Clippy, fmt and release build pass. Packages not rebuilt.
 
 ## Future session template
 

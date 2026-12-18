@@ -38,7 +38,11 @@ From another terminal:
 
 `Ctrl+C` also stops a foreground run. The control socket is
 `$XDG_RUNTIME_DIR/ghosts/control.sock` (set `XDG_RUNTIME_DIR` consistently when
-using status/stop or the UI).
+using status/stop or the UI). With `unix.handle_sigtstp=true` in the main
+config, `SIGTSTP` suspends router transports (closing peer connections and
+resetting tunnel pools) and `SIGCONT` resumes them while keeping the control
+socket and local listeners bound; the default `false` keeps normal OS signal
+behavior.
 
 ## Desktop client
 

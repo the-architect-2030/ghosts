@@ -56,10 +56,18 @@ catalog names are classified (174 supported, 0 deferred, 16 rejected aliases).
 Run `ghosts --check-config < FILE` and compare against [M04](../M04.md). Check
 that changing restart-required fields is followed by a restart, and that
 fail-closed security/runtime settings are not requested: `reseed.verify=false`,
-`reservedrange=false`, `precomputation.elgamal=true`,
-`unix.handle_sigtstp=true`, `floodfill=true`, nonempty `family`/`ssu2.proxy`/
-`trust.family`, `socksproxy.outproxy.enabled=true`, `meshnets.yggdrasil=true`,
-empty trust lists, hidden mode without trust or invalid tunnel limits.
+`reservedrange=false`, `precomputation.elgamal=true`, `floodfill=true`,
+nonempty `family`/`ssu2.proxy`/`trust.family`,
+`socksproxy.outproxy.enabled=true`, `meshnets.yggdrasil=true`, empty trust
+lists, hidden mode without trust or invalid tunnel limits.
+
+## SIGTSTP suspends the router or does nothing
+
+With `unix.handle_sigtstp=true`, `SIGTSTP` disconnects peer transports and logs
+`network suspended (SIGTSTP)`, while `SIGCONT` restores pools and auto-dials
+known peers. The control socket and local listeners stay bound. With the default
+`false`, Ghosts leaves normal OS signal behavior unchanged and does not trap
+`SIGTSTP`/`SIGCONT`.
 
 ## Address-book subscriptions do not update
 

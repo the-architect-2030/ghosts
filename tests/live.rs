@@ -1287,6 +1287,117 @@ fn live_node_with_settings(
 }
 
 #[test]
+fn sigtstp_state_suspends_and_resumes_ntcp2_connections() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    let tmp = Fixture::new();
+    let state = Arc::new(AtomicUsize::new(1));
+    let mut a = live_node_with_settings(
+        &tmp,
+        "sigtstp-a",
+        2,
+        LiveSettings {
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+            sigtstp_state: Some(Arc::clone(&state)),
+            ..LiveSettings::default()
+        },
+    );
+    let mut b = live_node(&tmp, "sigtstp-b", 2);
+    let a_id = a.identity();
+    let b_id = b.identity();
+    connect_pair(&mut a, &mut b, b_id, a_id);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if a.established_peers().contains(&b_id) && b.established_peers().contains(&a_id) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "NTCP2 pair did not establish");
+    }
+
+    state.store(0, Ordering::SeqCst);
+    a.poll_once(Duration::from_millis(2)).unwrap();
+    assert!(!a.is_online());
+    assert!(a.established_peers().is_empty());
+    assert_eq!(a.connection_count(), 0);
+    assert!(
+        a.connect(b.descriptor().to_vec(), b.listener_addr())
+            .is_err()
+    );
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if b.established_peers().is_empty() {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "peer did not close suspended side"
+        );
+    }
+
+    state.store(1, Ordering::SeqCst);
+    a.poll_once(Duration::from_millis(2)).unwrap();
+    assert!(a.is_online());
+    connect_pair(&mut a, &mut b, b_id, a_id);
+    assert!(a.established_peers().contains(&b_id));
+    a.shutdown();
+    b.shutdown();
+}
+
+#[test]
+fn sigtstp_suspend_clears_ssu2_sessions() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    let tmp = Fixture::new();
+    let state = Arc::new(AtomicUsize::new(1));
+    let config = RouterConfig {
+        network_id: 2,
+        ..RouterConfig::default()
+    };
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), "sigtstp-ssu2-a").unwrap(),
+        &config,
+        SystemClock::default().wall().unwrap(),
+    )
+    .unwrap();
+    let mut a = LiveNode::new(
+        router,
+        &config,
+        LiveSettings {
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+            ssu2_listen: Some(SocketAddr::from(([127, 0, 0, 1], 0))),
+            ssu2_advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 4, 31)), 0)),
+            sigtstp_state: Some(Arc::clone(&state)),
+            ..LiveSettings::default()
+        },
+        None,
+    )
+    .unwrap();
+    let mut b = live_ssu2_node(&tmp, "sigtstp-ssu2-b", 32);
+    let a_id = a.identity();
+    let b_id = b.identity();
+    connect_pair_ssu2(&mut a, &mut b, b_id, a_id);
+    state.store(0, Ordering::SeqCst);
+    a.poll_once(Duration::from_millis(2)).unwrap();
+    assert!(!a.is_online());
+    assert!(a.established_peers().is_empty());
+    state.store(1, Ordering::SeqCst);
+    a.poll_once(Duration::from_millis(2)).unwrap();
+    assert!(a.is_online());
+    a.shutdown();
+    b.shutdown();
+}
+
+#[test]
 fn live_outbound_tunnel_build_transit_data_and_endpoint_delivery() {
     use ghosts_protocol::i2np::{Format, Message};
     let tmp = Fixture::new();

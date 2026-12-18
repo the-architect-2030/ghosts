@@ -85,16 +85,19 @@ Key behavior:
   closed pending the local upstream SOCKS relay.
 - Compatibility-gated settings are parsed and validated but fail closed on
   activation where noted below (for example `socksproxy.outproxy.enabled=true`,
-  nonempty `ssu2.proxy`, `floodfill=true`, `unix.handle_sigtstp=true`, nonempty
-  `family`, `meshnets.yggdrasil=true`, `precomputation.elgamal=true`, and
+  nonempty `ssu2.proxy`, `floodfill=true`, nonempty `family`,
+  `meshnets.yggdrasil=true`, `precomputation.elgamal=true`, and
   `reservedrange=false`).
 - `reservedrange=true` is default; `false` fails closed as `UnsafeSetting`.
   `conf` preserves an optional config-path string; `family=` accepts only
   empty. `service`, Windows-only `insomnia`/`close` (`ask`/`minimize`/`exit`)
   and OpenBSD `openbsd.*` keys are validated and preserved as platform
   compatibility settings without applying foreign-platform behavior on Linux.
-  `floodfill=false` and `unix.handle_sigtstp=false` are accepted while `true`
-  fails closed pending their runtime implementations.
+  `floodfill=false` is accepted while `true` fails closed pending its runtime
+  implementation. `unix.handle_sigtstp=true` enables reviewed SIGTSTP/SIGCONT
+  handling: SIGTSTP disconnects router transports and SIGCONT restores tunnel
+  pools/auto-dial while local control/client listeners stay bound; default
+  `false` leaves normal OS signal behavior.
 - `daemon=true` backgrounds the live daemon after configuration and process
   limits are validated; systemd/foreground service operation keeps the default
   `false`.

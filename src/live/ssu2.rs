@@ -725,7 +725,7 @@ impl LiveNode {
         target: SocketAddr,
         token: [u8; 8],
     ) -> Result<RouterHash, LiveError> {
-        if self.ssu2.is_none() {
+        if self.ssu2.is_none() || !self.online {
             return Err(LiveError::NotConfigured);
         }
         let wall = self.wall()?;
@@ -814,7 +814,47 @@ impl LiveNode {
         Ok(())
     }
 
+    pub(super) fn ssu2_disconnect_all(&mut self) {
+        let mono = self.mono().ok();
+        let Some(runtime) = self.ssu2.as_mut() else {
+            return;
+        };
+        let handles: Vec<Handle> = runtime
+            .peers
+            .values()
+            .filter_map(|peer| match &peer.state {
+                Ssu2PeerState::InitiatorWaitReply { handle, .. }
+                | Ssu2PeerState::Data { handle, .. } => Some(*handle),
+                Ssu2PeerState::ResponderWaitConfirmed { .. } => None,
+            })
+            .collect();
+        runtime.peers.clear();
+        runtime.by_peer.clear();
+        runtime.tokens = TokenTable::new();
+        runtime.relays = RelayTable::new();
+        runtime.remote_relay_tags.clear();
+        runtime.peer_tests = PeerTests::new();
+        runtime.reachability = Reachability::new();
+        runtime.pending_paths.clear();
+        runtime.relay_pending.clear();
+        runtime.relay_sessions.clear();
+        runtime.peer_test_pending.clear();
+        runtime.peer_test_relay.clear();
+        runtime.charlie_peer_tests.clear();
+        runtime.pending_connects.clear();
+        runtime.last_relay_response = None;
+        runtime.last_peer_test_result = None;
+        if let Some(mono) = mono {
+            for handle in handles {
+                let _ = self.engine.disconnect_session(handle, mono);
+            }
+        }
+    }
+
     pub(super) fn ssu2_readable(&mut self) -> Result<(), LiveError> {
+        if !self.online {
+            return Ok(());
+        }
         let Some(mut runtime) = self.ssu2.take() else {
             return Ok(());
         };

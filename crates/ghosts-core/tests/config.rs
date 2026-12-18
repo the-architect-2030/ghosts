@@ -279,7 +279,7 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
             .is_none()
     );
     let general = load(
-        "conf=/tmp/ghosts-main.conf\nfamily=\nservice=true\ninsomnia=true\nclose=minimize\nopenbsd.pledge_file=/tmp/pledge\nopenbsd.unveil_file=/tmp/unveil\nopenbsd.unveil_enabled=false\nopenbsd.pledge_enabled=false\nunix.handle_sigtstp=false\nfloodfill=false",
+        "conf=/tmp/ghosts-main.conf\nfamily=\nservice=true\ninsomnia=true\nclose=minimize\nopenbsd.pledge_file=/tmp/pledge\nopenbsd.unveil_file=/tmp/unveil\nopenbsd.unveil_enabled=false\nopenbsd.pledge_enabled=false\nunix.handle_sigtstp=true\nfloodfill=false",
         &[],
     )
     .unwrap();
@@ -299,10 +299,15 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
         Some(std::path::Path::new("/tmp/unveil"))
     );
     assert!(!general.openbsd_unveil_enabled && !general.openbsd_pledge_enabled);
-    assert!(!general.unix_handle_sigtstp && !general.floodfill);
+    assert!(general.unix_handle_sigtstp && !general.floodfill);
     assert!(load("", &[]).unwrap().reload_requires_restart(&general));
     assert!(load("", &["--service"]).unwrap().service);
     assert!(load("", &["--insomnia"]).unwrap().insomnia);
+    assert!(
+        load("", &["--unix.handle_sigtstp"])
+            .unwrap()
+            .unix_handle_sigtstp
+    );
     assert!(
         !load("", &["--openbsd.pledge_enabled=false"])
             .unwrap()
@@ -620,10 +625,6 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     );
     assert_eq!(
         load("family=example", &[]).unwrap_err(),
-        ConfigError::UnsupportedOption
-    );
-    assert_eq!(
-        load("unix.handle_sigtstp=true", &[]).unwrap_err(),
         ConfigError::UnsupportedOption
     );
     assert_eq!(
@@ -1221,6 +1222,7 @@ fn bandwidth_values_and_reload_classification_are_typed() {
         "service=true",
         "insomnia=true",
         "close=exit",
+        "unix.handle_sigtstp=true",
         "openbsd.pledge_file=/tmp/pledge",
         "openbsd.unveil_enabled=false",
         "socksproxy.outproxy=proxy.example",

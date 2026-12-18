@@ -234,6 +234,20 @@ locked `memoffset` edge for the same wrapper). Project code remains
 Apply failures (for example requests above the inherited hard limit) fail daemon
 startup rather than clamping silently.
 
+## Linux SIGTSTP/SIGCONT signal binding (2026-12-18)
+
+`signal-hook` 0.3.18 (`Apache-2.0/MIT`) is adopted by the root daemon with
+`default-features = false` to register the reviewed `flag::register_usize`
+actions for `SIGTSTP`/`SIGCONT` when `unix.handle_sigtstp=true`. The selected
+features omit iterator/channel/extended-siginfo support, so `build.rs` compiles
+no C and adds no native library, `links` key, compiler subprocess or crypto
+implementation. The crate contains the reviewed Unix signal-registration libc
+calls internally; project code remains `unsafe_code = "forbid"`. The offline
+lock update adds only the `signal-hook` package and reuses the already locked
+`signal-hook-registry` 1.4.9 and `libc`. Signal handlers only update the shared
+atomic online state; transport disconnects/resumes run later on the daemon poll
+loop.
+
 ## Linux Slint UI dependency (2026-12-16)
 
 `ghosts-ui` adopts `slint` 1.19.1 and build-only `slint-build` 1.19.1 from the

@@ -820,6 +820,19 @@ fn configured_service_destination(
     Ok(destination)
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn register_sigtstp_handlers()
+-> Result<std::sync::Arc<std::sync::atomic::AtomicUsize>, &'static str> {
+    use signal_hook::consts::{SIGCONT, SIGTSTP};
+    use std::sync::{Arc, atomic::AtomicUsize};
+    let state = Arc::new(AtomicUsize::new(1));
+    signal_hook::flag::register_usize(SIGTSTP, Arc::clone(&state), 0)
+        .map_err(|_| "cannot register SIGTSTP handler")?;
+    signal_hook::flag::register_usize(SIGCONT, Arc::clone(&state), 1)
+        .map_err(|_| "cannot register SIGCONT handler")?;
+    Ok(state)
+}
+
 fn pick_interface_address(
     entries: &[(String, std::net::IpAddr)],
     name: &str,
@@ -1443,6 +1456,17 @@ fn main() -> ExitCode {
                 }
                 let effective_certs = certs.clone().or_else(|| config.certs_dir.clone());
                 let reseed_policy = reseed_fetch_policy(config.reseed_follow_redirects);
+                let sigtstp_state = if config.unix_handle_sigtstp {
+                    match register_sigtstp_handlers() {
+                        Ok(state) => Some(state),
+                        Err(error) => {
+                            let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                            return ExitCode::FAILURE;
+                        }
+                    }
+                } else {
+                    None
+                };
                 let settings = LiveSettings {
                     listen,
                     advertised: advertise,
@@ -1463,6 +1487,8 @@ fn main() -> ExitCode {
                     accept_transit: true,
                     inbound_quantity: usize::from(config.inbound_quantity),
                     inbound_hops: usize::from(config.inbound_length),
+                    auto_dial: dial_peers,
+                    sigtstp_state,
                     cache_save_interval: std::time::Duration::from_secs(u64::from(
                         config.persist_netdb_interval_seconds,
                     )),

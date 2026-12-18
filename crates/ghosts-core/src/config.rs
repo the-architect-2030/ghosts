@@ -1083,12 +1083,7 @@ impl RouterConfig {
                 }
                 "openbsd.unveil_enabled" => config.openbsd_unveil_enabled = boolean(value)?,
                 "openbsd.pledge_enabled" => config.openbsd_pledge_enabled = boolean(value)?,
-                "unix.handle_sigtstp" => {
-                    if boolean(value)? {
-                        return Err(ConfigError::UnsupportedOption);
-                    }
-                    config.unix_handle_sigtstp = false;
-                }
+                "unix.handle_sigtstp" => config.unix_handle_sigtstp = boolean(value)?,
                 "floodfill" => {
                     if boolean(value)? {
                         return Err(ConfigError::UnsupportedOption);

@@ -157,7 +157,8 @@ and serves bounded Unix control requests inside the poll loop.
   the bounded `Publication` state machine (`publication_pending`,
   `take_publish_results`; timed-out flights report failure after 10 s).
 - `LiveSettings.auto_dial` enables bounded periodic `connect_known_peers`
-  attempts from the validated RouterInfo cache.
+  attempts from the validated RouterInfo cache; the live CLI maps
+  `--dial-peers` to this value so transient disconnects can recover.
 - RouterConfig bandwidth is applied to RouterEngine transport policy
   (global/peer/burst rates); share=0 or `notransit=true` disables transit
   acceptance even when requested. `limits.transittunnels` (2..=25000, default
@@ -231,9 +232,14 @@ and serves bounded Unix control requests inside the poll loop.
   family address fails startup. Platform-compatibility keys (`service`,
   `insomnia`, `close`, `openbsd.*`, `conf`) are validated/preserved but do not
   apply foreign-platform behavior on Linux. `reservedrange=false`,
-  `floodfill=true`, `unix.handle_sigtstp=true`, `family=<nonempty>` and
+  `floodfill=true`, `family=<nonempty>` and
   `socksproxy.outproxy.enabled=true` fail closed pending their runtime
-  implementations.
+  implementations. With `unix.handle_sigtstp=true`, reviewed `signal-hook`
+  flags catch SIGTSTP/SIGCONT: the poll loop calls `set_online(false)` to close
+  NTCP2 connections, clear SSU2 sessions/pending state and reset tunnel pools,
+  then `set_online(true)` on SIGCONT to restore pools and auto-dial stored peers
+  while local client/control listeners remain bound (`is_online`/`set_online`
+  expose the state).
 - `daemon=true` detaches the live daemon after config/limit validation and
   before opening the router store; the packaged systemd unit stays foreground.
 - Periodic NetDb cleanup honors `limits.zombies`: below the configured outbound
@@ -460,9 +466,8 @@ and serves bounded Unix control requests inside the poll loop.
   offline signing, ECIES-P256, B33 offline keys and Yggdrasil mesh transport.
 - Configuration catalog classification is complete (174 supported / 0 deferred
   / 16 rejected aliases); runtime activation remains intentionally fail-closed
-  for SOCKS outproxy relay, SSU2 proxy, floodfill DHT forwarding, SIGTSTP/CONT
-  handling, nonempty router family, `precomputation.elgamal=true` and
-  `reservedrange=false`. Per-service tunnel pools, richer I2CP/HTTP/SAM option
+  for SOCKS outproxy relay, SSU2 proxy, floodfill DHT forwarding, nonempty
+  router family, `precomputation.elgamal=true` and `reservedrange=false`. Per-service tunnel pools, richer I2CP/HTTP/SAM option
   matrices, session-rotation live integration and Slint polish remain open.
 
 

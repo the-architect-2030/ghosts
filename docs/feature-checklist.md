@@ -14,7 +14,7 @@ and [full-parity roadmap](FULL-PARITY.md).
   within their documented scopes.
 - **Configuration catalog:** **190 names** classified as **174 supported /
   0 deferred / 16 rejected legacy or deprecated aliases**.
-- **Tests:** **621 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
+- **Tests:** **623 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
   formatting, release build and `mdbook build .` pass.
 - **Not claimed:** production anonymity, public-network interoperability,
   independent security review, real systemd/KDE installation or package signing.
@@ -69,7 +69,7 @@ and [full-parity roadmap](FULL-PARITY.md).
 | `[x]` | **M46** TCP forwarding | ACL/quota/idle lifecycle, live client/server forwarders | None in documented scope |
 | `[x]` | **M47** UDP forwarding | Flow table, ACL/quota/expiry, live UDP forwarder and datagram routing | None in documented scope |
 | `[x]` | **M48** I2CP server | Bounded framing/session/control, live TCP adapter, send/inbound payload, bandwidth limits | Richer I2CP option matrix remains follow-up |
-| `[x]` | **M50** Daemon, platform and release | Foreground/daemon lifecycle, control socket, installer/systemd/autostart templates, package generation tooling, Slint app | Real systemd/KDE/cross-distro install validation and package signing/repository publication external; UI polish deferred |
+| `[x]` | **M50** Daemon, platform and release | Foreground/daemon lifecycle, control socket, SIGTSTP/SIGCONT transport suspend/resume, installer/systemd/autostart templates, package generation tooling, Slint app | Real systemd/KDE/cross-distro install validation and package signing/repository publication external; UI polish deferred |
 | `[x]` | **M52** I2PControl and handlers | Bounded JSON-RPC, token auth/expiry, optional TLS 1.3 listener, expanded methods, redacted snapshots/config API | Full destination/service detail matrix and some UI control polish remain |
 | `[x]` | **M53** UPnP and NAT-PMP | Bounded UPnP IGD/NAT-PMP codecs/clients, live SSDP discovery and mappings | Live controlled-gateway validation external; mesh/Yggdrasil selection out of scope |
 
@@ -86,6 +86,7 @@ and [full-parity roadmap](FULL-PARITY.md).
 - [x] Linux interface selection through `ifname`/`ifname4`/`ifname6` using reviewed `nix::ifaddrs`.
 - [x] Address-book subscription URLs (`addressbook.defaulturl`, `addressbook.subscriptions`) with bounded live I2P fetch.
 - [x] Platform-compatibility keys (`service`, `insomnia`, `close`, `openbsd.*`, `conf`) validated/preserved without foreign-platform behavior on Linux.
+- [x] Reviewed SIGTSTP/SIGCONT transport suspension/resume via `unix.handle_sigtstp=true` (`signal-hook` flags polled by the live loop, disconnecting NTCP2/SSU2 sessions, resetting tunnel pools and restoring auto-dial on resume).
 - [x] Fail-closed security/runtime gates (`reservedrange=false`, `reseed.verify=false`, invalid/unsupported compatibility settings).
 - [x] Complete serialization/round-trip and redacted diagnostics coverage for supported configuration.
 
@@ -155,8 +156,6 @@ runtime activation is partial or deliberately fails closed:
   fail closed.
 - [ ] **Floodfill** — `floodfill=false` is accepted; `floodfill=true` fails
   closed pending floodfill DHT forwarding/storage behavior.
-- [ ] **SIGTSTP/SIGCONT handling** — `unix.handle_sigtstp=false` is accepted;
-  `true` fails closed pending reviewed signal handling.
 - [ ] **Router family policy** — empty `family`/`trust.family` accepted;
   nonempty values fail closed pending family certificate signing/verification.
 - [ ] **Yggdrasil mesh** — `meshnets.yggdrasil=false` accepted; `true` fails
@@ -189,8 +188,7 @@ runtime activation is partial or deliberately fails closed:
 - [ ] B33 offline private keys and offline signatures.
 - [ ] Mesh/Yggdrasil transport, interface/address selection and Yggdrasil reseed
   fetching.
-- [ ] Floodfill DHT forwarding, SOCKS outproxy relay, SSU2 proxy and reviewed
-  SIGTSTP/CONT handling.
+- [ ] Floodfill DHT forwarding, SOCKS outproxy relay and SSU2 proxy.
 - [ ] Full per-service tunnel pools, latency-based tunnel selection and
   idle-destination rebuild/resume semantics for proxy destination policy.
 - [ ] Complete I2CP/HTTP/SAM option matrices and remaining I2PControl/detail

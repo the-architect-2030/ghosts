@@ -113,6 +113,10 @@ use std::{
     io::{self, Read, Write},
     net::{IpAddr, SocketAddr, ToSocketAddrs},
     os::unix::net::UnixListener as StdUnixListener,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::{Duration, Instant},
 };
 use zeroize::Zeroizing;
@@ -311,6 +315,9 @@ pub struct LiveSettings {
     pub inbound_quantity: usize,
     /// Opportunistically dial up to this many stored peers; zero disables.
     pub auto_dial: usize,
+    /// Shared SIGTSTP/SIGCONT online state (1 online, 0 suspended); None
+    /// leaves online state unchanged.
+    pub sigtstp_state: Option<Arc<AtomicUsize>>,
     /// Main config file used for `RouterManager Reload`.
     pub config_path: Option<std::path::PathBuf>,
     /// Optional local offline GeoLite2 Country CSV directory.
@@ -344,6 +351,7 @@ impl Default for LiveSettings {
             accept_transit: false,
             inbound_quantity: 0,
             auto_dial: 0,
+            sigtstp_state: None,
             config_path: None,
             geoip_dir: None,
             certs_dir: None,
@@ -1718,6 +1726,7 @@ pub struct LiveNode {
     by_peer: BTreeMap<RouterHash, usize>,
     next_connection_id: usize,
     settings: LiveSettings,
+    online: bool,
     local_record: Vec<u8>,
     replay: ReplayCache,
     received: Vec<ReceivedMessage>,
@@ -2129,6 +2138,7 @@ impl LiveNode {
             by_peer: BTreeMap::new(),
             next_connection_id: 0,
             settings,
+            online: true,
             local_record,
             replay,
             received: Vec::new(),
@@ -2235,6 +2245,71 @@ impl LiveNode {
     pub fn restart_requested(&self) -> bool {
         self.restart_requested
     }
+    pub fn is_online(&self) -> bool {
+        self.online
+    }
+
+    /// Disconnect or resume router transports. Suspending closes NTCP2/SSU2
+    /// sessions, clears pending SSU2 handshake state and resets tunnel pools;
+    /// local listeners/control services stay bound.
+    pub fn set_online(&mut self, online: bool) {
+        if self.online == online {
+            return;
+        }
+        self.online = online;
+        if !online {
+            let connections: Vec<Connection> = std::mem::take(&mut self.connections)
+                .into_values()
+                .collect();
+            for connection in connections {
+                self.close_connection(connection);
+            }
+            self.by_peer.clear();
+            self.ssu2_disconnect_all();
+            if let Some(mut pool) = self.outbound_pool.take() {
+                pool.shutdown();
+            }
+            self.inbound_pending.clear();
+            self.inbound_ready.clear();
+            self.inbound_next_attempt = Instant::now();
+            self.last_dial = Instant::now();
+            self.note_log("info", "transport", "network suspended (SIGTSTP)");
+        } else {
+            if self.settings.tunnel_quantity > 0 {
+                match Pool::new(
+                    self.identity(),
+                    self.settings.tunnel_quantity,
+                    self.settings.tunnel_hops,
+                ) {
+                    Ok(pool) => self.outbound_pool = Some(pool),
+                    Err(_) => self.note_log(
+                        "warn",
+                        "tunnel",
+                        "failed to rebuild outbound pool after resume",
+                    ),
+                }
+            }
+            self.last_dial = Instant::now()
+                .checked_sub(Duration::from_secs(3))
+                .unwrap_or_else(Instant::now);
+            self.note_log("info", "transport", "network resumed (SIGCONT)");
+            if self.settings.auto_dial > 0 {
+                let _ = self.connect_known_peers(self.settings.auto_dial);
+                self.last_dial = Instant::now();
+            }
+        }
+    }
+
+    fn signal_tick(&mut self) {
+        let Some(state) = self.settings.sigtstp_state.clone() else {
+            return;
+        };
+        let online = state.load(Ordering::SeqCst) != 0;
+        if online != self.online {
+            self.set_online(online);
+        }
+    }
+
     pub fn transit_enabled(&self) -> bool {
         self.transit.is_some()
     }
@@ -4587,6 +4662,9 @@ impl LiveNode {
     }
 
     fn drive_lookups(&mut self) -> Result<(), LiveError> {
+        if !self.online {
+            return Ok(());
+        }
         let mono = self.mono()?;
         self.lookup_replies
             .expire(mono)
@@ -4886,7 +4964,7 @@ impl LiveNode {
     }
 
     fn tunnel_tick(&mut self) -> Result<(), LiveError> {
-        if self.outbound_pool.is_none() && self.settings.inbound_quantity == 0 {
+        if !self.online || (self.outbound_pool.is_none() && self.settings.inbound_quantity == 0) {
             return Ok(());
         }
         let wall = self.wall()?;
@@ -5235,7 +5313,8 @@ impl LiveNode {
     }
 
     fn auto_dial_tick(&mut self) {
-        if self.settings.auto_dial == 0
+        if !self.online
+            || self.settings.auto_dial == 0
             || self.connections.len() >= self.settings.auto_dial
             || self.last_dial.elapsed() < Duration::from_secs(2)
         {
@@ -6605,7 +6684,7 @@ impl LiveNode {
         remote_record: Vec<u8>,
         target: SocketAddr,
     ) -> Result<RouterHash, LiveError> {
-        if !self.settings.ntcp_enabled {
+        if !self.settings.ntcp_enabled || !self.online {
             return Err(LiveError::NotConfigured);
         }
         if self.connections.len() >= self.settings.max_connections {
@@ -6672,6 +6751,9 @@ impl LiveNode {
     }
 
     fn accept_ntcp2(&mut self) -> Result<(), LiveError> {
+        if !self.online {
+            return Ok(());
+        }
         let Some(listener) = self.listener.as_mut() else {
             return Ok(());
         };
@@ -7235,6 +7317,9 @@ impl LiveNode {
     }
 
     fn flush_pending_outbound(&mut self) -> Result<(), LiveError> {
+        if !self.online {
+            return Ok(());
+        }
         let now = Instant::now();
         let mut pending: Vec<PendingOutbound> = self
             .deferred_outbound
@@ -7262,6 +7347,9 @@ impl LiveNode {
     }
 
     fn pump_outbound(&mut self) -> Result<(), LiveError> {
+        if !self.online {
+            return Ok(());
+        }
         loop {
             let time = self.time()?;
             let next = self.engine.next_frame(time.mono, time.wall)?;
@@ -7382,6 +7470,7 @@ impl LiveNode {
 
     /// Poll the OS selector once, process descriptors and flush queued frames.
     pub fn poll_once(&mut self, timeout: Duration) -> Result<usize, LiveError> {
+        self.signal_tick();
         self.events.clear();
         self.poll.poll(&mut self.events, Some(timeout))?;
         let tokens: Vec<(Token, bool, bool)> = self
@@ -7842,7 +7931,7 @@ mod config_format_tests {
     #[test]
     fn config_serialization_preserves_reseed_settings() {
         let config = RouterConfig::load(
-            "certsdir=/tmp/ghosts-certs\nconf=/tmp/ghosts-main.conf\nfamily=\nservice=true\nreservedrange=true\ninsomnia=true\nclose=minimize\nopenbsd.pledge_file=/tmp/pledge\nopenbsd.unveil_file=/tmp/unveil\nopenbsd.unveil_enabled=false\nopenbsd.pledge_enabled=false\nunix.handle_sigtstp=false\nfloodfill=false\nhost=8.8.8.8\naddress4=127.0.0.1\nifname=eth0\nifname4=eth0\nifname6=eth1\nnat=false\nstan=true\ndaemon=false\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nreseed.yggurls=http://[324:71e:281a:9ed3::ace]:7070/,http://[301:65b9:c7cd:9a36::1]:18801/\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nlimits.coresize=1024\nlimits.openfiles=4096\nlimits.zombies=12.5\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.defaulturl=http://default.i2p/hosts.txt\naddressbook.subscriptions=http://sub1.i2p/hosts.txt,http://sub2.i2p/hosts.txt\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nhttpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\nhttp.enabled=true\nhttp.address=127.0.0.7\nhttp.port=7071\nhttp.auth=true\nhttp.user=console-user\nhttp.pass=console-password\nhttp.strictheaders=true\nhttp.hostname=console.local\nhttp.webroot=/console\nhttp.lang=english\nhttp.showTotalTCSR=true\nhttp.theme=dark\nhttpproxy.signaturetype=7\nhttpproxy.i2cp.leaseSetType=3\nhttpproxy.i2cp.leaseSetEncType=4,0\nhttpproxy.i2cp.leaseSetPrivKey=\nsocksproxy.signaturetype=7\nsocksproxy.i2cp.leaseSetType=3\nsocksproxy.i2cp.leaseSetEncType=4,0\nsocksproxy.i2cp.leaseSetPrivKey=\nhttpproxy.keys=transient-proxy\nhttpproxy.outproxy=http://outproxy.i2p:4444\nsocksproxy.keys=transient-proxy\nsocksproxy.outproxy.enabled=false\nsocksproxy.outproxy=127.0.0.10\nsocksproxy.outproxyport=9055\nhttpproxy.addresshelper=true\nhttpproxy.senduseragent=false\nhttpproxy.inbound.length=3\nhttpproxy.outbound.length=4\nhttpproxy.inbound.quantity=6\nhttpproxy.outbound.quantity=7\nhttpproxy.inbound.lengthVariance=1\nhttpproxy.outbound.lengthVariance=-1\nhttpproxy.latency.min=10\nhttpproxy.latency.max=500\nhttpproxy.i2p.streaming.maxOutboundSpeed=1000000\nhttpproxy.i2p.streaming.maxInboundSpeed=2000000\nhttpproxy.i2p.streaming.profile=2\nhttpproxy.i2p.streaming.maxWindowSize=256\nhttpproxy.i2cp.closeIdleTime=12345\nhttpproxy.i2cp.newDestOnResume=true\nsocksproxy.inbound.length=2\nsocksproxy.outbound.length=5\nsocksproxy.inbound.quantity=4\nsocksproxy.outbound.quantity=5\nsocksproxy.inbound.lengthVariance=0\nsocksproxy.outbound.lengthVariance=1\nsocksproxy.latency.min=0\nsocksproxy.latency.max=1000\nsocksproxy.i2p.streaming.maxOutboundSpeed=3000000\nsocksproxy.i2p.streaming.maxInboundSpeed=4000000\nsocksproxy.i2p.streaming.profile=1\nsocksproxy.i2p.streaming.maxWindowSize=128\nsocksproxy.i2cp.closeIdleTime=99\nsocksproxy.i2cp.newDestOnResume=false\nshareddest.inbound.length=2\nshareddest.outbound.length=3\nshareddest.inbound.quantity=4\nshareddest.outbound.quantity=5\nshareddest.i2cp.leaseSetType=3\nshareddest.i2cp.leaseSetEncType=4\nshareddest.i2p.streaming.profile=2\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nntcp2.proxy=socks5://127.0.0.9:1080\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2\nssu2.proxy=\nprecomputation.elgamal=false\ntrust.family=\nmeshnets.yggdrasil=false\nmeshnets.yggaddress=324::1",
+            "certsdir=/tmp/ghosts-certs\nconf=/tmp/ghosts-main.conf\nfamily=\nservice=true\nreservedrange=true\ninsomnia=true\nclose=minimize\nopenbsd.pledge_file=/tmp/pledge\nopenbsd.unveil_file=/tmp/unveil\nopenbsd.unveil_enabled=false\nopenbsd.pledge_enabled=false\nunix.handle_sigtstp=true\nfloodfill=false\nhost=8.8.8.8\naddress4=127.0.0.1\nifname=eth0\nifname4=eth0\nifname6=eth1\nnat=false\nstan=true\ndaemon=false\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nreseed.yggurls=http://[324:71e:281a:9ed3::ace]:7070/,http://[301:65b9:c7cd:9a36::1]:18801/\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nlimits.coresize=1024\nlimits.openfiles=4096\nlimits.zombies=12.5\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.defaulturl=http://default.i2p/hosts.txt\naddressbook.subscriptions=http://sub1.i2p/hosts.txt,http://sub2.i2p/hosts.txt\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nhttpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\nhttp.enabled=true\nhttp.address=127.0.0.7\nhttp.port=7071\nhttp.auth=true\nhttp.user=console-user\nhttp.pass=console-password\nhttp.strictheaders=true\nhttp.hostname=console.local\nhttp.webroot=/console\nhttp.lang=english\nhttp.showTotalTCSR=true\nhttp.theme=dark\nhttpproxy.signaturetype=7\nhttpproxy.i2cp.leaseSetType=3\nhttpproxy.i2cp.leaseSetEncType=4,0\nhttpproxy.i2cp.leaseSetPrivKey=\nsocksproxy.signaturetype=7\nsocksproxy.i2cp.leaseSetType=3\nsocksproxy.i2cp.leaseSetEncType=4,0\nsocksproxy.i2cp.leaseSetPrivKey=\nhttpproxy.keys=transient-proxy\nhttpproxy.outproxy=http://outproxy.i2p:4444\nsocksproxy.keys=transient-proxy\nsocksproxy.outproxy.enabled=false\nsocksproxy.outproxy=127.0.0.10\nsocksproxy.outproxyport=9055\nhttpproxy.addresshelper=true\nhttpproxy.senduseragent=false\nhttpproxy.inbound.length=3\nhttpproxy.outbound.length=4\nhttpproxy.inbound.quantity=6\nhttpproxy.outbound.quantity=7\nhttpproxy.inbound.lengthVariance=1\nhttpproxy.outbound.lengthVariance=-1\nhttpproxy.latency.min=10\nhttpproxy.latency.max=500\nhttpproxy.i2p.streaming.maxOutboundSpeed=1000000\nhttpproxy.i2p.streaming.maxInboundSpeed=2000000\nhttpproxy.i2p.streaming.profile=2\nhttpproxy.i2p.streaming.maxWindowSize=256\nhttpproxy.i2cp.closeIdleTime=12345\nhttpproxy.i2cp.newDestOnResume=true\nsocksproxy.inbound.length=2\nsocksproxy.outbound.length=5\nsocksproxy.inbound.quantity=4\nsocksproxy.outbound.quantity=5\nsocksproxy.inbound.lengthVariance=0\nsocksproxy.outbound.lengthVariance=1\nsocksproxy.latency.min=0\nsocksproxy.latency.max=1000\nsocksproxy.i2p.streaming.maxOutboundSpeed=3000000\nsocksproxy.i2p.streaming.maxInboundSpeed=4000000\nsocksproxy.i2p.streaming.profile=1\nsocksproxy.i2p.streaming.maxWindowSize=128\nsocksproxy.i2cp.closeIdleTime=99\nsocksproxy.i2cp.newDestOnResume=false\nshareddest.inbound.length=2\nshareddest.outbound.length=3\nshareddest.inbound.quantity=4\nshareddest.outbound.quantity=5\nshareddest.i2cp.leaseSetType=3\nshareddest.i2cp.leaseSetEncType=4\nshareddest.i2p.streaming.profile=2\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nntcp2.proxy=socks5://127.0.0.9:1080\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2\nssu2.proxy=\nprecomputation.elgamal=false\ntrust.family=\nmeshnets.yggdrasil=false\nmeshnets.yggaddress=324::1",
             &[],
             ParseLimits::default(),
         )
@@ -7850,7 +7939,7 @@ mod config_format_tests {
         let text = format_config_file(&config).unwrap();
         assert!(text.contains("certsdir=/tmp/ghosts-certs\n"));
         assert!(text.contains(
-            "conf=/tmp/ghosts-main.conf\nfamily=\nservice=true\nreservedrange=true\ninsomnia=true\nclose=minimize\nopenbsd.pledge_file=/tmp/pledge\nopenbsd.unveil_file=/tmp/unveil\nopenbsd.unveil_enabled=false\nopenbsd.pledge_enabled=false\nunix.handle_sigtstp=false\nfloodfill=false\n"
+            "conf=/tmp/ghosts-main.conf\nfamily=\nservice=true\nreservedrange=true\ninsomnia=true\nclose=minimize\nopenbsd.pledge_file=/tmp/pledge\nopenbsd.unveil_file=/tmp/unveil\nopenbsd.unveil_enabled=false\nopenbsd.pledge_enabled=false\nunix.handle_sigtstp=true\nfloodfill=false\n"
         ));
         assert!(text.contains("host=8.8.8.8\n"));
         assert!(text.contains("address4=127.0.0.1\n"));
