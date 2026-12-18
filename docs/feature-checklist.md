@@ -14,7 +14,7 @@ and [full-parity roadmap](FULL-PARITY.md).
   within their documented scopes.
 - **Configuration catalog:** **190 names** classified as **174 supported /
   0 deferred / 16 rejected legacy or deprecated aliases**.
-- **Tests:** **628 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
+- **Tests:** **631 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
   formatting, release build and `mdbook build .` pass.
 - **Not claimed:** production anonymity, public-network interoperability,
   independent security review, real systemd/KDE installation or package signing.
@@ -48,7 +48,7 @@ and [full-parity roadmap](FULL-PARITY.md).
 | `[x]` | **M25** Reseed and HTTPS bootstrap | Local SU3/ZIP, HTTPS/SSRF policy, pure-Rust TLS 1.3/1.2 (RSA/Ed25519/ECDSA), proxy/redirect/retry/limits | Public-network reseed validation and Yggdrasil mesh reseed remain external/unavailable |
 | `[x]` | **M26** Transport supervisor | Bounded sessions, policy, fairness/credits, bandwidth limit | None in documented scope |
 | `[x]` | **M27** NTCP2 | XK handshake, framing, live TCP listener/connector, NTCP2 outbound proxy | Public interoperability validation external |
-| `[x]` | **M28** SSU2 handshake | Packet protection, X25519 token/retry/created/confirmed handshake, live UDP listener | Nonempty `ssu2.proxy` is fail-closed/unimplemented |
+| `[x]` | **M28** SSU2 handshake | Packet protection, X25519 token/retry/created/confirmed handshake, live UDP listener, SOCKS5 UDP ASSOCIATE outbound proxy | Public-network/proxy interoperability validation external |
 | `[x]` | **M29** SSU2 reliable data | ACKs, windows, retransmission, fragmentation/typed blocks, live transport dispatch | Public congestion/reference calibration external |
 | `[x]` | **M30** SSU2 NAT/relay | Relay tags/RelayRequest, PeerTest, path challenge, reachability, loopback i2pd checks | Public-network probing and production validation external |
 | `[x]` | **M31** Tunnel crypto and config | AES layers, IV/cell encryption, inbound/outbound route validation | None in documented scope |
@@ -97,6 +97,7 @@ and [full-parity roadmap](FULL-PARITY.md).
 - [x] RouterInfo/LeaseSet validation, private NetDb cache, lookup/publication workflows and trusted-router/hidden-publication policy.
 - [x] NTCP2 TCP transport: handshake, encrypted sessions, live listener/connector, outbound proxy, persistence across restarts.
 - [x] SSU2 UDP transport: handshake, reliable data, ACKs/retransmission, path challenges, Relay/PeerTest NAT flows.
+- [x] SSU2 outbound proxy: `ssu2.proxy` validates unauthenticated `socks://`/`socks5://` URLs and relays SSU2 datagrams through SOCKS5 UDP ASSOCIATE with bounded control handshake/limits, association reconnect, proxy-aware datagram sizing and direct-only Relay/PeerTest guards.
 - [x] Live outbound/inbound tunnel pools, exploratory length/quantity config, ShortTunnelBuild, gateway/endpoint forwarding, transit registry and tunnel status/rebuild controls.
 - [x] Tunnel configuration files/directories (`tunconf`, `tunnelsdir`, `--clients-config`) with bounded parsing and conflict/symlink rejection.
 - [x] Pure-Rust reseed: signed SU3, local ZIP, HTTPS URL list, TLS 1.3/1.2, HTTP CONNECT/SOCKS5 proxy, redirect policy and threshold.
@@ -151,8 +152,6 @@ runtime activation is partial or deliberately fails closed:
 - [ ] **Per-service proxy tunnel policy** — destination stream window/profile/rate
   caps are active; hop/quantity/latency and idle-rebuild values are stored
   policy while tunnel construction remains a shared pool.
-- [ ] **SSU2 outbound proxy** — `ssu2.proxy=` is accepted; nonempty proxy URLs
-  fail closed.
 - [ ] **Floodfill** — `floodfill=false` is accepted; `floodfill=true` fails
   closed pending floodfill DHT forwarding/storage behavior.
 - [ ] **Router family policy** — empty `family`/`trust.family` accepted;
@@ -185,7 +184,7 @@ runtime activation is partial or deliberately fails closed:
 - [ ] B33 offline private keys and offline signatures.
 - [ ] Mesh/Yggdrasil transport, interface/address selection and Yggdrasil reseed
   fetching.
-- [ ] Floodfill DHT forwarding and SSU2 proxy.
+- [ ] Floodfill DHT forwarding.
 - [ ] Full per-service tunnel pools, latency-based tunnel selection and
   idle-destination rebuild/resume semantics for proxy destination policy.
 - [ ] Complete I2CP/HTTP/SAM option matrices and remaining I2PControl/detail

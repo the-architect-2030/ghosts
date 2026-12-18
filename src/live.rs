@@ -132,6 +132,7 @@ const TOKEN_NTP_UDP: Token = Token(8);
 const TOKEN_SAM_UDP: Token = Token(9);
 const TOKEN_CONTROL_TLS_LISTENER: Token = Token(10);
 const TOKEN_WEB_LISTENER: Token = Token(11);
+const TOKEN_SSU2_PROXY_TCP: Token = Token(12);
 const TOKEN_NTCP_BASE: usize = 16;
 const TOKEN_FORWARD_BASE: usize = 300_000;
 const TOKEN_UDP_BASE: usize = 400_000;
@@ -625,6 +626,9 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     out.push_str(&format!("ssu2.firewalled4={}\n", config.ssu2_firewalled4));
     out.push_str(&format!("ssu2.firewalled6={}\n", config.ssu2_firewalled6));
     out.push_str(&format!("ssu2.version={}\n", config.ssu2_version));
+    if let Some(proxy) = &config.ssu2_proxy {
+        out.push_str(&format!("ssu2.proxy={proxy}\n"));
+    }
     out.push_str(&format!(
         "loglevel={}\n",
         match config.log_level {
@@ -2092,7 +2096,15 @@ impl LiveNode {
             poll.registry()
                 .register(listener, TOKEN_NTCP_LISTENER, Interest::READABLE)?;
         }
-        let ssu2 = match ssu2_socket.as_mut() {
+        let ssu2_proxy = if ssu2_socket.is_some() {
+            match config_state.ssu2_proxy.as_deref() {
+                Some(url) => Some(ssu2::parse_ssu2_proxy_endpoint(url)?),
+                None => None,
+            }
+        } else {
+            None
+        };
+        let mut ssu2 = match ssu2_socket.as_mut() {
             Some(socket) => {
                 poll.registry()
                     .register(socket, TOKEN_SSU2_UDP, Interest::READABLE)?;
@@ -2109,10 +2121,14 @@ impl LiveNode {
                     max_datagram,
                     settings.ssu2_firewalled4,
                     settings.ssu2_firewalled6,
+                    ssu2_proxy,
                 )?)
             }
             None => None,
         };
+        if let Some(runtime) = ssu2.as_mut() {
+            runtime.start_proxy(&poll)?;
+        }
         let mut ntp = build_ntp_runtime(&config_state)?;
         if let Some(runtime) = ntp.as_mut() {
             poll.registry()
@@ -7530,6 +7546,8 @@ impl LiveNode {
                 self.accept_service_client(client::ServiceKind::I2cp)?;
             } else if token == TOKEN_SSU2_UDP && readable {
                 self.ssu2_readable()?;
+            } else if token == TOKEN_SSU2_PROXY_TCP {
+                self.ssu2_proxy_event(readable, writable)?;
             } else if token == TOKEN_NTP_UDP && readable {
                 self.ntp_readable();
             } else if token == TOKEN_SAM_UDP && readable {
@@ -7968,7 +7986,7 @@ mod config_format_tests {
     #[test]
     fn config_serialization_preserves_reseed_settings() {
         let config = RouterConfig::load(
-            "certsdir=/tmp/ghosts-certs\nconf=/tmp/ghosts-main.conf\nfamily=\nservice=true\nreservedrange=false\ninsomnia=true\nclose=minimize\nopenbsd.pledge_file=/tmp/pledge\nopenbsd.unveil_file=/tmp/unveil\nopenbsd.unveil_enabled=false\nopenbsd.pledge_enabled=false\nunix.handle_sigtstp=true\nfloodfill=false\nhost=8.8.8.8\naddress4=127.0.0.1\nifname=eth0\nifname4=eth0\nifname6=eth1\nnat=false\nstan=true\ndaemon=false\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nreseed.yggurls=http://[324:71e:281a:9ed3::ace]:7070/,http://[301:65b9:c7cd:9a36::1]:18801/\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nlimits.coresize=1024\nlimits.openfiles=4096\nlimits.zombies=12.5\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.defaulturl=http://default.i2p/hosts.txt\naddressbook.subscriptions=http://sub1.i2p/hosts.txt,http://sub2.i2p/hosts.txt\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nhttpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\nhttp.enabled=true\nhttp.address=127.0.0.7\nhttp.port=7071\nhttp.auth=true\nhttp.user=console-user\nhttp.pass=console-password\nhttp.strictheaders=true\nhttp.hostname=console.local\nhttp.webroot=/console\nhttp.lang=english\nhttp.showTotalTCSR=true\nhttp.theme=dark\nhttpproxy.signaturetype=7\nhttpproxy.i2cp.leaseSetType=3\nhttpproxy.i2cp.leaseSetEncType=4,0\nhttpproxy.i2cp.leaseSetPrivKey=\nsocksproxy.signaturetype=7\nsocksproxy.i2cp.leaseSetType=3\nsocksproxy.i2cp.leaseSetEncType=4,0\nsocksproxy.i2cp.leaseSetPrivKey=\nhttpproxy.keys=transient-proxy\nhttpproxy.outproxy=http://outproxy.i2p:4444\nsocksproxy.keys=transient-proxy\nsocksproxy.outproxy.enabled=true\nsocksproxy.outproxy=127.0.0.10\nsocksproxy.outproxyport=9055\nhttpproxy.addresshelper=true\nhttpproxy.senduseragent=false\nhttpproxy.inbound.length=3\nhttpproxy.outbound.length=4\nhttpproxy.inbound.quantity=6\nhttpproxy.outbound.quantity=7\nhttpproxy.inbound.lengthVariance=1\nhttpproxy.outbound.lengthVariance=-1\nhttpproxy.latency.min=10\nhttpproxy.latency.max=500\nhttpproxy.i2p.streaming.maxOutboundSpeed=1000000\nhttpproxy.i2p.streaming.maxInboundSpeed=2000000\nhttpproxy.i2p.streaming.profile=2\nhttpproxy.i2p.streaming.maxWindowSize=256\nhttpproxy.i2cp.closeIdleTime=12345\nhttpproxy.i2cp.newDestOnResume=true\nsocksproxy.inbound.length=2\nsocksproxy.outbound.length=5\nsocksproxy.inbound.quantity=4\nsocksproxy.outbound.quantity=5\nsocksproxy.inbound.lengthVariance=0\nsocksproxy.outbound.lengthVariance=1\nsocksproxy.latency.min=0\nsocksproxy.latency.max=1000\nsocksproxy.i2p.streaming.maxOutboundSpeed=3000000\nsocksproxy.i2p.streaming.maxInboundSpeed=4000000\nsocksproxy.i2p.streaming.profile=1\nsocksproxy.i2p.streaming.maxWindowSize=128\nsocksproxy.i2cp.closeIdleTime=99\nsocksproxy.i2cp.newDestOnResume=false\nshareddest.inbound.length=2\nshareddest.outbound.length=3\nshareddest.inbound.quantity=4\nshareddest.outbound.quantity=5\nshareddest.i2cp.leaseSetType=3\nshareddest.i2cp.leaseSetEncType=4\nshareddest.i2p.streaming.profile=2\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nntcp2.proxy=socks5://127.0.0.9:1080\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2\nssu2.proxy=\nprecomputation.elgamal=false\ntrust.family=\nmeshnets.yggdrasil=false\nmeshnets.yggaddress=324::1",
+            "certsdir=/tmp/ghosts-certs\nconf=/tmp/ghosts-main.conf\nfamily=\nservice=true\nreservedrange=false\ninsomnia=true\nclose=minimize\nopenbsd.pledge_file=/tmp/pledge\nopenbsd.unveil_file=/tmp/unveil\nopenbsd.unveil_enabled=false\nopenbsd.pledge_enabled=false\nunix.handle_sigtstp=true\nfloodfill=false\nhost=8.8.8.8\naddress4=127.0.0.1\nifname=eth0\nifname4=eth0\nifname6=eth1\nnat=false\nstan=true\ndaemon=false\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nreseed.yggurls=http://[324:71e:281a:9ed3::ace]:7070/,http://[301:65b9:c7cd:9a36::1]:18801/\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nlimits.coresize=1024\nlimits.openfiles=4096\nlimits.zombies=12.5\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.defaulturl=http://default.i2p/hosts.txt\naddressbook.subscriptions=http://sub1.i2p/hosts.txt,http://sub2.i2p/hosts.txt\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nhttpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\nhttp.enabled=true\nhttp.address=127.0.0.7\nhttp.port=7071\nhttp.auth=true\nhttp.user=console-user\nhttp.pass=console-password\nhttp.strictheaders=true\nhttp.hostname=console.local\nhttp.webroot=/console\nhttp.lang=english\nhttp.showTotalTCSR=true\nhttp.theme=dark\nhttpproxy.signaturetype=7\nhttpproxy.i2cp.leaseSetType=3\nhttpproxy.i2cp.leaseSetEncType=4,0\nhttpproxy.i2cp.leaseSetPrivKey=\nsocksproxy.signaturetype=7\nsocksproxy.i2cp.leaseSetType=3\nsocksproxy.i2cp.leaseSetEncType=4,0\nsocksproxy.i2cp.leaseSetPrivKey=\nhttpproxy.keys=transient-proxy\nhttpproxy.outproxy=http://outproxy.i2p:4444\nsocksproxy.keys=transient-proxy\nsocksproxy.outproxy.enabled=true\nsocksproxy.outproxy=127.0.0.10\nsocksproxy.outproxyport=9055\nhttpproxy.addresshelper=true\nhttpproxy.senduseragent=false\nhttpproxy.inbound.length=3\nhttpproxy.outbound.length=4\nhttpproxy.inbound.quantity=6\nhttpproxy.outbound.quantity=7\nhttpproxy.inbound.lengthVariance=1\nhttpproxy.outbound.lengthVariance=-1\nhttpproxy.latency.min=10\nhttpproxy.latency.max=500\nhttpproxy.i2p.streaming.maxOutboundSpeed=1000000\nhttpproxy.i2p.streaming.maxInboundSpeed=2000000\nhttpproxy.i2p.streaming.profile=2\nhttpproxy.i2p.streaming.maxWindowSize=256\nhttpproxy.i2cp.closeIdleTime=12345\nhttpproxy.i2cp.newDestOnResume=true\nsocksproxy.inbound.length=2\nsocksproxy.outbound.length=5\nsocksproxy.inbound.quantity=4\nsocksproxy.outbound.quantity=5\nsocksproxy.inbound.lengthVariance=0\nsocksproxy.outbound.lengthVariance=1\nsocksproxy.latency.min=0\nsocksproxy.latency.max=1000\nsocksproxy.i2p.streaming.maxOutboundSpeed=3000000\nsocksproxy.i2p.streaming.maxInboundSpeed=4000000\nsocksproxy.i2p.streaming.profile=1\nsocksproxy.i2p.streaming.maxWindowSize=128\nsocksproxy.i2cp.closeIdleTime=99\nsocksproxy.i2cp.newDestOnResume=false\nshareddest.inbound.length=2\nshareddest.outbound.length=3\nshareddest.inbound.quantity=4\nshareddest.outbound.quantity=5\nshareddest.i2cp.leaseSetType=3\nshareddest.i2cp.leaseSetEncType=4\nshareddest.i2p.streaming.profile=2\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nntcp2.proxy=socks5://127.0.0.9:1080\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2\nssu2.proxy=socks5://127.0.0.9:1080\nprecomputation.elgamal=false\ntrust.family=\nmeshnets.yggdrasil=false\nmeshnets.yggaddress=324::1",
             &[],
             ParseLimits::default(),
         )
@@ -8048,7 +8066,7 @@ mod config_format_tests {
             "shareddest.inbound.length=2\nshareddest.outbound.length=3\nshareddest.inbound.quantity=4\nshareddest.outbound.quantity=5\nshareddest.i2cp.leaseSetType=3\nshareddest.i2cp.leaseSetEncType=4\nshareddest.i2p.streaming.profile=2\n"
         ));
         assert!(text.contains(
-            "ntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nntcp2.proxy=socks5://127.0.0.9:1080\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2\n"
+            "ntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nntcp2.proxy=socks5://127.0.0.9:1080\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2\nssu2.proxy=socks5://127.0.0.9:1080\n"
         ));
         assert!(text.contains(
             "precomputation.elgamal=false\nmeshnets.yggdrasil=false\nmeshnets.yggaddress=324::1\n"

@@ -42,9 +42,9 @@ policies, interface selection, address-book subscriptions and platform
 compatibility keys. Previously retired/out-of-scope areas remain planned under
 [FULL-PARITY.md](FULL-PARITY.md): full web console/i18n, torrents, BOB, GOST/PQ,
 legacy DSA/ECDSA/RSA identities, ECIES-P256, B33 offline keys, mesh/Yggdrasil
-transport and runtime activation for compatibility-gated settings (SOCKS
-SSU2 proxy, floodfill forwarding, nonempty router family, legacy ElGamal
-table and per-service tunnel pools). Native/C++/FFI/native-TLS/assembly fallbacks and
+transport and runtime activation for compatibility-gated settings (floodfill
+forwarding, nonempty router family, legacy ElGamal table and per-service
+tunnel pools). Native/C++/FFI/native-TLS/assembly fallbacks and
 verification bypasses remain forbidden. The Slint UI remains deferred until
 router parity is solid.
 

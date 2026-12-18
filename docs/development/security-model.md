@@ -52,9 +52,12 @@ updates are untrusted, transactional, capped (2 MiB raw / 1 MiB host text),
 cannot override trusted local hosts and retry/refresh on bounded timers. `reservedrange=true` enforces public endpoint checks by
 default; explicit `reservedrange=false` permits loopback/private endpoints for
 controlled local networks while still rejecting unspecified, broadcast and
-multicast addresses. Compatibility-gated settings (floodfill, SSU2 proxy,
-nonempty family, legacy ElGamal table, mesh) fail closed rather than silently
-weakening policy. With `unix.handle_sigtstp=true`, reviewed
+multicast addresses. SSU2 outbound proxy mode validates unauthenticated SOCKS5
+URLs, wraps datagrams to the authenticated SOCKS5 relay association, accepts
+only non-fragmented relay-origin replies and rejects direct packets while
+proxied; Relay/PeerTest direct-only probes are disabled. Compatibility-gated
+settings (floodfill, nonempty family, legacy ElGamal table, mesh) fail closed
+rather than silently weakening policy. With `unix.handle_sigtstp=true`, reviewed
 `signal-hook` actions only update an atomic online state; SIGTSTP/SIGCONT
 disconnect and resume transports on the poll loop without releasing keys,
 control listeners or local service sockets.

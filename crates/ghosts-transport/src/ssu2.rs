@@ -4,6 +4,7 @@ pub mod fragments;
 pub mod handshake;
 pub mod out_of_session;
 pub mod packet;
+pub mod proxy;
 pub mod reachability;
 pub mod recovery;
 pub mod reliable;

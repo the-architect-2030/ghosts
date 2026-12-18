@@ -8,12 +8,172 @@ use ghosts_transport::ssu2::{
     handshake::{Initiator, InitiatorReply, Responder, ResponderOptions, ResponderReply},
     out_of_session::{self, Packets as OutOfSessionPackets},
     packet::{MAX_BODY, Receiver},
+    proxy as socks5_udp,
     reachability::{PeerTests, ReachStatus, Reachability, RelayTable, TokenTable},
     recovery::Window,
     reliable::encode_ack,
 };
 
 const SSU2_MAX_DATAGRAM: usize = 1200;
+const SSU2_PROXY_RETRY: Duration = Duration::from_secs(1);
+const SSU2_PROXY_TIMEOUT: Duration = Duration::from_secs(15);
+const MAX_PROXY_CONTROL_BUFFER: usize = 1024;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ssu2ProxyStage {
+    Disconnected,
+    Connecting,
+    Greeting,
+    Associate,
+    Ready,
+}
+
+struct Ssu2ProxyState {
+    endpoint: SocketAddr,
+    stream: Option<TcpStream>,
+    stage: Ssu2ProxyStage,
+    read_buf: Vec<u8>,
+    write_buf: Vec<u8>,
+    write_offset: usize,
+    relay: Option<SocketAddr>,
+    retry_at: Instant,
+    started: Instant,
+}
+
+impl Ssu2ProxyState {
+    fn new(endpoint: SocketAddr) -> Self {
+        Self {
+            endpoint,
+            stream: None,
+            stage: Ssu2ProxyStage::Disconnected,
+            read_buf: Vec::new(),
+            write_buf: Vec::new(),
+            write_offset: 0,
+            relay: None,
+            retry_at: Instant::now(),
+            started: Instant::now(),
+        }
+    }
+
+    fn fail(&mut self, now: Instant) -> bool {
+        let was_ready = self.stage == Ssu2ProxyStage::Ready;
+        self.stream = None;
+        self.relay = None;
+        self.stage = Ssu2ProxyStage::Disconnected;
+        self.read_buf.clear();
+        self.write_buf.clear();
+        self.write_offset = 0;
+        self.retry_at = now + SSU2_PROXY_RETRY;
+        was_ready
+    }
+}
+
+pub(super) fn parse_ssu2_proxy_endpoint(value: &str) -> Result<SocketAddr, LiveError> {
+    if value.is_empty()
+        || value.len() > 2048
+        || value
+            .bytes()
+            .any(|byte| byte.is_ascii_control() || byte == b' ')
+    {
+        return Err(LiveError::Config);
+    }
+    let mut url = Url::default();
+    if !url.parse(value)
+        || !matches!(url.schema.as_str(), "socks" | "socks5")
+        || url.host.is_empty()
+        || url.host.len() > 253
+        || (!url.path.is_empty() && url.path != "/")
+        || url.has_query
+        || !url.frag.is_empty()
+        || !url.user.is_empty()
+        || !url.pass.is_empty()
+    {
+        return Err(LiveError::Config);
+    }
+    let port = if url.port == 0 { 1080 } else { url.port };
+    let endpoint = (url.host.as_str(), port)
+        .to_socket_addrs()
+        .map_err(|_| LiveError::Config)?
+        .next()
+        .ok_or(LiveError::Config)?;
+    if endpoint.ip().is_unspecified() || endpoint.port() == 0 {
+        return Err(LiveError::Config);
+    }
+    Ok(endpoint)
+}
+
+fn resolve_proxy_associate(
+    address: socks5_udp::AssociateAddress,
+    fallback_ip: IpAddr,
+) -> Option<SocketAddr> {
+    let mut endpoint = match address {
+        socks5_udp::AssociateAddress::Ip(address) => address,
+        socks5_udp::AssociateAddress::Domain(host, port) => {
+            if port == 0 {
+                return None;
+            }
+            (host.as_str(), port)
+                .to_socket_addrs()
+                .ok()?
+                .find(|address| address.port() != 0 && !address.ip().is_unspecified())?
+        }
+    };
+    if endpoint.port() == 0 {
+        return None;
+    }
+    if endpoint.ip().is_unspecified() {
+        endpoint.set_ip(fallback_ip);
+    }
+    Some(endpoint)
+}
+
+fn flush_proxy_write(proxy: &mut Ssu2ProxyState) -> bool {
+    let Some(stream) = proxy.stream.as_mut() else {
+        return false;
+    };
+    while proxy.write_offset < proxy.write_buf.len() {
+        match stream.write(&proxy.write_buf[proxy.write_offset..]) {
+            Ok(0) => return false,
+            Ok(n) => proxy.write_offset += n,
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => return true,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return false,
+        }
+    }
+    proxy.write_buf.clear();
+    proxy.write_offset = 0;
+    true
+}
+
+fn start_proxy_connect(proxy: &mut Ssu2ProxyState, poll: &Poll) -> Result<(), LiveError> {
+    proxy.stream = None;
+    proxy.relay = None;
+    proxy.stage = Ssu2ProxyStage::Disconnected;
+    proxy.read_buf.clear();
+    proxy.write_buf.clear();
+    proxy.write_offset = 0;
+    proxy.started = Instant::now();
+    match TcpStream::connect(proxy.endpoint) {
+        Ok(mut stream) => {
+            if stream.set_nodelay(true).is_err() {
+                proxy.retry_at = Instant::now() + SSU2_PROXY_RETRY;
+                return Ok(());
+            }
+            poll.registry().register(
+                &mut stream,
+                TOKEN_SSU2_PROXY_TCP,
+                Interest::READABLE | Interest::WRITABLE,
+            )?;
+            proxy.write_buf.extend_from_slice(&socks5_udp::GREETING);
+            proxy.stream = Some(stream);
+            proxy.stage = Ssu2ProxyStage::Connecting;
+        }
+        Err(_) => {
+            proxy.retry_at = Instant::now() + SSU2_PROXY_RETRY;
+        }
+    }
+    Ok(())
+}
 
 fn ack_block(receiver: &Receiver) -> Option<Vec<u8>> {
     let body = encode_ack(receiver.acknowledged()).ok()?;
@@ -213,7 +373,7 @@ fn send_control_to(
         };
         window.send_control(&block, mono)?
     };
-    runtime.socket.send_to(&packet, addr)?;
+    runtime.send_packet(&packet, addr)?;
     Ok(())
 }
 
@@ -261,7 +421,7 @@ fn send_peer_test_out_of_session(
         random_u32()?,
         &payload,
     )?;
-    runtime.socket.send_to(&packet, destination)?;
+    runtime.send_packet(&packet, destination)?;
     Ok(())
 }
 
@@ -292,7 +452,7 @@ fn send_hole_punch_out_of_session(
         random_u32()?,
         &payload,
     )?;
-    runtime.socket.send_to(&packet, destination)?;
+    runtime.send_packet(&packet, destination)?;
     Ok(())
 }
 
@@ -378,6 +538,7 @@ pub(super) struct Ssu2Runtime {
     max_datagram: usize,
     forced_firewalled4: bool,
     forced_firewalled6: bool,
+    proxy: Option<Ssu2ProxyState>,
 }
 
 impl Ssu2Runtime {
@@ -387,10 +548,16 @@ impl Ssu2Runtime {
         max_datagram: usize,
         forced_firewalled4: bool,
         forced_firewalled6: bool,
+        proxy: Option<SocketAddr>,
     ) -> Result<Self, LiveError> {
         if !(SSU2_MAX_DATAGRAM..=1500).contains(&max_datagram) {
             return Err(LiveError::Config);
         }
+        let max_datagram = if proxy.is_some() {
+            max_datagram.saturating_sub(socks5_udp::MAX_UDP_OVERHEAD)
+        } else {
+            max_datagram
+        };
         Ok(Self {
             socket,
             listen_addr,
@@ -414,13 +581,170 @@ impl Ssu2Runtime {
             max_datagram,
             forced_firewalled4,
             forced_firewalled6,
+            proxy: proxy.map(Ssu2ProxyState::new),
         })
+    }
+
+    pub(super) fn start_proxy(&mut self, poll: &Poll) -> Result<(), LiveError> {
+        if let Some(proxy) = self.proxy.as_mut() {
+            start_proxy_connect(proxy, poll)?;
+        }
+        Ok(())
+    }
+
+    fn proxy_ready(&self) -> Option<bool> {
+        self.proxy
+            .as_ref()
+            .map(|proxy| proxy.stage == Ssu2ProxyStage::Ready)
+    }
+
+    fn send_packet(&mut self, packet: &[u8], target: SocketAddr) -> Result<(), LiveError> {
+        if let Some(proxy) = self.proxy.as_ref() {
+            if proxy.stage != Ssu2ProxyStage::Ready {
+                return Err(LiveError::NotConfigured);
+            }
+            let relay = proxy.relay.ok_or(LiveError::NotConfigured)?;
+            let wrapped = socks5_udp::encapsulate(packet, target).map_err(|_| LiveError::Config)?;
+            self.socket.send_to(&wrapped, relay)?;
+        } else {
+            self.socket.send_to(packet, target)?;
+        }
+        Ok(())
+    }
+
+    fn drive_proxy_io(&mut self, readable: bool, writable: bool) -> bool {
+        let now = Instant::now();
+        let Some(proxy) = self.proxy.as_mut() else {
+            return false;
+        };
+        if proxy.stream.is_none() || proxy.stage == Ssu2ProxyStage::Disconnected {
+            return false;
+        }
+        let mut failed = false;
+        if writable {
+            if let Some(stream) = proxy.stream.as_ref() {
+                match stream.take_error() {
+                    Ok(Some(_)) | Err(_) => failed = true,
+                    Ok(None) => {}
+                }
+            }
+            if !failed && proxy.stage == Ssu2ProxyStage::Connecting {
+                match proxy.stream.as_ref().map(|stream| stream.peer_addr()) {
+                    Some(Ok(_)) => proxy.stage = Ssu2ProxyStage::Greeting,
+                    Some(Err(error))
+                        if matches!(
+                            error.kind(),
+                            io::ErrorKind::WouldBlock | io::ErrorKind::NotConnected
+                        ) => {}
+                    _ => failed = true,
+                }
+            }
+            if !failed && !flush_proxy_write(proxy) {
+                failed = true;
+            }
+        }
+        if !failed
+            && readable
+            && let Some(stream) = proxy.stream.as_mut()
+        {
+            let mut buffer = [0u8; 256];
+            loop {
+                match stream.read(&mut buffer) {
+                    Ok(0) => {
+                        failed = true;
+                        break;
+                    }
+                    Ok(n) => {
+                        if proxy.read_buf.len() + n > MAX_PROXY_CONTROL_BUFFER {
+                            failed = true;
+                            break;
+                        }
+                        proxy.read_buf.extend_from_slice(&buffer[..n]);
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(_) => {
+                        failed = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if !failed && !proxy.read_buf.is_empty() {
+            match proxy.stage {
+                Ssu2ProxyStage::Greeting => {
+                    match socks5_udp::parse_greeting_reply(&proxy.read_buf) {
+                        Ok(Some(consumed)) => {
+                            proxy.read_buf.drain(..consumed);
+                            proxy.write_buf.clear();
+                            proxy.write_offset = 0;
+                            proxy
+                                .write_buf
+                                .extend_from_slice(&socks5_udp::associate_request());
+                            proxy.stage = Ssu2ProxyStage::Associate;
+                        }
+                        Ok(None) => {}
+                        Err(_) => failed = true,
+                    }
+                }
+                Ssu2ProxyStage::Associate => {
+                    match socks5_udp::parse_associate_reply(&proxy.read_buf) {
+                        Ok(Some((consumed, address))) => {
+                            let fallback = proxy.endpoint.ip();
+                            match resolve_proxy_associate(address, fallback) {
+                                Some(relay) => {
+                                    proxy.read_buf.drain(..consumed);
+                                    proxy.relay = Some(relay);
+                                    proxy.stage = Ssu2ProxyStage::Ready;
+                                }
+                                None => failed = true,
+                            }
+                        }
+                        Ok(None) => {}
+                        Err(_) => failed = true,
+                    }
+                }
+                Ssu2ProxyStage::Ready => proxy.read_buf.clear(),
+                Ssu2ProxyStage::Disconnected | Ssu2ProxyStage::Connecting => {}
+            }
+        }
+        if !failed && !flush_proxy_write(proxy) {
+            failed = true;
+        }
+        if failed { proxy.fail(now) } else { false }
+    }
+
+    fn proxy_tick(&mut self, poll: &Poll, now: Instant) -> Result<bool, LiveError> {
+        let Some(proxy) = self.proxy.as_mut() else {
+            return Ok(false);
+        };
+        match proxy.stage {
+            Ssu2ProxyStage::Disconnected => {
+                if now >= proxy.retry_at {
+                    start_proxy_connect(proxy, poll)?;
+                }
+                Ok(false)
+            }
+            Ssu2ProxyStage::Connecting | Ssu2ProxyStage::Greeting | Ssu2ProxyStage::Associate => {
+                if now.duration_since(proxy.started) > SSU2_PROXY_TIMEOUT {
+                    Ok(proxy.fail(now))
+                } else {
+                    Ok(false)
+                }
+            }
+            Ssu2ProxyStage::Ready => Ok(false),
+        }
     }
 }
 
 impl LiveNode {
     pub fn ssu2_listener_addr(&self) -> Option<SocketAddr> {
         self.ssu2.as_ref().map(|runtime| runtime.listen_addr)
+    }
+
+    /// Report SOCKS5 UDP ASSOCIATE status when `ssu2.proxy` is configured.
+    pub fn ssu2_proxy_ready(&self) -> Option<bool> {
+        self.ssu2.as_ref().and_then(Ssu2Runtime::proxy_ready)
     }
 
     pub fn ssu2_relay_tag(&self, peer: &RouterHash) -> Option<u32> {
@@ -497,7 +821,7 @@ impl LiveNode {
         };
         let body = pad_minimum(blocks::path_challenge(value))?;
         let packet = window.send_control(&body, mono)?;
-        runtime.socket.send_to(&packet, addr)?;
+        runtime.send_packet(&packet, addr)?;
         Ok(())
     }
 
@@ -599,6 +923,13 @@ impl LiveNode {
     }
 
     pub fn start_ssu2_peer_test(&mut self, bob: &RouterHash) -> Result<u32, LiveError> {
+        if self
+            .ssu2
+            .as_ref()
+            .is_some_and(|runtime| runtime.proxy.is_some())
+        {
+            return Err(LiveError::NotConfigured);
+        }
         if !self.ssu2_established_peers().contains(bob) {
             return Err(LiveError::NotConnected);
         }
@@ -656,6 +987,13 @@ impl LiveNode {
         charlie: &RouterHash,
         relay_tag: u32,
     ) -> Result<u32, LiveError> {
+        if self
+            .ssu2
+            .as_ref()
+            .is_some_and(|runtime| runtime.proxy.is_some())
+        {
+            return Err(LiveError::NotConfigured);
+        }
         if relay_tag == 0
             || bob == charlie
             || bob == &self.identity()
@@ -740,6 +1078,13 @@ impl LiveNode {
         if self.ssu2.is_none() || !self.online {
             return Err(LiveError::NotConfigured);
         }
+        if self
+            .ssu2
+            .as_ref()
+            .is_some_and(|runtime| runtime.proxy_ready() == Some(false))
+        {
+            return Err(LiveError::NotConfigured);
+        }
         let wall = self.wall()?;
         let mono = self.mono()?;
         let info = RouterInfo::parse(&remote_record)?;
@@ -767,8 +1112,15 @@ impl LiveNode {
             0,
             self.config.reservedrange,
         )?;
+        let send_result = {
+            let runtime = self.ssu2.as_mut().ok_or(LiveError::NotConfigured)?;
+            runtime.send_packet(&request, target)
+        };
+        if let Err(error) = send_result {
+            let _ = self.engine.disconnect_session(handle, mono);
+            return Err(error);
+        }
         let runtime = self.ssu2.as_mut().ok_or(LiveError::NotConfigured)?;
-        runtime.socket.send_to(&request, target)?;
         runtime.peers.insert(
             target,
             Ssu2Peer {
@@ -822,7 +1174,7 @@ impl LiveNode {
             packets
         };
         for packet in packets {
-            runtime.socket.send_to(&packet, addr)?;
+            runtime.send_packet(&packet, addr)?;
         }
         Ok(())
     }
@@ -875,9 +1227,30 @@ impl LiveNode {
             loop {
                 let mut buffer = [0u8; 2048];
                 match runtime.socket.recv_from(&mut buffer) {
-                    Ok((n, addr)) => {
-                        if n <= runtime.max_datagram {
-                            let _ = self.process_ssu2_datagram(&mut runtime, addr, &buffer[..n]);
+                    Ok((n, source)) => {
+                        let (addr, header_len) = if let Some(proxy) = runtime.proxy.as_ref() {
+                            let Some(relay) = proxy.relay else {
+                                continue;
+                            };
+                            if source != relay {
+                                continue;
+                            }
+                            match socks5_udp::decapsulate(&buffer[..n]) {
+                                Ok((target, payload)) if !payload.is_empty() => {
+                                    (target, n - payload.len())
+                                }
+                                _ => continue,
+                            }
+                        } else {
+                            (source, 0)
+                        };
+                        let payload_len = n - header_len;
+                        if payload_len <= runtime.max_datagram {
+                            let _ = self.process_ssu2_datagram(
+                                &mut runtime,
+                                addr,
+                                &buffer[header_len..n],
+                            );
                         }
                     }
                     Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
@@ -907,6 +1280,22 @@ impl LiveNode {
             }
         }
         result
+    }
+
+    pub(super) fn ssu2_proxy_event(
+        &mut self,
+        readable: bool,
+        writable: bool,
+    ) -> Result<(), LiveError> {
+        let Some(mut runtime) = self.ssu2.take() else {
+            return Ok(());
+        };
+        let lost = runtime.drive_proxy_io(readable, writable);
+        self.ssu2 = Some(runtime);
+        if lost {
+            self.ssu2_disconnect_all();
+        }
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1089,7 +1478,7 @@ impl LiveNode {
                     remote_id,
                 } => match initiator.open_reply(packet, wall)? {
                     InitiatorReply::Retry(request) => {
-                        runtime.socket.send_to(&request, addr)?;
+                        runtime.send_packet(&request, addr)?;
                         (
                             Some(Ssu2PeerState::InitiatorWaitReply {
                                 initiator,
@@ -1103,7 +1492,7 @@ impl LiveNode {
                         packet: confirmed,
                         established,
                     } => {
-                        runtime.socket.send_to(&confirmed, addr)?;
+                        runtime.send_packet(&confirmed, addr)?;
                         let remote_datetime = established.remote_datetime;
                         let result = (|| -> Result<Ssu2PeerState, LiveError> {
                             self.engine.establish_session(handle, remote_id, mono)?;
@@ -1779,12 +2168,12 @@ impl LiveNode {
                         {
                             let body = pad_minimum(ack)?;
                             let response = window.send_control(&body, mono)?;
-                            runtime.socket.send_to(&response, addr)?;
+                            runtime.send_packet(&response, addr)?;
                         }
                         for block in controller {
                             let body = pad_minimum(block)?;
                             let response = window.send_control(&body, mono)?;
-                            runtime.socket.send_to(&response, addr)?;
+                            runtime.send_packet(&response, addr)?;
                         }
                         Ok(())
                     })();
@@ -1847,11 +2236,11 @@ impl LiveNode {
             &options,
         )? {
             ResponderReply::Retry(retry) => {
-                runtime.socket.send_to(&retry, addr)?;
+                runtime.send_packet(&retry, addr)?;
             }
             ResponderReply::Created(responder, created) => {
                 let _ = runtime.tokens.accept(token, addr, mono);
-                runtime.socket.send_to(&created, addr)?;
+                runtime.send_packet(&created, addr)?;
                 runtime.peers.insert(
                     addr,
                     Ssu2Peer {
@@ -1870,6 +2259,15 @@ impl LiveNode {
         if self.ssu2.is_none() {
             return Ok(());
         }
+        let proxy_lost = {
+            let Some(runtime) = self.ssu2.as_mut() else {
+                return Ok(());
+            };
+            runtime.proxy_tick(&self.poll, Instant::now())?
+        };
+        if proxy_lost {
+            self.ssu2_disconnect_all();
+        }
         let mono = self.mono()?;
         let Some(mut runtime) = self.ssu2.take() else {
             return Ok(());
@@ -1887,7 +2285,7 @@ impl LiveNode {
             }
         }
         for (addr, packet) in retries {
-            let _ = runtime.socket.send_to(&packet, addr);
+            let _ = runtime.send_packet(&packet, addr);
         }
         let stale: Vec<SocketAddr> = runtime
             .peers

@@ -82,7 +82,7 @@
   integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled.
-- **Tests:** **628 passed, 3 ignored + 6 doctests**; three intentionally ignored
+- **Tests:** **631 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -93,8 +93,8 @@
   comparison, actual systemd/KDE user-session installation and cross-distro
   package validation, full-parity modules (web console/i18n, torrents, BOB,
   GOST/PQ, legacy DSA/ECDSA/RSA, ECIES-P256, B33 offline keys, mesh/Yggdrasil),
-  runtime activation for compatibility-gated options (SSU2 proxy, floodfill
-  forwarding, nonempty router family and Yggdrasil mesh transport),
+  runtime activation for compatibility-gated options (floodfill forwarding,
+  nonempty router family and Yggdrasil mesh transport),
   non-Linux-x86_64 filesystem backends,
   actual power-loss testing, legacy identity offline signing, or anonymity
   protection. TLS 1.3 and TLS 1.2 reseed are implemented (public endpoints
@@ -172,9 +172,11 @@ are implemented.
 
 ## Next two-module batch
 
-Next bounded slices: (1) actual systemd/KDE user-session installation checks;
-(2) the UI-01–UI-07 full-control Slint workstream. Public-network interop and
-Java I2P comparison remain external gates pending explicit network authorization.
+Next bounded slices: (1) remaining tunnel-section `Destination.h` schema
+parameters; (2) the next router/daemon parity item (floodfill, family policy,
+BOB or per-service tunnel pools). Actual systemd/KDE user-session installation,
+public-network interop and Java I2P comparison remain external gates pending
+explicit environments/network authorization.
 
 ## Open decisions and blockers
 
@@ -3319,6 +3321,21 @@ Java I2P comparison remain external gates pending explicit network authorization
   plus SIGTSTP/SIGCONT reconnect tests proving private endpoints work when
   explicitly enabled. Workspace tests: 628 passed, 3 ignored; 6 doctests;
   strict Clippy, fmt and release build pass. Packages not rebuilt.
+
+## 2026-12-18 — SSU2 SOCKS5 UDP ASSOCIATE outbound proxy
+
+- Implemented `ssu2.proxy` with unauthenticated `socks://`/`socks5://` URLs:
+  config validation/restart/serialization, bounded SOCKS5 greeting and UDP
+  ASSOCIATE request/reply codecs (IPv4/IPv6/domain relay replies), SOCKS5 UDP
+  encapsulation/decapsulation and negative parser/boundary tests.
+- Wired the live SSU2 runtime to a nonblocking proxy association with relay-only
+  reply acceptance, header stripping, max-header datagram budgeting, bounded
+  retry/reconnect, association-loss session cleanup, `ssu2_proxy_ready()` status
+  and direct-only Relay/PeerTest guards.
+- Added a live loopback mock SOCKS5 proxy test completing a proxied SSU2
+  handshake and encrypted I2NP data exchange. Workspace tests: 631 passed,
+  3 ignored; 6 doctests; strict Clippy, fmt and release build pass. Packages not
+  rebuilt.
 
 ## Future session template
 

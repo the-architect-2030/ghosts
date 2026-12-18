@@ -264,8 +264,15 @@ and serves bounded Unix control requests inside the poll loop.
   construction remains shared.
 - NTCP2 outbound proxy: `ntcp2.proxy` validates HTTP CONNECT or
   unauthenticated SOCKS5 URLs and tunnels outbound NTCP2 TCP connections while
-  suppressing publication; `ssu2.proxy=` accepts only empty and nonempty URLs
-  fail closed pending SSU2 relay support.
+  suppressing publication.
+- SSU2 outbound proxy: `ssu2.proxy` accepts empty or unauthenticated
+  `socks://`/`socks5://` URLs. The live runtime performs a nonblocking SOCKS5
+  greeting and UDP ASSOCIATE handshake, wraps outgoing SSU2 datagrams with the
+  SOCKS5 UDP request header, accepts only relay-origin replies, validates and
+  strips reply headers, reduces the SSU2 datagram budget by the proxy header
+  allowance, and reconnects with bounded retry on association loss. Proxied
+  SSU2 disables direct-only Relay/PeerTest probes and exposes
+  `ssu2_proxy_ready()` state.
 - Transport configuration: `ntcp2.enabled`/`published`/`port`/`addressv6`/
   `version` and `ssu2.enabled`/`published`/`port`/`mtu4`/`mtu6`/`firewalled4`/
   `firewalled6`/`version` control listener startup, local RouterInfo address
@@ -475,7 +482,7 @@ and serves bounded Unix control requests inside the poll loop.
   offline signing, ECIES-P256, B33 offline keys and Yggdrasil mesh transport.
 - Configuration catalog classification is complete (174 supported / 0 deferred
   / 16 rejected aliases); runtime activation remains intentionally fail-closed
-  for SSU2 proxy, floodfill DHT forwarding, nonempty router family and
+  for floodfill DHT forwarding, nonempty router family and
   `precomputation.elgamal=true`. Per-service tunnel pools, richer I2CP/HTTP/SAM
   option matrices, session-rotation live integration and Slint polish remain
   open.

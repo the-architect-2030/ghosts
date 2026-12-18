@@ -502,6 +502,8 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         "ssu2.proxy=ftp://127.0.0.1:21",
         "ssu2.proxy=socks://user:pass@127.0.0.1:1080",
         "ssu2.proxy=http://127.0.0.1/path",
+        "ssu2.proxy=http://127.0.0.1:1080",
+        "ssu2.proxy=socks5://127.0.0.1:1080/path",
         "log=console",
         "log=FILE",
         "log=file",
@@ -644,9 +646,16 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         load("meshnets.yggdrasil=true", &[]).unwrap_err(),
         ConfigError::UnsupportedOption
     );
+    let ssu2_proxy = load("ssu2.proxy=socks5://127.0.0.9:1080", &[]).unwrap();
     assert_eq!(
-        load("ssu2.proxy=socks5://127.0.0.9:1080", &[]).unwrap_err(),
-        ConfigError::UnsupportedOption
+        ssu2_proxy.ssu2_proxy.as_deref(),
+        Some("socks5://127.0.0.9:1080")
+    );
+    assert!(load("", &[]).unwrap().reload_requires_restart(&ssu2_proxy));
+    let socks_scheme = load("ssu2.proxy=socks://127.0.0.9:1080", &[]).unwrap();
+    assert_eq!(
+        socks_scheme.ssu2_proxy.as_deref(),
+        Some("socks://127.0.0.9:1080")
     );
     assert_eq!(
         load("trust.family=example", &[]).unwrap_err(),

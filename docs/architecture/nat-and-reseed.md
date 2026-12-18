@@ -73,10 +73,12 @@ snapshots attach country codes only from that offline data.
   are rejected with limits. Live controlled-gateway and real router NAT
   behavior remain external validation gates because they require real network
   equipment/drivers.
-- `ssu2.proxy` accepts only an empty value; nonempty SSU2 proxy URLs fail
-  closed pending relay support. Public reseed servers and public-network
-  interoperability are not contacted by ordinary tests and remain explicitly
-  unverified until an operator approves a controlled public test.
+- `ssu2.proxy` accepts unauthenticated SOCKS5 (`socks://`/`socks5://`) URLs and
+  relays SSU2 over a bounded UDP ASSOCIATE association; local loopback proxy
+  tests cover the handshake and proxied data path. Public reseed servers and
+  public-network interoperability are not contacted by ordinary tests and
+  remain explicitly unverified until an operator approves a controlled public
+  test.
 
 See [M25](../M25.md), [M30](../M30.md), [M53](../M53.md),
 [Guide: running](../guide/running.md) and [M03](../M03.md) for time handling.

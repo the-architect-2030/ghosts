@@ -28,7 +28,7 @@ The current supported set (174 keys) is grouped by purpose:
 | --- | --- |
 | Router identity/network | `datadir`, `conf`, `host`, `address4`, `address6`, `ifname`, `ifname4`, `ifname6`, `family`, `service`, `reservedrange`, `nat`, `stan`, `daemon`, `netid`, `ipv4`, `ipv6`, `port`, `floodfill`, `unix.handle_sigtstp` |
 | Tunnel config | `tunconf`, `tunnelsdir` |
-| Transports | `ntcp2.enabled`, `ntcp2.published`, `ntcp2.port`, `ntcp2.addressv6`, `ntcp2.proxy`, `ntcp2.version`, `ssu2.enabled`, `ssu2.published`, `ssu2.port`, `ssu2.mtu4`, `ssu2.mtu6`, `ssu2.firewalled4`, `ssu2.firewalled6`, `ssu2.version` |
+| Transports | `ntcp2.enabled`, `ntcp2.published`, `ntcp2.port`, `ntcp2.addressv6`, `ntcp2.proxy`, `ntcp2.version`, `ssu2.enabled`, `ssu2.published`, `ssu2.port`, `ssu2.mtu4`, `ssu2.mtu6`, `ssu2.proxy`, `ssu2.firewalled4`, `ssu2.firewalled6`, `ssu2.version` |
 | Logging/process | `loglevel`, `log`, `logfile`, `logclftime`, `pidfile` |
 | NAT | `upnp.enabled`, `upnp.name` |
 | Address book | `addressbook.enabled`, `addressbook.defaulturl`, `addressbook.subscriptions`, `addressbook.hostsfile` |
@@ -42,7 +42,7 @@ The current supported set (174 keys) is grouped by purpose:
 | Time/SNTP | `nettime.enabled`, `nettime.frompeers`, `nettime.ntpsyncinterval`, `nettime.ntpservers` |
 | Persistence | `persist.profiles`, `persist.addressbook`, `persist.netdbinterval` |
 | Trust policy | `trust.enabled`, `trust.routers`, `trust.hidden`, `trust.family` |
-| Compatibility/mesh | `precomputation.elgamal`, `meshnets.yggdrasil`, `meshnets.yggaddress`, `ssu2.proxy`, `insomnia`, `close`, `openbsd.pledge_file`, `openbsd.unveil_file`, `openbsd.unveil_enabled`, `openbsd.pledge_enabled` |
+| Compatibility/mesh | `precomputation.elgamal`, `meshnets.yggdrasil`, `meshnets.yggaddress`, `insomnia`, `close`, `openbsd.pledge_file`, `openbsd.unveil_file`, `openbsd.unveil_enabled`, `openbsd.pledge_enabled` |
 | Exploratory tunnels | `exploratory.inbound.length`, `exploratory.outbound.length`, `exploratory.inbound.quantity`, `exploratory.outbound.quantity` |
 
 Key behavior:
@@ -87,9 +87,8 @@ Key behavior:
   `.i2p`/`.b32.i2p` targets continue direct routing; `false` keeps I2P-only
   policy.
 - Compatibility-gated settings are parsed and validated but fail closed on
-  activation where noted below (for example nonempty `ssu2.proxy`,
-  `floodfill=true`, nonempty `family`, `meshnets.yggdrasil=true`, and
-  `precomputation.elgamal=true`).
+  activation where noted below (for example `floodfill=true`, nonempty
+  `family`, `meshnets.yggdrasil=true`, and `precomputation.elgamal=true`).
 - `reservedrange=true` is default and rejects reserved/private/loopback
   RouterInfo endpoints. `reservedrange=false` admits loopback/private/link-local
   reserved endpoints for controlled local networks (still rejecting unspecified,
@@ -140,7 +139,10 @@ Key behavior:
   1280–1500 and are advertised/used for datagram limits.
   `ssu2.firewalled4`/`ssu2.firewalled6` force reported reachability to
   firewalled. `ssu2.version` accepts only standard version 2. `ssu2.proxy=`
-  accepts only the empty value; nonempty URLs fail closed pending SSU2 relay.
+  accepts empty or an unauthenticated SOCKS5 `socks://`/`socks5://` URL; the
+  live runtime performs SOCKS5 UDP ASSOCIATE and relays SSU2 datagrams through
+  the proxy, reconnecting the association on loss. HTTP and other schemes fail
+  validation.
 - `sam.enabled=true` (default false; explicit opt-in) configures the SAM
   TCP/UDP listener; `i2cp.enabled=true` (default false) configures I2CP.
   `sam.singlethread`/`i2cp.singlethread` accept only `true` in Ghosts'
@@ -209,8 +211,7 @@ Key behavior:
   `meshnets.yggdrasil=false` is accepted and `true` fails closed;
   `meshnets.yggaddress` validates an optional Yggdrasil `200::/7` IPv6 literal.
   `reseed.yggurls` validates up to 16 unique Yggdrasil IPv6 HTTP URLs and is
-  stored without fetching while mesh transport is disabled. `ssu2.proxy=`
-  accepts only empty; malformed URLs are rejected and nonempty URLs fail closed.
+  stored without fetching while mesh transport is disabled.
 - `exploratory.*` lengths/hops and quantities are bounded; default exploratory
   pools use two hops and three tunnels per direction.
 

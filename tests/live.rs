@@ -5022,6 +5022,269 @@ fn connect_pair_ssu2(
     }
 }
 
+struct MockSocks5UdpProxy {
+    tcp_addr: SocketAddr,
+    accepted: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    threads: Vec<std::thread::JoinHandle<()>>,
+}
+
+impl MockSocks5UdpProxy {
+    fn start() -> Self {
+        use std::{
+            io::{Read, Write},
+            net::{TcpListener, UdpSocket},
+            sync::{
+                Arc,
+                atomic::{AtomicBool, AtomicUsize, Ordering},
+            },
+            thread,
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let tcp_addr = listener.local_addr().unwrap();
+        let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
+        udp.set_nonblocking(true).unwrap();
+        let relay_addr = udp.local_addr().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let accepted = Arc::new(AtomicUsize::new(0));
+
+        let tcp_stop = Arc::clone(&stop);
+        let tcp_accepted = Arc::clone(&accepted);
+        let tcp_thread = thread::spawn(move || {
+            while !tcp_stop.load(Ordering::SeqCst) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        tcp_accepted.fetch_add(1, Ordering::SeqCst);
+                        let _ = stream.set_read_timeout(Some(Duration::from_millis(50)));
+                        let _ = stream.set_write_timeout(Some(Duration::from_millis(50)));
+                        let read_exact =
+                            |stream: &mut std::net::TcpStream, buffer: &mut [u8]| -> bool {
+                                let mut offset = 0;
+                                while offset < buffer.len() {
+                                    if tcp_stop.load(Ordering::SeqCst) {
+                                        return false;
+                                    }
+                                    match stream.read(&mut buffer[offset..]) {
+                                        Ok(0) => return false,
+                                        Ok(n) => offset += n,
+                                        Err(error)
+                                            if matches!(
+                                                error.kind(),
+                                                std::io::ErrorKind::WouldBlock
+                                                    | std::io::ErrorKind::TimedOut
+                                                    | std::io::ErrorKind::Interrupted
+                                            ) => {}
+                                        Err(_) => return false,
+                                    }
+                                }
+                                true
+                            };
+                        let mut greeting = [0u8; 3];
+                        if !read_exact(&mut stream, &mut greeting) || greeting != [5, 1, 0] {
+                            continue;
+                        }
+                        if stream.write_all(&[5, 0]).is_err() {
+                            continue;
+                        }
+                        let mut request = [0u8; 10];
+                        if !read_exact(&mut stream, &mut request)
+                            || request != [5, 3, 0, 1, 0, 0, 0, 0, 0, 0]
+                        {
+                            continue;
+                        }
+                        let port = relay_addr.port().to_be_bytes();
+                        let mut reply = vec![5, 0, 0, 1, 127, 0, 0, 1];
+                        reply.extend_from_slice(&port);
+                        if stream.write_all(&reply).is_err() {
+                            continue;
+                        }
+                        let mut byte = [0u8; 1];
+                        while !tcp_stop.load(Ordering::SeqCst) {
+                            match stream.read(&mut byte) {
+                                Ok(0) => break,
+                                Ok(_) => {}
+                                Err(error)
+                                    if matches!(
+                                        error.kind(),
+                                        std::io::ErrorKind::WouldBlock
+                                            | std::io::ErrorKind::TimedOut
+                                            | std::io::ErrorKind::Interrupted
+                                    ) => {}
+                                Err(_) => break,
+                            }
+                        }
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(2));
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(_) => break,
+                }
+            }
+        });
+
+        let udp_stop = Arc::clone(&stop);
+        let udp_thread = thread::spawn(move || {
+            let mut client: Option<SocketAddr> = None;
+            let mut buffer = [0u8; 2048];
+            while !udp_stop.load(Ordering::SeqCst) {
+                match udp.recv_from(&mut buffer) {
+                    Ok((n, source)) => {
+                        if Some(source) == client {
+                            if n < 10
+                                || buffer[0] != 0
+                                || buffer[1] != 0
+                                || buffer[2] != 0
+                                || buffer[3] != 1
+                            {
+                                continue;
+                            }
+                            let target = SocketAddr::from((
+                                [buffer[4], buffer[5], buffer[6], buffer[7]],
+                                u16::from_be_bytes([buffer[8], buffer[9]]),
+                            ));
+                            let _ = udp.send_to(&buffer[10..n], target);
+                        } else if let Some(client_addr) = client {
+                            let mut reply = match source.ip() {
+                                IpAddr::V4(ip) => {
+                                    let mut reply = vec![0, 0, 0, 1];
+                                    reply.extend_from_slice(&ip.octets());
+                                    reply
+                                }
+                                IpAddr::V6(ip) => {
+                                    let mut reply = vec![0, 0, 0, 4];
+                                    reply.extend_from_slice(&ip.octets());
+                                    reply
+                                }
+                            };
+                            reply.extend_from_slice(&source.port().to_be_bytes());
+                            reply.extend_from_slice(&buffer[..n]);
+                            let _ = udp.send_to(&reply, client_addr);
+                        } else if n >= 10
+                            && buffer[0] == 0
+                            && buffer[1] == 0
+                            && buffer[2] == 0
+                            && buffer[3] == 1
+                        {
+                            client = Some(source);
+                            let target = SocketAddr::from((
+                                [buffer[4], buffer[5], buffer[6], buffer[7]],
+                                u16::from_be_bytes([buffer[8], buffer[9]]),
+                            ));
+                            let _ = udp.send_to(&buffer[10..n], target);
+                        }
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(1));
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(_) => break,
+                }
+            }
+        });
+        Self {
+            tcp_addr,
+            accepted,
+            stop,
+            threads: vec![tcp_thread, udp_thread],
+        }
+    }
+}
+
+impl Drop for MockSocks5UdpProxy {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        for thread in self.threads.drain(..) {
+            let _ = thread.join();
+        }
+    }
+}
+
+#[test]
+fn live_ssu2_outbound_proxy_udp_associate_and_data() {
+    let tmp = Fixture::new();
+    let proxy = MockSocks5UdpProxy::start();
+    let config = RouterConfig {
+        network_id: 2,
+        ssu2_proxy: Some(format!("socks5://{}", proxy.tcp_addr)),
+        ..RouterConfig::default()
+    };
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), "ssu2-proxy-a").unwrap(),
+        &config,
+        SystemClock::default().wall().unwrap(),
+    )
+    .unwrap();
+    let mut a = LiveNode::new(
+        router,
+        &config,
+        LiveSettings {
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+            ssu2_listen: Some(SocketAddr::from(([127, 0, 0, 1], 0))),
+            ssu2_advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 4, 41)), 0)),
+            ..LiveSettings::default()
+        },
+        None,
+    )
+    .unwrap();
+    let mut b = live_ssu2_node(&tmp, "ssu2-proxy-b", 42);
+    let a_id = a.identity();
+    let b_id = b.identity();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        if a.ssu2_proxy_ready() == Some(true) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "SSU2 proxy association timed out"
+        );
+    }
+    assert!(proxy.accepted.load(std::sync::atomic::Ordering::SeqCst) >= 1);
+    assert_eq!(a.ssu2_proxy_ready(), Some(true));
+    let b_addr = b.ssu2_listener_addr().unwrap();
+    a.connect_ssu2(b.descriptor().to_vec(), b_addr).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if a.established_peers().contains(&b_id) && b.established_peers().contains(&a_id) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "proxied SSU2 handshake timed out"
+        );
+    }
+    a.send_data(b_id, MessageId::new(501), b"proxied ssu2")
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut got = Vec::new();
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        got.extend(b.take_received());
+        if got
+            .iter()
+            .any(|message| message.kind == Kind::Data && message.peer == a_id)
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "proxied SSU2 data timed out");
+    }
+    let message = got
+        .into_iter()
+        .find(|message| message.kind == Kind::Data)
+        .unwrap();
+    assert_eq!(message.id, MessageId::new(501));
+    assert_eq!(&message.payload[4..], b"proxied ssu2");
+    a.shutdown();
+    b.shutdown();
+}
+
 #[test]
 fn live_ssu2_peer_test_relays_through_bob_and_reaches_alice() {
     use ghosts_transport::ssu2::reachability::ReachStatus;

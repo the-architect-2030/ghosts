@@ -1617,10 +1617,12 @@ impl RouterConfig {
                 "ssu2.proxy" => {
                     if value.is_empty() {
                         config.ssu2_proxy = None;
-                    } else if !valid_proxy_url(value) {
+                    } else if !valid_proxy_url(value)
+                        || !(value.starts_with("socks://") || value.starts_with("socks5://"))
+                    {
                         return Err(ConfigError::InvalidValue);
                     } else {
-                        return Err(ConfigError::UnsupportedOption);
+                        config.ssu2_proxy = Some(value.clone());
                     }
                 }
                 "upnp.enabled" => config.upnp_enabled = boolean(value)?,
