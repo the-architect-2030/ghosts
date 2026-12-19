@@ -12,18 +12,18 @@ and [full-parity roadmap](FULL-PARITY.md).
   validation/deployment gate.
 - **Modules:** **49 / 49** Linux modern-core modules implementation-complete
   within their documented scopes.
-- **Full-parity expansion (M54–M69):** 16 planning modules — 4 complete
-  (M54, M55, M56, M57), 6 partial, 2 blocked, 4 unstarted/deferred; remaining
-  12/16 = 75.0% (complete 4/16 = 25.0%; started 10/16 = 62.5% under the ledger
-  convention). Combined with the modern core: 65 modules — 53 complete, 6
-  partial, 2 blocked, 4 unstarted/deferred; remaining 12/65 = 18.5% by module
-  count; started 59/65 = 90.8%; complete 53/65 = 81.5%. M54–M68 are
+- **Full-parity expansion (M54–M69):** 16 planning modules — 5 complete
+  (M54–M58), 5 partial, 2 blocked, 4 unstarted/deferred; remaining 11/16 =
+  68.8% (complete 5/16 = 31.3%; started 10/16 = 62.5% under the ledger
+  convention). Combined with the modern core: 65 modules — 54 complete, 5
+  partial, 2 blocked, 4 unstarted/deferred; remaining 11/65 = 16.9% by module
+  count; started 59/65 = 90.8%; complete 54/65 = 83.1%. M54–M68 are
   router/daemon parity; M69 is deferred Slint UI work.
   See [MODULES.md](MODULES.md#full-parity-expansion-modules--planning-m54m69)
   and [FULL-PARITY.md](FULL-PARITY.md).
 - **Configuration catalog:** **190 names** classified as **174 supported /
   0 deferred / 16 rejected legacy or deprecated aliases**.
-- **Tests:** **669 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
+- **Tests:** **671 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
   formatting, release build and `mdbook build .` pass.
 - **Not claimed:** production anonymity, full public-network interoperability,
   independent security review, real systemd/KDE installation or package signing.
@@ -65,8 +65,8 @@ and [full-parity roadmap](FULL-PARITY.md).
 | `[x]` | **M33** Tunnel gateway/endpoint | Fragmentation/coalescing, endpoint reassembly, delivery, live gateway dispatch | None in documented scope |
 | `[x]` | **M34** Tunnel pools and exploratory routing | Outbound/inbound pools, rotation/expiry, exploratory hop/quantity/variance/latency config, per-destination pools, tunnel status/rebuild | Periodic live tunnel-test probes and public calibration remain external validation |
 | `[x]` | **M35** Transit tunnels | Participant state, forwarding roles, credits, replay, expiry, live registry/cap/reload | Public transit validation external |
-| `[x]` | **M36** Garlic and legacy sessions | Modern garlic/status/AES-tag envelopes, encrypted receipts, local clove delivery | Legacy ElGamal bootstrap dropped; live full rotation/ACK-status/reply-tunnel integration follow-up |
-| `[x]` | **M37** ECIES-X25519 ratchet | IK/Elligator2, tags, configurable receive tag window, rotation, Noise N, receipts, termination, single-use replies | Full live rotation/reply-tunnel integration and independent vectors remain follow-up |
+| `[x]` | **M36** Garlic and legacy sessions | Modern garlic/status/AES-tag envelopes, encrypted receipts, local clove delivery and live clove/tunnel forwarding (M58) | Legacy ElGamal bootstrap dropped; independent interop remains external |
+| `[x]` | **M37** ECIES-X25519 ratchet | IK/Elligator2, tags, configurable receive tag window, rotation, Noise N, receipts, termination, single-use replies; live rotation/ACK/status/reply-tunnel/termination integration (M58) | Independent ratchet vectors and public validation remain external |
 | `[x]` | **M38** Local destination lifecycle | Key lifecycle, LS2 build/verify/publish/withdraw, idle/resume and remote cache; live destination management with isolated pool and `newDestOnResume` identity rebuild | Public interoperability remains external |
 | `[x]` | **M39** I2P streaming | Packet codec, bounded window/reassembly/retransmit/close/reset, live stream relay, configured window/profile/rate budgets | Full congestion control/reference calibration follow-up |
 | `[x]` | **M40** Datagrams and sessions | Shared Data envelope, raw/v1/v2/v3 codecs, auth labels, live SAM/UDP/forwarder dispatch | Encrypted/offline-signature datagram variants remain outside scope |
@@ -95,7 +95,7 @@ remain complete within their documented scopes.
 | `[x]` | **M55** | Router family policy and certificate verification | complete — [M55.md](M55.md) | Public family-network interoperability external |
 | `[x]` | **M56** | Advanced destination policy runtime (nicknames, encrypted LeaseSet auth) | complete — [M56.md](M56.md) | b33 hostname resolution remains M65 |
 | `[x]` | **M57** | Per-service tunnel pools, latency filters and idle rebuild | complete — [M57.md](M57.md) | Build-RTT latency samples; no periodic tunnel-test probe |
-| `[ ]` | **M58** | Live ratchet rotation, ACK/status and reply-tunnel integration | partial | Integrate live session lifecycle |
+| `[x]` | **M58** | Live ratchet rotation, ACK/status and reply-tunnel integration | complete — [M58.md](M58.md) | Independent i2pd/Java ratchet vectors and public validation external |
 | `[ ]` | **M59** | Live destination/transport hardening and NS retry | partial | Close public interop gaps |
 | `[ ]` | **M60** | Web console and i18n | partial | Build full console and translations |
 | `[ ]` | **M61** | Torrent service | unstarted | Implement bounded torrent support |
@@ -143,6 +143,7 @@ remain complete within their documented scopes.
 
 - [x] Local destination generation/import/export/removal, private key persistence and LeaseSet2 publish/withdraw, including closest-floodfill outbound-tunnel publication, 120 s periodic refresh and withdrawal timestamp sequencing.
 - [x] ECIES-X25519-AEAD ratchet sessions, multi-clove NS with local LeaseSet, garlic clove delivery, encrypted destination messages, remote/inbound lease rotation and duplicate NTCP2 session tie-break.
+- [x] Live ratchet maintenance (M58): automatic/explicit ACK requests and replies, generation-bound DeliveryStatus receipts, NextKey forward/reverse rotation with proactive tagset threshold, termination send/receive and restart, reply-tunnel/garlic clove forwarding, per-session status counters and expiry cleanup.
 - [x] Streaming connections over encrypted destination sessions: corrected stream-ID direction and SYN options, seqn-0 pure ACK, gap NACK/ACK, ordering/reassembly, 9 s RTO retransmit, window, close/reset.
 - [x] Per-destination streaming policy: configured sender window, interactive profile flag and one-second outbound/inbound rate budgets.
 - [x] Shared gzip/Data-envelope dispatcher for stream, datagram, raw, I2CP and forwarder traffic.
@@ -233,8 +234,6 @@ runtime activation is partial or deliberately fails closed:
   fetching.
 - [ ] Complete I2CP/HTTP/SAM option matrices and remaining I2PControl/detail
   matrix coverage.
-- [ ] Full session-rotation/ACK-status live integration and reply-tunnel
-  interoperability for ratchet destinations.
 - [ ] Slint UI polish slices (richer maps, config diff/schema editing, runtime
   GeoIP/certificate settings, real display/GPU benchmarking and remaining
   control-page depth).

@@ -7911,3 +7911,265 @@ fn live_trust_family_restricts_peers_and_allows_member_sessions() {
         Err(LiveError::Family(FamilyError::Certificate))
     ));
 }
+
+fn establish_destination_session(
+    prefix: &str,
+) -> (Fixture, LiveNode, LiveNode, LiveNode, Hash32, Hash32) {
+    let (tmp, mut a, mut b, mut x, da, db) = setup_destination_pair(prefix);
+    let wall = SystemClock::default().wall().unwrap();
+    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let init = Message::new(
+        Kind::Data,
+        MessageId::new(400),
+        expires,
+        b"\x00\x00\x00\x04init",
+    )
+    .unwrap();
+    a.start_destination_message(da, db, &init).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut b_events = Vec::new();
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        b_events.extend(b.take_destination_received());
+        if a.destination_session_ready(da, db)
+            && b.destination_session_ready(db, da)
+            && b_events.iter().any(|event| event.id == MessageId::new(400))
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "destination session setup failed"
+        );
+    }
+    (tmp, a, b, x, da, db)
+}
+
+fn poll_ratchet_nodes(
+    a: &mut LiveNode,
+    b: &mut LiveNode,
+    x: &mut LiveNode,
+    mut done: impl FnMut(&LiveNode, &LiveNode) -> bool,
+) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if done(a, b) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "ratchet poll timed out");
+    }
+}
+
+#[test]
+fn live_ratchet_ack_status_rotation_and_reply_tunnel() {
+    use ghosts_destination::garlic::Delivery as GarlicDelivery;
+    let (_tmp, mut a, mut b, mut x, da, db) = establish_destination_session("ratchet-maintenance");
+    let wall = SystemClock::default().wall().unwrap();
+    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+
+    // First established message requests an ACK; the peer answers with an
+    // empty encrypted ACK payload and the requester confirms the receipt.
+    let first = Message::new(Kind::Data, MessageId::new(401), expires, b"ack-me").unwrap();
+    a.send_destination_message(da, db, &first).unwrap();
+    let mut got = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        got.extend(b.take_destination_received());
+        let ack_done = a
+            .destination_session_status(da, db)
+            .is_some_and(|status| status.acks_confirmed >= 1);
+        let b_ack_sent = b
+            .destination_session_status(db, da)
+            .is_some_and(|status| status.acks_sent >= 1);
+        if ack_done && b_ack_sent && got.iter().any(|event| event.id == MessageId::new(401)) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "ratchet ACK exchange failed");
+    }
+    a.request_destination_ack(da, db).unwrap();
+    poll_ratchet_nodes(&mut a, &mut b, &mut x, |a, _| {
+        a.destination_session_status(da, db)
+            .is_some_and(|status| status.acks_confirmed >= 2 && status.ack_requests_sent >= 2)
+    });
+
+    // Session-bound DeliveryStatus token confirmation does not surface as an
+    // application destination event.
+    let token = a.request_destination_status(da, db).unwrap();
+    assert_ne!(token.value(), 0);
+    b.send_destination_status(db, da, token).unwrap();
+    poll_ratchet_nodes(&mut a, &mut b, &mut x, |a, _| {
+        a.destination_session_status(da, db)
+            .is_some_and(|status| status.statuses_confirmed >= 1)
+    });
+    assert!(
+        !a.take_destination_received()
+            .iter()
+            .any(|event| event.kind == Kind::DeliveryStatus)
+    );
+    assert!(
+        b.destination_session_status(db, da)
+            .is_some_and(|status| status.statuses_sent >= 1)
+    );
+
+    // Explicit forward rotation: B answers with reverse key and A rotates its
+    // send tagset while old/current receive keys stay usable.
+    let old_session = a.destination_session_status(da, db).unwrap().session_id;
+    a.rotate_destination_session(da, db).unwrap();
+    poll_ratchet_nodes(&mut a, &mut b, &mut x, |a, b| {
+        a.destination_session_status(da, db).is_some_and(|status| {
+            !status.rotation_pending && status.rotations_completed >= 1 && status.send_tagset == 1
+        }) && b
+            .destination_session_status(db, da)
+            .is_some_and(|status| status.reverse_sent >= 1)
+    });
+    assert_eq!(
+        a.destination_session_status(da, db).unwrap().session_id,
+        old_session
+    );
+    let after_rotation =
+        Message::new(Kind::Data, MessageId::new(402), expires, b"rotated-a").unwrap();
+    a.send_destination_message(da, db, &after_rotation).unwrap();
+    let mut got = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        got.extend(b.take_destination_received());
+        if got.iter().any(|event| event.id == MessageId::new(402)) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "post-rotation A->B failed");
+    }
+
+    // B rotates in the other direction and sends on its new send tagset.
+    b.rotate_destination_session(db, da).unwrap();
+    poll_ratchet_nodes(&mut a, &mut b, &mut x, |a, b| {
+        b.destination_session_status(db, da).is_some_and(|status| {
+            !status.rotation_pending && status.rotations_completed >= 1 && status.send_tagset == 1
+        }) && a
+            .destination_session_status(da, db)
+            .is_some_and(|status| status.reverse_sent >= 1)
+    });
+    let reverse = Message::new(Kind::Data, MessageId::new(403), expires, b"rotated-b").unwrap();
+    b.send_destination_message(db, da, &reverse).unwrap();
+    let mut got = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        got.extend(a.take_destination_received());
+        if got.iter().any(|event| event.id == MessageId::new(403)) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "post-rotation B->A failed");
+    }
+
+    // A garlic clove with Delivery::Tunnel is forwarded through B's outbound
+    // tunnel to the specified gateway/tunnel (reply-tunnel interoperability)
+    // instead of being surfaced as a destination event.
+    let (gateway, tunnel) = a
+        .destination_inbound_lease(da)
+        .unwrap_or_else(|| a.inbound_lease().unwrap());
+    let inner = Message::new(
+        Kind::Data,
+        MessageId::new(501),
+        expires,
+        b"\x00\x00\x00\x0creply-tunnel",
+    )
+    .unwrap();
+    a.send_destination_clove(
+        da,
+        db,
+        GarlicDelivery::Tunnel {
+            gateway,
+            id: tunnel,
+        },
+        &inner,
+    )
+    .unwrap();
+    let _ = b.take_destination_received();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut delivered = None;
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        for received in a.take_received() {
+            if received.kind == Kind::Data
+                && received.id == MessageId::new(501)
+                && received.payload == b"\x00\x00\x00\x0creply-tunnel"
+            {
+                delivered = Some(received);
+            }
+        }
+        if delivered.is_some()
+            && b.destination_session_status(db, da)
+                .is_some_and(|status| status.forwarded_cloves >= 1)
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "tunnel-delivered clove was not forwarded"
+        );
+    }
+    assert!(delivered.is_some());
+    assert!(
+        !b.take_destination_received()
+            .iter()
+            .any(|event| event.id == MessageId::new(501))
+    );
+
+    // Termination is delivered, removes both mappings/table generations, and a
+    // fresh handshake can establish a new session generation.
+    a.terminate_destination_session(da, db).unwrap();
+    poll_ratchet_nodes(&mut a, &mut b, &mut x, |a, b| {
+        !a.destination_session_ready(da, db) && !b.destination_session_ready(db, da)
+    });
+    assert!(a.destination_session_status(da, db).is_none());
+    assert!(b.destination_session_status(db, da).is_none());
+    assert!(matches!(
+        a.send_destination_message(da, db, &first),
+        Err(ghosts::live::LiveError::NotConfigured)
+    ));
+    let restarted = Message::new(
+        Kind::Data,
+        MessageId::new(601),
+        expires,
+        b"\x00\x00\x00\x04again",
+    )
+    .unwrap();
+    a.start_destination_message(da, db, &restarted).unwrap();
+    let mut got = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        got.extend(b.take_destination_received());
+        if a.destination_session_ready(da, db)
+            && b.destination_session_ready(db, da)
+            && got.iter().any(|event| event.id == MessageId::new(601))
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "post-termination restart failed");
+    }
+    assert_ne!(
+        a.destination_session_status(da, db).unwrap().session_id,
+        old_session
+    );
+    a.shutdown();
+    b.shutdown();
+    x.shutdown();
+}

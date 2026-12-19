@@ -453,8 +453,17 @@ and serves bounded Unix control requests inside the poll loop.
 - Test: A and B publish/fetch LeaseSets via X, complete IK handshake through
   their outbound/inbound tunnels, deliver the initiation clove, then exchange a
   second AES-ChaCha encrypted destination message (no plaintext Data forwarded).
-- Live integration of full session rotation/ACK-status maintenance and
-  reply-tunnel interoperability remain follow-up.
+- M58 completes the live established-session lifecycle: periodic/explicit ACK
+  requests and automatic ACK-only responses, generation-bound DeliveryStatus
+  token confirmation, NextKey forward/reverse rotation (explicit API plus
+  proactive 7680-tag threshold/retry), termination control send/receive with
+  table/mapping cleanup and fresh-handshake restart, and `Delivery::Tunnel`
+  garlic cloves forwarded through the local outbound tunnel instead of being
+  delivered locally. `send_destination_clove`, `request_destination_ack`,
+  `request_destination_status`, `send_destination_status`,
+  `terminate_destination_session` and `destination_session_status` expose the
+  lifecycle; internal local DeliveryStatus cloves are consumed by receipts and
+  session expiry maintenance prunes dead mappings each poll.
 
 ## Live streaming over encrypted destination sessions
 
@@ -645,9 +654,9 @@ and serves bounded Unix control requests inside the poll loop.
 - Configuration catalog classification is complete (174 supported / 0 deferred
   / 16 rejected aliases); runtime activation remains intentionally fail-closed
   for Yggdrasil mesh transport and `precomputation.elgamal=true`. Floodfill
-  (M54), router-family policy (M55), per-service tunnel pools (M57), and richer
-  I2CP/HTTP/SAM option matrices/session-rotation live integration/Slint polish
-  remain tracked per module.
+  (M54), router-family policy (M55), per-service tunnel pools (M57), live
+  ratchet rotation/ACK/status/reply-tunnel lifecycle (M58), and richer
+  I2CP/HTTP/SAM option matrices/Slint polish remain tracked per module.
 
 
 ## SAM UDP forwarding, master sessions, CLI stop and SNTP/UI controls

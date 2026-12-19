@@ -263,6 +263,33 @@ impl Existing {
         }
         Ok(())
     }
+    /// Current send tagset and next index, used by a live owner to decide when
+    /// to propose a NextKey rotation before tag exhaustion.
+    pub fn send_position(&self) -> Option<Position> {
+        self.send.as_ref().map(|chain| Position {
+            tagset: chain.id,
+            index: chain.next,
+        })
+    }
+    /// Whether an outbound chain is currently usable (not closed or past the
+    /// 480-second send expiry).
+    pub fn can_send(&self) -> bool {
+        self.send.is_some() && !self.closed
+    }
+    /// Seal a termination control block on the current send chain and close the
+    /// session locally. Dropping the returned ciphertext loses the notification.
+    pub fn terminate(&mut self, budget: usize, now: Monotonic) -> Result<Vec<u8>, Error> {
+        self.advance(now)?;
+        let wire = {
+            let send = self.send.as_mut().ok_or(Error::Time)?;
+            if budget < OVERHEAD + 3 {
+                return Err(Error::Length);
+            }
+            send.encrypt(&[4, 0, 0])?
+        };
+        self.shutdown();
+        Ok(wire)
+    }
     /// Budget is the maximum I2NP Garlic payload size, including length, tag and MAC.
     pub fn seal(
         &mut self,

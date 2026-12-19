@@ -905,3 +905,34 @@ fn retransmission_stops_at_send_limit_or_expiry() {
     assert_eq!(expired.transmit(NOW, sec(6)), Err(Error::Exhausted));
     assert_eq!(new().transmit(NOW, sec(60)), Err(Error::Time));
 }
+
+#[test]
+fn table_terminate_emits_terminal_wire_and_removes_generation() {
+    let mut table = Table::default();
+    let id = SessionId::MIN;
+    let mut a = Existing::new(Zeroizing::new([4; 32]), Role::Initiator, id, T).unwrap();
+    table
+        .install(Zeroizing::new([4; 32]), Role::Responder, id, T)
+        .unwrap();
+    assert!(table.contains(id));
+    assert_eq!(table.send_position(id).unwrap().index, 0);
+    let wire = table.terminate(id, 48, T).unwrap();
+    assert!(!table.contains(id));
+    assert_eq!(table.terminate(id, 48, T), Err(Error::Generation));
+    let msg = Message::new(
+        Kind::Garlic,
+        MessageId::new(3),
+        Timestamp::from_millis(200_000),
+        &wire,
+    )
+    .unwrap();
+    let mut terminal = false;
+    a.open(&msg, NOW, T, |received| {
+        terminal = received.payload.termination;
+    })
+    .unwrap();
+    assert!(terminal);
+    assert!(!a.can_send());
+    assert_eq!(a.send_position(), None);
+    assert_eq!(a.terminate(48, T), Err(Error::Closed));
+}

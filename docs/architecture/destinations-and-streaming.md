@@ -51,7 +51,10 @@ When I2NP messages carry garlic/ratchet/destination data:
 - cloves are decrypted and delivered as destination events or fed into stream
   accept/data handling,
 - replies use the sender's advertised lease/tunnel path via
-  `send_to_lease`/`send_via_tunnel`.
+  `send_to_lease`/`send_via_tunnel`;
+- established sessions maintain ACKs, DeliveryStatus receipts, NextKey
+  rotations, terminal control and tunnel-delivered reply cloves, with bounded
+  per-session status counters and expiry cleanup.
 
 Destination sessions, stream tables and pending events are bounded; failed
 decryption, unknown local/remote destinations and expired sessions are

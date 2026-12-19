@@ -30,14 +30,14 @@
   ZIP safety, with signature trust in restored M25; M09 is the reviewed
   symmetric/Noise transcript foundation.
 - **Full-parity expansion modules (added 2026-12-19):** **M54–M69 — 16
-  modules: 4 complete (M54, M55, M56, M57), 6 partial, 2 blocked, 4
-  unstarted/deferred.** M54–M68 are router/daemon full-parity work; M69 is the
-  deferred Slint UI track. Combined ledger: **65 modules — 53 complete, 6
-  partial, 2 blocked, 4 unstarted/deferred; remaining 12/65 = 18.5% by module
-  count; started 59/65 = 90.8%; complete 53/65 = 81.5%.** See `docs/MODULES.md`
-  and `docs/FULL-PARITY.md`.
+  modules: 5 complete (M54–M58), 5 partial, 2 blocked, 4 unstarted/deferred.**
+  M54–M68 are router/daemon full-parity work; M69 is the deferred Slint UI
+  track. Combined ledger: **65 modules — 54 complete, 5 partial, 2 blocked, 4
+  unstarted/deferred; remaining 11/65 = 16.9% by module count; started 59/65 =
+  90.8%; complete 54/65 = 83.1%.** See `docs/MODULES.md` and
+  `docs/FULL-PARITY.md`.
 - **Partial/blocked modules:** none in the documented modern Linux core scope;
-  the full-parity expansion adds 6 partial and 2 provider-blocked modules.
+  the full-parity expansion adds 5 partial and 2 provider-blocked modules.
   Remaining full-parity work is tracked in `docs/FULL-PARITY.md` (web console/
   i18n, torrents, BOB, GOST/PQ, legacy crypto, mesh/Yggdrasil and runtime depth
   for fail-closed compatibility options). Public-network reseed/interoperability and live
@@ -101,8 +101,10 @@
   store/serve/forward for all NetDb record variants, lookup hints, budgets and
   metrics; M55 adds router-family configuration, P-256 family certificates and
   signing keys, signed RouterInfo family claims and verified membership trust/
-  selection checks (see the latest ledger entry).
-- **Tests:** **669 passed, 3 ignored + 6 doctests**; three intentionally ignored
+  selection checks; M58 adds live ratchet ACK/status maintenance, NextKey
+  rotation, termination and reply-tunnel clove forwarding (see the latest
+  ledger entry).
+- **Tests:** **671 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -197,10 +199,10 @@ are implemented.
 
 ## Next two-module batch
 
-Next immediate task: **M58 — live ratchet rotation and reply tunnels**
-(partial), then **M59/M60 — live destination/transport hardening or web
-console/i18n** (partial). M54/M55/M56/M57 are complete; M63/M67 remain
-provider-blocked; M69 UI work stays deferred until router parity is solid. Actual systemd/KDE user-session
+Next immediate task: **M59 — live destination/transport hardening** (partial),
+then **M60 — web console and i18n** (partial). M54–M58 are complete; M63/M67
+remain provider-blocked; M69 UI work stays deferred until router parity is
+solid. Actual systemd/KDE user-session
 installation, public-network interop and Java I2P comparison remain external
 gates pending explicit environments/network authorization.
 
@@ -3668,6 +3670,52 @@ gates pending explicit environments/network authorization.
   P-256 arithmetic without constant-time claim; inbound SSU2 family trust uses
   previously verified stored membership; public family-network interop remains
   external. Next task: **M58** (partial).
+
+## 2026-12-19 — M58 live ratchet rotation and reply tunnels complete
+
+- Extended offline `Existing`/`Table` lifecycle hooks: send position/can-send
+  inspection, active membership, terminal control emission
+  (`Existing::terminate`/`Table::terminate`) and `Position: Debug`; added
+  offline terminal-wire/table-removal test.
+- Added `src/live/destination_session.rs` and live per-session runtime state
+  (`DestinationSessionStatus`): generation counters for ACK requests/replies,
+  ACK confirmations/timeouts, status token requests/sends/confirmations,
+  rotation forward/reverse/completions, send tagset/index and forwarded
+  cloves.
+- Implemented 33 s periodic/explicit encrypted ACK requests, automatic
+  ACK-only encrypted responses on queued inbound ACK requests, and
+  `request_destination_status`/`send_destination_status` DeliveryStatus token
+  confirmation over established sessions (local status cloves consumed by
+  receipts, never surfaced as application events). Per-poll session expiry
+  maintenance drains timeout notifications and prunes dead mappings.
+- Implemented live NextKey rotation: `rotate_destination_session` sends a
+  forward control payload; the peer auto-answers with reverse control; the
+  initiator rotates its send chain/tagset and clears pending state. Proactive
+  rotation runs before sealing near the 7680-position threshold with 5 s
+  retries while pending; both directions preserve session identity and keep old
+  receive tagsets through the offline 180 s grace window.
+- Implemented terminal control send/receive with local/remote table and mapping
+  cleanup; a subsequent message performs a fresh IK handshake with a new
+  session generation. Added `send_destination_clove`/delivery dispatch:
+  matching destination/local cloves surface as events, internal DeliveryStatus
+  is consumed, router-target cloves route directly/via tunnel, and
+  `Delivery::Tunnel { gateway, id }` cloves forward through the local
+  destination outbound tunnel (reply-tunnel interoperability) without local
+  event leakage.
+- Tests: offline table termination/position; live loopback destination session
+  test covering automatic+explicit ACK exchange, DeliveryStatus confirmation,
+  bidirectional rotation with post-rotation messages on new tagsets, remote
+  reply-tunnel clove forwarding and termination/restart with a new generation.
+  Workspace tests: **671 passed, 3 ignored + 6 doctests**; strict Clippy, fmt,
+  release build, mdBook build and `git diff --check` pass. No new Cargo
+  dependencies; packages not rebuilt.
+- Module rollup: expansion M54–M69 now **5 complete (M54–M58), 5 partial, 2
+  blocked, 4 unstarted/deferred**; combined ledger **65 modules: 54 complete, 5
+  partial, 2 blocked, 4 unstarted/deferred; remaining 11/65 = 16.9% by module
+  count; complete 54/65 = 83.1%; started 59/65 = 90.8%**. Remaining notes:
+  ratchet sessions remain in-memory with fresh handshake after restart;
+  status tokens are caller-carried; independent i2pd/Java ratchet vectors and
+  public validation remain external. Next task: **M59** (partial).
 
 ## Future session template
 

@@ -129,6 +129,32 @@ impl Table {
             .ok_or(Error::Generation)?
             .seal(cloves, ask, budget, wall, now)
     }
+    pub fn contains(&self, id: SessionId) -> bool {
+        self.active.contains_key(&id)
+    }
+    pub fn send_position(&self, id: SessionId) -> Option<super::Position> {
+        self.active.get(&id).and_then(Existing::send_position)
+    }
+    pub fn can_send(&self, id: SessionId) -> bool {
+        self.active.get(&id).is_some_and(Existing::can_send)
+    }
+    /// Send an encrypted termination control block and remove the generation
+    /// from the active table. Retired initial tags remain recorded.
+    pub fn terminate(
+        &mut self,
+        id: SessionId,
+        budget: usize,
+        now: Monotonic,
+    ) -> Result<Vec<u8>, Error> {
+        self.advance(now)?;
+        let wire = self
+            .active
+            .get_mut(&id)
+            .ok_or(Error::Generation)?
+            .terminate(budget, now)?;
+        self.active.remove(&id);
+        Ok(wire)
+    }
     pub fn request_status(&mut self, id: SessionId, now: Monotonic) -> Result<MessageId, Error> {
         self.advance(now)?;
         self.active

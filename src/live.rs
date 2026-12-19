@@ -4,6 +4,7 @@
 #![allow(clippy::too_many_arguments)]
 mod client;
 mod control_tls;
+mod destination_session;
 mod floodfill;
 mod ssu2;
 mod web;
@@ -56,7 +57,7 @@ use ghosts_destination::{
     garlic::{Clove, Delivery as GarlicDelivery},
     ratchet::{
         existing::{
-            DEFAULT_RECEIVE_WINDOW,
+            Control as SessionControl, DEFAULT_RECEIVE_WINDOW,
             handshake::{self, Initiation, Listener, Reply, Waiting},
             table::Table,
         },
@@ -68,7 +69,7 @@ use ghosts_destination::{
             },
         },
     },
-    receipts::SessionId,
+    receipts::{Receipt as SessionReceipt, Response as AckResponse, SessionId},
     streaming::{
         Connection as StreamConnection, Error as StreamError, FLAG_FROM_INCLUDED,
         FLAG_MAX_PACKET_SIZE, FLAG_SYN, MAX_PACKET_SIZE as STREAM_MAX_PACKET_SIZE,
@@ -166,6 +167,10 @@ const DESTINATIONS_KIND: u16 = 0x2002;
 const MAX_DESTINATIONS: usize = 64;
 const DESTINATION_ENTRY_LEN: usize = PrivateKeys::SERIALIZED_LEN + 32;
 const DESTINATIONS_MAX_LEN: usize = 2 + MAX_DESTINATIONS * DESTINATION_ENTRY_LEN;
+const DESTINATION_ACK_REQUEST_INTERVAL: Duration = Duration::from_secs(33);
+const DESTINATION_ROTATION_TAG_THRESHOLD: u16 = 7680;
+const DESTINATION_ROTATION_RETRY: Duration = Duration::from_secs(5);
+const DESTINATION_SESSION_WIRE_BUDGET: usize = 65_519;
 
 #[derive(Debug)]
 pub enum LiveError {
@@ -1741,6 +1746,54 @@ impl DestinationTunnelPool {
     }
 }
 
+/// Bounded live state for one established destination ratchet generation.
+#[derive(Clone, Default)]
+struct DestinationSessionRuntime {
+    last_activity: Option<Instant>,
+    last_ack_request: Option<Instant>,
+    last_rotation_attempt: Option<Instant>,
+    rotation_pending: bool,
+    forward_sent: u64,
+    reverse_sent: u64,
+    rotations_completed: u64,
+    ack_requests_sent: u64,
+    acks_confirmed: u64,
+    acks_sent: u64,
+    statuses_requested: u64,
+    statuses_confirmed: u64,
+    statuses_sent: u64,
+    receipts_timed_out: u64,
+    forwarded_cloves: u64,
+}
+
+/// Public redacted snapshot of one established destination session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DestinationSessionStatus {
+    pub session_id: u64,
+    pub rotation_pending: bool,
+    pub forward_sent: u64,
+    pub reverse_sent: u64,
+    pub rotations_completed: u64,
+    pub ack_requests_sent: u64,
+    pub acks_confirmed: u64,
+    pub acks_sent: u64,
+    pub statuses_requested: u64,
+    pub statuses_confirmed: u64,
+    pub statuses_sent: u64,
+    pub receipts_timed_out: u64,
+    pub forwarded_cloves: u64,
+    pub send_tagset: u16,
+    pub send_index: u16,
+}
+
+struct OwnedGarlicClove {
+    delivery: GarlicDelivery,
+    kind: Kind,
+    id: MessageId,
+    expires: Timestamp,
+    payload: Vec<u8>,
+}
+
 struct LiveStream {
     destination: Hash32,
     remote: Hash32,
@@ -1966,6 +2019,7 @@ pub struct LiveNode {
     leaseset_published: BTreeMap<Hash32, Timestamp>,
     destination_pending: BTreeMap<Hash32, Vec<(Hash32, Waiting)>>,
     destination_sessions: BTreeMap<(Hash32, Hash32), SessionId>,
+    destination_session_runtime: BTreeMap<(Hash32, Hash32), DestinationSessionRuntime>,
     destination_received: Vec<DestinationReceived>,
     next_session: u64,
     streams: BTreeMap<u32, LiveStream>,
@@ -2476,6 +2530,7 @@ impl LiveNode {
             leaseset_published: BTreeMap::new(),
             destination_pending: BTreeMap::new(),
             destination_sessions: BTreeMap::new(),
+            destination_session_runtime: BTreeMap::new(),
             destination_received: Vec::new(),
             next_session: 1,
             streams: BTreeMap::new(),
@@ -4883,6 +4938,8 @@ impl LiveNode {
         }
         self.destination_sessions
             .retain(|(local, _), _| *local != old);
+        self.destination_session_runtime
+            .retain(|(local, _), _| *local != old);
         self.destination_pending.remove(&old);
         Ok(hash)
     }
@@ -5423,25 +5480,6 @@ impl LiveNode {
         Ok(())
     }
 
-    fn clove_events(
-        destination: Hash32,
-        remote: Hash32,
-        payload: &ghosts_destination::ratchet::Payload<'_>,
-    ) -> Vec<DestinationReceived> {
-        payload
-            .cloves
-            .iter()
-            .filter(|clove| !clove.message.payload().is_empty())
-            .map(|clove| DestinationReceived {
-                destination,
-                remote,
-                kind: clove.message.kind(),
-                id: clove.message.id(),
-                payload: clove.message.payload().to_vec(),
-            })
-            .collect()
-    }
-
     /// Start an ECIES-X25519 existing-session handshake to a remote destination
     /// using its stored LeaseSet encryption key and first inbound lease.
     pub fn start_destination_message(
@@ -5566,7 +5604,9 @@ impl LiveNode {
     }
 
     /// Seal one I2NP message clove in an established destination session and
-    /// deliver it through the remote destination's inbound lease.
+    /// deliver it through a rotated remote inbound lease. Near tagset
+    /// exhaustion this proposes a NextKey rotation; periodic traffic also
+    /// requests an encrypted ratchet ACK.
     pub fn send_destination_message(
         &mut self,
         local_destination: Hash32,
@@ -5576,60 +5616,44 @@ impl LiveNode {
         let local_destination = self.note_destination_activity(local_destination);
         let wall = self.wall()?;
         let mono = self.mono()?;
-        let session = *self
+        if !self
             .destination_sessions
-            .get(&(local_destination, remote_destination))
-            .ok_or(LiveError::NotConfigured)?;
-        let info = self
-            .remote_destinations
-            .get(&remote_destination)
-            .cloned()
-            .ok_or(LiveError::NotConfigured)?;
-        if info.leases.is_empty() {
+            .contains_key(&(local_destination, remote_destination))
+        {
             return Err(LiveError::NotConfigured);
         }
-        let lease_index = {
-            let cursor = self
-                .remote_lease_cursor
-                .entry(remote_destination)
-                .or_insert(0);
-            let index = *cursor % info.leases.len();
-            *cursor = cursor.wrapping_add(1);
-            index
-        };
-        let (gateway, tunnel) = info.leases[lease_index];
-        let inner = Message::new(
+        self.maybe_rotate_destination_session(local_destination, remote_destination, wall, mono)?;
+        let now = Instant::now();
+        let ask = self
+            .destination_session_runtime
+            .get(&(local_destination, remote_destination))
+            .and_then(|runtime| runtime.last_ack_request)
+            .is_none_or(|last| now.duration_since(last) >= DESTINATION_ACK_REQUEST_INTERVAL);
+        let wire = self.seal_destination_clove_wire(
+            local_destination,
+            remote_destination,
+            GarlicDelivery::Destination(DestinationHash::from_bytes(
+                *remote_destination.as_bytes(),
+            )),
             message.kind(),
             message.id(),
             message.expires(),
             message.payload(),
+            ask,
+            wall,
+            mono,
         )?;
-        let wire = {
-            let local = self
-                .local_destinations
-                .get_mut(&local_destination)
-                .ok_or(LiveError::NotConfigured)?;
-            let clove = Clove {
-                delivery: GarlicDelivery::Destination(DestinationHash::from_bytes(
-                    *remote_destination.as_bytes(),
-                )),
-                message: inner,
-            };
-            let outgoing = local
-                .sessions
-                .seal(session, &[clove], false, 65_519, wall, mono)
-                .map_err(|_| LiveError::Encrypted)?;
-            let bytes = outgoing.bytes().to_vec();
-            outgoing.commit();
-            bytes
-        };
-        let outer = Message::new(
-            Kind::Garlic,
-            Self::random_message_id()?,
-            Timestamp::from_millis(wall.millis().saturating_add(60_000)),
-            &wire,
-        )?;
-        self.send_to_lease_for(Some(local_destination), gateway, tunnel, &outer)?;
+        self.send_destination_payload_wire(local_destination, remote_destination, &wire, wall)?;
+        if let Some(runtime) = self
+            .destination_session_runtime
+            .get_mut(&(local_destination, remote_destination))
+        {
+            runtime.last_activity = Some(now);
+            if ask {
+                runtime.last_ack_request = Some(now);
+                runtime.ack_requests_sent = runtime.ack_requests_sent.saturating_add(1);
+            }
+        }
         Ok(())
     }
 
@@ -5644,34 +5668,8 @@ impl LiveNode {
         }
         let local_hashes: Vec<Hash32> = self.local_destinations.keys().copied().collect();
         // 1. Established session open.
-        for local_hash in &local_hashes {
-            let mut events: Vec<DestinationReceived> = Vec::new();
-            let result = {
-                let Some(local) = self.local_destinations.get_mut(local_hash) else {
-                    continue;
-                };
-                local.sessions.open(message, wall, mono, |sid, received| {
-                    events.extend(Self::clove_events(
-                        *local_hash,
-                        Hash32::from_bytes([0; 32]),
-                        &received.payload,
-                    ));
-                    sid
-                })
-            };
-            if let Ok(sid) = result {
-                let remote = self
-                    .destination_sessions
-                    .iter()
-                    .find_map(|((l, r), id)| (*l == *local_hash && *id == sid).then_some(*r));
-                if let Some(remote) = remote {
-                    for event in &mut events {
-                        event.remote = remote;
-                    }
-                }
-                self.deliver_destination_events(events)?;
-                return Ok(());
-            }
+        if self.open_existing_destination_message(message, wall, mono)? {
+            return Ok(());
         }
         // 2. Handshake reply completion.
         if let Ok(reply) = Reply::parse(message, wall) {
@@ -5711,7 +5709,7 @@ impl LiveNode {
                         }
                         if adopt_ok {
                             any_success = true;
-                            self.destination_sessions.insert((*local_hash, remote), sid);
+                            self.register_destination_session(*local_hash, remote, sid);
                             if !payload.is_empty() {
                                 response_events.push(DestinationReceived {
                                     destination: *local_hash,
@@ -5793,8 +5791,7 @@ impl LiveNode {
                         reply_wire = reply.encode(65_519).ok();
                     }
                     if adopted {
-                        self.destination_sessions
-                            .insert((*local_hash, *remote_hash), sid);
+                        self.register_destination_session(*local_hash, *remote_hash, sid);
                         let Some((gateway, tunnel)) = info.leases.first().copied() else {
                             continue;
                         };
@@ -9729,6 +9726,7 @@ impl LiveNode {
         }
         self.drive_lookups()?;
         self.destination_idle_tick();
+        self.destination_session_tick()?;
         if let Ok(wall) = self.wall() {
             self.floodfill.maintenance(Instant::now(), wall);
         }
