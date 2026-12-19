@@ -304,6 +304,22 @@ impl P256PublicKey {
     pub fn as_bytes(&self) -> &[u8; 65] {
         &self.bytes
     }
+    /// Parse the I2P raw `x || y` P-256 public key form (no SEC1 prefix).
+    pub fn from_raw_xy(bytes: &[u8]) -> Result<Self, Error> {
+        if bytes.len() != 64 {
+            return Err(Error::PublicKey);
+        }
+        let mut sec1 = [0u8; 65];
+        sec1[0] = 0x04;
+        sec1[1..].copy_from_slice(bytes);
+        Self::from_sec1(&sec1)
+    }
+    /// Return the I2P raw `x || y` P-256 public key form.
+    pub fn to_raw_xy(&self) -> [u8; 64] {
+        let mut out = [0u8; 64];
+        out.copy_from_slice(&self.bytes[1..]);
+        out
+    }
     pub fn verify_sha256_raw(&self, message: &[u8], signature: &[u8]) -> bool {
         let Ok(raw): Result<[u8; 64], _> = signature.try_into() else {
             return false;
@@ -578,6 +594,24 @@ impl P256PrivateKey {
         right_aligned(&x, &mut out[1..33]);
         right_aligned(&y, &mut out[33..65]);
         out
+    }
+
+    pub fn scalar_bytes(&self) -> Zeroizing<[u8; 32]> {
+        Zeroizing::new(*self.scalar)
+    }
+
+    /// Raw P-256 ECDH shared point coordinates used by legacy ECIES-P256.
+    /// The big-integer scalar multiplication is not claimed constant-time.
+    pub fn diffie_hellman_xy(&self, public: &P256PublicKey) -> Result<([u8; 32], [u8; 32]), Error> {
+        let params = curve_params(Curve::P256);
+        let scalar = BigUint::from_bytes_be(&*self.scalar);
+        let point = point_mul(&scalar, &public.point, params);
+        let (x, y) = point.affine(params).ok_or(Error::PublicKey)?;
+        let mut out_x = [0u8; 32];
+        let mut out_y = [0u8; 32];
+        right_aligned(&x, &mut out_x);
+        right_aligned(&y, &mut out_y);
+        Ok((out_x, out_y))
     }
 
     /// Serialize the key as SEC1 `ECPrivateKey` DER.

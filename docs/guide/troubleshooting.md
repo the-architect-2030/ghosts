@@ -56,7 +56,7 @@ catalog names are classified (174 supported, 0 deferred, 16 rejected aliases).
 Run `ghosts --check-config < FILE` and compare against [M04](../M04.md). Check
 that changing restart-required fields is followed by a restart, and that
 fail-closed security/runtime settings are not requested: `reseed.verify=false`,
-`precomputation.elgamal=true`, `meshnets.yggdrasil=true`, empty trust lists,
+`meshnets.yggdrasil=true`, empty trust lists,
 hidden mode without trust or invalid tunnel limits. Nonempty `family` or
 `trust.family` requires matching P-256 certificate/key files in the i2pd
 `family/` directory layout; missing, malformed, duplicate or mismatched family

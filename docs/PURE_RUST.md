@@ -52,7 +52,7 @@ when adopting them. Do not assume defaults are acceptable.
 | AEAD/AES | RustCrypto `chacha20poly1305`, `chacha20`, `aes`, `cbc` | Rust-only backends, exact nonce/AAD/padding conventions, known-answer tests |
 | Modern keys | `x25519-dalek`, `ed25519-dalek`, `curve25519-dalek` | canonical encoding, low-order inputs, verification strictness, backend source |
 | Legacy signatures | RustCrypto curve/RSA/DSA candidates | exact I2P parameters and signature format; suitable constant-time behavior |
-| ElGamal / special curve encodings | reviewed Rust big-integer/curve components | generic big integers are not automatically safe for secret exponents; specialist review required |
+| ElGamal / special curve encodings | reviewed Rust big-integer/curve components | M12/M64 explicit legacy compatibility uses existing `num-bigint`; generic big integers are not constant-time for secret exponents, documented residual risk and no new-identity fallback |
 | Compression/archives | `miniz_oxide`, pure-Rust `flate2` backend, constrained `zip` | disable native codecs and default features that add them; expansion and path limits |
 | HTTP client/server | `hyper`/`http`/`httparse` or comparable Rust components | no automatic native TLS; protocol/header limits; no DNS/privacy leaks |
 | Secrets/randomness | `zeroize`, OS-backed `getrandom`/Rust RNG adapter | secrets never logged; OS RNG failure is fatal; no fallback entropy |

@@ -657,9 +657,12 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     let floodfill = load("floodfill=true", &[]).unwrap();
     assert!(floodfill.floodfill);
     assert!(load("", &[]).unwrap().reload_requires_restart(&floodfill));
-    assert_eq!(
-        load("precomputation.elgamal=true", &[]).unwrap_err(),
-        ConfigError::UnsupportedOption
+    let precomputation = load("precomputation.elgamal=true", &[]).unwrap();
+    assert!(precomputation.precomputation_elgamal);
+    assert!(
+        load("", &[])
+            .unwrap()
+            .reload_requires_restart(&precomputation)
     );
     assert_eq!(
         load("meshnets.yggdrasil=true", &[]).unwrap_err(),

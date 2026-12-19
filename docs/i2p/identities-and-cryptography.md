@@ -45,8 +45,10 @@ I2P's modern cryptography includes SHA-256-based hashing/MACs, AES and
 ChaCha20-Poly1305 symmetric encryption, X25519 key agreement, Ed25519
 signatures, Noise transcript operations, RedDSA/blinding and Elligator2,
 ECIES-X25519-AEAD ratchet sessions, layered tunnel encryption, and SU3 RSA-raw
-signature verification for bootstrap archives. Legacy identities such as
-DSA/ECDSA and legacy ECIES-P256 are not used for new identities.
+signature verification for bootstrap archives. Legacy ECIES-P256/AES-256-CBC
+blocks and explicit legacy bootstrap providers are restored under M64 for
+compatibility; legacy DSA/ECDSA identities are still not used for new
+identities and fail closed.
 
 ## How Ghosts implements it
 
@@ -63,10 +65,11 @@ DSA/ECDSA and legacy ECIES-P256 are not used for new identities.
 - **M17 RouterInfo** parses signed envelopes, validates transport addresses and
   constructs signed records. **M18 LeaseSet** verifies standard, encrypted and
   meta LeaseSets with lease windows and DatabaseStore key binding.
-- **M11/M12 compatibility subsets** restore only what bootstrap/document
-  compatibility requires: the SU3 RSA-raw SHA-512 verifier and X.509 issuer/key
-  extraction, plus fixed-width ElGamal block operations. DSA/ECDSA signing and
-  ECIES-P256 remain unsupported explicit errors.
+- **M11/M12/M64 compatibility subsets** restore only what bootstrap/document
+  compatibility requires: the SU3 RSA-raw SHA-512 verifier plus X.509
+  issuer/key extraction, fixed-width ElGamal block operations, bounded ElGamal
+  precomputation and ECIES-P256/AES-256-CBC blocks with explicit legacy
+  bootstrap providers. DSA/ECDSA identities remain unsupported explicit errors.
 - **Private key storage** lives in the daemon's private M05 store. The parent must
   not be group- or world-writable, the store directory is mode `0700`, and
   records are mode `0600` with atomic replacement and locks.
@@ -85,9 +88,10 @@ policy is recorded in [PURE_RUST.md](../PURE_RUST.md).
   invalid claims for known families fail admission. This uses the shared
   project-authored P-256 verification arithmetic also used for HTTPS/TLS
   certificate chains; legacy DSA/ECDSA identity signatures remain unsupported.
-- The ElGamal compatibility subset uses big-integer modular exponentiation via
-  `num-bigint` and is not claimed to be constant-time; that remains a recorded
-  residual risk for the legacy path.
+- The ElGamal and ECIES-P256 compatibility subsets use big-integer modular
+  exponentiation/P-256 scalar multiplication via `num-bigint` and are not
+  claimed to be constant-time; that remains a recorded residual risk for legacy
+  paths.
 - `trust.hidden` suppresses publication of the local RouterInfo and its lookup
   responses, but authenticated transport handshakes still reveal identity to
   trusted peers. It is a publication policy, not an anonymity guarantee.

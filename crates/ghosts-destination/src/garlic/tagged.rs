@@ -5,7 +5,10 @@ use ghosts_core::{
     time::{Monotonic, Timestamp},
     wire::{ByteCursor, MessageId, RouterHash, TunnelId},
 };
-use ghosts_crypto::legacy_encryption::{self, CIPHERTEXT_LEN, Ciphertext, RECOVERED_LEN};
+use ghosts_crypto::{
+    ecies_p256,
+    legacy_encryption::{self, CIPHERTEXT_LEN, Ciphertext, RECOVERED_LEN},
+};
 use ghosts_crypto::{
     modern::rng::{fill_random, random_array},
     symmetric::{
@@ -177,6 +180,76 @@ impl Sender {
         now: Monotonic,
         encrypt: impl FnOnce(&[u8; RECOVERED_LEN]) -> Option<[u8; CIPHERTEXT_LEN]>,
     ) -> Result<(Self, Vec<u8>), Error> {
+        Self::bootstrap_inner(bundle, request, budget, wall, now, |data| {
+            let packed = legacy_encryption::pack(data);
+            let header = encrypt(&packed).ok_or(Error::Unavailable)?;
+            Ciphertext::parse(&header).map_err(|_| Error::Invalid)?;
+            Ok(header)
+        })
+    }
+
+    /// Bootstrap using the built-in ElGamal block encryption with the supplied
+    /// 256-byte recipient public key.
+    pub fn bootstrap_elgamal(
+        bundle: &Bundle<'_>,
+        request: Option<Replenish>,
+        budget: usize,
+        wall: Timestamp,
+        now: Monotonic,
+        public_key: &[u8; 256],
+    ) -> Result<(Self, Vec<u8>), Error> {
+        Self::bootstrap_inner(bundle, request, budget, wall, now, |data| {
+            let data = Zeroizing::new(*data);
+            let header =
+                legacy_encryption::encrypt(public_key, &data).map_err(|_| Error::Invalid)?;
+            Ok(*header)
+        })
+    }
+
+    /// Bootstrap using ElGamal with a caller-supplied fixed-base precomputation
+    /// table (from `precomputation.elgamal=true` policy).
+    pub fn bootstrap_elgamal_precomputed(
+        bundle: &Bundle<'_>,
+        request: Option<Replenish>,
+        budget: usize,
+        wall: Timestamp,
+        now: Monotonic,
+        public_key: &[u8; 256],
+        precomputation: &legacy_encryption::Precomputation,
+    ) -> Result<(Self, Vec<u8>), Error> {
+        Self::bootstrap_inner(bundle, request, budget, wall, now, |data| {
+            let data = Zeroizing::new(*data);
+            let header = legacy_encryption::encrypt_precomputed(public_key, &data, precomputation)
+                .map_err(|_| Error::Invalid)?;
+            Ok(*header)
+        })
+    }
+
+    /// Bootstrap using the built-in legacy ECIES-P256 block with the supplied
+    /// 64-byte raw `x || y` public key (or 256-byte padded legacy key file).
+    pub fn bootstrap_ecies_p256(
+        bundle: &Bundle<'_>,
+        request: Option<Replenish>,
+        budget: usize,
+        wall: Timestamp,
+        now: Monotonic,
+        public_key: &[u8],
+    ) -> Result<(Self, Vec<u8>), Error> {
+        Self::bootstrap_inner(bundle, request, budget, wall, now, |data| {
+            let data = Zeroizing::new(*data);
+            let header = ecies_p256::encrypt(public_key, &data).map_err(|_| Error::Invalid)?;
+            Ok(*header)
+        })
+    }
+
+    fn bootstrap_inner(
+        bundle: &Bundle<'_>,
+        request: Option<Replenish>,
+        budget: usize,
+        wall: Timestamp,
+        now: Monotonic,
+        encrypt: impl FnOnce(&[u8; 222]) -> Result<[u8; CIPHERTEXT_LEN], Error>,
+    ) -> Result<(Self, Vec<u8>), Error> {
         let room = budget
             .min(MAX_PAYLOAD)
             .checked_sub(4 + CIPHERTEXT_LEN)
@@ -198,9 +271,7 @@ impl Sender {
             last: now,
         };
         let body = sender.seal_body(bundle, request, room, wall, now, &digest)?;
-        let packed = legacy_encryption::pack(&data);
-        let header = encrypt(&packed).ok_or(Error::Unavailable)?;
-        Ciphertext::parse(&header).map_err(|_| Error::Invalid)?;
+        let header = encrypt(&data)?;
         let wire = frame(&header, &body);
         Ok((sender, wire))
     }
@@ -438,6 +509,69 @@ impl Bootstrap {
         recover: impl FnOnce(Ciphertext<'_>) -> Option<Zeroizing<[u8; RECOVERED_LEN]>>,
         consume: impl FnOnce(Bundle<'_>) -> T,
     ) -> Result<(Receiver, T), Error> {
+        self.open_with(
+            outer,
+            wall,
+            now,
+            |header| {
+                let ciphertext = Ciphertext::parse(header).map_err(|_| Error::Invalid)?;
+                let recovered = recover(ciphertext).ok_or(Error::Invalid)?;
+                legacy_encryption::unpack(&recovered).map_err(|_| Error::Invalid)
+            },
+            consume,
+        )
+    }
+
+    /// Open an ElGamal-bootstrapped legacy session using the supplied 256-byte
+    /// private key and built-in group-14 decryption.
+    pub fn open_elgamal<T>(
+        &mut self,
+        outer: &Message<'_>,
+        wall: Timestamp,
+        now: Monotonic,
+        private_key: &[u8; 256],
+        consume: impl FnOnce(Bundle<'_>) -> T,
+    ) -> Result<(Receiver, T), Error> {
+        self.open_with(
+            outer,
+            wall,
+            now,
+            |header| {
+                let ciphertext = Ciphertext::parse(header).map_err(|_| Error::Invalid)?;
+                let _ = ciphertext;
+                legacy_encryption::decrypt(private_key, header).map_err(|_| Error::Invalid)
+            },
+            consume,
+        )
+    }
+
+    /// Open a legacy ECIES-P256-bootstrapped session using the supplied raw
+    /// 32-byte private scalar (or 256-byte padded legacy key-file prefix).
+    pub fn open_ecies_p256<T>(
+        &mut self,
+        outer: &Message<'_>,
+        wall: Timestamp,
+        now: Monotonic,
+        private_key: &[u8],
+        consume: impl FnOnce(Bundle<'_>) -> T,
+    ) -> Result<(Receiver, T), Error> {
+        self.open_with(
+            outer,
+            wall,
+            now,
+            |header| ecies_p256::decrypt(private_key, header).map_err(|_| Error::Invalid),
+            consume,
+        )
+    }
+
+    fn open_with<T>(
+        &mut self,
+        outer: &Message<'_>,
+        wall: Timestamp,
+        now: Monotonic,
+        decrypt: impl FnOnce(&[u8; CIPHERTEXT_LEN]) -> Result<Zeroizing<[u8; 222]>, Error>,
+        consume: impl FnOnce(Bundle<'_>) -> T,
+    ) -> Result<(Receiver, T), Error> {
         advance(&mut self.clock, now)?;
         if wall < self.last {
             return Err(Error::Time);
@@ -457,7 +591,6 @@ impl Bootstrap {
         if encrypted.len() < 96 || !encrypted.len().is_multiple_of(16) {
             return Err(Error::Length);
         }
-        let ciphertext = Ciphertext::parse(header).map_err(|_| Error::Invalid)?;
         let digest = sha256(header);
         if self.seen.contains_key(&digest) {
             return Err(Error::Unavailable);
@@ -465,14 +598,13 @@ impl Bootstrap {
         if self.seen.len() >= 256 {
             return Err(Error::Capacity);
         }
-        let recovered = recover(ciphertext).ok_or(Error::Invalid)?;
-        let data = legacy_encryption::unpack(&recovered).map_err(|_| Error::Invalid)?;
+        let data = decrypt(header)?;
         let mut key = Zeroizing::new([0; 32]);
         key.copy_from_slice(&data[..32]);
         if *key == [0; 32] {
             return Err(Error::Invalid);
         }
-        // ElGamal ciphertext can be rerandomized without changing its plaintext.
+        // Legacy ciphertexts can be rerandomized without changing plaintext.
         let fingerprint = sha256(&data[..64]);
         if self.seen.values().any(|(prior, _)| *prior == fingerprint) {
             return Err(Error::Unavailable);

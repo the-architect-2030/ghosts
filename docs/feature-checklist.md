@@ -12,18 +12,18 @@ and [full-parity roadmap](FULL-PARITY.md).
   validation/deployment gate.
 - **Modules:** **49 / 49** Linux modern-core modules implementation-complete
   within their documented scopes.
-- **Full-parity expansion (M54–M69):** 16 planning modules — 7 complete
-  (M54–M60), 3 partial, 2 blocked, 4 unstarted/deferred; remaining 9/16 =
-  56.3% (complete 7/16 = 43.8%; started 10/16 = 62.5% under the ledger
-  convention). Combined with the modern core: 65 modules — 56 complete, 3
-  partial, 2 blocked, 4 unstarted/deferred; remaining 9/65 = 13.8% by module
-  count; started 59/65 = 90.8%; complete 56/65 = 86.2%. M54–M68 are
+- **Full-parity expansion (M54–M69):** 16 planning modules — 8 complete
+  (M54–M60, M64), 2 partial, 2 blocked, 4 unstarted/deferred; remaining 8/16 =
+  50.0% (complete 8/16 = 50.0%; started 10/16 = 62.5% under the ledger
+  convention). Combined with the modern core: 65 modules — 57 complete, 2
+  partial, 2 blocked, 4 unstarted/deferred; remaining 8/65 = 12.3% by module
+  count; started 59/65 = 90.8%; complete 57/65 = 87.7%. M54–M68 are
   router/daemon parity; M69 is deferred Slint UI work.
   See [MODULES.md](MODULES.md#full-parity-expansion-modules--planning-m54m69)
   and [FULL-PARITY.md](FULL-PARITY.md).
 - **Configuration catalog:** **190 names** classified as **174 supported /
   0 deferred / 16 rejected legacy or deprecated aliases**.
-- **Tests:** **682 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
+- **Tests:** **685 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
   formatting, release build and `mdbook build .` pass.
 - **Not claimed:** production anonymity, full public-network interoperability,
   independent security review, real systemd/KDE installation or package signing.
@@ -43,7 +43,7 @@ and [full-parity roadmap](FULL-PARITY.md).
 | `[x]` | **M09** Symmetric crypto and Noise | Reviewed RustCrypto/dalek adapters, Noise transcript state, nonce/tag bounds | Independent review/per-target backend checks external |
 | `[x]` | **M10** Modern key agreement and Ed25519 | OS CSPRNG, X25519, Ed25519/Ed25519ph verification paths | Provider review/MSRV/target matrix external |
 | `[x]` | **M11** Historical signature subset | RSA-raw SHA-512 SU3 verifier, X.509 issuer-CN/RSA extraction | Legacy DSA/ECDSA signatures and RSA signing/key import not implemented (TLS ECDSA cert verification is separate) |
-| `[x]` | **M12** Legacy encryption subset | Fixed-width ElGamal block operations with independent vectors | Legacy ECIES-P256 not implemented; ElGamal path is not constant-time |
+| `[x]` | **M12** Legacy encryption subset | Fixed-width ElGamal block operations and ECIES-P256/AES-256-CBC blocks (M64) with independent vectors | Legacy big-integer/P-256 operations are not constant-time (reviewed residual risk) |
 | `[x]` | **M13** Blinding, RedDSA and Elligator | Elligator2, RedDSA, blinding, credentials/subcredentials, store hashes, B33 encode/decode | B33 offline private keys unsupported |
 | `[x]` | **M16** Identity and certificates | Modern identity/cert parsing, hashing, Ed25519/Ed25519ph verification, online PrivateKeys | Legacy verifier types/B33 offline keys fail closed |
 | `[x]` | **M17** RouterInfo and addresses | Parse/verify/check records, build signed RouterInfo with validated addresses/options | Public peer acceptance is an external gate |
@@ -65,7 +65,7 @@ and [full-parity roadmap](FULL-PARITY.md).
 | `[x]` | **M33** Tunnel gateway/endpoint | Fragmentation/coalescing, endpoint reassembly, delivery, live gateway dispatch | None in documented scope |
 | `[x]` | **M34** Tunnel pools and exploratory routing | Outbound/inbound pools, rotation/expiry, exploratory hop/quantity/variance/latency config, per-destination pools, tunnel status/rebuild | Periodic live tunnel-test probes and public calibration remain external validation |
 | `[x]` | **M35** Transit tunnels | Participant state, forwarding roles, credits, replay, expiry, live registry/cap/reload | Public transit validation external |
-| `[x]` | **M36** Garlic and legacy sessions | Modern garlic/status/AES-tag envelopes, encrypted receipts, local clove delivery and live clove/tunnel forwarding (M58) | Legacy ElGamal bootstrap dropped; independent interop remains external |
+| `[x]` | **M36** Garlic and legacy sessions | Modern garlic/status/AES-tag envelopes, encrypted receipts, local clove delivery, live clove/tunnel forwarding (M58) and explicit built-in ElGamal/ECIES-P256 bootstrap providers (M64) | Legacy destination identity routing remains M63; independent interop remains external |
 | `[x]` | **M37** ECIES-X25519 ratchet | IK/Elligator2, tags, configurable receive tag window, rotation, Noise N, receipts, termination, single-use replies; live rotation/ACK/status/reply-tunnel/termination integration (M58) | Independent ratchet vectors and public validation remain external |
 | `[x]` | **M38** Local destination lifecycle | Key lifecycle, LS2 build/verify/publish/withdraw, idle/resume and remote cache; live destination management with isolated pool and `newDestOnResume` identity rebuild | Public interoperability remains external |
 | `[x]` | **M39** I2P streaming | Packet codec, bounded window/reassembly/retransmit/close/reset, live stream relay, configured window/profile/rate budgets | Full congestion control/reference calibration follow-up |
@@ -101,7 +101,7 @@ remain complete within their documented scopes.
 | `[ ]` | **M61** | Torrent service | unstarted | Implement bounded torrent support |
 | `[ ]` | **M62** | BOB service | unstarted | Implement BOB protocol/bridges |
 | `[ ]` | **M63** | Legacy identity/signature compatibility | blocked | Provider/dependency decision |
-| `[ ]` | **M64** | Legacy encryption and ElGamal precomputation | partial | ECIES-P256 and precomputation |
+| `[x]` | **M64** | Legacy encryption and ElGamal precomputation | complete — [M64.md](M64.md) | Not constant-time (documented legacy residual risk); legacy live routing awaits M63 |
 | `[ ]` | **M65** | B33 offline keys and blinded naming runtime | partial | Offline keys and runtime names |
 | `[ ]` | **M66** | Yggdrasil mesh transport and reseed | unstarted | Implement mesh and reseed |
 | `[ ]` | **M67** | GOST and post-quantum providers | blocked | Provider/dependency decision |
@@ -145,6 +145,7 @@ remain complete within their documented scopes.
 - [x] ECIES-X25519-AEAD ratchet sessions, multi-clove NS with local LeaseSet, garlic clove delivery, encrypted destination messages, remote/inbound lease rotation and duplicate NTCP2 session tie-break.
 - [x] Live ratchet maintenance (M58): automatic/explicit ACK requests and replies, generation-bound DeliveryStatus receipts, NextKey forward/reverse rotation with proactive tagset threshold, termination send/receive and restart, reply-tunnel/garlic clove forwarding, per-session status counters and expiry cleanup.
 - [x] Streaming connections over encrypted destination sessions: corrected stream-ID direction and SYN options, seqn-0 pure ACK, gap NACK/ACK, ordering/reassembly, 9 s RTO retransmit, window, close/reset.
+- [x] Legacy encryption and precomputation (M64): ECIES-P256/AES-256-CBC blocks and legacy padded key layouts, bounded ElGamal fixed-base precomputation with `precomputation.elgamal=true`, built-in ElGamal/ECIES-P256 tagged-session bootstrap/receipt/continuation providers, and documented non-constant-time legacy residual review.
 - [x] Destination/transport hardening (M59): fresh-ephemeral NS retry and byte-identical NSR `ReplyFlight` retry with deadlines/bounds and payload deduplication; expired-lease filtering, cached LeaseSet re-adoption and withdrawal suppression/timestamp advance; `maxConcurrentStreams`, `maxConnsPerMinute`, configured `maxResends`, `answerPings` echo pongs, duplicate-SYN stream reuse, bounded inbound buffers/idle cleanup; opt-in public floodfill/`stats.i2p`/SSU2 probe harness.
 - [x] Per-destination streaming policy: configured sender window, interactive profile flag and one-second outbound/inbound rate budgets.
 - [x] Shared gzip/Data-envelope dispatcher for stream, datagram, raw, I2CP and forwarder traffic.
@@ -206,8 +207,10 @@ runtime activation is partial or deliberately fails closed:
 - [ ] **Yggdrasil mesh** — `meshnets.yggdrasil=false` accepted; `true` fails
   closed. `meshnets.yggaddress` and `reseed.yggurls` are validated/preserved
   but mesh transport/fetching is not active.
-- [ ] **Legacy ElGamal precomputation** — `precomputation.elgamal=false` accepted;
-  `true` fails closed because no ElGamal precomputation table is supported.
+- [x] **Legacy ElGamal precomputation** — M64 complete: `precomputation.elgamal`
+  accepts true/false (restart-required); `legacy_encryption::Precomputation`
+  provides a bounded fixed-base window table used by explicit precomputed
+  ElGamal APIs/bootstrap paths.
 - [ ] **Platform-only options** — `service`, `insomnia`, `close` and `openbsd.*`
   are validated/preserved compatibility settings without Linux runtime effect.
 - [x] **Advanced destination policy runtime** — M56/M59 complete: all 34
@@ -235,7 +238,6 @@ runtime activation is partial or deliberately fails closed:
 - [ ] Provider-reviewed pure-Rust post-quantum algorithms.
 - [ ] Legacy DSA/ECDSA/RSA identity signing and full compatibility identity
   support.
-- [ ] Legacy ECIES-P256 support.
 - [ ] B33 offline private keys and offline signatures.
 - [ ] Mesh/Yggdrasil transport, interface/address selection and Yggdrasil reseed
   fetching.

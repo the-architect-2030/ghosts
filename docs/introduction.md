@@ -83,12 +83,14 @@ repository `CREDITS.md` and `NOTICE.md` files for details.
   are out of scope.
 - The project forbids project-authored `unsafe`, C/C++/FFI implementations,
   native TLS and assembly protocol backends.
-- Legacy DSA/ECDSA identities, ECIES-P256, B33 offline keys and mesh/interface
-  selection fail closed or are outside scope.
+- Legacy DSA/ECDSA identities, B33 offline keys and mesh/interface selection
+  fail closed or are outside scope; legacy ElGamal/ECIES-P256 encryption blocks,
+  precomputation and explicit offline bootstrap providers are restored under
+  M64 without a constant-time claim.
 - Compatibility-gated settings whose runtime is not yet active fail closed
-  (`UnsupportedOption`/`UnsafeSetting`), including legacy ElGamal
-  precomputation and Yggdrasil mesh transport; floodfill service (M54) and
-  router-family policy (M55) are active; platform compatibility settings are
-  preserved without applying foreign-platform behavior on Linux.
+  (`UnsupportedOption`/`UnsafeSetting`), including Yggdrasil mesh transport;
+  floodfill (M54), router-family policy (M55), web console/i18n (M60) and legacy
+  ElGamal/ECIES-P256 compatibility (M64) are active; platform compatibility
+  settings are preserved without applying foreign-platform behavior on Linux.
 - Public-network testing and interoperability comparison require explicit
   operator approval and a controlled test environment.

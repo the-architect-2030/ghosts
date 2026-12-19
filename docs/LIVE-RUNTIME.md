@@ -673,14 +673,16 @@ and serves bounded Unix control requests inside the poll loop.
   RSA ChaCha20-Poly1305.
 - Full-parity features still open: torrents, BOB,
   provider-reviewed pure-Rust GOST/PQ, legacy DSA/ECDSA/RSA identities and
-  offline signing, ECIES-P256, B33 offline keys and Yggdrasil mesh transport.
+  offline signing, B33 offline keys and Yggdrasil mesh transport (legacy
+  ElGamal/ECIES-P256 blocks and precomputation are restored under M64).
 - Configuration catalog classification is complete (174 supported / 0 deferred
   / 16 rejected aliases); runtime activation remains intentionally fail-closed
-  for Yggdrasil mesh transport and `precomputation.elgamal=true`. Floodfill
-  (M54), router-family policy (M55), per-service tunnel pools (M57), live
-  ratchet rotation/ACK/status/reply-tunnel lifecycle (M58), live destination/
-  handshake/streaming/lease hardening (M59), web console/i18n (M60), and richer
-  I2CP/HTTP/SAM option matrices/Slint polish remain tracked per module.
+  for Yggdrasil mesh transport. Floodfill (M54), router-family policy (M55),
+  per-service tunnel pools (M57), live ratchet rotation/ACK/status/reply-tunnel
+  lifecycle (M58), live destination/handshake/streaming/lease hardening (M59),
+  web console/i18n (M60), legacy ElGamal precomputation/ECIES-P256 blocks (M64),
+  and richer I2CP/HTTP/SAM option matrices/Slint polish remain tracked per
+  module.
 
 
 ## SAM UDP forwarding, master sessions, CLI stop and SNTP/UI controls

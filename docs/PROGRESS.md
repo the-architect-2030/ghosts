@@ -16,9 +16,9 @@
   interoperability scopes: M11 RSA-SU3 verifier subset, M12 ElGamal subset,
   M25 local SU3/ZIP plus pure-Rust TLS 1.3/1.2 HTTPS reseed, M13
   RedDSA/blinding/b33, M18 encrypted/meta LeaseSets, and M53 UPnP/NAT-PMP plus
-  live SSDP discovery/config. DSA/ECDSA, legacy ECIES-P256, mesh/Yggdrasil
-  selection and B33 offline keys are planned for the full-parity phase and
-  currently fail closed. M21 covers the offline
+  live SSDP discovery/config. DSA/ECDSA, mesh/Yggdrasil selection and B33
+  offline keys are planned for the full-parity phase and currently fail closed;
+  legacy ElGamal/ECIES-P256 blocks and precomputation are restored under M64. M21 covers the offline
   Kademlia index with routing keys, XOR order, bounded buckets/prefixes,
   migration, expiry, removal and bounded closest queries; M03 covers clocks,
   consensus, SNTP scheduling and the runtime pump adapter; M31 covers AES
@@ -30,14 +30,14 @@
   ZIP safety, with signature trust in restored M25; M09 is the reviewed
   symmetric/Noise transcript foundation.
 - **Full-parity expansion modules (added 2026-12-19):** **M54–M69 — 16
-  modules: 7 complete (M54–M60), 3 partial, 2 blocked, 4 unstarted/deferred.**
-  M54–M68 are router/daemon full-parity work; M69 is the deferred Slint UI
-  track. Combined ledger: **65 modules — 56 complete, 3 partial, 2 blocked, 4
-  unstarted/deferred; remaining 9/65 = 13.8% by module count; started 59/65 =
-  90.8%; complete 56/65 = 86.2%.** See `docs/MODULES.md` and
-  `docs/FULL-PARITY.md`.
+  modules: 8 complete (M54–M60, M64), 2 partial, 2 blocked, 4
+  unstarted/deferred.** M54–M68 are router/daemon full-parity work; M69 is the
+  deferred Slint UI track. Combined ledger: **65 modules — 57 complete, 2
+  partial, 2 blocked, 4 unstarted/deferred; remaining 8/65 = 12.3% by module
+  count; started 59/65 = 90.8%; complete 57/65 = 87.7%.** See `docs/MODULES.md`
+  and `docs/FULL-PARITY.md`.
 - **Partial/blocked modules:** none in the documented modern Linux core scope;
-  the full-parity expansion adds 3 partial and 2 provider-blocked modules.
+  the full-parity expansion adds 2 partial and 2 provider-blocked modules.
   Remaining full-parity work is tracked in `docs/FULL-PARITY.md` (torrents,
   BOB, GOST/PQ, legacy crypto, mesh/Yggdrasil and runtime depth
   for fail-closed compatibility options). Public-network reseed/interoperability and live
@@ -106,8 +106,10 @@
   fresh NS/NSR retry timers, payload deduplication, lease/withdrawal hardening,
   streaming admission/resend/echo/buffer/duplicate-SYN edges and the opt-in
   public probe harness; M60 adds the multi-page local web console and bounded
-  six-language translation framework/resources (see the latest ledger entry).
-- **Tests:** **682 passed, 3 ignored + 6 doctests**; three intentionally ignored
+  six-language translation framework/resources; M64 adds ECIES-P256 blocks,
+  ElGamal precomputation and built-in legacy bootstrap providers (see the latest
+  ledger entry).
+- **Tests:** **685 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -123,7 +125,7 @@
   been rerun and full SSU2/Java I2P coverage remains open), actual
   systemd/KDE user-session installation and cross-distro
   package validation, full-parity modules (torrents, BOB,
-  GOST/PQ, legacy DSA/ECDSA/RSA, ECIES-P256, B33 offline keys, mesh/Yggdrasil),
+  GOST/PQ, legacy DSA/ECDSA/RSA, B33 offline keys, mesh/Yggdrasil),
   runtime activation for compatibility-gated options (Yggdrasil mesh
   transport; floodfill and router-family policy are active under M54/M55),
   non-Linux-x86_64 filesystem backends,
@@ -205,8 +207,8 @@ are implemented.
 
 ## Next two-module batch
 
-Next immediate task: **M64 — legacy encryption and ElGamal precomputation**
-(partial). M54–M60 are complete; M63/M67 remain provider-blocked; M69 UI work
+Next immediate task: **M65 — B33 offline keys and blinded naming** (partial).
+M54–M60 and M64 are complete; M63/M67 remain provider-blocked; M69 UI work
 stays deferred until router parity is solid. Actual systemd/KDE user-session
 installation, public-network interop (including running the M59 probe against
 `stats.i2p`) and Java I2P comparison remain external gates pending explicit
@@ -3801,6 +3803,41 @@ environments/network authorization.
   count; complete 56/65 = 86.2%; started 59/65 = 90.8%**. Remaining notes: six
   bounded built-in languages (external i2pd translation resources not imported);
   console remains read-only/private and bounded. Next task: **M64** (partial).
+
+## 2026-12-19 — M64 legacy encryption and ElGamal precomputation complete
+
+- Added `ghosts_crypto::ecies_p256` implementing pinned 514-byte I2P
+  ECIES-P256/AES-256-CBC blocks: raw 32-byte private scalar / 64-byte raw
+  public key and 256-byte padded legacy key files, deterministic fixed-vector
+  fixture helper, OS-random encryption, decryption, key generation and
+  validation (on-curve points, padding, tamper and wrong-key rejection).
+  Extended `ecdsa` with raw `x || y` public-key conversion and shared-point
+  coordinates used by ECIES.
+- Added bounded `legacy_encryption::Precomputation` fixed-base 4-bit window
+  table (512×16 entries) with precomputed encryption/keygen APIs; config
+  `precomputation.elgamal=true` is now accepted/restart-required via validation.
+- Wired built-in legacy tagged-session bootstrap providers in
+  `garlic::tagged`: `Sender::bootstrap_elgamal`,
+  `bootstrap_elgamal_precomputed`, `bootstrap_ecies_p256` and
+  `Bootstrap::open_elgamal`/`open_ecies_p256`, preserving 514-byte framing,
+  explicit mode selection, replay fingerprinting, receipt-gated tag admission
+  and tagged continuation. Existing synthetic provider API remains.
+- Documented constant-time review: generic `num-bigint` modular exponentiation
+  and P-256 scalar multiplication are not constant-time and BigUint
+  intermediates are not zeroized; legacy paths are explicit/offline and not
+  used for new identities or automatic modern fallback. Added Python-derived
+  fixed ECIES-P256 vector, precomputation equivalence/roundtrip and built-in
+  ElGamal/ECIES bootstrap/receipt/continuation tests.
+- Tests: **685 passed, 3 ignored + 6 doctests**; strict Clippy, fmt, release
+  build, mdBook build and `git diff --check` pass. No new Cargo dependencies;
+  packages not rebuilt.
+- Module rollup: expansion M54–M69 now **8 complete (M54–M60, M64), 2 partial,
+  2 blocked, 4 unstarted/deferred**; combined ledger **65 modules: 57 complete,
+  2 partial, 2 blocked, 4 unstarted/deferred; remaining 8/65 = 12.3% by module
+  count; complete 57/65 = 87.7%; started 59/65 = 90.8%**. Remaining notes:
+  ECIES-P256/ElGamal legacy paths are not constant-time; live legacy destination
+  identity routing still depends on blocked M63, and independent i2pd/Java
+  legacy interop remains external. Next task: **M65** (partial).
 
 ## Future session template
 

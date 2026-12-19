@@ -34,3 +34,26 @@ fn independent_elgamal_vector_and_roundtrip() {
     assert_eq!(*decrypt(&private, &randomized).unwrap(), *data);
     assert!(Ciphertext::parse(&*expected).is_ok());
 }
+
+#[test]
+fn elgamal_precomputation_matches_direct_exponentiation() {
+    use ghosts_crypto::legacy_encryption::{
+        Precomputation, encrypt_precomputed, encrypt_with_k_precomputed,
+        generate_keypair_precomputed,
+    };
+    let data = Zeroizing::new([9u8; 222]);
+    let (private, public) = generate_keypair().unwrap();
+    let mut k = [0u8; 256];
+    k[255] = 21;
+    let precomputation = Precomputation::new();
+    assert_eq!(
+        encrypt_with_k_precomputed(&public, &data, &k, &precomputation).unwrap(),
+        encrypt_with_k(&public, &data, &k).unwrap()
+    );
+    let randomized = encrypt_precomputed(&public, &data, &precomputation).unwrap();
+    assert_eq!(*decrypt(&private, &randomized).unwrap(), *data);
+    let (generated_private, generated_public) =
+        generate_keypair_precomputed(&precomputation).unwrap();
+    let encrypted = encrypt_precomputed(&generated_public, &data, &precomputation).unwrap();
+    assert_eq!(*decrypt(&generated_private, &encrypted).unwrap(), *data);
+}

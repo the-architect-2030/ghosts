@@ -12,6 +12,7 @@
 
 pub mod blinding;
 pub mod ecdsa;
+pub mod ecies_p256;
 pub mod legacy_encryption;
 pub mod legacy_signatures;
 pub mod modern;

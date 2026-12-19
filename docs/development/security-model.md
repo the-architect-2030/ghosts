@@ -59,9 +59,10 @@ multicast addresses. SSU2 outbound proxy mode validates unauthenticated SOCKS5
 URLs, wraps datagrams to the authenticated SOCKS5 relay association, accepts
 only non-fragmented relay-origin replies and rejects direct packets while
 proxied; Relay/PeerTest direct-only probes are disabled. Compatibility-gated
-settings (legacy ElGamal table, mesh transport) fail closed rather than
-silently weakening policy; `floodfill=true` (M54) and router-family policy
-(M55) are active with bounded validation/trust paths. Tunnel-section explicit/trusted peer
+settings (mesh transport) fail closed rather than silently weakening policy;
+`floodfill=true` (M54), router-family policy (M55), web console/i18n (M60) and
+legacy ElGamal precomputation/ECIES-P256 blocks (M64) are active with bounded
+validation paths. Tunnel-section explicit/trusted peer
 selection and ordering-key rules are applied to exploratory and
 per-destination tunnel construction
 (conflicting policies fail closed); nicknames and LeaseSet private/auth keys
@@ -80,10 +81,13 @@ control listeners or local service sockets.
 - Online reseed uses pure-Rust TLS 1.3/1.2 with certificate verification and
   trusted roots; disabled verification and unsupported cipher suites fail
   closed.
-- Legacy DSA/ECDSA, ECIES-P256 and B33 offline keys are outside scope and fail
-  explicitly. The ElGamal compatibility subset uses big-integer modular
-  exponentiation that is not constant-time; timing/secret-erasure review remains
-  a residual deployment risk.
+- Legacy DSA/ECDSA identities and B33 offline keys are outside scope and fail
+  explicitly. M64 restores ECIES-P256/AES-256-CBC blocks, bounded ElGamal
+  fixed-base precomputation and explicit offline bootstrap providers. The
+  ElGamal/P-256 compatibility paths use big-integer arithmetic that is not
+  constant-time and BigUint intermediates are not zeroized; timing and
+  secret-erasure risk remains a documented residual deployment risk, and no
+  live legacy identity routing is enabled.
 
 ### Evidence and verification
 

@@ -189,7 +189,7 @@ Rust primitives, not new low-level cryptosystems.
 
 ### M12 — Legacy encryption and key formats — 56–104 h (implementation complete for restored modern scope)
 
-- **Status:** implementation complete for the documented restored modern scope: fixed-width I2P ElGamal keygen/encrypt/decrypt (`ghosts-crypto::legacy_encryption`) with independent Python-derived ciphertext/roundtrip vector, malformed-element and tamper tests. Legacy ECIES-P256 remains explicitly out of scope; `num-bigint` modular exponentiation is not constant-time, recorded as a residual risk for legacy traffic only.
+- **Status:** implementation complete for the documented restored scope: fixed-width I2P ElGamal keygen/encrypt/decrypt (`ghosts-crypto::legacy_encryption`) and M64 ECIES-P256/AES-256-CBC (`ghosts-crypto::ecies_p256`) with independent vectors, malformed-element and tamper tests. `num-bigint` modular exponentiation and legacy P-256 scalar multiplication are not constant-time, recorded as a residual risk for legacy traffic only.
 - **Source:** `libi2pd/Crypto.cpp`, `CryptoKey.cpp`, legacy garlic helpers.
 - **Target:** `ghosts-crypto::legacy_encryption`. **Depends:** M09/M11.
 - **Slices:** 1. Exact ElGamal group/key/ciphertext formats. 2. Reviewed constant-
@@ -487,7 +487,7 @@ Rust primitives, not new low-level cryptosystems.
 
 ### M36 — Garlic messages and legacy session management — 72–136 h
 
-- **Status:** implementation complete for modern garlic, status and pre-established AES tag envelopes; legacy ElGamal bootstrap is dropped and fails closed. [M36](M36.md).
+- **Status:** implementation complete for modern garlic, status and pre-established AES tag envelopes; M64 adds explicit built-in ElGamal/ECIES-P256 bootstrap providers while modern-session unknown tags still fail closed. [M36](M36.md).
 - **Source:** `libi2pd/Garlic.cpp`.
 - **Target:** `ghosts-destination::garlic`. **Depends:** M09/M16/M18/M19/M33;
   M12 for legacy mode; later M37 modern session implementation.
@@ -732,7 +732,7 @@ implementation can proceed; **unstarted** = no scoped implementation yet.
 | **M61 — Torrent service** | i2pd-compatible torrent client/tracker/service integration, persistence, destination/UI/control surfaces and bounded validation | unstarted | M38/M39/M42/M50 | 96–192 h |
 | **M62 — BOB service** | BOB command protocol, configuration, destination/stream/address-book bridges and compatibility tests | unstarted | M38/M39/M41/M43 | 64–128 h |
 | **M63 — Legacy identity and signature compatibility** | Legacy DSA/ECDSA/RSA identity verification/signing, offline signing records, legacy key import/export and compatibility identities | blocked | M09/M10/M11/M16 + provider review | 96–192 h |
-| **M64 — Legacy encryption and ElGamal precomputation** | Legacy ECIES-P256, ElGamal precomputation/legacy sessions and constant-time review for legacy paths | partial | M12/M36 | 48–96 h |
+| **M64 — Legacy encryption and ElGamal precomputation** | Legacy ECIES-P256/AES-256-CBC blocks, bounded ElGamal fixed-base precomputation config/API, built-in ElGamal/ECIES-P256 legacy bootstrap providers and documented constant-time residual review — complete, see [M64](M64.md) | complete | M12/M36 | 48–96 h |
 | **M65 — B33 offline keys and blinded naming** | B33 offline private keys/signatures, offline destination signing, blinded-name resolution/runtime and encrypted-name handling | partial | M13/M18/M41 | 48–96 h |
 | **M66 — Yggdrasil mesh transport and reseed** | Active `meshnets.yggdrasil`, `yggaddress`/interface selection, Yggdrasil reseed fetching, coexistence with NTCP2/SSU2 and tests | unstarted | M04/M25/M26/M53 | 96–192 h |
 | **M67 — GOST and post-quantum providers** | Reviewed pure-Rust GOST and PQ algorithms/provider integration, dependency records, identity/negotiation integration and vectors | blocked | M09/M10 + provider review | 96–192 h |
@@ -740,9 +740,9 @@ implementation can proceed; **unstarted** = no scoped implementation yet.
 | **M69 — Deferred Slint UI completion** | Deferred UI-03..UI-07 polish: service/destination editing, schema config editor, map/flags/virtualization, logs/accessibility, package/deploy validation | partial (deferred) | M50/M52/UI core | 80–160 h |
 
 **Expansion module counts (module-count percentages, not effort):**
-- Router/daemon full-parity modules M54–M68: **15 total — 7 complete (M54–M60), 3 partial, 2 blocked, 3 unstarted; remaining 8/15 = 53.3% (complete 7/15 = 46.7%; started 10/15 = 66.7% under the ledger convention).**
-- Including deferred UI module M69: **16 total — 7 complete, 3 partial, 2 blocked, 4 unstarted/deferred; remaining 9/16 = 56.3% (complete 7/16 = 43.8%; started 10/16 = 62.5%).**
-- Combined with the 49 complete modern-core modules: **65 total — 56 complete, 3 partial, 2 blocked, 4 unstarted/deferred; remaining = 9/65 = 13.8% by module count; started = 59/65 = 90.8%; complete = 56/65 = 86.2%.**
+- Router/daemon full-parity modules M54–M68: **15 total — 8 complete (M54–M60, M64), 2 partial, 2 blocked, 3 unstarted; remaining 7/15 = 46.7% (complete 8/15 = 53.3%; started 10/15 = 66.7% under the ledger convention).**
+- Including deferred UI module M69: **16 total — 8 complete, 2 partial, 2 blocked, 4 unstarted/deferred; remaining 8/16 = 50.0% (complete 8/16 = 50.0%; started 10/16 = 62.5%).**
+- Combined with the 49 complete modern-core modules: **65 total — 57 complete, 2 partial, 2 blocked, 4 unstarted/deferred; remaining = 8/65 = 12.3% by module count; started = 59/65 = 90.8%; complete = 57/65 = 87.7%.**
 - Preliminary base engineering estimate for M54–M69: **1,064–2,128 hours** (M54–M68: 984–1,968 h; M69: 80–160 h), before the 35–50% system reserve. These are planning ranges, not commitments; provider availability and upstream feature scope may move them.
 
 **External validation/deployment gates (not counted as modules):** public Java

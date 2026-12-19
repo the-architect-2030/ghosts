@@ -1721,10 +1721,7 @@ impl RouterConfig {
                     }
                 }
                 "precomputation.elgamal" => {
-                    if boolean(value)? {
-                        return Err(ConfigError::UnsupportedOption);
-                    }
-                    config.precomputation_elgamal = false;
+                    config.precomputation_elgamal = boolean(value)?;
                 }
                 "meshnets.yggdrasil" => {
                     if boolean(value)? {

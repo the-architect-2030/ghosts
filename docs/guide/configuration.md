@@ -93,8 +93,9 @@ Key behavior:
   `.i2p`/`.b32.i2p` targets continue direct routing; `false` keeps I2P-only
   policy.
 - Compatibility-gated settings are parsed and validated but fail closed on
-  activation where noted below (for example `meshnets.yggdrasil=true` and
-  `precomputation.elgamal=true`). `floodfill=true` activates the bounded
+  activation where noted below (for example `meshnets.yggdrasil=true`).
+  `precomputation.elgamal=true` activates the bounded fixed-base ElGamal
+  precomputation API (restart-required), `floodfill=true` activates the bounded
   floodfill NetDb service and nonempty `family` activates signed router-family
   claims (M55).
 - `reservedrange=true` is default and rejects reserved/private/loopback
@@ -235,8 +236,9 @@ Key behavior:
   `<certsdir>/family/*.crt` and grants trust to routers with verified family
   claims. `family=<name>` needs `<datadir>/family/<name>.key` matching the
   loaded certificate; missing/mismatched material fails startup.
-- `precomputation.elgamal=false` is accepted and `true` fails closed;
-  `meshnets.yggdrasil=false` is accepted and `true` fails closed;
+- `precomputation.elgamal=false` is accepted and `true` activates the bounded
+  legacy fixed-base table (restart-required); `meshnets.yggdrasil=false` is
+  accepted and `true` fails closed;
   `meshnets.yggaddress` validates an optional Yggdrasil `200::/7` IPv6 literal.
   `reseed.yggurls` validates up to 16 unique Yggdrasil IPv6 HTTP URLs and is
   stored without fetching while mesh transport is disabled.

@@ -217,3 +217,124 @@ pub fn generate_keypair() -> Result<(Zeroizing<[u8; 256]>, [u8; 256]), Error> {
     }
     Err(Error::Entropy)
 }
+
+/// Fixed-base 4-bit window precomputation table for ElGamal `g^x mod p`.
+///
+/// The table bounds work/memory (512 nibble windows × 16 entries) for callers
+/// that opt into `precomputation.elgamal=true`. It does not make big-integer
+/// modular exponentiation constant-time; see M12/M64 documentation.
+pub struct Precomputation {
+    windows: Vec<[BigUint; 16]>,
+}
+
+impl Precomputation {
+    pub fn new() -> Self {
+        let p = modulus_big();
+        let g = BigUint::from(2u8);
+        let one = BigUint::from(1u8);
+        let mut windows = Vec::with_capacity(512);
+        let mut base = g;
+        for _ in 0..512 {
+            let row: [BigUint; 16] = std::array::from_fn(|exponent| {
+                let mut value = one.clone();
+                for _ in 0..exponent {
+                    value = (&value * &base) % &p;
+                }
+                value
+            });
+            base = (&row[15] * &base) % &p;
+            windows.push(row);
+        }
+        Self { windows }
+    }
+
+    fn pow_g(&self, exponent: &[u8; 256]) -> BigUint {
+        let p = modulus_big();
+        let one = BigUint::from(1u8);
+        let mut result = one;
+        let mut started = false;
+        for (byte_index, byte) in exponent.iter().rev().enumerate() {
+            for (half, nibble) in [(0usize, byte & 0x0f), (1usize, byte >> 4)] {
+                if nibble == 0 {
+                    continue;
+                }
+                let position = byte_index * 2 + half;
+                let term = &self.windows[position][usize::from(nibble)];
+                result = if started {
+                    (&result * term) % &p
+                } else {
+                    started = true;
+                    term.clone()
+                };
+            }
+        }
+        result
+    }
+}
+
+impl Default for Precomputation {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Deterministic ElGamal encryption using the fixed-base precomputation table
+/// for `g^k` while still computing `y^k` directly.
+pub fn encrypt_with_k_precomputed(
+    key: &[u8; 256],
+    data: &Zeroizing<[u8; 222]>,
+    k: &[u8; 256],
+    precomputation: &Precomputation,
+) -> Result<Zeroizing<[u8; CIPHERTEXT_LEN]>, Error> {
+    let y = PublicElement::parse(key)?;
+    let p = modulus_big();
+    let exponent = BigUint::from_bytes_be(k);
+    if exponent == BigUint::from(0u8) || exponent >= p {
+        return Err(Error::Element);
+    }
+    let a = precomputation.pow_g(k);
+    let y = BigUint::from_bytes_be(y.bytes());
+    let shared = y.modpow(&exponent, &p);
+    let m = pack(data);
+    let m = BigUint::from_bytes_be(&m[..]);
+    let b = (shared * m) % &p;
+    let a_bytes = fixed_256(&a)?;
+    let b_bytes = fixed_256(&b)?;
+    let ciphertext = Ciphertext::from_components(&a_bytes, &b_bytes)?;
+    Ok(Zeroizing::new(ciphertext.encode()))
+}
+
+/// Encrypt one 222-byte block using the precomputation table.
+pub fn encrypt_precomputed(
+    key: &[u8; 256],
+    data: &Zeroizing<[u8; 222]>,
+    precomputation: &Precomputation,
+) -> Result<Zeroizing<[u8; CIPHERTEXT_LEN]>, Error> {
+    let limit = modulus_big() - BigUint::from(1u8);
+    for _ in 0..8 {
+        let bytes: [u8; 256] = random_array().map_err(|_| Error::Entropy)?;
+        let k = BigUint::from_bytes_be(&bytes);
+        if k != BigUint::from(0u8) && k < limit {
+            return encrypt_with_k_precomputed(key, data, &bytes, precomputation);
+        }
+    }
+    Err(Error::Entropy)
+}
+
+/// Generate an ElGamal key pair using the precomputation table for the public key.
+pub fn generate_keypair_precomputed(
+    precomputation: &Precomputation,
+) -> Result<(Zeroizing<[u8; 256]>, [u8; 256]), Error> {
+    let p = modulus_big();
+    let limit = &p - BigUint::from(1u8);
+    for _ in 0..8 {
+        let bytes: [u8; 256] = random_array().map_err(|_| Error::Entropy)?;
+        let x = BigUint::from_bytes_be(&bytes);
+        if x == BigUint::from(0u8) || x >= limit {
+            continue;
+        }
+        let public = fixed_256(&precomputation.pow_g(&bytes))?;
+        return Ok((Zeroizing::new(bytes), public));
+    }
+    Err(Error::Entropy)
+}

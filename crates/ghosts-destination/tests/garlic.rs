@@ -585,3 +585,79 @@ fn bootstrap_rejects_swapped_recovery_before_admission() {
     gate.open(&outer(&wire), NOW, sec(0), |_| Some(packed), |_| ())
         .unwrap();
 }
+
+#[test]
+fn builtin_elgamal_and_ecies_p256_bootstrap_receipt_and_continuation() {
+    // ElGamal bootstrap.
+    {
+        let mut gate = tagged::Bootstrap::default();
+        let base = bundle(1);
+        let mut b = legacy(&base, NOW).unwrap();
+        let (private, public) = ghosts_crypto::legacy_encryption::generate_keypair().unwrap();
+        let (mut tx, wire) =
+            Sender::bootstrap_elgamal(&b, offer(1), 1024, NOW, sec(0), &public).unwrap();
+        let (mut rx, receipt) = gate
+            .open_elgamal(&outer(&wire), NOW, sec(1), &private, |bundle| {
+                bundle.cloves[0].clove.message.payload().to_vec()
+            })
+            .unwrap();
+        assert!(
+            gate.open_elgamal(&outer(&wire), NOW, sec(1), &private, |_| panic!())
+                .is_err()
+        );
+        tx.confirm(&outer(&receipt), NOW, sec(2)).unwrap();
+        b.id += 1;
+        b.cloves[0].id += 1;
+        let next = tx.seal(&b, None, 512, NOW, sec(2)).unwrap();
+        assert_eq!(rx.open(&outer(&next), NOW, sec(2), |b| b.id).unwrap(), b.id);
+
+        let precomputation = ghosts_crypto::legacy_encryption::Precomputation::new();
+        let precomputed_bytes = bundle(1);
+        let precomputed_bundle = legacy(&precomputed_bytes, NOW).unwrap();
+        let (mut precomputed_tx, precomputed_wire) = Sender::bootstrap_elgamal_precomputed(
+            &precomputed_bundle,
+            offer(1),
+            1024,
+            NOW,
+            sec(0),
+            &public,
+            &precomputation,
+        )
+        .unwrap();
+        let mut precomputed_gate = tagged::Bootstrap::default();
+        let (_precomputed_rx, precomputed_receipt) = precomputed_gate
+            .open_elgamal(&outer(&precomputed_wire), NOW, sec(1), &private, |bundle| {
+                bundle.cloves[0].clove.message.payload().to_vec()
+            })
+            .unwrap();
+        assert_eq!(
+            precomputed_tx
+                .confirm(&outer(&precomputed_receipt), NOW, sec(2))
+                .unwrap(),
+            precomputed_bundle.id
+        );
+    }
+    // ECIES-P256 bootstrap.
+    {
+        let mut gate = tagged::Bootstrap::default();
+        let base = bundle(1);
+        let mut b = legacy(&base, NOW).unwrap();
+        let (private, public) = ghosts_crypto::ecies_p256::generate_keypair().unwrap();
+        let (mut tx, wire) =
+            Sender::bootstrap_ecies_p256(&b, offer(1), 1024, NOW, sec(0), &public).unwrap();
+        let (mut rx, receipt) = gate
+            .open_ecies_p256(&outer(&wire), NOW, sec(1), &private[..], |bundle| {
+                bundle.cloves[0].clove.message.payload().to_vec()
+            })
+            .unwrap();
+        assert!(
+            gate.open_ecies_p256(&outer(&wire), NOW, sec(1), &private[..], |_| panic!())
+                .is_err()
+        );
+        tx.confirm(&outer(&receipt), NOW, sec(2)).unwrap();
+        b.id += 1;
+        b.cloves[0].id += 1;
+        let next = tx.seal(&b, None, 512, NOW, sec(2)).unwrap();
+        assert_eq!(rx.open(&outer(&next), NOW, sec(2), |b| b.id).unwrap(), b.id);
+    }
+}

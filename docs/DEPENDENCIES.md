@@ -173,7 +173,7 @@ therefore *blocked*, not silently substituted with handwritten crypto:
 | RSA (PKCS#1 v1.5) verification, e.g. the `rsa`/`bsa` family | M11 SU3 verifier subset | **blocked**: no reviewed crate cached; `num-bigint` is arithmetic only, and hand-rolling RSA is forbidden by `PURE_RUST.md` |
 | DSA-SHA1 and ECDSA P-256/P-384/P-521 (`ecdsa`, `p256`/`p384`/`p521`, `elliptic-curve`) | M11 legacy-signature module | **blocked** as an external crate: not cached. Project-authored public-key-only ECDSA verification is shared by TLS (`src/reseed_tls.rs`) and M55 family certificates (`ghosts-crypto::ecdsa`); M55 also adds deterministic P-256 local family-claim signing over `num-bigint`, documented as a residual-risk local signing path (no constant-time claim, no new dependency) |
 | Ed25519ph | M10 | **blocked**: not provided by `ed25519-dalek` |
-| ElGamal / big-integer secret exponentiation | M12 | **blocked**: `num-bigint` alone is explicitly not approved for secret exponents |
+| ElGamal / big-integer secret exponentiation | M12 / M64 | Implemented as an explicit legacy compatibility path using existing `num-bigint`; **not constant-time** and BigUint intermediates are not zeroized — documented residual risk, no new dependency or constant-time claim |
 
 Unblocking requires either those crates to become available for offline review, or
 an explicit user decision to fund a new reviewed implementation. Handwritten
@@ -263,9 +263,10 @@ or test time.
 - `num-bigint` 0.4.8 (MIT OR Apache-2.0) added to `ghosts-crypto` from the
   local offline cache for SU3 RSA-raw verification and ElGamal modular
   arithmetic. No `links`, native code, build script or foreign backend. RSA
-  verification uses public values; ElGamal decryption/k generation uses secret
-  exponents through generic big integers, so constant-time side-channel behavior
-  is not claimed and remains a residual risk for production legacy traffic.
+  verification uses public values; ElGamal decryption/k generation and M64
+  ECIES-P256 scalar multiplication use secret exponents/scalars through generic
+  big integers, so constant-time side-channel behavior is not claimed and
+  remains a residual risk for production legacy traffic.
 - `curve25519-dalek` 4.1.3 is now a direct dependency of `ghosts-crypto` (it was
   already transitively present via `x25519-dalek`, same license/features) for
   RedDSA and blinding group operations.
