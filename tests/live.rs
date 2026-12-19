@@ -8588,3 +8588,138 @@ fn live_streaming_limits_duplicate_syn_and_echo_pongs() {
     b.shutdown();
     x.shutdown();
 }
+
+#[test]
+fn web_console_serves_translated_pages_services_peers_logs_and_config() {
+    use ghosts::control::Control;
+    use std::{
+        io::{Read, Write},
+        net::TcpStream,
+    };
+    let tmp = Fixture::new();
+    let config = RouterConfig {
+        network_id: 2,
+        http_enabled: true,
+        http_address: IpAddr::V4(Ipv4Addr::LOCALHOST),
+        http_port: 0,
+        http_auth: false,
+        http_user: "console-user".to_owned(),
+        http_pass: "console-password".to_owned(),
+        http_strict_headers: true,
+        http_hostname: "console.test".to_owned(),
+        http_webroot: "/console".to_owned(),
+        http_lang: "french".to_owned(),
+        http_show_total_tcsr: true,
+        http_theme: "dark".to_owned(),
+        log_level: ghosts_core::config::LogLevel::Info,
+        ..RouterConfig::default()
+    };
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), "web-console-pages").unwrap(),
+        &config,
+        SystemClock::default().wall().unwrap(),
+    )
+    .unwrap();
+    let mut node = LiveNode::new(
+        router,
+        &config,
+        LiveSettings {
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+            ..LiveSettings::default()
+        },
+        Some(Control::local()),
+    )
+    .unwrap();
+    let destination = node.create_local_destination().unwrap();
+    let _socks = node
+        .enable_socks_proxy(SocketAddr::from(([127, 0, 0, 1], 0)), destination)
+        .unwrap();
+    let mut peer = live_node(&tmp, "web-console-peer", 2);
+    let peer_id = peer.identity();
+    let node_id = node.identity();
+    connect_pair(&mut node, &mut peer, peer_id, node_id);
+    let peer_hex: String = peer_id
+        .as_bytes()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let addr = node.web_console_addr().unwrap();
+    let request = |node: &mut LiveNode, method: &str, path: &str| -> String {
+        let text =
+            format!("{method} {path} HTTP/1.1\r\nHost: console.test\r\nConnection: close\r\n\r\n");
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut stream = TcpStream::connect(addr).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            stream.write_all(text.as_bytes()).unwrap();
+            stream.shutdown(std::net::Shutdown::Write).unwrap();
+            let mut response = Vec::new();
+            stream.read_to_end(&mut response).unwrap();
+            let _ = tx.send(String::from_utf8_lossy(&response).into_owned());
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            node.poll_once(Duration::from_millis(2)).unwrap();
+            if let Ok(response) = rx.try_recv() {
+                return response;
+            }
+            assert!(Instant::now() < deadline, "web page timed out");
+        }
+    };
+    let status = request(&mut node, "GET", "/console");
+    assert!(status.starts_with("HTTP/1.1 200 "), "{status}");
+    assert!(status.contains("lang=\"fr\""));
+    assert!(status.contains("data-theme=\"dark\""));
+    assert!(status.contains("Routeur Ghosts I2P"));
+    assert!(status.contains("État du routeur"));
+    assert!(status.contains("Taux global de création de tunnels"));
+    assert!(status.contains("href=\"/console/tunnels\""));
+    assert!(status.contains("href=\"/console/config\""));
+
+    let tunnels = request(&mut node, "GET", "/console/tunnels");
+    assert!(tunnels.starts_with("HTTP/1.1 200 "), "{tunnels}");
+    assert!(tunnels.contains("Tunnels et services clients"));
+    assert!(tunnels.contains("Services"));
+    assert!(tunnels.contains("SOCKS"));
+    assert!(tunnels.contains("127.0.0.1"));
+    let alias = request(&mut node, "GET", "/console/services");
+    assert!(alias.contains("Tunnels et services clients"));
+
+    let peers = request(&mut node, "GET", "/console/peers/");
+    assert!(peers.starts_with("HTTP/1.1 200 "), "{peers}");
+    assert!(peers.contains("Pairs"));
+    assert!(peers.contains("ntcp2"));
+    assert!(peers.contains(&peer_hex));
+    let peers_head = request(&mut node, "HEAD", "/console/peers");
+    assert!(peers_head.starts_with("HTTP/1.1 200 "), "{peers_head}");
+    assert!(peers_head.ends_with("\r\n\r\n"));
+    assert!(!peers_head.contains("<table"));
+
+    let logs = request(&mut node, "GET", "/console/logs?limit=32&level=info");
+    assert!(logs.starts_with("HTTP/1.1 200 "), "{logs}");
+    assert!(logs.contains("Journaux"));
+    assert!(logs.contains("live runtime started"), "{logs}");
+    assert!(logs.contains("session established with"));
+    assert!(logs.contains("Entrées de journal perdues"));
+    assert!(logs.contains("name=\"limit\""));
+    let filtered = request(&mut node, "GET", "/console/logs?level=warn");
+    assert!(filtered.starts_with("HTTP/1.1 200 "), "{filtered}");
+    assert!(filtered.contains("Aucun"));
+    assert!(!request(&mut node, "GET", "/console/logs?limit=999").starts_with("HTTP/1.1 200 "));
+    assert!(!request(&mut node, "GET", "/console/logs?bad=1").starts_with("HTTP/1.1 200 "));
+
+    let config_page = request(&mut node, "GET", "/console/config");
+    assert!(config_page.starts_with("HTTP/1.1 200 "), "{config_page}");
+    assert!(config_page.contains("Configuration"));
+    assert!(config_page.contains("Bande passante (KiB/s)"));
+    assert!(config_page.contains("Français (french)"));
+    assert!(config_page.contains("console.test"));
+    assert!(!config_page.contains("console-password"));
+    let missing = request(&mut node, "GET", "/console/missing");
+    assert!(missing.starts_with("HTTP/1.1 404 "), "{missing}");
+    peer.shutdown();
+    node.shutdown();
+}

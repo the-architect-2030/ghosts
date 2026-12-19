@@ -116,3 +116,4 @@
   - [M57 — Per-service tunnel pools and idle rebuild](M57.md)
   - [M58 — Live ratchet rotation and reply tunnels](M58.md)
   - [M59 — Live destination/transport hardening](M59.md)
+  - [M60 — Web console and i18n](M60.md)

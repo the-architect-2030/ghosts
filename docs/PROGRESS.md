@@ -30,16 +30,16 @@
   ZIP safety, with signature trust in restored M25; M09 is the reviewed
   symmetric/Noise transcript foundation.
 - **Full-parity expansion modules (added 2026-12-19):** **M54–M69 — 16
-  modules: 6 complete (M54–M59), 4 partial, 2 blocked, 4 unstarted/deferred.**
+  modules: 7 complete (M54–M60), 3 partial, 2 blocked, 4 unstarted/deferred.**
   M54–M68 are router/daemon full-parity work; M69 is the deferred Slint UI
-  track. Combined ledger: **65 modules — 55 complete, 4 partial, 2 blocked, 4
-  unstarted/deferred; remaining 10/65 = 15.4% by module count; started 59/65 =
-  90.8%; complete 55/65 = 84.6%.** See `docs/MODULES.md` and
+  track. Combined ledger: **65 modules — 56 complete, 3 partial, 2 blocked, 4
+  unstarted/deferred; remaining 9/65 = 13.8% by module count; started 59/65 =
+  90.8%; complete 56/65 = 86.2%.** See `docs/MODULES.md` and
   `docs/FULL-PARITY.md`.
 - **Partial/blocked modules:** none in the documented modern Linux core scope;
-  the full-parity expansion adds 4 partial and 2 provider-blocked modules.
-  Remaining full-parity work is tracked in `docs/FULL-PARITY.md` (web console/
-  i18n, torrents, BOB, GOST/PQ, legacy crypto, mesh/Yggdrasil and runtime depth
+  the full-parity expansion adds 3 partial and 2 provider-blocked modules.
+  Remaining full-parity work is tracked in `docs/FULL-PARITY.md` (torrents,
+  BOB, GOST/PQ, legacy crypto, mesh/Yggdrasil and runtime depth
   for fail-closed compatibility options). Public-network reseed/interoperability and live
   controlled-gateway validation remain external deployment gates. All active
   modern logic is implemented, including live SNTP, SAM datagram/raw,
@@ -105,8 +105,9 @@
   rotation, termination and reply-tunnel clove forwarding; M59 adds automatic
   fresh NS/NSR retry timers, payload deduplication, lease/withdrawal hardening,
   streaming admission/resend/echo/buffer/duplicate-SYN edges and the opt-in
-  public probe harness (see the latest ledger entry).
-- **Tests:** **679 passed, 3 ignored + 6 doctests**; three intentionally ignored
+  public probe harness; M60 adds the multi-page local web console and bounded
+  six-language translation framework/resources (see the latest ledger entry).
+- **Tests:** **682 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -121,7 +122,7 @@
   NSR to `stats.i2p` before M59's retry/harness work; the public probe has not
   been rerun and full SSU2/Java I2P coverage remains open), actual
   systemd/KDE user-session installation and cross-distro
-  package validation, full-parity modules (web console/i18n, torrents, BOB,
+  package validation, full-parity modules (torrents, BOB,
   GOST/PQ, legacy DSA/ECDSA/RSA, ECIES-P256, B33 offline keys, mesh/Yggdrasil),
   runtime activation for compatibility-gated options (Yggdrasil mesh
   transport; floodfill and router-family policy are active under M54/M55),
@@ -204,11 +205,11 @@ are implemented.
 
 ## Next two-module batch
 
-Next immediate task: **M60 — web console and i18n** (partial). M54–M59 are
-complete; M63/M67 remain provider-blocked; M69 UI work stays deferred until
-router parity is solid. Actual systemd/KDE user-session installation,
-public-network interop (including running the M59 probe against `stats.i2p`)
-and Java I2P comparison remain external gates pending explicit
+Next immediate task: **M64 — legacy encryption and ElGamal precomputation**
+(partial). M54–M60 are complete; M63/M67 remain provider-blocked; M69 UI work
+stays deferred until router parity is solid. Actual systemd/KDE user-session
+installation, public-network interop (including running the M59 probe against
+`stats.i2p`) and Java I2P comparison remain external gates pending explicit
 environments/network authorization.
 
 ## Open decisions and blockers
@@ -3770,6 +3771,36 @@ environments/network authorization.
   public `stats.i2p`/Java I2P/SSU2 validation has not been rerun with the probe;
   legacy crypto tags/outbound tags remain compatibility policy and
   `initialAckDelay` adds no delayed-ACK timer. Next task: **M60** (partial).
+
+## 2026-12-19 — M60 web console and i18n complete
+
+- Added `ghosts_core::i18n` bounded compile-time translation framework with six
+  validated languages (`english`, `german`, `spanish`, `french`, `italian`,
+  `russian`), HTML tags/native names, fixed key set, English fallback and a
+  completeness unit test. `http.lang` now accepts those names and rejects
+  unknown values.
+- Replaced the English status page with a bounded multi-page console:
+  `/`/`/status` dashboard, `/tunnels`/`/services` client-service and tunnel
+  detail views, `/peers`, `/logs` with validated `limit`/`level` filters and
+  dropped-entry count, and `/config` read-only redacted configuration view.
+  Added shared HTML/table rendering, output escaping, webroot-relative nav,
+  translated labels and bounded query parsing; existing GET/HEAD-only,
+  Basic-auth, strict-Host, connection/timeout and 404 behavior is preserved.
+- Added `Control::log_snapshot`/`logs_dropped_count` bounded redacted accessors
+  used by the console; config page never exposes `http.pass` or secrets.
+- Tests: i18n completeness/fallback, config accepted/rejected language,
+  HTML escaping/log query bounds, existing auth/webroot status test and new live
+  translated multi-page console test with SOCKS service, NTCP2 peer, log
+  filtering, invalid queries and config redaction. Workspace tests: **682
+  passed, 3 ignored + 6 doctests**; strict Clippy, fmt, release build, mdBook
+  build and `git diff --check` pass. No new Cargo dependencies; packages not
+  rebuilt.
+- Module rollup: expansion M54–M69 now **7 complete (M54–M60), 3 partial, 2
+  blocked, 4 unstarted/deferred**; combined ledger **65 modules: 56 complete, 3
+  partial, 2 blocked, 4 unstarted/deferred; remaining 9/65 = 13.8% by module
+  count; complete 56/65 = 86.2%; started 59/65 = 90.8%**. Remaining notes: six
+  bounded built-in languages (external i2pd translation resources not imported);
+  console remains read-only/private and bounded. Next task: **M64** (partial).
 
 ## Future session template
 

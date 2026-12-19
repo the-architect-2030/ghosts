@@ -942,15 +942,15 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     assert!(load("", &["--http.enabled"]).unwrap().http_enabled);
     assert!(!format!("{console:?}").contains("console-password"));
     assert_eq!(
-        load("http.lang=french", &[]).unwrap_err(),
+        load("http.lang=unknown", &[]).unwrap_err(),
         ConfigError::UnsupportedOption
     );
     let themed = load(
-        "http.lang=english\nhttp.showTotalTCSR=true\nhttp.theme=dark",
+        "http.lang=french\nhttp.showTotalTCSR=true\nhttp.theme=dark",
         &[],
     )
     .unwrap();
-    assert_eq!(themed.http_lang, "english");
+    assert_eq!(themed.http_lang, "french");
     assert!(themed.http_show_total_tcsr);
     assert_eq!(themed.http_theme, "dark");
     assert!(load("", &[]).unwrap().reload_requires_restart(&themed));

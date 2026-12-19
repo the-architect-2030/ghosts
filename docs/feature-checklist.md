@@ -12,18 +12,18 @@ and [full-parity roadmap](FULL-PARITY.md).
   validation/deployment gate.
 - **Modules:** **49 / 49** Linux modern-core modules implementation-complete
   within their documented scopes.
-- **Full-parity expansion (M54–M69):** 16 planning modules — 6 complete
-  (M54–M59), 4 partial, 2 blocked, 4 unstarted/deferred; remaining 10/16 =
-  62.5% (complete 6/16 = 37.5%; started 10/16 = 62.5% under the ledger
-  convention). Combined with the modern core: 65 modules — 55 complete, 4
-  partial, 2 blocked, 4 unstarted/deferred; remaining 10/65 = 15.4% by module
-  count; started 59/65 = 90.8%; complete 55/65 = 84.6%. M54–M68 are
+- **Full-parity expansion (M54–M69):** 16 planning modules — 7 complete
+  (M54–M60), 3 partial, 2 blocked, 4 unstarted/deferred; remaining 9/16 =
+  56.3% (complete 7/16 = 43.8%; started 10/16 = 62.5% under the ledger
+  convention). Combined with the modern core: 65 modules — 56 complete, 3
+  partial, 2 blocked, 4 unstarted/deferred; remaining 9/65 = 13.8% by module
+  count; started 59/65 = 90.8%; complete 56/65 = 86.2%. M54–M68 are
   router/daemon parity; M69 is deferred Slint UI work.
   See [MODULES.md](MODULES.md#full-parity-expansion-modules--planning-m54m69)
   and [FULL-PARITY.md](FULL-PARITY.md).
 - **Configuration catalog:** **190 names** classified as **174 supported /
   0 deferred / 16 rejected legacy or deprecated aliases**.
-- **Tests:** **679 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
+- **Tests:** **682 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
   formatting, release build and `mdbook build .` pass.
 - **Not claimed:** production anonymity, full public-network interoperability,
   independent security review, real systemd/KDE installation or package signing.
@@ -97,7 +97,7 @@ remain complete within their documented scopes.
 | `[x]` | **M57** | Per-service tunnel pools, latency filters and idle rebuild | complete — [M57.md](M57.md) | Build-RTT latency samples; no periodic tunnel-test probe |
 | `[x]` | **M58** | Live ratchet rotation, ACK/status and reply-tunnel integration | complete — [M58.md](M58.md) | Independent i2pd/Java ratchet vectors and public validation external |
 | `[x]` | **M59** | Live destination/transport hardening and NS retry | complete — [M59.md](M59.md) | Public stats.i2p/Java I2P/SSU2 probe remains external; opt-in harness added |
-| `[ ]` | **M60** | Web console and i18n | partial | Build full console and translations |
+| `[x]` | **M60** | Web console and i18n | complete — [M60.md](M60.md) | Six built-in languages; public console exposure remains operator responsibility |
 | `[ ]` | **M61** | Torrent service | unstarted | Implement bounded torrent support |
 | `[ ]` | **M62** | BOB service | unstarted | Implement BOB protocol/bridges |
 | `[ ]` | **M63** | Legacy identity/signature compatibility | blocked | Provider/dependency decision |
@@ -184,6 +184,7 @@ remain complete within their documented scopes.
 - [x] Reproducible-build metadata hooks and package layout/validation notes.
 - [x] MIT project license, upstream BSD-3-Clause attribution/notices, CREDITS and DeepSeek 4.1 Flash 1214 credit.
 - [x] GitHub CI, monthly Dependabot, issue/security/contributing templates and GitHub Pages mdBook workflow.
+- [x] Local web console (M60): GET/HEAD-only event-loop server with navigation, translated status/client-tunnel/peer/log/config pages, validated log filters, HTML escaping, redacted configuration and six built-in language resources (English, German, Spanish, French, Italian, Russian).
 
 ## Partial / compatibility-gated checklist
 
@@ -225,8 +226,9 @@ runtime activation is partial or deliberately fails closed:
 
 ## Remaining full-parity / not-yet-implemented checklist
 
-- [ ] Full web console and i18n beyond the bounded English status console
-  (`http.lang` currently accepts English only).
+- [x] Bounded multi-page local web console and translation framework (M60):
+  status/client-tunnels/peers/logs/config pages, six built-in languages,
+  validated `http.lang`, redacted config/log views and query validation.
 - [ ] Torrent support.
 - [ ] BOB support.
 - [ ] Provider-reviewed pure-Rust GOST algorithms.

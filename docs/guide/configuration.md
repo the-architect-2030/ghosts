@@ -52,9 +52,12 @@ Key behavior:
   requires a nonempty `http.pass` and enables Basic authentication with
   `http.user`. `http.strictheaders`/`http.hostname` enforce Host checking, and
   `http.webroot` mounts the status page prefix (default `/`).
-  `http.lang` accepts `english` only (other languages fail closed pending i18n),
+  `http.lang` accepts bounded built-in languages `english`, `german`,
+  `spanish`, `french`, `italian` and `russian` (unknown names fail closed;
   `http.showTotalTCSR=true` adds outbound tunnel-build success totals to the
-  status page, and `http.theme` accepts `light`/`dark`. Only GET/HEAD are served.
+  status page; `http.theme` accepts `light`/`dark`). Only GET/HEAD are served;
+  pages cover status, client tunnels/services, peers, logs and read-only
+  configuration.
 - `httpproxy.outproxy=http://outproxy.i2p[:port]` routes clearnet HTTP targets
   through that I2P destination with absolute-URI requests; I2P targets remain
   direct and outproxy CONNECT requests are passed through.

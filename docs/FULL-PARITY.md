@@ -30,10 +30,10 @@ until implemented those keys remain fail-closed (`UnsupportedOption`).
 
 The remaining full-parity work is decomposed as **M54–M69** with status and
 planning estimates (16 modules total: M54–M68 router/daemon parity plus M69
-deferred UI completion). M54–M59 are complete; the combined ledger is
-**65 modules: 55 complete, 4 partial, 2 blocked, 4 unstarted/deferred; remaining
-10/65 = 15.4% by module count** (started 59/65 = 90.8%; complete 55/65 =
-84.6%).
+deferred UI completion). M54–M60 are complete; the combined ledger is
+**65 modules: 56 complete, 3 partial, 2 blocked, 4 unstarted/deferred; remaining
+9/65 = 13.8% by module count** (started 59/65 = 90.8%; complete 56/65 =
+86.2%).
 The full table, dependency notes and exit scope live in
 [MODULES.md](MODULES.md#full-parity-expansion-modules--planning-m54m69).
 
@@ -44,7 +44,8 @@ The full table, dependency notes and exit scope live in
 3. Complete `httpproxy.*`, `socksproxy.*`, `shareddest.*` schemas and remaining
    SAM/I2CP options (catalog schema complete: 174 supported, 0 deferred, 16
    rejected aliases; deeper runtime feature work continues per phase).
-4. Web console/i18n, torrents, BOB and remaining top-level/network options.
+4. Web console/i18n (complete under M60), torrents, BOB and remaining
+   top-level/network options.
 5. Provider-reviewed pure-Rust PQ/GOST and legacy crypto/identity/B33 support.
 6. Mesh/Yggdrasil, remaining limits/platform options and full config/section
    parity tests.

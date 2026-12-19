@@ -14,6 +14,7 @@ pub mod config;
 pub mod encoding;
 pub mod family;
 pub mod http;
+pub mod i18n;
 pub mod limits;
 pub mod runtime;
 pub mod storage;

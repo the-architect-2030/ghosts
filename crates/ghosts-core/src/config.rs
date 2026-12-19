@@ -1557,7 +1557,7 @@ impl RouterConfig {
                     }
                 }
                 "http.lang" => {
-                    if value != "english" {
+                    if !crate::i18n::is_supported_language(value) {
                         return Err(ConfigError::UnsupportedOption);
                     }
                     config.http_lang = value.clone();

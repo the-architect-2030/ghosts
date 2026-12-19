@@ -766,6 +766,28 @@ impl Control {
             string_json(&self.geoip.message)
         )
     }
+    /// Bounded newest-first slice of the in-memory redacted log ring.
+    pub fn log_snapshot(&self, limit: usize, level: Option<&str>) -> Vec<LogEntry> {
+        if limit == 0 {
+            return Vec::new();
+        }
+        let limit = limit.min(MAX_LOG_ENTRIES);
+        let matching: Vec<&LogEntry> = self
+            .logs
+            .iter()
+            .filter(|entry| level.is_none_or(|level| entry.level == level))
+            .collect();
+        let start = matching.len().saturating_sub(limit);
+        matching[start..]
+            .iter()
+            .map(|entry| (*entry).clone())
+            .collect()
+    }
+
+    pub fn logs_dropped_count(&self) -> u64 {
+        self.logs_dropped
+    }
+
     pub fn push_log(&mut self, time: u64, level: &str, source: &str, message: impl Into<String>) {
         let level = match level {
             "debug" | "info" | "warn" | "error" => level,

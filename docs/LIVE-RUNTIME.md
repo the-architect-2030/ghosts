@@ -263,11 +263,14 @@ and serves bounded Unix control requests inside the poll loop.
 - Test: two LiveNode instances publish valid NTCP2 + SSU2 addresses, complete
   SSU2 UDP handshake through their shared engines, and exchange verified Data
   in both directions.
-- Bounded local web status console (`http.*` config): GET/HEAD-only
-  event-loop server with optional Basic auth, strict Host checking, configurable
-  webroot, English-only language validation, light/dark theme selection and an
-  optional outbound tunnel-creation success-rate counter; non-English languages
-  fail closed pending i18n.
+- Bounded local web console (`http.*` config, M60): GET/HEAD-only event-loop
+  server with optional Basic auth, strict Host checking, configurable webroot,
+  light/dark theme, optional outbound tunnel-creation success-rate counter and
+  static built-in translations (english/german/spanish/french/italian/russian,
+  unknown names fail closed). Pages cover `/` status, `/tunnels` and
+  `/services` client services/tunnel details, `/peers`, `/logs` with validated
+  `limit`/`level` query filters and `/config` read-only redacted configuration;
+  dynamic content is HTML-escaped and passwords never render.
 - Network/address configuration: `host`, `address4`, `address6`, `nat` and
   `stan` derive advertised endpoints in the absence of CLI `--advertise`, bind
   the configured local address (IPv4 or IPv6-only), fall back to address hosts
@@ -668,7 +671,7 @@ and serves bounded Unix control requests inside the poll loop.
   public-network deployment checks remain external gates. TLS 1.3/1.2 local
   interop covers RSA, Ed25519 and ECDSA chains; TLS 1.2 local interop covers
   RSA ChaCha20-Poly1305.
-- Full-parity features still open: full web console/i18n, torrents, BOB,
+- Full-parity features still open: torrents, BOB,
   provider-reviewed pure-Rust GOST/PQ, legacy DSA/ECDSA/RSA identities and
   offline signing, ECIES-P256, B33 offline keys and Yggdrasil mesh transport.
 - Configuration catalog classification is complete (174 supported / 0 deferred
@@ -676,8 +679,8 @@ and serves bounded Unix control requests inside the poll loop.
   for Yggdrasil mesh transport and `precomputation.elgamal=true`. Floodfill
   (M54), router-family policy (M55), per-service tunnel pools (M57), live
   ratchet rotation/ACK/status/reply-tunnel lifecycle (M58), live destination/
-  handshake/streaming/lease hardening (M59), and richer I2CP/HTTP/SAM option
-  matrices/Slint polish remain tracked per module.
+  handshake/streaming/lease hardening (M59), web console/i18n (M60), and richer
+  I2CP/HTTP/SAM option matrices/Slint polish remain tracked per module.
 
 
 ## SAM UDP forwarding, master sessions, CLI stop and SNTP/UI controls

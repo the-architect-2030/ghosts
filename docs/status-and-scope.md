@@ -9,11 +9,11 @@ scaffolding as completed protocol support.
 
 The active Linux modern core contains 49 module IDs. The current ledger marks
 **49 / 49 implementation-complete** within documented modern Linux scopes.
-The remaining full-parity work is broken into **M54–M69 (16 modules: 6 complete
-[M54–M59], 4 partial, 2 blocked, 4 unstarted/deferred)**, giving a combined
-**65-module ledger: 55 complete, 4 partial, 2 blocked, 4 unstarted/deferred;
-remaining 10/65 = 15.4% by module count** (started 59/65 = 90.8%; complete
-55/65 = 84.6%). Legacy
+The remaining full-parity work is broken into **M54–M69 (16 modules: 7 complete
+[M54–M60], 3 partial, 2 blocked, 4 unstarted/deferred)**, giving a combined
+**65-module ledger: 56 complete, 3 partial, 2 blocked, 4 unstarted/deferred;
+remaining 9/65 = 13.8% by module count** (started 59/65 = 90.8%; complete
+56/65 = 86.2%). Legacy
 DSA/ECDSA identities, legacy ECIES-P256, B33 offline keys and Yggdrasil mesh
 interface selection are currently unsupported and fail closed; they are
 planned under the full-parity roadmap below. Public-network
@@ -46,11 +46,11 @@ deferred / 16 rejected legacy aliases**), including proxy/shared-destination
 policies, interface selection, address-book subscriptions and platform
 compatibility keys. The expansion module breakdown and estimates are in
 [FULL-PARITY.md](FULL-PARITY.md) and [MODULES.md](MODULES.md). Previously retired/out-of-scope areas remain planned under
-[FULL-PARITY.md](FULL-PARITY.md): full web console/i18n, torrents, BOB, GOST/PQ,
+[FULL-PARITY.md](FULL-PARITY.md): torrents, BOB, GOST/PQ,
 legacy DSA/ECDSA/RSA identities, ECIES-P256, B33 offline keys, mesh/Yggdrasil
 transport and runtime activation for compatibility-gated settings (mesh
 transport and legacy ElGamal table); floodfill (M54) and router-family policy
-(M55) are active. Native/C++/
+(M55) and the bounded multi-page web console/i18n (M60) are active. Native/C++/
 FFI/native-TLS/assembly fallbacks and
 verification bypasses remain forbidden. The Slint UI remains deferred until
 router parity is solid.

@@ -728,7 +728,7 @@ implementation can proceed; **unstarted** = no scoped implementation yet.
 | **M57 — Per-service tunnel pools and idle rebuild** | Isolated per-service/destination tunnel pools, latency filters, hop/quantity variance, closeIdleTime/newDestOnResume rebuild semantics — complete, see [M57](M57.md) | complete | M04/M34/M38/M42/M48 | 64–128 h |
 | **M58 — Live ratchet rotation and reply tunnels** | Live session rotation, ACK/status maintenance, reply-tunnel interoperability and termination integration beyond current offline core — complete, see [M58](M58.md) | complete | M36/M37/M38/M39 | 48–96 h |
 | **M59 — Live destination/transport hardening** | Automatic NS/NSR retry timer, `stats.i2p` fresh-NS interoperability, public SSU2/Java I2P validation harness, floodfill storage checks and streaming/lease edge hardening — complete for offline/loopback/harness scope, see [M59](M59.md); public stats.i2p/Java validation remains external | complete | M23/M27–M30/M36–M39 | 64–128 h |
-| **M60 — Web console and i18n** | Full `http.*` console pages/client-tunnel/peer/log/config views and bounded translation framework/resources beyond the current English status console | partial | M08/M50/M52 | 64–128 h |
+| **M60 — Web console and i18n** | `http.*` console pages (status/client-tunnels/peers/logs/config), bounded six-language translation framework/resources and redacted log/config views — complete, see [M60](M60.md) | complete | M08/M50/M52 | 64–128 h |
 | **M61 — Torrent service** | i2pd-compatible torrent client/tracker/service integration, persistence, destination/UI/control surfaces and bounded validation | unstarted | M38/M39/M42/M50 | 96–192 h |
 | **M62 — BOB service** | BOB command protocol, configuration, destination/stream/address-book bridges and compatibility tests | unstarted | M38/M39/M41/M43 | 64–128 h |
 | **M63 — Legacy identity and signature compatibility** | Legacy DSA/ECDSA/RSA identity verification/signing, offline signing records, legacy key import/export and compatibility identities | blocked | M09/M10/M11/M16 + provider review | 96–192 h |
@@ -740,9 +740,9 @@ implementation can proceed; **unstarted** = no scoped implementation yet.
 | **M69 — Deferred Slint UI completion** | Deferred UI-03..UI-07 polish: service/destination editing, schema config editor, map/flags/virtualization, logs/accessibility, package/deploy validation | partial (deferred) | M50/M52/UI core | 80–160 h |
 
 **Expansion module counts (module-count percentages, not effort):**
-- Router/daemon full-parity modules M54–M68: **15 total — 6 complete (M54–M59), 4 partial, 2 blocked, 3 unstarted; remaining 9/15 = 60.0% (complete 6/15 = 40.0%; started 10/15 = 66.7% under the ledger convention).**
-- Including deferred UI module M69: **16 total — 6 complete, 4 partial, 2 blocked, 4 unstarted/deferred; remaining 10/16 = 62.5% (complete 6/16 = 37.5%; started 10/16 = 62.5%).**
-- Combined with the 49 complete modern-core modules: **65 total — 55 complete, 4 partial, 2 blocked, 4 unstarted/deferred; remaining = 10/65 = 15.4% by module count; started = 59/65 = 90.8%; complete = 55/65 = 84.6%.**
+- Router/daemon full-parity modules M54–M68: **15 total — 7 complete (M54–M60), 3 partial, 2 blocked, 3 unstarted; remaining 8/15 = 53.3% (complete 7/15 = 46.7%; started 10/15 = 66.7% under the ledger convention).**
+- Including deferred UI module M69: **16 total — 7 complete, 3 partial, 2 blocked, 4 unstarted/deferred; remaining 9/16 = 56.3% (complete 7/16 = 43.8%; started 10/16 = 62.5%).**
+- Combined with the 49 complete modern-core modules: **65 total — 56 complete, 3 partial, 2 blocked, 4 unstarted/deferred; remaining = 9/65 = 13.8% by module count; started = 59/65 = 90.8%; complete = 56/65 = 86.2%.**
 - Preliminary base engineering estimate for M54–M69: **1,064–2,128 hours** (M54–M68: 984–1,968 h; M69: 80–160 h), before the 35–50% system reserve. These are planning ranges, not commitments; provider availability and upstream feature scope may move them.
 
 **External validation/deployment gates (not counted as modules):** public Java
