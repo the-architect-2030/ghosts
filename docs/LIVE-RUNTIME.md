@@ -277,8 +277,9 @@ and serves bounded Unix control requests inside the poll loop.
   admission/restore, NTCP2/SSU2 handshakes and live dial/tunnel selection;
   `reservedrange=false` admits loopback/private/link-local/reserved endpoints
   for controlled local networks while still rejecting unspecified/broadcast/
-  multicast addresses. `floodfill=true` and `family=<nonempty>` fail closed
-  pending their runtime implementations. `socksproxy.outproxy.enabled=true` has
+  multicast addresses. `floodfill=true` activates the bounded floodfill NetDb
+  service (see below); `family=<nonempty>` remains fail-closed pending router
+  family support. `socksproxy.outproxy.enabled=true` has
   a bounded live
   upstream relay: non-I2P SOCKS4a/5 CONNECT requests connect to the configured
   local SOCKS5 outproxy (`socksproxy.outproxy`/`outproxyport`), perform the
@@ -361,6 +362,33 @@ and serves bounded Unix control requests inside the poll loop.
   rewritten to the new destination hash; nickname/policy/pool config moves too.
   `false` keeps the same identity. Per-destination inbound leases are capped at
   64.
+
+## Floodfill NetDb service
+
+- `floodfill=true` is restart-required, sets RouterInfo `caps=Uf`/`Rf` and is
+  preserved across `Router::refresh`/updates and startup capability sync.
+- Validated DatabaseStore records (RouterInfo, standard LeaseSet2,
+  EncryptedLeaseSet2, MetaLeaseSet2) are admitted through one direct/tunneled
+  handler. Encrypted/meta records use a bounded metadata lease cache (1024
+  entries / 4 MiB) enforcing public flags, freshness, newer-published updates,
+  stale/conflict rejection, expiry cleanup and capacity drops.
+- Store reply tokens are acknowledged with direct or tunneled DeliveryStatus.
+  Updated tokenized stores received by a floodfill are re-framed without the
+  token and replicated to up to 3 closest trusted floodfills by current routing
+  key (excluding self, stored target, source and reply gateway), adding up to 2
+  next-day targets near UTC midnight; sends use direct connections or the
+  exploratory outbound tunnel.
+- Lookups serve standard/encrypted/meta records; Normal falls back from
+  RouterInfo to LeaseSet. Floodfill misses return SearchReply hints with up to
+  3 closest floodfills; exploratory lookups return up to 16 closest
+  non-floodfill hints. Direct/tunneled/ECIES replies share the same answer
+  path.
+- Fixed-window per-second limits bound lookup replies (64/s), store forwarding
+  (32 target sends/s) and reply/forward bytes (512 KiB/s). `FloodfillMetrics`
+  and `RuntimeStatus`/`RouterInfo`/web status expose enabled state, metadata
+  lease count, stores received/accepted/forwarded/rejected, served lookups,
+  hints, rate-limited and capacity-drop counters. Transit policy is unchanged
+  and loopback-tested alongside floodfill.
 
 ## Outbound-to-inbound lease delivery
 
@@ -514,7 +542,9 @@ and serves bounded Unix control requests inside the poll loop.
 - Added `Control::RuntimeStats` and the bounded `RuntimeStatus` JSON-RPC method
   returning version/status/uptime plus network, descriptor size, peer count,
   NTCP2 connection count, outbound/inbound tunnels, NetDb routers, streams,
-  client connections and client listener count.
+  client connections and client listener count. M54 adds floodfill enabled,
+  NetDb floodfill/LeaseSet counts, metadata records, forwarded stores, lookups
+  and rate-limit counters to RuntimeStatus and RouterInfo.
 - `LiveNode::poll_once` publishes these updated metrics to the attached control
   socket each tick.
 - `ghosts_client::daemon_client::DaemonClient::runtime_status()` parses the
@@ -564,9 +594,10 @@ and serves bounded Unix control requests inside the poll loop.
   DSA/SHA1 sites and broad SSU2/Java I2P interoperability remain unvalidated.
   Local destination LeaseSets now publish to closest stored floodfills via
   outbound tunnels and refresh periodically, with loopback coverage; live
-  remote floodfill storage/lookup verification remains open. Ghosts itself is
-  not yet a floodfill router (`floodfill=true` fails closed). Offline tests
-  still never contact the public network. M56 encrypted LeaseSet authorization,
+  remote floodfill storage/lookup verification remains open. Ghosts now
+  implements the floodfill router service (M54, `floodfill=true`) with loopback
+  store/serve/forward/hint coverage; public remote-floodfill calibration remains
+  external. Offline tests still never contact the public network. M56 encrypted LeaseSet authorization,
   `leaseSetPrivKey` remote decryption and nicknames are implemented and
   loopback-tested; M57 isolated per-destination tunnel pools, variance/latency
   filters and idle/newDestOnResume rebuild are also implemented and
@@ -581,10 +612,10 @@ and serves bounded Unix control requests inside the poll loop.
   offline signing, ECIES-P256, B33 offline keys and Yggdrasil mesh transport.
 - Configuration catalog classification is complete (174 supported / 0 deferred
   / 16 rejected aliases); runtime activation remains intentionally fail-closed
-  for floodfill DHT forwarding, nonempty router family and
-  `precomputation.elgamal=true`. Per-service tunnel pools, richer I2CP/HTTP/SAM
-  option matrices, session-rotation live integration and Slint polish remain
-  open.
+  for nonempty router family, Yggdrasil mesh transport and
+  `precomputation.elgamal=true`. Floodfill (M54), per-service tunnel pools
+  (M57), and richer I2CP/HTTP/SAM option matrices/session-rotation live
+  integration/Slint polish remain tracked per module.
 
 
 ## SAM UDP forwarding, master sessions, CLI stop and SNTP/UI controls

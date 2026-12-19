@@ -130,6 +130,18 @@ impl Store {
             .collect())
     }
 
+    /// Count active, servable LeaseSet records.
+    pub fn lease_set_count(&mut self, now: Timestamp) -> Result<usize, Error> {
+        self.advance(now)?;
+        Ok(self
+            .entries
+            .iter()
+            .filter(|(key, entry)| {
+                matches!(key, Key::LeaseSet(_)) && !entry.withdrawal && entry.expires > now
+            })
+            .count())
+    }
+
     pub fn clean(&mut self, now: Timestamp) -> Result<usize, Error> {
         self.advance(now)?;
         let before = self.entries.len();

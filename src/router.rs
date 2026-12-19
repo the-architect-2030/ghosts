@@ -56,6 +56,7 @@ pub struct Router {
     descriptor: Vec<u8>,
     recovery_required: bool,
     check_reserved: bool,
+    floodfill: bool,
 }
 fn state_key() -> RecordKey {
     RecordKey::new(NAME).expect("constant record name")
@@ -85,6 +86,7 @@ impl Router {
             descriptor: Vec::new(),
             recovery_required: false,
             check_reserved: config.reservedrange,
+            floodfill: config.floodfill,
         };
         state.persist(now)?;
         Ok(state)
@@ -129,6 +131,7 @@ impl Router {
             descriptor: descriptor.to_vec(),
             recovery_required: false,
             check_reserved: config.reservedrange,
+            floodfill: config.floodfill,
         })
     }
 
@@ -169,6 +172,14 @@ impl Router {
     /// policy (false permits private/loopback endpoints in controlled networks).
     pub fn check_reserved(&self) -> bool {
         self.check_reserved
+    }
+    fn router_caps(&self, addresses_empty: bool) -> &'static str {
+        match (self.floodfill, addresses_empty) {
+            (true, true) => "Uf",
+            (true, false) => "Rf",
+            (false, true) => "U",
+            (false, false) => "R",
+        }
     }
     /// Sign protocol block data with the router identity key.
     pub fn sign(&self, message: &[u8]) -> [u8; 64] {
@@ -216,16 +227,74 @@ impl Router {
             .filter(|(key, _)| **key != "netId" && **key != "caps")
             .map(|(key, value)| (*key, *value))
             .collect();
-        let descriptor = router_info::build_router_info_with_reserved_policy(
+        let caps = self.router_caps(addresses.is_empty());
+        let descriptor = router_info::build_router_info_with_caps(
             &self.keys,
             now,
             self.network,
             &properties,
             &addresses,
             self.check_reserved,
+            caps,
         )
         .map_err(|_| Error::InvalidRecord)?;
         self.commit(descriptor, now)?;
+        Ok(true)
+    }
+
+    /// Ensure the signed RouterInfo capability string matches `floodfill`.
+    /// Returns true when a refreshed descriptor was persisted.
+    pub fn ensure_floodfill_cap(&mut self, now: Timestamp) -> Result<bool, Error> {
+        if self.recovery_required {
+            return Err(Error::RecoveryRequired);
+        }
+        let info = RouterInfo::parse(&self.descriptor).map_err(|_| Error::InvalidRecord)?;
+        let has_floodfill = info.capabilities().is_some_and(|caps| caps.contains('f'));
+        if has_floodfill == self.floodfill {
+            return Ok(false);
+        }
+        let addresses: Vec<BuildAddress<'_>> = info
+            .addresses()
+            .iter()
+            .map(|address| BuildAddress {
+                cost: address.cost,
+                expires: address.expires,
+                transport: match address.transport {
+                    router_info::Transport::Ntcp2 => "NTCP2",
+                    router_info::Transport::Ssu2 => "SSU2",
+                    router_info::Transport::Unknown(name) => name,
+                },
+                options: address.options.clone(),
+            })
+            .collect();
+        let properties: Options<'_> = info
+            .options()
+            .iter()
+            .filter(|(key, _)| **key != "netId" && **key != "caps")
+            .map(|(key, value)| (*key, *value))
+            .collect();
+        let timestamp = if now > self.published {
+            now
+        } else {
+            Timestamp::from_millis(
+                self.published
+                    .millis()
+                    .checked_add(1)
+                    .ok_or(Error::ClockRegression)?,
+            )
+        };
+        let caps = self.router_caps(addresses.is_empty());
+        let descriptor = router_info::build_router_info_with_caps(
+            &self.keys,
+            timestamp,
+            self.network,
+            &properties,
+            &addresses,
+            self.check_reserved,
+            caps,
+        )
+        .map_err(|_| Error::InvalidRecord)?;
+        self.commit(descriptor, timestamp)?;
         Ok(true)
     }
 
@@ -244,13 +313,15 @@ impl Router {
         if now < self.published {
             return Err(Error::ClockRegression);
         }
-        let descriptor = router_info::build_router_info_with_reserved_policy(
+        let caps = self.router_caps(addresses.is_empty());
+        let descriptor = router_info::build_router_info_with_caps(
             &self.keys,
             now,
             self.network,
             properties,
             addresses,
             self.check_reserved,
+            caps,
         )
         .map_err(|_| Error::InvalidRecord)?;
         if descriptor == self.descriptor {
@@ -264,9 +335,17 @@ impl Router {
     }
 
     fn persist(&mut self, now: Timestamp) -> Result<(), Error> {
-        let descriptor =
-            router_info::build_unpublished(&self.keys, now, self.network, &Options::new())
-                .map_err(|_| Error::InvalidRecord)?;
+        let caps = self.router_caps(true);
+        let descriptor = router_info::build_router_info_with_caps(
+            &self.keys,
+            now,
+            self.network,
+            &Options::new(),
+            &[],
+            self.check_reserved,
+            caps,
+        )
+        .map_err(|_| Error::InvalidRecord)?;
         self.commit(descriptor, now)
     }
 

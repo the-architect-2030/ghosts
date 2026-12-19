@@ -1,7 +1,9 @@
 use ghosts_core::time::Timestamp;
 use ghosts_protocol::{
     identity::{KeyRole, PrivateKeys},
-    router_info::{BuildError, Options, RouterInfo, build_unpublished},
+    router_info::{
+        BuildError, Options, RouterInfo, build_router_info_with_caps, build_unpublished,
+    },
 };
 use std::time::Duration;
 
@@ -57,4 +59,22 @@ fn role_size_and_reserved_fields() {
         build_unpublished(&keys, now, 2, &options).err(),
         Some(BuildError::Oversized)
     );
+}
+
+#[test]
+fn explicit_router_caps_are_validated_and_bounded() {
+    let keys = PrivateKeys::generate(KeyRole::Router).unwrap();
+    let now = Timestamp::from_millis(9);
+    for caps in ["U", "R", "Rf", "Uf"] {
+        let bytes =
+            build_router_info_with_caps(&keys, now, 2, &Options::new(), &[], true, caps).unwrap();
+        let info = RouterInfo::parse(&bytes).unwrap();
+        assert_eq!(info.capabilities(), Some(caps));
+    }
+    for caps in ["", "R f", "R;", "Rf;netId=2", &"R".repeat(17)] {
+        assert_eq!(
+            build_router_info_with_caps(&keys, now, 2, &Options::new(), &[], true, caps,).err(),
+            Some(BuildError::InvalidString)
+        );
+    }
 }

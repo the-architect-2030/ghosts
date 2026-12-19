@@ -7029,3 +7029,533 @@ fn live_tunnel_specs_isolate_destinations_and_apply_idle_policy() {
     assert!(!node.destination_tunnel_idle(one));
     node.shutdown();
 }
+
+#[test]
+fn live_floodfill_capability_activation_refresh_and_transit_coexistence() {
+    use ghosts_protocol::router_info::RouterInfo;
+    let tmp = Fixture::new();
+    let config = RouterConfig {
+        network_id: 2,
+        floodfill: true,
+        ..RouterConfig::default()
+    };
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), "floodfill-cap").unwrap(),
+        &config,
+        SystemClock::default().wall().unwrap(),
+    )
+    .unwrap();
+    let mut a = LiveNode::new(
+        router,
+        &config,
+        LiveSettings {
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+            accept_transit: true,
+            tunnel_hops: 1,
+            inbound_quantity: 1,
+            ..LiveSettings::default()
+        },
+        None,
+    )
+    .unwrap();
+    let mut b = live_node_with_settings(
+        &tmp,
+        "floodfill-client",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 9)), 0)),
+            tunnel_hops: 1,
+            inbound_quantity: 1,
+            accept_transit: true,
+            ..LiveSettings::default()
+        },
+    );
+    assert!(a.floodfill_enabled());
+    let info = RouterInfo::parse(a.descriptor()).unwrap();
+    assert!(info.capabilities().is_some_and(|caps| caps.contains('f')));
+    assert!(a.transit_enabled());
+    let a_id = a.identity();
+    let b_id = b.identity();
+    connect_pair(&mut b, &mut a, a_id, b_id);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if b.inbound_tunnel_count() == 1 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "transit tunnel through floodfill did not build"
+        );
+    }
+    assert_eq!(b.inbound_lease().map(|lease| lease.0), Some(a_id));
+    std::thread::sleep(Duration::from_millis(5));
+    assert!(a.refresh_local_info().unwrap());
+    let refreshed = RouterInfo::parse(a.descriptor()).unwrap();
+    assert!(
+        refreshed
+            .capabilities()
+            .is_some_and(|caps| caps.contains('f'))
+    );
+    let metrics = a.floodfill_metrics();
+    assert!(metrics.enabled);
+    a.shutdown();
+    b.shutdown();
+}
+
+fn decode_received<'a>(received: &'a ghosts::live::ReceivedMessage) -> Option<Payload<'a>> {
+    Message::new(
+        received.kind,
+        received.id,
+        received.expires,
+        &received.payload,
+    )
+    .ok()?
+    .decode(received.expires)
+    .ok()
+}
+
+#[test]
+fn live_floodfill_stores_forwards_serves_and_hints_all_record_types() {
+    use ghosts_crypto::modern::x25519::X25519Private;
+    use ghosts_protocol::{
+        i2np::StoreReply,
+        identity::{KeyRole, PrivateKeys},
+        lease_set::{
+            AuthMethod, EncryptedLeaseSet, Lease, MetaLeaseSet, Publication, build_encrypted,
+            build_standard,
+        },
+    };
+    let tmp = Fixture::new();
+    let make = |name: &str, floodfill: bool, last: u8| {
+        let config = RouterConfig {
+            network_id: 2,
+            floodfill,
+            ..RouterConfig::default()
+        };
+        let router = ghosts::router::Router::initialize(
+            DataDir::create(tmp.path(), name).unwrap(),
+            &config,
+            SystemClock::default().wall().unwrap(),
+        )
+        .unwrap();
+        LiveNode::new(
+            router,
+            &config,
+            LiveSettings {
+                listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+                advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, last)), 0)),
+                accept_transit: true,
+                ..LiveSettings::default()
+            },
+            None,
+        )
+        .unwrap()
+    };
+    let mut a = make("ff-a", false, 8);
+    let mut f = make("ff-f", true, 9);
+    let mut g = make("ff-g", true, 10);
+    let mut h = make("ff-h", false, 11);
+    let r = make("ff-r", false, 12);
+    let a_id = a.identity();
+    let f_id = f.identity();
+    let g_id = g.identity();
+    let h_id = h.identity();
+    let r_id = r.identity();
+    connect_pair(&mut a, &mut f, f_id, a_id);
+    connect_pair(&mut f, &mut g, g_id, f_id);
+    connect_pair(&mut f, &mut h, h_id, f_id);
+    let wall = SystemClock::default().wall().unwrap();
+    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let wait_ack = |node: &mut LiveNode,
+                    f: &mut LiveNode,
+                    g: &mut LiveNode,
+                    h: &mut LiveNode,
+                    token: u32|
+     -> bool {
+        let mut seen = false;
+        for _ in 0..100 {
+            node.poll_once(Duration::from_millis(2)).unwrap();
+            for received in node.take_received() {
+                if received.kind == Kind::DeliveryStatus
+                    && matches!(
+                        decode_received(&received),
+                        Some(Payload::DeliveryStatus { id, .. }) if id.value() == token
+                    )
+                {
+                    seen = true;
+                }
+            }
+            f.poll_once(Duration::from_millis(2)).unwrap();
+            g.poll_once(Duration::from_millis(2)).unwrap();
+            h.poll_once(Duration::from_millis(2)).unwrap();
+            if seen {
+                return true;
+            }
+        }
+        false
+    };
+    // RouterInfo store with reply token: F admits, acks A, forwards to G.
+    let reply = StoreReply {
+        token: 101,
+        tunnel: None,
+        gateway: a_id,
+    };
+    let payload = database_store(0, r.descriptor(), Some(&reply)).unwrap();
+    let message =
+        Message::new(Kind::DatabaseStore, MessageId::new(1101), expires, &payload).unwrap();
+    a.send_i2np(f_id, &message).unwrap();
+    assert!(wait_ack(&mut a, &mut f, &mut g, &mut h, 101));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        f.poll_once(Duration::from_millis(2)).unwrap();
+        g.poll_once(Duration::from_millis(2)).unwrap();
+        h.poll_once(Duration::from_millis(2)).unwrap();
+        if g.get_router(r_id).unwrap().as_deref() == Some(r.descriptor()) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "floodfill did not forward RouterInfo"
+        );
+    }
+    // Standard public LeaseSet store and lookup service.
+    let published = ghosts_core::time::Timestamp::from_millis((wall.millis() / 1000) * 1000);
+    let lease_end = ghosts_core::time::Timestamp::from_millis(published.millis() + 300_000);
+    let dest = PrivateKeys::generate(KeyRole::Destination).unwrap();
+    let enc = X25519Private::from_bytes(&[5; 32]);
+    let lease = Lease {
+        gateway: g_id,
+        tunnel: ghosts_core::wire::TunnelId::new(7),
+        expires: lease_end,
+    };
+    let standard = build_standard(&dest, &enc, published, Publication::Public, &[lease]).unwrap();
+    let dest_hash = Hash32::from_bytes(*dest.identity().ident_hash().as_bytes());
+    let reply = StoreReply {
+        token: 102,
+        tunnel: None,
+        gateway: a_id,
+    };
+    let payload = database_store(3, &standard, Some(&reply)).unwrap();
+    let message =
+        Message::new(Kind::DatabaseStore, MessageId::new(1102), expires, &payload).unwrap();
+    a.send_i2np(f_id, &message).unwrap();
+    assert!(wait_ack(&mut a, &mut f, &mut g, &mut h, 102));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        f.poll_once(Duration::from_millis(2)).unwrap();
+        g.poll_once(Duration::from_millis(2)).unwrap();
+        if g.get_leaseset(dest_hash).unwrap().as_deref() == Some(standard.as_slice()) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "floodfill did not forward LeaseSet"
+        );
+    }
+    let lookup = Lookup {
+        key: dest_hash,
+        from: a_id,
+        kind: LookupKind::LeaseSet,
+        tunnel: None,
+        excluded: vec![],
+        encryption: None,
+    };
+    let encoded = lookup.encode().unwrap();
+    let message = Message::new(
+        Kind::DatabaseLookup,
+        MessageId::new(1201),
+        expires,
+        &encoded,
+    )
+    .unwrap();
+    let _ = a.take_received();
+    a.send_i2np(f_id, &message).unwrap();
+    let mut served = None;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        f.poll_once(Duration::from_millis(2)).unwrap();
+        for received in a.take_received() {
+            if received.kind == Kind::DatabaseStore
+                && matches!(
+                    decode_received(&received),
+                    Some(Payload::Store(store)) if store.key == dest_hash
+                )
+            {
+                served = Some(dest_hash);
+            }
+        }
+        if served.is_some() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "floodfill lookup service failed");
+    }
+    // Encrypted LeaseSet store/forward and lookup.
+    let enc_dest = PrivateKeys::generate(KeyRole::Destination).unwrap();
+    let inner_enc = X25519Private::from_bytes(&[6; 32]);
+    let inner = build_standard(
+        &enc_dest,
+        &inner_enc,
+        published,
+        Publication::Public,
+        &[Lease {
+            gateway: g_id,
+            tunnel: ghosts_core::wire::TunnelId::new(7),
+            expires: lease_end,
+        }],
+    )
+    .unwrap();
+    let outer = build_encrypted(
+        &enc_dest,
+        ghosts_protocol::lease_set::STANDARD,
+        &inner,
+        published,
+        &AuthMethod::None,
+    )
+    .unwrap();
+    let store_key = Hash32::from_bytes(EncryptedLeaseSet::parse(&outer).unwrap().store_hash());
+    let reply = StoreReply {
+        token: 103,
+        tunnel: None,
+        gateway: a_id,
+    };
+    let payload = database_store(5, &outer, Some(&reply)).unwrap();
+    let message =
+        Message::new(Kind::DatabaseStore, MessageId::new(1103), expires, &payload).unwrap();
+    a.send_i2np(f_id, &message).unwrap();
+    assert!(wait_ack(&mut a, &mut f, &mut g, &mut h, 103));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        f.poll_once(Duration::from_millis(2)).unwrap();
+        g.poll_once(Duration::from_millis(2)).unwrap();
+        if g.encrypted_leaseset_cached(store_key) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "floodfill did not forward encrypted LeaseSet"
+        );
+    }
+    let lookup = Lookup {
+        key: store_key,
+        from: a_id,
+        kind: LookupKind::LeaseSet,
+        tunnel: None,
+        excluded: vec![],
+        encryption: None,
+    };
+    let encoded = lookup.encode().unwrap();
+    let message = Message::new(
+        Kind::DatabaseLookup,
+        MessageId::new(1202),
+        expires,
+        &encoded,
+    )
+    .unwrap();
+    let _ = a.take_received();
+    a.send_i2np(f_id, &message).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        f.poll_once(Duration::from_millis(2)).unwrap();
+        let encrypted_served = a.take_received().into_iter().any(|received| {
+            received.kind == Kind::DatabaseStore
+                && matches!(
+                    decode_received(&received),
+                    Some(Payload::Store(store))
+                        if matches!(
+                            store.record,
+                            ghosts_protocol::i2np::StoreRecord::EncryptedLeaseSet(_)
+                        ) && store.key == store_key
+                )
+        });
+        if encrypted_served {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "floodfill encrypted LeaseSet lookup failed"
+        );
+    }
+    // MetaLeaseSet store/forward and lookup service.
+    let meta_dest = PrivateKeys::generate(KeyRole::Destination).unwrap();
+    let mut meta_body = meta_dest.identity().to_bytes();
+    meta_body.extend_from_slice(&u32::try_from(published.seconds()).unwrap().to_be_bytes());
+    meta_body.extend_from_slice(&300u16.to_be_bytes());
+    meta_body.extend_from_slice(&0u16.to_be_bytes());
+    meta_body.extend_from_slice(&0u16.to_be_bytes());
+    meta_body.push(2);
+    meta_body.extend_from_slice(&[0x44; 32]);
+    meta_body.extend_from_slice(&[0x55; 32]);
+    let mut signed = vec![7u8];
+    signed.extend_from_slice(&meta_body);
+    let signature = meta_dest.sign(&signed);
+    meta_body.extend_from_slice(&signature);
+    let meta = MetaLeaseSet::parse(&meta_body).unwrap();
+    let meta_key = Hash32::from_bytes(*meta.identity().ident_hash().as_bytes());
+    let reply = StoreReply {
+        token: 104,
+        tunnel: None,
+        gateway: a_id,
+    };
+    let payload = database_store(7, &meta_body, Some(&reply)).unwrap();
+    let message =
+        Message::new(Kind::DatabaseStore, MessageId::new(1104), expires, &payload).unwrap();
+    let before = g.floodfill_metrics().stored_leases;
+    a.send_i2np(f_id, &message).unwrap();
+    assert!(wait_ack(&mut a, &mut f, &mut g, &mut h, 104));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        f.poll_once(Duration::from_millis(2)).unwrap();
+        g.poll_once(Duration::from_millis(2)).unwrap();
+        if g.floodfill_metrics().stored_leases > before {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "floodfill did not forward MetaLeaseSet"
+        );
+    }
+    let lookup = Lookup {
+        key: meta_key,
+        from: a_id,
+        kind: LookupKind::LeaseSet,
+        tunnel: None,
+        excluded: vec![],
+        encryption: None,
+    };
+    let encoded = lookup.encode().unwrap();
+    let message = Message::new(
+        Kind::DatabaseLookup,
+        MessageId::new(1203),
+        expires,
+        &encoded,
+    )
+    .unwrap();
+    let _ = a.take_received();
+    a.send_i2np(f_id, &message).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        f.poll_once(Duration::from_millis(2)).unwrap();
+        let meta_served = a.take_received().into_iter().any(|received| {
+            received.kind == Kind::DatabaseStore
+                && matches!(
+                    decode_received(&received),
+                    Some(Payload::Store(store))
+                        if matches!(
+                            store.record,
+                            ghosts_protocol::i2np::StoreRecord::MetaLeaseSet(_)
+                        ) && store.key == meta_key
+                )
+        });
+        if meta_served {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "floodfill MetaLeaseSet lookup failed"
+        );
+    }
+    // Exploratory hints return non-floodfills; misses return closest floodfills.
+    let exploratory = Lookup {
+        key: Hash32::from_bytes([0xaa; 32]),
+        from: a_id,
+        kind: LookupKind::Exploratory,
+        tunnel: None,
+        excluded: vec![],
+        encryption: None,
+    };
+    let encoded = exploratory.encode().unwrap();
+    let message = Message::new(
+        Kind::DatabaseLookup,
+        MessageId::new(1204),
+        expires,
+        &encoded,
+    )
+    .unwrap();
+    let _ = a.take_received();
+    a.send_i2np(f_id, &message).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        f.poll_once(Duration::from_millis(2)).unwrap();
+        let hints = a.take_received().into_iter().find_map(|received| {
+            if received.kind != Kind::DatabaseSearchReply {
+                return None;
+            }
+            match decode_received(&received) {
+                Some(Payload::SearchReply(reply)) if reply.key == exploratory.key => {
+                    Some(reply.routers)
+                }
+                _ => None,
+            }
+        });
+        if let Some(hints) = hints {
+            assert!(hints.contains(&h_id), "exploratory hints {hints:?}");
+            assert!(!hints.contains(&g_id), "floodfill in exploratory hints");
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "floodfill exploratory hints missing"
+        );
+    }
+    let miss = Lookup {
+        key: Hash32::from_bytes([0xbb; 32]),
+        from: a_id,
+        kind: LookupKind::RouterInfo,
+        tunnel: None,
+        excluded: vec![],
+        encryption: None,
+    };
+    let encoded = miss.encode().unwrap();
+    let message = Message::new(
+        Kind::DatabaseLookup,
+        MessageId::new(1205),
+        expires,
+        &encoded,
+    )
+    .unwrap();
+    let _ = a.take_received();
+    a.send_i2np(f_id, &message).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        f.poll_once(Duration::from_millis(2)).unwrap();
+        let hints = a.take_received().into_iter().find_map(|received| {
+            if received.kind != Kind::DatabaseSearchReply {
+                return None;
+            }
+            match decode_received(&received) {
+                Some(Payload::SearchReply(reply)) if reply.key == miss.key => Some(reply.routers),
+                _ => None,
+            }
+        });
+        if let Some(hints) = hints {
+            assert!(hints.contains(&g_id), "miss hints {hints:?}");
+            assert!(!hints.contains(&h_id), "non-floodfill in floodfill hints");
+            break;
+        }
+        assert!(Instant::now() < deadline, "floodfill miss hints missing");
+    }
+    let metrics = f.floodfill_metrics();
+    assert!(metrics.stores_received >= 4);
+    assert!(metrics.stores_accepted >= 4);
+    assert!(metrics.stores_forwarded >= 4);
+    assert!(metrics.lookups_served >= 3);
+    assert!(metrics.lookup_hints >= 1);
+    assert!(metrics.stored_leases >= 2);
+    a.shutdown();
+    f.shutdown();
+    g.shutdown();
+    h.shutdown();
+    r.shutdown();
+}

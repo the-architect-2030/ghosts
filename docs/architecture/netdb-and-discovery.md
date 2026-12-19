@@ -35,13 +35,18 @@ without sharing locks across threads.
 
 When a direct `DatabaseLookup` arrives in an established session:
 
-1. Verify it is a direct request (`encryption` and reply `tunnel` absent).
-2. For LeaseSet keys, answer with a signed DatabaseStore if present, otherwise
-   a bounded empty SearchReply.
-3. For RouterInfo/Normal/Exploratory keys, return the local RouterInfo only if
-   hidden mode is not active; otherwise read the validated NetDb record.
-4. If no record exists, compute a bounded SearchReply from up to three stored
-   routers, excluding local/requester/excluded/target keys.
+1. Verify the requested key/type and reply route; encrypted/tunneled replies
+   use the same bounded answer and rate-budget path.
+2. For LeaseSet keys, answer with standard, encrypted or meta LeaseSet
+   DatabaseStore records if present.
+3. For RouterInfo/Normal lookups, return the local RouterInfo only if hidden
+   mode is not active, otherwise the validated NetDb record; floodfill Normal
+   lookups also fall back to stored LeaseSets.
+4. If no record exists, a floodfill returns a bounded SearchReply with up to
+   three closest trusted floodfills (excluding requester/excluded/local peers);
+   exploratory floodfill lookups return up to sixteen closest non-floodfill
+   hints. Non-floodfill exploratory/router misses retain the legacy bounded
+   stored-router hint reply.
 
 Outbound `lookup_router`/`lookup_leaseset` create a request ticket seeded from
 established trusted peers and drive attempts through the request state machine.
@@ -60,6 +65,25 @@ connected or via the sender's outbound tunnel otherwise). Replies open through
 the bounded Registry, authenticate SearchReply hints and validate signed
 DatabaseStore records before admission; lookups whose reply gateway is not
 trusted or whose hints are unauthenticated are dropped.
+
+### Floodfill storage, replication and budgets
+
+`floodfill=true` sets `caps=Uf`/`Rf` on the signed local RouterInfo (preserved
+through refresh) and activates `src/live/floodfill.rs`. One validated store
+handler covers direct and tunnel-delivered DatabaseStore records: RouterInfo
+and standard LeaseSet2 use the NetDb store, while EncryptedLeaseSet2 and
+MetaLeaseSet2 use a bounded metadata cache (1024 entries / 4 MiB) enforcing
+public flags, freshness, newer-published updates, conflict/stale rejection and
+expiry cleanup. Store reply tokens receive direct or tunneled DeliveryStatus;
+updated tokenized stores received by a floodfill are replicated without the
+token to up to three closest trusted floodfills by current routing key (plus up
+to two next-day targets near UTC midnight), excluding self, stored target,
+source and reply gateway, via direct connections or the exploratory outbound
+tunnel. Lookups answer from the same record set, return floodfill/non-floodfill
+hints as above, and share fixed per-second lookup/forward/byte budgets.
+`FloodfillMetrics`, RuntimeStatus/RouterInfo fields and the web status page
+expose storage, forwarding, lookup, rejection and rate-limit counters. Transit
+policy remains independent.
 
 ### Profiles and address book
 

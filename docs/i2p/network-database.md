@@ -79,6 +79,12 @@ an unsigned or bad archive is useless.
   lookups seal a fresh ECIES reply key/tag inside a one-way Garlic query, route
   replies through the inbound lease and accept only authenticated reply hints or
   validated signed store records.
+- **M54 floodfill service** activates `floodfill=true` with `caps=f` RouterInfo
+  and bounded storage/serving/replication for RouterInfo, standard, encrypted
+  and meta LeaseSet records, direct/tunneled acknowledgements, closest
+  floodfill replication (including next-day targets near midnight), miss and
+  exploratory lookup hints, fixed-rate budgets, metrics and independent transit
+  policy.
 - **Trust policy** restricts which RouterHashes may connect, receive direct
   sends or be selected for tunnels when `trust.enabled` is set. Hidden mode
   withholds the local RouterInfo from publication and lookup replies.

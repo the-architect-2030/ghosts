@@ -4,6 +4,7 @@
 #![allow(clippy::too_many_arguments)]
 mod client;
 mod control_tls;
+mod floodfill;
 mod ssu2;
 mod web;
 use crate::{
@@ -21,6 +22,8 @@ use crate::{
     },
     router::{Error as RouterError, Router},
 };
+pub use floodfill::FloodfillMetrics;
+use floodfill::FloodfillState;
 use ghosts_client::{
     address_book::{AddressBook, MAX_SUBSCRIPTION_BYTES},
     tcp_tunnel::TcpForwarder,
@@ -81,8 +84,7 @@ use ghosts_netdb::{
 use ghosts_protocol::{
     i2np::{
         Error as I2npError, Format, Kind, Lookup, LookupKind, MAX_PAYLOAD, Message, Payload,
-        ReplyEncryption, SearchReply, StoreRecord, StoreReply, database_store, delivery_status,
-        tunnel_gateway,
+        ReplyEncryption, SearchReply, StoreReply, database_store, delivery_status, tunnel_gateway,
     },
     identity::{CryptoKeyType, KeyRole, PrivateKeys},
     lease_set::{
@@ -1944,7 +1946,7 @@ pub struct LiveNode {
     local_destinations: BTreeMap<Hash32, LocalDestination>,
     remote_destinations: BTreeMap<Hash32, RemoteLeaseInfo>,
     remote_lease_cursor: BTreeMap<Hash32, usize>,
-    encrypted_leasesets: BTreeMap<Hash32, (Vec<u8>, Timestamp)>,
+    floodfill: FloodfillState,
     inbound_lease_cursor: usize,
     last_leaseset_publish: Option<Instant>,
     leaseset_published: BTreeMap<Hash32, Timestamp>,
@@ -2174,6 +2176,7 @@ impl LiveNode {
                 }
             }
         }
+        router.ensure_floodfill_cap(wall)?;
         let local_record = router.descriptor()?.to_vec();
         let mut engine = RouterEngine::new(router, config, mono)?;
         let _ = engine.restore_cache(wall)?;
@@ -2384,7 +2387,7 @@ impl LiveNode {
             local_destinations,
             remote_destinations: BTreeMap::new(),
             remote_lease_cursor: BTreeMap::new(),
-            encrypted_leasesets: BTreeMap::new(),
+            floodfill: FloodfillState::new(config_state.floodfill),
             inbound_lease_cursor: 0,
             last_leaseset_publish: None,
             leaseset_published: BTreeMap::new(),
@@ -2456,6 +2459,12 @@ impl LiveNode {
     }
     pub fn network(&self) -> u8 {
         self.engine.network()
+    }
+    pub fn floodfill_enabled(&self) -> bool {
+        self.floodfill.enabled()
+    }
+    pub fn floodfill_metrics(&self) -> FloodfillMetrics {
+        self.floodfill.metrics()
     }
     pub fn descriptor(&self) -> &[u8] {
         &self.local_record
@@ -2706,34 +2715,80 @@ impl LiveNode {
         self.queue_tunnelled_message(from, tunnel, &inner, wall)
     }
 
+    fn lookup_lease_answer(
+        &mut self,
+        key: Hash32,
+        wall: Timestamp,
+    ) -> Result<Option<(Kind, Vec<u8>)>, LiveError> {
+        if let Some(raw) = self.engine.get_lease_set(key, wall)? {
+            let payload = database_store(STANDARD, &raw, None)?;
+            return Ok(Some((Kind::DatabaseStore, payload)));
+        }
+        if let Some((kind, raw)) = self.floodfill.get_lease(key, wall) {
+            let raw = raw.to_vec();
+            let payload = database_store(kind, &raw, None)?;
+            return Ok(Some((Kind::DatabaseStore, payload)));
+        }
+        Ok(None)
+    }
+
+    fn legacy_router_lookup_hints(
+        &mut self,
+        lookup: &Lookup<'_>,
+        local_id: RouterHash,
+        wall: Timestamp,
+    ) -> Result<Vec<RouterHash>, LiveError> {
+        let mut routers: Vec<RouterHash> = self
+            .engine
+            .stored_routers(wall)?
+            .into_iter()
+            .map(|(id, _)| id)
+            .filter(|id| {
+                *id != local_id
+                    && *id != lookup.from
+                    && !lookup.excluded.contains(id)
+                    && id.as_bytes() != lookup.key.as_bytes()
+            })
+            .collect();
+        routers.truncate(3);
+        Ok(routers)
+    }
+
     fn lookup_answer_payload(
         &mut self,
         lookup: &Lookup<'_>,
         wall: Timestamp,
     ) -> Result<Option<(Kind, Vec<u8>)>, LiveError> {
+        let local_hash = Hash32::from_bytes(*self.identity().as_bytes());
+        let local_id = self.identity();
         match lookup.kind {
             LookupKind::LeaseSet => {
-                if let Some(raw) = self.engine.get_lease_set(lookup.key, wall)? {
-                    let payload = database_store(STANDARD, &raw, None)?;
-                    Ok(Some((Kind::DatabaseStore, payload)))
-                } else if let Some((raw, expires)) = self.encrypted_leasesets.get(&lookup.key)
-                    && *expires > wall
-                {
-                    let payload = database_store(ENCRYPTED, raw, None)?;
-                    Ok(Some((Kind::DatabaseStore, payload)))
-                } else {
-                    let local_id = self.identity();
-                    let reply = SearchReply {
-                        key: lookup.key,
-                        routers: Vec::new(),
-                        from: local_id,
-                    };
-                    Ok(Some((Kind::DatabaseSearchReply, reply.encode()?)))
+                if let Some(answer) = self.lookup_lease_answer(lookup.key, wall)? {
+                    return Ok(Some(answer));
                 }
+                let routers = if self.floodfill.enabled() {
+                    self.closest_floodfill_hints(lookup.key, lookup.from, &lookup.excluded, wall)?
+                } else {
+                    Vec::new()
+                };
+                let reply = SearchReply {
+                    key: lookup.key,
+                    routers,
+                    from: local_id,
+                };
+                Ok(Some((Kind::DatabaseSearchReply, reply.encode()?)))
+            }
+            LookupKind::Exploratory if self.floodfill.enabled() => {
+                let routers =
+                    self.exploratory_hints(lookup.key, lookup.from, &lookup.excluded, wall)?;
+                let reply = SearchReply {
+                    key: lookup.key,
+                    routers,
+                    from: local_id,
+                };
+                Ok(Some((Kind::DatabaseSearchReply, reply.encode()?)))
             }
             LookupKind::Normal | LookupKind::RouterInfo | LookupKind::Exploratory => {
-                let local_hash = Hash32::from_bytes(*self.identity().as_bytes());
-                let local_id = self.identity();
                 let record = if lookup.key == local_hash {
                     (!self.config.trust_hidden).then(|| self.local_record.clone())
                 } else {
@@ -2744,28 +2799,25 @@ impl LiveNode {
                 };
                 if let Some(record) = record {
                     let payload = database_store(0, &record, None)?;
-                    Ok(Some((Kind::DatabaseStore, payload)))
-                } else {
-                    let mut routers: Vec<RouterHash> = self
-                        .engine
-                        .stored_routers(wall)?
-                        .into_iter()
-                        .map(|(id, _)| id)
-                        .filter(|id| {
-                            *id != local_id
-                                && *id != lookup.from
-                                && !lookup.excluded.contains(id)
-                                && id.as_bytes() != lookup.key.as_bytes()
-                        })
-                        .collect();
-                    routers.truncate(3);
-                    let reply = SearchReply {
-                        key: lookup.key,
-                        routers,
-                        from: local_id,
-                    };
-                    Ok(Some((Kind::DatabaseSearchReply, reply.encode()?)))
+                    return Ok(Some((Kind::DatabaseStore, payload)));
                 }
+                if lookup.kind == LookupKind::Normal
+                    && self.floodfill.enabled()
+                    && let Some(answer) = self.lookup_lease_answer(lookup.key, wall)?
+                {
+                    return Ok(Some(answer));
+                }
+                let routers = if self.floodfill.enabled() {
+                    self.closest_floodfill_hints(lookup.key, lookup.from, &lookup.excluded, wall)?
+                } else {
+                    self.legacy_router_lookup_hints(lookup, local_id, wall)?
+                };
+                let reply = SearchReply {
+                    key: lookup.key,
+                    routers,
+                    from: local_id,
+                };
+                Ok(Some((Kind::DatabaseSearchReply, reply.encode()?)))
             }
         }
     }
@@ -2778,9 +2830,17 @@ impl LiveNode {
         if !self.is_trusted_router(&lookup.from) {
             return Ok(());
         }
+        let floodfill = self.floodfill.enabled();
+        if floodfill && !self.floodfill.allow_lookup(Instant::now()) {
+            return Ok(());
+        }
         match &lookup.encryption {
             None => {
                 if let Some((kind, payload)) = self.lookup_answer_payload(lookup, wall)? {
+                    if floodfill {
+                        self.floodfill
+                            .note_lookup_answer(kind == Kind::DatabaseSearchReply);
+                    }
                     self.queue_lookup_reply(lookup.from, lookup.tunnel, kind, &payload, wall)?;
                 }
             }
@@ -2797,6 +2857,10 @@ impl LiveNode {
                 let Some((kind, payload)) = self.lookup_answer_payload(lookup, wall)? else {
                     return Ok(());
                 };
+                if floodfill {
+                    self.floodfill
+                        .note_lookup_answer(kind == Kind::DatabaseSearchReply);
+                }
                 let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
                 let reply = Message::new(kind, Self::random_message_id()?, expires, &payload)?;
                 let key = OneWayReplyKey::new(Zeroizing::new(**session), tag)
@@ -2888,25 +2952,6 @@ impl LiveNode {
         Ok(())
     }
 
-    fn remember_encrypted_leaseset(
-        &mut self,
-        raw: &[u8],
-        wall: Timestamp,
-    ) -> Result<Hash32, LiveError> {
-        let set = EncryptedLeaseSet::parse(raw)?;
-        set.verify_outer(wall, Duration::from_secs(120))?;
-        let key = Hash32::from_bytes(set.store_hash());
-        let expires = set.expires();
-        self.encrypted_leasesets
-            .retain(|_, (_, stored_expires)| *stored_expires > wall);
-        if self.encrypted_leasesets.len() >= 1024 && !self.encrypted_leasesets.contains_key(&key) {
-            return Ok(key);
-        }
-        self.encrypted_leasesets
-            .insert(key, (raw.to_vec(), expires));
-        Ok(key)
-    }
-
     fn decrypt_encrypted_leaseset(
         &self,
         raw: &[u8],
@@ -2954,7 +2999,6 @@ impl LiveNode {
         raw: &[u8],
         wall: Timestamp,
     ) -> Result<bool, LiveError> {
-        let _ = self.remember_encrypted_leaseset(raw, wall);
         let Some(mut job) = self.lookups.remove(&store_key) else {
             return Ok(false);
         };
@@ -3428,30 +3472,7 @@ impl LiveNode {
                 let payload = message.decode(wall)?;
                 match payload {
                     Payload::Store(store) => {
-                        let reply = store.reply;
-                        match store.record {
-                            StoreRecord::Router(raw) => {
-                                let _ = self.admit_router_record_observed(observed_ip, &raw, wall);
-                            }
-                            StoreRecord::Leases(lease) => {
-                                let raw = lease.raw_bytes().to_vec();
-                                if self.engine.admit_lease_set(&raw, wall).is_ok() {
-                                    self.remember_remote_leaseset(&raw, wall);
-                                }
-                            }
-                            StoreRecord::EncryptedLeaseSet(lease) => {
-                                let raw = lease.raw().to_vec();
-                                let key = Hash32::from_bytes(lease.store_hash());
-                                let _ = self.accept_encrypted_leaseset(key, &raw, wall);
-                            }
-                            _ => {}
-                        }
-                        if let Some(reply) = reply
-                            && reply.tunnel.is_none()
-                        {
-                            let status = delivery_status(MessageId::new(reply.token), wall);
-                            self.queue_i2np(reply.gateway, Kind::DeliveryStatus, &status, wall)?;
-                        }
+                        self.handle_database_store(store, Some(peer), observed_ip, wall)?;
                     }
                     Payload::Lookup(lookup) => {
                         self.handle_lookup_request(&lookup, wall)?;
@@ -4425,7 +4446,7 @@ impl LiveNode {
     }
 
     pub fn encrypted_leaseset_cached(&self, store_key: Hash32) -> bool {
-        self.encrypted_leasesets.contains_key(&store_key)
+        self.floodfill.has_lease_kind(store_key, ENCRYPTED)
     }
 
     pub fn get_leaseset(&mut self, destination: Hash32) -> Result<Option<Vec<u8>>, LiveError> {
@@ -8928,30 +8949,8 @@ impl LiveNode {
         match message.kind() {
             Kind::DatabaseStore => {
                 if let Payload::Store(store) = message.decode(wall)? {
-                    match store.record {
-                        StoreRecord::Router(raw) => {
-                            let observed = IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED);
-                            let _ = self.admit_router_record_observed(observed, &raw, wall);
-                        }
-                        StoreRecord::Leases(lease) => {
-                            let raw = lease.raw_bytes().to_vec();
-                            if self.engine.admit_lease_set(&raw, wall).is_ok() {
-                                self.remember_remote_leaseset(&raw, wall);
-                            }
-                        }
-                        StoreRecord::EncryptedLeaseSet(lease) => {
-                            let raw = lease.raw().to_vec();
-                            let key = Hash32::from_bytes(lease.store_hash());
-                            let _ = self.accept_encrypted_leaseset(key, &raw, wall);
-                        }
-                        _ => {}
-                    }
-                    if let Some(reply) = store.reply
-                        && reply.tunnel.is_none()
-                    {
-                        let status = delivery_status(MessageId::new(reply.token), wall);
-                        self.queue_i2np(reply.gateway, Kind::DeliveryStatus, &status, wall)?;
-                    }
+                    let observed = IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED);
+                    self.handle_database_store(store, None, observed, wall)?;
                 }
             }
             Kind::DatabaseSearchReply => {
@@ -9583,6 +9582,9 @@ impl LiveNode {
         }
         self.drive_lookups()?;
         self.destination_idle_tick();
+        if let Ok(wall) = self.wall() {
+            self.floodfill.maintenance(Instant::now(), wall);
+        }
         self.tunnel_tick()?;
         self.stream_tick()?;
         self.client_tick()?;
@@ -9769,6 +9771,16 @@ impl LiveNode {
             inbound: self.inbound_tunnel_count(),
             inbound_pending: self.inbound_pending_count(),
         };
+        let wall = self.wall()?;
+        let floodfill_metrics = self.floodfill.metrics();
+        let netdb_floodfills = self.stored_floodfill_count(wall)?;
+        let netdb_leasesets = self
+            .engine
+            .lease_set_count(wall)?
+            .saturating_add(floodfill_metrics.stored_leases);
+        let floodfill_lookups = floodfill_metrics
+            .lookups_served
+            .saturating_add(floodfill_metrics.lookup_hints);
         if let Some(control) = self.control.as_mut() {
             control.set_local_destinations(destinations);
             control.set_peer_statuses(peers);
@@ -9825,6 +9837,13 @@ impl LiveNode {
                 address_book_entries: self.address_book.local().len()
                     + self.address_book.subscriptions().len(),
                 ssu2_enabled: self.ssu2.is_some(),
+                floodfill: floodfill_metrics.enabled,
+                netdb_floodfills,
+                netdb_leasesets,
+                floodfill_records: floodfill_metrics.stored_leases,
+                floodfill_forwarded: floodfill_metrics.stores_forwarded,
+                floodfill_lookups,
+                floodfill_rate_limited: floodfill_metrics.rate_limited,
             });
         }
         Ok(self.events.iter().count())

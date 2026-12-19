@@ -56,7 +56,7 @@ catalog names are classified (174 supported, 0 deferred, 16 rejected aliases).
 Run `ghosts --check-config < FILE` and compare against [M04](../M04.md). Check
 that changing restart-required fields is followed by a restart, and that
 fail-closed security/runtime settings are not requested: `reseed.verify=false`,
-`precomputation.elgamal=true`, `floodfill=true`, nonempty
+`precomputation.elgamal=true`, nonempty
 `family`/`trust.family`, `meshnets.yggdrasil=true`, empty trust lists, hidden
 mode without trust or invalid tunnel limits. `ssu2.proxy` only accepts
 unauthenticated `socks://`/`socks5://` URLs and relays over SOCKS5 UDP

@@ -298,7 +298,7 @@ Rust primitives, not new low-level cryptosystems.
 
 ### M22 — NetDb store, validation and floodfill behavior — 64–112 h
 
-- **Status:** implementation complete for validated signed caching, persistence, expiry and corruption handling; active floodfill networking remains external integration. [M22](M22.md).
+- **Status:** implementation complete for validated signed caching, persistence, expiry and corruption handling; live floodfill serving/replication is implemented under M54. [M22](M22.md).
 - **Source:** `libi2pd/NetDb.cpp`, `NetDb.hpp`.
 - **Target:** `ghosts-netdb::store`. **Depends:** M05/M06/M17/M18/M19/M21.
 - **Slices:** 1. Validated in-memory store and disk cache. 2. Expiry/exploration/
@@ -720,7 +720,7 @@ implementation can proceed; **unstarted** = no scoped implementation yet.
 
 | Module | Scope | Status | Depends on | Base estimate |
 | --- | --- | --- | --- | ---: |
-| **M54 — Floodfill router service** | `floodfill=true` activation, `caps=f` RouterInfo, DHT store/serve/forward for RouterInfo/LeaseSet/encrypted/meta records, lookup forwarding and hints, storage/rate budgets, metrics and transit coexistence | unstarted | M21/M22/M23/M38 | 80–160 h |
+| **M54 — Floodfill router service** | `floodfill=true` activation, `caps=f` RouterInfo, DHT store/serve/forward for RouterInfo/LeaseSet/encrypted/meta records, lookup forwarding and hints, storage/rate budgets, metrics and transit coexistence — complete, see [M54](M54.md) | complete | M21/M22/M23/M38 | 80–160 h |
 | **M55 — Router family policy** | Nonempty `family`/`trust.family`, family certificate create/sign/verify, membership checks in admission/selection/trust, config and negative tests | unstarted | M16/M17/M24 | 24–48 h |
 | **M56 — Advanced destination policy runtime** | Destination.h runtime completion: nicknames, encrypted LeaseSet authorization/private-key handling, fail-closed removal after implementation — complete, see [M56](M56.md) | complete | M04/M18/M38/M40 | 32–64 h |
 | **M57 — Per-service tunnel pools and idle rebuild** | Isolated per-service/destination tunnel pools, latency filters, hop/quantity variance, closeIdleTime/newDestOnResume rebuild semantics — complete, see [M57](M57.md) | complete | M04/M34/M38/M42/M48 | 64–128 h |
@@ -738,9 +738,9 @@ implementation can proceed; **unstarted** = no scoped implementation yet.
 | **M69 — Deferred Slint UI completion** | Deferred UI-03..UI-07 polish: service/destination editing, schema config editor, map/flags/virtualization, logs/accessibility, package/deploy validation | partial (deferred) | M50/M52/UI core | 80–160 h |
 
 **Expansion module counts (module-count percentages, not effort):**
-- Router/daemon full-parity modules M54–M68: **15 total — 2 complete, 6 partial, 2 blocked, 5 unstarted; remaining 13/15 = 86.7% (complete 2/15 = 13.3%; started 8/15 = 53.3% under the ledger convention).**
-- Including deferred UI module M69: **16 total — 2 complete, 7 partial, 2 blocked, 5 unstarted; remaining 14/16 = 87.5% (complete 2/16 = 12.5%; started 9/16 = 56.3%).**
-- Combined with the 49 complete modern-core modules: **65 total — 51 complete, 7 partial, 2 blocked, 5 unstarted; remaining = 14/65 = 21.5% by module count; started = 58/65 = 89.2%; complete = 51/65 = 78.5%.**
+- Router/daemon full-parity modules M54–M68: **15 total — 3 complete, 5 partial, 2 blocked, 5 unstarted; remaining 12/15 = 80.0% (complete 3/15 = 20.0%; started 8/15 = 53.3% under the ledger convention).**
+- Including deferred UI module M69: **16 total — 3 complete, 6 partial, 2 blocked, 5 unstarted; remaining 13/16 = 81.3% (complete 3/16 = 18.8%; started 9/16 = 56.3%).**
+- Combined with the 49 complete modern-core modules: **65 total — 52 complete, 6 partial, 2 blocked, 5 unstarted; remaining = 13/65 = 20.0% by module count; started = 58/65 = 89.2%; complete = 52/65 = 80.0%.**
 - Preliminary base engineering estimate for M54–M69: **1,064–2,128 hours** (M54–M68: 984–1,968 h; M69: 80–160 h), before the 35–50% system reserve. These are planning ranges, not commitments; provider availability and upstream feature scope may move them.
 
 **External validation/deployment gates (not counted as modules):** public Java

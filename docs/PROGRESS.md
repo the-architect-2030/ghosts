@@ -30,13 +30,13 @@
   ZIP safety, with signature trust in restored M25; M09 is the reviewed
   symmetric/Noise transcript foundation.
 - **Full-parity expansion modules (added 2026-12-19):** **M54–M69 — 16
-  modules: 2 complete (M56, M57), 7 partial, 2 blocked, 5 unstarted.** M54–M68
-  are router/daemon full-parity work; M69 is the deferred Slint UI track.
-  Combined ledger: **65 modules — 51 complete, 7 partial, 2 blocked, 5
-  unstarted; remaining 14/65 = 21.5% by module count; started 58/65 = 89.2%;
-  complete 51/65 = 78.5%.** See `docs/MODULES.md` and `docs/FULL-PARITY.md`.
+  modules: 3 complete (M54, M56, M57), 6 partial, 2 blocked, 5 unstarted.**
+  M54–M68 are router/daemon full-parity work; M69 is the deferred Slint UI
+  track. Combined ledger: **65 modules — 52 complete, 6 partial, 2 blocked, 5
+  unstarted; remaining 13/65 = 20.0% by module count; started 58/65 = 89.2%;
+  complete 52/65 = 80.0%.** See `docs/MODULES.md` and `docs/FULL-PARITY.md`.
 - **Partial/blocked modules:** none in the documented modern Linux core scope;
-  the full-parity expansion adds 7 partial and 2 provider-blocked modules.
+  the full-parity expansion adds 6 partial and 2 provider-blocked modules.
   Remaining full-parity work is tracked in `docs/FULL-PARITY.md` (web console/
   i18n, torrents, BOB, GOST/PQ, legacy crypto, mesh/Yggdrasil and runtime depth
   for fail-closed compatibility options). Public-network reseed/interoperability and live
@@ -96,8 +96,10 @@
   floodfills via outbound tunnels with periodic refresh; M56 adds encrypted
   LeaseSet2 authorization/private-key handling and nicknames; M57 adds
   isolated per-destination tunnel pools, variance/latency filters and
-  closeIdleTime/newDestOnResume rebuild (see the latest ledger entry).
-- **Tests:** **653 passed, 3 ignored + 6 doctests**; three intentionally ignored
+  closeIdleTime/newDestOnResume rebuild; M54 adds live floodfill activation,
+  store/serve/forward for all NetDb record variants, lookup hints, budgets and
+  metrics (see the latest ledger entry).
+- **Tests:** **658 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -111,8 +113,8 @@
   systemd/KDE user-session installation and cross-distro
   package validation, full-parity modules (web console/i18n, torrents, BOB,
   GOST/PQ, legacy DSA/ECDSA/RSA, ECIES-P256, B33 offline keys, mesh/Yggdrasil),
-  runtime activation for compatibility-gated options (floodfill forwarding,
-  nonempty router family and Yggdrasil mesh transport),
+  runtime activation for compatibility-gated options (nonempty router family
+  and Yggdrasil mesh transport; floodfill is active under M54),
   non-Linux-x86_64 filesystem backends,
   actual power-loss testing, legacy identity offline signing, or anonymity
   protection. TLS 1.3 and TLS 1.2 reseed are implemented (public endpoints
@@ -192,9 +194,10 @@ are implemented.
 
 ## Next two-module batch
 
-Next immediate task: **M54 — floodfill router service** (unstarted), then
-**M55 — router family policy** (unstarted). M57 is complete; M63/M67 remain
-provider-blocked; M69 UI work stays deferred until router parity is solid. Actual systemd/KDE user-session
+Next immediate task: **M55 — router family policy** (unstarted), then **M58 —
+live ratchet rotation and reply tunnels** (partial). M54/M56/M57 are complete;
+M63/M67 remain provider-blocked; M69 UI work stays deferred until router parity
+is solid. Actual systemd/KDE user-session
 installation, public-network interop and Java I2P comparison remain external
 gates pending explicit environments/network authorization.
 
@@ -3571,6 +3574,46 @@ gates pending explicit environments/network authorization.
   51/65 = 78.5%**. Remaining notes: latency samples use build round-trip (no
   periodic tunnel-test probe), b33/offline-key resolution is M65, and public
   interoperability/calibration gates remain external. Next task: **M54**.
+
+## 2026-12-19 — M54 floodfill router service complete
+
+- Activated `floodfill=true` in main config (restart-required) and signed
+  RouterInfo `caps=Uf`/`Rf` generation/preservation through initialization,
+  refresh/update and startup capability synchronization. Added validated
+  explicit router caps builder support while preserving reserved `caps`/`netId`
+  property rejection.
+- Added bounded live floodfill state: validated RouterInfo/standard
+  LeaseSet/EncryptedLeaseSet/MetaLeaseSet storage, metadata lease cache
+  (1024 records/4 MiB) with newer-published update/conflict/stale/expiry rules,
+  direct or tunneled DeliveryStatus acknowledgements, and replication of
+  updated tokenized stores to up to 3 closest trusted floodfills by routing key
+  (plus up to 2 next-day targets near UTC midnight). Store forwarding prefers
+  direct connected peers and falls back to exploratory outbound tunnels.
+- Expanded lookup serving: standard/encrypted/meta/record cache serving,
+  Normal RouterInfo-then-LeaseSet fallback, closest-floodfill SearchReply hints
+  on misses, up to 16 non-floodfill hints for exploratory lookups, and shared
+  direct/encrypted/tunneled reply paths. Added fixed-window per-second budgets
+  for lookups (64/s), forwarding (32 target sends/s) and reply bytes (512 KiB/s)
+  plus bounded maintenance expiry.
+- Added `FloodfillMetrics` and public `LiveNode::floodfill_enabled`/
+  `floodfill_metrics`; RuntimeStatus/RouterInfo JSON and web status report
+  aggregate floodfill counts/activity. Transit registry policy remains
+  independent and a loopback floodfill router carried a transit tunnel while
+  retaining `caps=f`.
+- Tests: config floodfill acceptance/restart classification; protocol explicit
+  caps validation and MetaLeaseSet raw bytes; floodfill metadata/rate-budget
+  unit tests; live capability/refresh/transit coexistence; live loopback store/
+  ack/forward/serve for RouterInfo, standard LeaseSet, encrypted LeaseSet and
+  MetaLeaseSet plus exploratory/miss hints; control metrics fields. Workspace
+  tests: **658 passed, 3 ignored + 6 doctests**; strict Clippy, fmt, release
+  build, mdBook build and `git diff --check` pass. No dependencies added;
+  packages were not rebuilt.
+- Module rollup: expansion M54–M69 now **3 complete (M54, M56, M57), 6 partial,
+  2 blocked, 5 unstarted**; combined ledger **65 modules: 52 complete, 6 partial,
+  2 blocked, 5 unstarted; remaining 13/65 = 20.0% by module count; complete
+  52/65 = 80.0%**. Remaining notes: lookup misses use i2pd-style
+  closest-floodfill hints (no recursive query forwarding), public remote
+  floodfill storage/calibration remains an external gate, and M55 is next.
 
 ## Future session template
 

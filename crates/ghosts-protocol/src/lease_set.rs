@@ -486,6 +486,7 @@ pub struct MetaLeaseSet<'a> {
     expires: Timestamp,
     body: &'a [u8],
     signature: &'a [u8],
+    raw: &'a [u8],
 }
 
 impl<'a> MetaLeaseSet<'a> {
@@ -552,6 +553,7 @@ impl<'a> MetaLeaseSet<'a> {
             expires,
             body,
             signature,
+            raw: bytes,
         })
     }
 
@@ -572,6 +574,9 @@ impl<'a> MetaLeaseSet<'a> {
     }
     pub fn entries(&self) -> &[RouterHash] {
         &self.entries
+    }
+    pub fn raw_bytes(&self) -> &'a [u8] {
+        self.raw
     }
 
     pub fn verify(&self, now: Timestamp, future_skew: Duration) -> Result<(), Error> {

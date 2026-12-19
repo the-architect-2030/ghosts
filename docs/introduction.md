@@ -86,8 +86,8 @@ repository `CREDITS.md` and `NOTICE.md` files for details.
 - Legacy DSA/ECDSA identities, ECIES-P256, B33 offline keys and mesh/interface
   selection fail closed or are outside scope.
 - Compatibility-gated settings whose runtime is not yet active fail closed
-  (`UnsupportedOption`/`UnsafeSetting`), including floodfill forwarding,
-  nonempty router family and legacy ElGamal precomputation;
+  (`UnsupportedOption`/`UnsafeSetting`), including nonempty router family and
+  legacy ElGamal precomputation; floodfill service is active under M54;
   platform compatibility settings are preserved without applying
   foreign-platform behavior on Linux.
 - Public-network testing and interoperability comparison require explicit

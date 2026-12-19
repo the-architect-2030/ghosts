@@ -56,8 +56,9 @@ multicast addresses. SSU2 outbound proxy mode validates unauthenticated SOCKS5
 URLs, wraps datagrams to the authenticated SOCKS5 relay association, accepts
 only non-fragmented relay-origin replies and rejects direct packets while
 proxied; Relay/PeerTest direct-only probes are disabled. Compatibility-gated
-settings (floodfill, nonempty family, legacy ElGamal table, mesh) fail closed
-rather than silently weakening policy. Tunnel-section explicit/trusted peer
+settings (nonempty family, legacy ElGamal table, mesh transport) fail closed
+rather than silently weakening policy; `floodfill=true` is active with bounded
+storage, validation and rate budgets (M54). Tunnel-section explicit/trusted peer
 selection and ordering-key rules are applied to exploratory and
 per-destination tunnel construction
 (conflicting policies fail closed); nicknames and LeaseSet private/auth keys

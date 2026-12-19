@@ -229,6 +229,13 @@ pub struct RuntimeStats {
     pub udp_forwarders: usize,
     pub address_book_entries: usize,
     pub ssu2_enabled: bool,
+    pub floodfill: bool,
+    pub netdb_floodfills: usize,
+    pub netdb_leasesets: usize,
+    pub floodfill_records: usize,
+    pub floodfill_forwarded: u64,
+    pub floodfill_lookups: u64,
+    pub floodfill_rate_limited: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -1470,7 +1477,7 @@ impl Control {
             "RouterInfo" => result_response(
                 id,
                 &format!(
-                    "{{\"Version\":{},\"Status\":{},\"Uptime\":{},\"i2p.router.version\":{},\"i2p.router.status\":{},\"i2p.router.uptime\":{},\"i2p.router.netdb.knownpeers\":{},\"i2p.router.netdb.activepeers\":{},\"i2p.router.netdb.floodfills\":0,\"i2p.router.netdb.leasesets\":0,\"i2p.router.net.tunnels.participating\":0,\"i2p.router.net.tunnels.inbound\":{},\"i2p.router.net.tunnels.outbound\":{},\"i2p.router.net.tunnels.successrate\":0,\"i2p.router.net.tunnels.totalsuccessrate\":0,\"i2p.router.net.tunnels.queue\":0,\"i2p.router.net.tunnels.tbmqueue\":0,\"i2p.router.net.bw.in\":{},\"i2p.router.net.bw.out\":{}}}",
+                    "{{\"Version\":{},\"Status\":{},\"Uptime\":{},\"i2p.router.version\":{},\"i2p.router.status\":{},\"i2p.router.uptime\":{},\"i2p.router.netdb.knownpeers\":{},\"i2p.router.netdb.activepeers\":{},\"i2p.router.netdb.floodfills\":{},\"i2p.router.netdb.leasesets\":{},\"i2p.router.net.tunnels.participating\":0,\"i2p.router.net.tunnels.inbound\":{},\"i2p.router.net.tunnels.outbound\":{},\"i2p.router.net.tunnels.successrate\":0,\"i2p.router.net.tunnels.totalsuccessrate\":0,\"i2p.router.net.tunnels.queue\":0,\"i2p.router.net.tunnels.tbmqueue\":0,\"i2p.router.net.bw.in\":{},\"i2p.router.net.bw.out\":{}}}",
                     string_json(&self.version),
                     string_json(&self.status),
                     self.uptime_seconds,
@@ -1479,6 +1486,8 @@ impl Control {
                     self.uptime_seconds.saturating_mul(1000),
                     self.stats.netdb_routers,
                     self.stats.peers,
+                    self.stats.netdb_floodfills,
+                    self.stats.netdb_leasesets,
                     self.stats.inbound_tunnels,
                     self.stats.outbound_tunnels,
                     self.bandwidth_kbps,
@@ -1488,7 +1497,7 @@ impl Control {
             "RuntimeStatus" => result_response(
                 id,
                 &format!(
-                    "{{\"Version\":{},\"Status\":{},\"Uptime\":{},\"Network\":{},\"DescriptorBytes\":{},\"Peers\":{},\"NtcpConnections\":{},\"OutboundTunnels\":{},\"OutboundTunnelPending\":{},\"InboundTunnels\":{},\"InboundTunnelPending\":{},\"NetDbRouters\":{},\"Streams\":{},\"ClientConnections\":{},\"ClientListeners\":{},\"Socks\":{},\"HttpProxy\":{},\"Sam\":{},\"I2cp\":{},\"TcpClientForwards\":{},\"TcpServerForwards\":{},\"UdpForwarders\":{},\"AddressBookEntries\":{},\"Ssu2\":{},\"BandwidthKbps\":{}}}",
+                    "{{\"Version\":{},\"Status\":{},\"Uptime\":{},\"Network\":{},\"DescriptorBytes\":{},\"Peers\":{},\"NtcpConnections\":{},\"OutboundTunnels\":{},\"OutboundTunnelPending\":{},\"InboundTunnels\":{},\"InboundTunnelPending\":{},\"NetDbRouters\":{},\"Streams\":{},\"ClientConnections\":{},\"ClientListeners\":{},\"Socks\":{},\"HttpProxy\":{},\"Sam\":{},\"I2cp\":{},\"TcpClientForwards\":{},\"TcpServerForwards\":{},\"UdpForwarders\":{},\"AddressBookEntries\":{},\"Ssu2\":{},\"BandwidthKbps\":{},\"Floodfill\":{},\"NetDbFloodfills\":{},\"NetDbLeaseSets\":{},\"FloodfillRecords\":{},\"FloodfillForwarded\":{},\"FloodfillLookups\":{},\"FloodfillRateLimited\":{}}}",
                     string_json(&self.version),
                     string_json(&self.status),
                     self.uptime_seconds,
@@ -1513,7 +1522,14 @@ impl Control {
                     self.stats.udp_forwarders,
                     self.stats.address_book_entries,
                     self.stats.ssu2_enabled,
-                    self.bandwidth_kbps
+                    self.bandwidth_kbps,
+                    self.stats.floodfill,
+                    self.stats.netdb_floodfills,
+                    self.stats.netdb_leasesets,
+                    self.stats.floodfill_records,
+                    self.stats.floodfill_forwarded,
+                    self.stats.floodfill_lookups,
+                    self.stats.floodfill_rate_limited
                 ),
             ),
             "I2PControl" => {

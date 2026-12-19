@@ -197,6 +197,9 @@ impl RouterEngine {
     pub fn router_count(&self) -> usize {
         self.store.resident()
     }
+    pub fn lease_set_count(&mut self, wall: Timestamp) -> Result<usize, Error> {
+        Ok(self.store.lease_set_count(wall)?)
+    }
     pub fn clean_store(&mut self, wall: Timestamp) -> Result<usize, Error> {
         Ok(self.store.clean(wall)?)
     }

@@ -3,8 +3,8 @@ mod address;
 mod builder;
 pub use address::{AddressCaps, AddressError, CheckedAddress, Introducer, TransportKeys};
 pub use builder::{
-    BuildAddress, BuildError, build_router_info, build_router_info_with_reserved_policy,
-    build_unpublished,
+    BuildAddress, BuildError, build_router_info, build_router_info_with_caps,
+    build_router_info_with_reserved_policy, build_unpublished,
 };
 
 use crate::identity::{CryptoKeyType, IdentityError, IdentityEx};

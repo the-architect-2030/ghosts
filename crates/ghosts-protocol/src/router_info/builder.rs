@@ -110,11 +110,42 @@ pub fn build_router_info_with_reserved_policy(
     addresses: &[BuildAddress<'_>],
     check_reserved: bool,
 ) -> Result<Vec<u8>, BuildError> {
+    // Match i2pd LocalRouterInfo: an addressless record is explicitly
+    // unreachable (`U`), while a record with validated transport addresses
+    // advertises reachability (`R`) instead of marking every address ignored.
+    let caps = if addresses.is_empty() { "U" } else { "R" };
+    build_router_info_with_caps(
+        keys,
+        published,
+        network,
+        properties,
+        addresses,
+        check_reserved,
+        caps,
+    )
+}
+
+/// Sign a record with explicit router capabilities (for example `Rf` for a
+/// reachable floodfill). `caps` stays a reserved property and is validated as
+/// a short ASCII alphanumeric string.
+pub fn build_router_info_with_caps(
+    keys: &PrivateKeys,
+    published: Timestamp,
+    network: u8,
+    properties: &Options<'_>,
+    addresses: &[BuildAddress<'_>],
+    check_reserved: bool,
+    caps: &str,
+) -> Result<Vec<u8>, BuildError> {
     if keys.role() != KeyRole::Router {
         return Err(BuildError::WrongRole);
     }
     if properties.contains_key("caps") || properties.contains_key("netId") {
         return Err(BuildError::ReservedProperty);
+    }
+    if caps.is_empty() || caps.len() > 16 || caps.bytes().any(|byte| !byte.is_ascii_alphanumeric())
+    {
+        return Err(BuildError::InvalidString);
     }
     if addresses.len() > 255 {
         return Err(BuildError::Oversized);
@@ -134,10 +165,6 @@ pub fn build_router_info_with_reserved_policy(
     }
     out.push(0); // peers
     let network = network.to_string();
-    // Match i2pd LocalRouterInfo: an addressless record is explicitly
-    // unreachable (`U`), while a record with validated transport addresses
-    // advertises reachability (`R`) instead of marking every address ignored.
-    let caps = if addresses.is_empty() { "U" } else { "R" };
     extend_mapping(&mut out, properties, &[("caps", caps), ("netId", &network)])?;
     out.extend_from_slice(&keys.sign(&out));
     let parsed = super::RouterInfo::parse(&out).map_err(|_| BuildError::InvalidString)?;

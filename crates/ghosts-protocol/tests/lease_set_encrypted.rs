@@ -201,6 +201,7 @@ fn meta_leaseset_parses_verifies_and_wraps_inside_encrypted() {
     meta.verify(now_ts, Duration::ZERO).unwrap();
     assert_eq!(meta.entries().len(), 2);
     assert_eq!(meta.entries()[0].as_bytes(), &[0x44; 32]);
+    assert_eq!(meta.raw_bytes(), body.as_slice());
     // Duplicate entry tamper fails signature or structure.
     let mut bad = body.clone();
     bad[391 + 8 + 2 + 1 + 32..391 + 8 + 2 + 1 + 64].fill(0x44);

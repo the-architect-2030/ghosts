@@ -142,6 +142,13 @@ fn control_runtime_status_reports_live_metrics() {
         udp_forwarders: 3,
         address_book_entries: 4,
         ssu2_enabled: true,
+        floodfill: true,
+        netdb_floodfills: 2,
+        netdb_leasesets: 3,
+        floodfill_records: 3,
+        floodfill_forwarded: 4,
+        floodfill_lookups: 5,
+        floodfill_rate_limited: 1,
     });
     let out =
         String::from_utf8(control.handle(br#"{"id":1,"method":"RuntimeStatus","params":{}}"#, 100))
@@ -170,6 +177,13 @@ fn control_runtime_status_reports_live_metrics() {
         r#""UdpForwarders":3"#,
         r#""AddressBookEntries":4"#,
         r#""Ssu2":true"#,
+        r#""Floodfill":true"#,
+        r#""NetDbFloodfills":2"#,
+        r#""NetDbLeaseSets":3"#,
+        r#""FloodfillRecords":3"#,
+        r#""FloodfillForwarded":4"#,
+        r#""FloodfillLookups":5"#,
+        r#""FloodfillRateLimited":1"#,
     ] {
         assert!(out.contains(expected), "missing {expected} in {out}");
     }

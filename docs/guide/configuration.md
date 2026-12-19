@@ -90,8 +90,9 @@ Key behavior:
   `.i2p`/`.b32.i2p` targets continue direct routing; `false` keeps I2P-only
   policy.
 - Compatibility-gated settings are parsed and validated but fail closed on
-  activation where noted below (for example `floodfill=true`, nonempty
-  `family`, `meshnets.yggdrasil=true`, and `precomputation.elgamal=true`).
+  activation where noted below (for example nonempty `family`,
+  `meshnets.yggdrasil=true`, and `precomputation.elgamal=true`). `floodfill=true`
+  activates the bounded floodfill NetDb service.
 - `reservedrange=true` is default and rejects reserved/private/loopback
   RouterInfo endpoints. `reservedrange=false` admits loopback/private/link-local
   reserved endpoints for controlled local networks (still rejecting unspecified,
@@ -102,8 +103,10 @@ Key behavior:
   empty. `service`, Windows-only `insomnia`/`close` (`ask`/`minimize`/`exit`)
   and OpenBSD `openbsd.*` keys are validated and preserved as platform
   compatibility settings without applying foreign-platform behavior on Linux.
-  `floodfill=false` is accepted while `true` fails closed pending its runtime
-  implementation. `unix.handle_sigtstp=true` enables reviewed SIGTSTP/SIGCONT
+  `floodfill=true` advertises `caps=f`, stores/serves/forwards RouterInfo,
+  standard/encrypted/meta LeaseSets and bounded lookup hints with storage and
+  per-second rate budgets and metrics (restart-required). `unix.handle_sigtstp=true`
+  enables reviewed SIGTSTP/SIGCONT
   handling: SIGTSTP disconnects router transports and SIGCONT restores tunnel
   pools/auto-dial while local control/client listeners stay bound; default
   `false` leaves normal OS signal behavior.
