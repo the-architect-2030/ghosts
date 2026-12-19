@@ -159,7 +159,8 @@ and serves bounded Unix control requests inside the poll loop.
   raw DH/PSK secret; the inner signed standard LeaseSet2 is admitted to NetDb
   and remembered as a remote destination. `lookup_encrypted_leaseset` returns
   the current-day store hash; `lookup_encrypted_leaseset_for` reads the
-  destination policy's `leaseSetPrivKey`. b33 hostname resolution remains M65.
+  destination policy's `leaseSetPrivKey`. Direct `.b33.i2p` resolution and the
+  M68 client option matrices are wired through the live listeners (see M65/M68).
 - Test: loopback outbound-tunnel publication/withdrawal reaches a router
   target and updates its NetDb LeaseSet store; a periodic-refresh loopback test
   publishes to a connected peer; encrypted LeaseSet2 PSK/DH build/decrypt,
@@ -514,8 +515,11 @@ and serves bounded Unix control requests inside the poll loop.
   recover a deliberately dropped packet through NACK retransmission. Live
   validation against local i2pd 3.0.0 and public `blossom.i2p` is recorded in
   the latest progress-ledger entry.
-- Client-service depth: richer I2CP/HTTP option matrices and full SAM
-  master-subsession option coverage remain follow-up.
+- Client-service depth (M68): SAM option validation, transient destinations and
+  process-wide master/subsession sharing; I2CP Mapping/Destination.h option
+  matrix, HOST/DEST lookup and expires messages; HTTP/SOCKS edge matrices and
+  expanded control detail are complete. Remaining limitations are SAM `STREAM
+  FORWARD` and public client interoperability validation.
 
 ## Live local client service listeners
 
@@ -566,8 +570,9 @@ and serves bounded Unix control requests inside the poll loop.
   an encrypted destination clove; TCP client forwarder -> server forwarder ->
   local TCP echo target round trip; UDP local client -> signed datagram ->
   remote destination -> signed reply -> local UDP client.
-- Limits: encrypted/offline datagram options, richer I2CP option matrices and
-  full SAM master/option edge-case coverage remain follow-up.
+- Limits: encrypted/offline datagram options remain follow-up; M68 completes
+  the I2CP option/lookup matrix and SAM cross-connection/option coverage (see
+  the M68 section).
 
 ## Live runtime checkpoints and control uptime
 
@@ -666,7 +671,8 @@ and serves bounded Unix control requests inside the poll loop.
   loopback-tested; M57 isolated per-destination tunnel pools, variance/latency
   filters and idle/newDestOnResume rebuild are also implemented and
   loopback-tested. Direct `.b33.i2p` blinded-name resolution and encrypted
-  LeaseSet lookup are implemented under M65 (see below).
+  LeaseSet lookup are implemented under M65 (see below); M68 completes the
+  SAM/I2CP/HTTP/SOCKS option maps and control detail.
 - Public-network HTTPS reseed validation, real controlled UPnP/NAT-PMP gateway
   tests, actual systemd/KDE user-session installation and remaining
   public-network deployment checks remain external gates. TLS 1.3/1.2 local
@@ -676,16 +682,37 @@ and serves bounded Unix control requests inside the poll loop.
   provider-reviewed pure-Rust GOST/PQ, legacy DSA/ECDSA/RSA identities and
   offline signing, and Yggdrasil mesh transport (legacy ElGamal/ECIES-P256
   blocks/precomputation are restored under M64; B33 offline keys/blinded-name
-  runtime under M65).
+  runtime under M65; client option matrices/I2PControl detail under M68).
 - Configuration catalog classification is complete (174 supported / 0 deferred
   / 16 rejected aliases); runtime activation remains intentionally fail-closed
   for Yggdrasil mesh transport. Floodfill (M54), router-family policy (M55),
   per-service tunnel pools (M57), live ratchet rotation/ACK/status/reply-tunnel
   lifecycle (M58), live destination/handshake/streaming/lease hardening (M59),
   web console/i18n (M60), legacy ElGamal precomputation/ECIES-P256 blocks (M64),
-  B33 offline keys/blinded naming (M65), and richer I2CP/HTTP/SAM option
-  matrices/Slint polish remain tracked per module.
+  B33 offline keys/blinded naming (M65), client option matrices/I2PControl
+  detail (M68), and Slint polish remain tracked per module.
 
+
+## M68 client matrices and I2PControl detail
+
+- SAM sessions are tracked in a process-wide `sam_sessions` registry: a
+  master connection owns its master/subsession IDs, and any other SAM TCP
+  connection can connect/accept/send datagrams by ID. Closing the owner removes
+  its sessions. `SESSION CREATE` with a missing/`TRANSIENT` destination creates
+  a transient local destination; `SILENT=true` suppresses successful stream
+  status replies. Offline/live option validation enforces SAM 3.3 gating for
+  MASTER/ADD, bounded known values and modern `DEST GENERATE` key material.
+- I2CP parses bounded standard Mapping options into retained session options,
+  validates the pinned Destination.h inventory (plus message reliability,
+  leaseSetEncType, closeIdleTime/newDestOnResume), applies live destination
+  policy/idle on create/reconfigure and implements reference-format
+  HOST_LOOKUP/DEST_LOOKUP replies from registered local identities and the
+  connection-time address book.
+- HTTP validates Host/URI agreement, fragments/targets/labels and dynamic
+  Connection header tokens; SOCKS maps parse/policy errors to proper SOCKS5
+  reply codes. `ClientServicesInfo` includes `SAMUDP`/`ServiceCount`/
+  `ServiceList`, destination/service `info` actions return bounded details, and
+  `ConfigGet` adds read-only service/addressbook/NTP/legacy/floodfill flags.
 
 ## SAM UDP forwarding, master sessions, CLI stop and SNTP/UI controls
 

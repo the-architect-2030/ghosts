@@ -321,6 +321,16 @@ fn control_config_snapshot_and_reload_request_are_bounded() {
         trust_family: String::new(),
         notransit: false,
         max_transit_tunnels: 25000,
+        ntp_from_peers: true,
+        addressbook_enabled: true,
+        httpproxy_enabled: false,
+        socksproxy_enabled: false,
+        http_enabled: false,
+        sam_enabled: true,
+        i2cp_enabled: false,
+        i2pcontrol_enabled: true,
+        precomputation_elgamal: false,
+        floodfill: true,
     });
     let out =
         String::from_utf8(control.handle(br#"{"id":1,"method":"ConfigGet","params":{}}"#, 10))
@@ -332,6 +342,20 @@ fn control_config_snapshot_and_reload_request_are_bounded() {
     assert!(out.contains(r#""Family":"""#), "{out}");
     assert!(out.contains(r#""TrustFamily":"""#), "{out}");
     assert!(out.contains(r#""LastReload":null"#), "{out}");
+    for expected in [
+        r#""NtpFromPeers":true"#,
+        r#""AddressbookEnabled":true"#,
+        r#""HttpProxyEnabled":false"#,
+        r#""SocksProxyEnabled":false"#,
+        r#""HttpEnabled":false"#,
+        r#""SamEnabled":true"#,
+        r#""I2cpEnabled":false"#,
+        r#""I2pControlEnabled":true"#,
+        r#""PrecomputationElgamal":false"#,
+        r#""Floodfill":true"#,
+    ] {
+        assert!(out.contains(expected), "missing {expected} in {out}");
+    }
     let reload = String::from_utf8(control.handle(
         br#"{"id":2,"method":"RouterManager","params":{"Reload":null}}"#,
         11,
@@ -439,6 +463,16 @@ fn control_state_snapshot_revision_sections_and_bounds() {
         trust_family: String::new(),
         notransit: false,
         max_transit_tunnels: 25000,
+        ntp_from_peers: false,
+        addressbook_enabled: false,
+        httpproxy_enabled: false,
+        socksproxy_enabled: false,
+        http_enabled: false,
+        sam_enabled: false,
+        i2cp_enabled: false,
+        i2pcontrol_enabled: false,
+        precomputation_elgamal: false,
+        floodfill: false,
     });
     control.set_local_destinations(vec![LocalDestinationStatus {
         address: "site.i2p".into(),
@@ -666,6 +700,16 @@ fn control_config_validate_and_apply_queue() {
         trust_family: String::new(),
         notransit: false,
         max_transit_tunnels: 25000,
+        ntp_from_peers: false,
+        addressbook_enabled: false,
+        httpproxy_enabled: false,
+        socksproxy_enabled: false,
+        http_enabled: false,
+        sam_enabled: false,
+        i2cp_enabled: false,
+        i2pcontrol_enabled: false,
+        precomputation_elgamal: false,
+        floodfill: false,
     });
     let valid = String::from_utf8(control.handle(
         br#"{"id":1,"method":"ConfigValidate","params":{"BandwidthKbps":128,"LogLevel":"debug","Share":50,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[]}}"#,
@@ -810,6 +854,16 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
         trust_family: String::new(),
         notransit: false,
         max_transit_tunnels: 25000,
+        ntp_from_peers: false,
+        addressbook_enabled: false,
+        httpproxy_enabled: false,
+        socksproxy_enabled: false,
+        http_enabled: false,
+        sam_enabled: false,
+        i2cp_enabled: false,
+        i2pcontrol_enabled: false,
+        precomputation_elgamal: false,
+        floodfill: false,
     });
     let validate = String::from_utf8(control.handle(
         br#"{"id":1,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Port":7654,"Ipv4":true,"Ipv6":true}}"#,
@@ -1260,4 +1314,142 @@ fn control_logfile_writes_private_plain_and_clf_lines() {
     assert_eq!(text, "[01/Jan/1970:01:01:01 +0000] warn peers line\n");
     assert!(control.set_log_file(&base, false).is_err());
     let _ = fs::remove_dir_all(&base);
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn control_destination_and_service_info_details() {
+    use ghosts::control::{
+        Control, LeaseSetStatus, LocalDestinationStatus, RuntimeStats, ServiceStatus, StreamStatus,
+    };
+    let mut control = Control::local();
+    control.set_runtime_stats(RuntimeStats {
+        socks: true,
+        http_proxy: true,
+        sam: true,
+        i2cp: true,
+        tcp_client_forwards: 1,
+        tcp_server_forwards: 1,
+        ..RuntimeStats::default()
+    });
+    control.set_local_destinations(vec![LocalDestinationStatus {
+        address: "abcd.b32.i2p".into(),
+        aliases: vec!["abcd.b32.i2p".into(), "site.i2p".into()],
+        leasesets: vec![LeaseSetStatus {
+            address: "abcd.b32.i2p".into(),
+            store_type: 3,
+            enc_type: 4,
+        }],
+        streams: vec![StreamStatus {
+            id: 1,
+            destination: "remote.b32.i2p".into(),
+            sent: 2,
+            received: 3,
+        }],
+    }]);
+    control.set_service_statuses(vec![
+        ServiceStatus {
+            name: "SOCKS".into(),
+            kind: "socks".into(),
+            enabled: true,
+            listen: "127.0.0.1:4447".into(),
+            local_destination: "site.i2p".into(),
+            target: String::new(),
+            acl: "local".into(),
+            max_connections: 32,
+        },
+        ServiceStatus {
+            name: "SAM UDP".into(),
+            kind: "sam-udp".into(),
+            enabled: true,
+            listen: "127.0.0.1:7658".into(),
+            local_destination: "site.i2p".into(),
+            target: String::new(),
+            acl: "local".into(),
+            max_connections: 0,
+        },
+    ]);
+    let call = |control: &mut Control, request: &str| {
+        String::from_utf8(control.handle(request.as_bytes(), 10)).unwrap()
+    };
+    let info = call(
+        &mut control,
+        r#"{"id":1,"method":"ClientServicesInfo","params":{}}"#,
+    );
+    assert!(info.contains(r#""SOCKS":{"enabled":true}"#), "{info}");
+    assert!(
+        info.contains(r#""I2PTunnel":{"client":1,"server":1}"#),
+        "{info}"
+    );
+    assert!(info.contains(r#""SAMUDP":{"enabled":true}"#), "{info}");
+    assert!(info.contains(r#""ServiceCount":2"#), "{info}");
+    assert!(
+        info.contains(r#"{"name":"SOCKS","kind":"socks","enabled":true,"listen":"127.0.0.1:4447""#),
+        "{info}"
+    );
+    let dest_info = call(
+        &mut control,
+        r#"{"id":2,"method":"LocalDestinationInfo","params":{"destination":"site.i2p"}}"#,
+    );
+    assert!(
+        dest_info.contains(r#""destination":"abcd.b32.i2p""#),
+        "{dest_info}"
+    );
+    assert!(
+        dest_info.contains(r#""aliases":["abcd.b32.i2p","site.i2p"]"#),
+        "{dest_info}"
+    );
+    assert!(dest_info.contains(r#""leaseSetCount":1"#), "{dest_info}");
+    assert!(dest_info.contains(r#""streamCount":1"#), "{dest_info}");
+    let list = call(
+        &mut control,
+        r#"{"id":3,"method":"Destinations","params":{"Action":"list"}}"#,
+    );
+    assert!(list.contains(r#""Count":1"#), "{list}");
+    let detail = call(
+        &mut control,
+        r#"{"id":4,"method":"Destinations","params":{"Action":"info","Destination":"site.i2p"}}"#,
+    );
+    assert!(
+        detail.contains(r#""Destination":{"address":"abcd.b32.i2p""#),
+        "{detail}"
+    );
+    assert!(detail.contains(r#""Revision":"#), "{detail}");
+    let missing = call(
+        &mut control,
+        r#"{"id":5,"method":"Destinations","params":{"Action":"info","Destination":"missing.i2p"}}"#,
+    );
+    assert!(missing.contains("Destination not found"), "{missing}");
+    let bad = call(
+        &mut control,
+        r#"{"id":6,"method":"Destinations","params":{"Action":"info","Destination":""}}"#,
+    );
+    assert!(bad.contains("Invalid destination"), "{bad}");
+    let services = call(
+        &mut control,
+        r#"{"id":7,"method":"ClientServices","params":{"Action":"list"}}"#,
+    );
+    assert!(services.contains(r#""Count":2"#), "{services}");
+    let service = call(
+        &mut control,
+        r#"{"id":8,"method":"ClientServices","params":{"Action":"info","Kind":"socks","Name":"SOCKS"}}"#,
+    );
+    assert!(
+        service.contains(r#""Service":{"name":"SOCKS","kind":"socks","enabled":true"#),
+        "{service}"
+    );
+    assert!(service.contains(r#""maxConnections":32"#), "{service}");
+    let missing_service = call(
+        &mut control,
+        r#"{"id":9,"method":"ClientServices","params":{"Action":"info","Kind":"socks","Name":"missing"}}"#,
+    );
+    assert!(
+        missing_service.contains("Service not found"),
+        "{missing_service}"
+    );
+    let bad_kind = call(
+        &mut control,
+        r#"{"id":10,"method":"ClientServices","params":{"Action":"info","Kind":"telnet"}}"#,
+    );
+    assert!(bad_kind.contains("Unsupported service kind"), "{bad_kind}");
 }

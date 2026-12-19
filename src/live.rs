@@ -494,6 +494,16 @@ fn config_view(config: &RouterConfig, path_configured: bool) -> Result<ConfigVie
         port: config.port,
         ipv4: config.ipv4,
         ipv6: config.ipv6,
+        ntp_from_peers: config.ntp_from_peers,
+        addressbook_enabled: config.addressbook_enabled,
+        httpproxy_enabled: config.httpproxy_enabled,
+        socksproxy_enabled: config.socksproxy_enabled,
+        http_enabled: config.http_enabled,
+        sam_enabled: config.sam_enabled,
+        i2cp_enabled: config.i2cp_enabled,
+        i2pcontrol_enabled: config.i2pcontrol_enabled,
+        precomputation_elgamal: config.precomputation_elgamal,
+        floodfill: config.floodfill,
     })
 }
 
@@ -2115,6 +2125,7 @@ pub struct LiveNode {
     udp_forwarder: UdpForwarder,
     udp_listeners: BTreeMap<u16, UdpForwardListener>,
     sam_udp: Option<SamUdpListener>,
+    sam_sessions: BTreeMap<String, client::SamSessionState>,
     client_conns: BTreeMap<usize, client::ClientConn>,
     next_client_id: usize,
     socks_outproxy: Option<SocketAddr>,
@@ -2633,6 +2644,7 @@ impl LiveNode {
             udp_forwarder: UdpForwarder::new(),
             udp_listeners: BTreeMap::new(),
             sam_udp: None,
+            sam_sessions: BTreeMap::new(),
             client_conns: BTreeMap::new(),
             next_client_id: 1,
             socks_outproxy: None,
@@ -10371,6 +10383,7 @@ impl LiveNode {
         self.web_console = None;
         self.web_conns.clear();
         self.client_conns.clear();
+        self.sam_sessions.clear();
         self.socks_listener = None;
         self.http_listener = None;
         self.sam_listener = None;

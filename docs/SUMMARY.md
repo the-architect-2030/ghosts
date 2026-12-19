@@ -119,3 +119,4 @@
   - [M60 — Web console and i18n](M60.md)
   - [M64 — Legacy encryption and ElGamal precomputation](M64.md)
   - [M65 — B33 offline keys and blinded naming](M65.md)
+  - [M68 — Client option matrices and I2PControl detail](M68.md)

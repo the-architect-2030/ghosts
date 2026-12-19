@@ -8854,3 +8854,265 @@ fn live_b33_socks_resolution_decrypts_encrypted_leaseset_and_relays() {
     b.shutdown();
     x.shutdown();
 }
+
+#[test]
+fn live_sam_cross_connection_subsession_and_transient_destination() {
+    use std::{
+        io::{Read, Write},
+        net::TcpStream as StdTcpStream,
+        sync::mpsc,
+        thread,
+    };
+    let (_tmp, mut a, mut b, mut x, da, db) = setup_destination_pair("sam-cross");
+    let a_sam = a
+        .enable_sam(SocketAddr::from(([127, 0, 0, 1], 0)), da)
+        .unwrap();
+    let b_sam = b
+        .enable_sam(SocketAddr::from(([127, 0, 0, 1], 0)), db)
+        .unwrap();
+    let da64 = sam_b64(a.local_destination_public(da).unwrap());
+    let db64 = sam_b64(b.local_destination_public(db).unwrap());
+    let db64_master = db64.clone();
+    let (done_tx, done_rx) = mpsc::channel();
+    let (ready_tx, ready_rx) = mpsc::channel();
+    let b_master = thread::spawn(move || -> Result<(), String> {
+        let mut s = StdTcpStream::connect(b_sam).map_err(|e| e.to_string())?;
+        s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        s.set_write_timeout(Some(Duration::from_secs(20))).unwrap();
+        sam_send_line(&mut s, "HELLO VERSION MIN=3.3 MAX=3.3")?;
+        if !sam_read_line(&mut s)?.starts_with("HELLO REPLY RESULT=OK") {
+            return Err("master HELLO failed".into());
+        }
+        sam_send_line(
+            &mut s,
+            &format!("SESSION CREATE STYLE=MASTER ID=mb DESTINATION={db64_master}"),
+        )?;
+        if !sam_read_line(&mut s)?.starts_with("SESSION STATUS RESULT=OK") {
+            return Err("master create failed".into());
+        }
+        sam_send_line(&mut s, "SESSION ADD STYLE=STREAM ID=sb")?;
+        if !sam_read_line(&mut s)?.starts_with("SESSION STATUS RESULT=OK") {
+            return Err("subsession add failed".into());
+        }
+        let _ = ready_tx.send(());
+        let _ = done_rx.recv_timeout(Duration::from_secs(20));
+        Ok(())
+    });
+    let setup_deadline = Instant::now() + Duration::from_secs(10);
+    while ready_rx.try_recv().is_err() {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        assert!(Instant::now() < setup_deadline, "B master setup timed out");
+    }
+    let (accept_ready_tx, accept_ready_rx) = mpsc::channel();
+    let b_accept = thread::spawn(move || -> Result<(), String> {
+        let mut s = StdTcpStream::connect(b_sam).map_err(|e| e.to_string())?;
+        s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        s.set_write_timeout(Some(Duration::from_secs(20))).unwrap();
+        sam_send_line(&mut s, "HELLO VERSION MIN=3.3 MAX=3.3")?;
+        if !sam_read_line(&mut s)?.starts_with("HELLO REPLY RESULT=OK") {
+            return Err("accept HELLO failed".into());
+        }
+        sam_send_line(&mut s, "STREAM ACCEPT ID=sb")?;
+        let _ = accept_ready_tx.send(());
+        if !sam_read_line(&mut s)?.starts_with("STREAM STATUS RESULT=OK") {
+            return Err("cross-connection STREAM ACCEPT failed".into());
+        }
+        let mut buf = [0u8; 1024];
+        loop {
+            match s.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if s.write_all(&buf[..n]).is_err() {
+                        break;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        Ok(())
+    });
+    let accept_deadline = Instant::now() + Duration::from_secs(10);
+    while accept_ready_rx.try_recv().is_err() {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        assert!(Instant::now() < accept_deadline, "B accept setup timed out");
+    }
+    for _ in 0..25 {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+    }
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let result = (|| -> Result<Vec<u8>, String> {
+            let mut s = StdTcpStream::connect(a_sam).map_err(|e| e.to_string())?;
+            s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            s.set_write_timeout(Some(Duration::from_secs(20))).unwrap();
+            sam_send_line(&mut s, "HELLO VERSION MIN=3.3 MAX=3.3")?;
+            if !sam_read_line(&mut s)?.starts_with("HELLO REPLY RESULT=OK") {
+                return Err("A HELLO failed".into());
+            }
+            sam_send_line(&mut s, "SESSION CREATE STYLE=STREAM ID=tr")?;
+            let transient = sam_read_line(&mut s)?;
+            if !transient.starts_with("SESSION STATUS RESULT=OK DESTINATION=") {
+                return Err(format!("transient create failed: {transient}"));
+            }
+            sam_send_line(&mut s, "SESSION REMOVE ID=tr")?;
+            if !sam_read_line(&mut s)?.contains("RESULT=OK") {
+                return Err("transient remove failed".into());
+            }
+            sam_send_line(
+                &mut s,
+                &format!("SESSION CREATE STYLE=STREAM ID=sa DESTINATION={da64}"),
+            )?;
+            if !sam_read_line(&mut s)?.starts_with("SESSION STATUS RESULT=OK") {
+                return Err("A SESSION failed".into());
+            }
+            sam_send_line(&mut s, &format!("STREAM CONNECT ID=sa DESTINATION={db64}"))?;
+            if !sam_read_line(&mut s)?.starts_with("STREAM STATUS RESULT=OK") {
+                return Err("A CONNECT failed".into());
+            }
+            s.write_all(b"cross-sam").map_err(|e| e.to_string())?;
+            let mut echoed = [0u8; 9];
+            s.read_exact(&mut echoed).map_err(|e| e.to_string())?;
+            Ok(echoed.to_vec())
+        })();
+        let _ = tx.send(result);
+    });
+    let deadline = Instant::now() + Duration::from_secs(25);
+    let answer = loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if let Ok(result) = rx.try_recv() {
+            break result;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "cross-connection SAM relay timed out"
+        );
+    };
+    assert_eq!(answer.unwrap(), b"cross-sam");
+    let _ = done_tx.send(());
+    let _ = b_accept.join().unwrap();
+    let _ = b_master.join().unwrap();
+    for _ in 0..50 {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+    }
+    a.shutdown();
+    b.shutdown();
+    x.shutdown();
+}
+
+#[test]
+fn live_i2cp_option_matrix_and_host_destination_lookup() {
+    use ghosts_client::i2cp::{
+        CREATE_SESSION, DEST_LOOKUP, DEST_REPLY, HOST_LOOKUP, HOST_REPLY, PROTOCOL_BYTE,
+        SESSION_STATUS, STATUS_CREATED, encode_frame,
+    };
+    use ghosts_protocol::identity::{IdentityEx, KeyRole, PrivateKeys};
+    use std::{
+        io::{Read, Write},
+        net::TcpStream as StdTcpStream,
+        sync::mpsc,
+        thread,
+    };
+    let tmp = Fixture::new();
+    let mut node = live_node(&tmp, "i2cp-live-options", 2);
+    let keys = PrivateKeys::generate(KeyRole::Destination).unwrap();
+    let public = keys.identity().to_bytes();
+    let public_b64 = sam_b64(public.clone());
+    let mapping = [
+        ("i2p.streaming.profile", "2"),
+        ("i2p.closeIdleTime", "5000"),
+        ("i2cp.leaseSetType", "5"),
+        ("i2cp.leaseSetEncType", "4,0"),
+    ];
+    let mut options = Vec::new();
+    for (key, value) in mapping {
+        options.push(key.len() as u8);
+        options.extend_from_slice(key.as_bytes());
+        options.push(b'=');
+        options.push(value.len() as u8);
+        options.extend_from_slice(value.as_bytes());
+        options.push(b';');
+    }
+    let mut signed = keys.identity().to_bytes();
+    signed.extend_from_slice(&(options.len() as u16).to_be_bytes());
+    signed.extend_from_slice(&options);
+    signed.extend_from_slice(&1000u64.to_be_bytes());
+    let sig = keys.sign(&signed);
+    signed.extend_from_slice(&sig);
+    let identity = IdentityEx::from_bytes(&public).unwrap().0;
+    let ident_hash = *identity.ident_hash().as_bytes();
+    let local = node.import_local_destination(keys).unwrap();
+    node.address_book_mut()
+        .insert_local("alice.i2p", &public_b64)
+        .unwrap();
+    let addr = node
+        .enable_i2cp(SocketAddr::from(([127, 0, 0, 1], 0)), local)
+        .unwrap();
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let result = (|| -> Result<(Vec<u8>, Vec<u8>), String> {
+            let mut s = StdTcpStream::connect(addr).map_err(|e| e.to_string())?;
+            s.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
+            s.write_all(&[PROTOCOL_BYTE]).map_err(|e| e.to_string())?;
+            let send = |s: &mut StdTcpStream, kind: u8, payload: &[u8]| -> Result<(), String> {
+                s.write_all(&encode_frame(kind, payload).map_err(|e| e.to_string())?)
+                    .map_err(|e| e.to_string())
+            };
+            let read = |s: &mut StdTcpStream| -> Result<(u8, Vec<u8>), String> {
+                let mut len = [0u8; 4];
+                s.read_exact(&mut len).map_err(|e| e.to_string())?;
+                let n = u32::from_be_bytes(len) as usize;
+                let mut body = vec![0u8; 1 + n];
+                s.read_exact(&mut body).map_err(|e| e.to_string())?;
+                Ok((body[0], body[1..].to_vec()))
+            };
+            send(&mut s, CREATE_SESSION, &signed)?;
+            let (kind, payload) = read(&mut s)?;
+            if kind != SESSION_STATUS || payload.len() != 3 || payload[2] != STATUS_CREATED {
+                return Err(format!("bad create status {kind} {payload:?}"));
+            }
+            let sid = u16::from_be_bytes([payload[0], payload[1]]);
+            let mut lookup = sid.to_be_bytes().to_vec();
+            lookup.extend_from_slice(&9u32.to_be_bytes());
+            lookup.extend_from_slice(&5000u32.to_be_bytes());
+            lookup.push(1);
+            lookup.push(b"alice.i2p".len() as u8);
+            lookup.extend_from_slice(b"alice.i2p");
+            send(&mut s, HOST_LOOKUP, &lookup)?;
+            let (kind, payload) = read(&mut s)?;
+            if kind != HOST_REPLY || payload.len() < 7 || payload[6] != 0 {
+                return Err(format!("bad host reply {kind} {payload:?}"));
+            }
+            if &payload[7..] != public.as_slice() {
+                return Err("host reply identity mismatch".into());
+            }
+            send(&mut s, DEST_LOOKUP, &ident_hash)?;
+            let (kind, payload) = read(&mut s)?;
+            if kind != DEST_REPLY || payload != public {
+                return Err(format!("bad dest reply {kind} {}", payload.len()));
+            }
+            Ok((payload, public))
+        })();
+        let _ = tx.send(result);
+    });
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let answer = loop {
+        node.poll_once(Duration::from_millis(2)).unwrap();
+        if let Ok(result) = rx.try_recv() {
+            break result;
+        }
+        assert!(Instant::now() < deadline, "live I2CP lookup timed out");
+    };
+    let (dest_reply, identity_bytes) = answer.unwrap();
+    assert_eq!(dest_reply, identity_bytes);
+    node.shutdown();
+}

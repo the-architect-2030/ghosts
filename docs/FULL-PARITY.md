@@ -16,7 +16,7 @@ workstream is intentionally deferred until router/daemon parity is solid.
 - GOST and post-quantum features (requires approved pure-Rust providers and
   dependency review; no native/assembly fallback)
 - Legacy DSA/ECDSA/RSA identity verification/signing
-- Provider-reviewed GOST/PQ and remaining client/p2p surfaces (B33 offline keys/name runtime are restored under M65)
+- Provider-reviewed GOST/PQ and remaining client/p2p surfaces (B33 offline keys/name runtime are restored under M65; client option matrices/I2PControl detail under M68)
 - Mesh/Yggdrasil interface/address handling and OpenBSD/platform option
   compatibility where applicable
 - Runtime depth for proxy/shared-destination policies, SAM/I2CP option
@@ -30,10 +30,10 @@ until implemented those keys remain fail-closed (`UnsupportedOption`).
 
 The remaining full-parity work is decomposed as **M54–M69** with status and
 planning estimates (16 modules total: M54–M68 router/daemon parity plus M69
-deferred UI completion). M54–M60, M64 and M65 are complete; the combined
-ledger is **65 modules: 58 complete, 1 partial, 2 blocked, 4 unstarted/deferred;
-remaining 7/65 = 10.8% by module count** (started 59/65 = 90.8%; complete
-58/65 = 89.2%).
+deferred UI completion). M54–M60, M64, M65 and M68 are complete; the combined
+ledger is **65 modules: 59 complete, 0 partial, 2 blocked, 4 unstarted/deferred;
+remaining 6/65 = 9.2% by module count** (started 59/65 = 90.8%; complete
+59/65 = 90.8%).
 The full table, dependency notes and exit scope live in
 [MODULES.md](MODULES.md#full-parity-expansion-modules--planning-m54m69).
 
@@ -43,7 +43,8 @@ The full table, dependency notes and exit scope live in
 2. Transport and listener configuration (`ntcp2.*`, `ssu2.*`, `i2pcontrol.*`).
 3. Complete `httpproxy.*`, `socksproxy.*`, `shareddest.*` schemas and remaining
    SAM/I2CP options (catalog schema complete: 174 supported, 0 deferred, 16
-   rejected aliases; deeper runtime feature work continues per phase).
+   rejected aliases; M68 completes the client option matrix, edge matrices and
+   I2PControl detail).
 4. Web console/i18n (complete under M60), torrents, BOB and remaining
    top-level/network options.
 5. Provider-reviewed pure-Rust PQ/GOST and legacy identity support (legacy

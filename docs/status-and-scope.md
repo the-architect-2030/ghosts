@@ -9,11 +9,11 @@ scaffolding as completed protocol support.
 
 The active Linux modern core contains 49 module IDs. The current ledger marks
 **49 / 49 implementation-complete** within documented modern Linux scopes.
-The remaining full-parity work is broken into **M54–M69 (16 modules: 9 complete
-[M54–M60, M64, M65], 1 partial, 2 blocked, 4 unstarted/deferred)**, giving a
-combined **65-module ledger: 58 complete, 1 partial, 2 blocked, 4
-unstarted/deferred; remaining 7/65 = 10.8% by module count** (started 59/65 =
-90.8%; complete 58/65 = 89.2%). Legacy
+The remaining full-parity work is broken into **M54–M69 (16 modules: 10 complete
+[M54–M60, M64, M65, M68], 0 partial, 2 blocked, 4 unstarted/deferred)**, giving a
+combined **65-module ledger: 59 complete, 0 partial, 2 blocked, 4
+unstarted/deferred; remaining 6/65 = 9.2% by module count** (started 59/65 =
+90.8%; complete 59/65 = 90.8%). Legacy
 DSA/ECDSA identities and Yggdrasil mesh
 interface selection are currently unsupported and fail closed; they are
 planned under the full-parity roadmap below. Public-network
@@ -51,7 +51,8 @@ legacy DSA/ECDSA/RSA identities, mesh/Yggdrasil
 transport and runtime activation for compatibility-gated settings (mesh
 transport); floodfill (M54), router-family policy (M55), the bounded
 multi-page web console/i18n (M60), legacy ElGamal/ECIES-P256 blocks with
-precomputation (M64) and B33 offline keys/blinded-name runtime (M65) are active. Native/C++/
+precomputation (M64), B33 offline keys/blinded-name runtime (M65) and client
+option matrices/I2PControl detail (M68) are active. Native/C++/
 FFI/native-TLS/assembly fallbacks and
 verification bypasses remain forbidden. The Slint UI remains deferred until
 router parity is solid.

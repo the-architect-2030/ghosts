@@ -13,6 +13,8 @@ pub enum Error {
     UnsupportedMethod,
     CredentialInUrl,
     InvalidHost,
+    InvalidTarget,
+    HostMismatch,
     TooLarge,
 }
 impl From<HttpError> for Error {
@@ -39,7 +41,14 @@ pub struct ProxyRequest {
 }
 
 fn parse_authority(authority: &str, default_port: u16) -> Result<(String, u16), Error> {
-    if authority.is_empty() || authority.len() > 255 || authority.contains('@') {
+    if authority.is_empty()
+        || authority.len() > 255
+        || authority.contains('@')
+        || authority.contains('/')
+        || authority.contains('?')
+        || authority.contains('#')
+        || authority.bytes().any(|byte| byte <= 0x20 || byte == 0x7f)
+    {
         return Err(Error::InvalidHost);
     }
     let (host, port) = if let Some(rest) = authority.strip_prefix('[') {
@@ -72,12 +81,18 @@ fn parse_authority(authority: &str, default_port: u16) -> Result<(String, u16), 
 }
 
 fn is_i2p_host(host: &str) -> bool {
-    host.ends_with(".i2p")
-        && host.len() <= 255
-        && !host.starts_with('.')
-        && host
+    if host.len() > 255
+        || !host.ends_with(".i2p")
+        || host.starts_with('.')
+        || host
             .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-')
+            .any(|b| !(b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-'))
+    {
+        return false;
+    }
+    host.trim_end_matches(".i2p").split('.').all(|label| {
+        !label.is_empty() && label.len() <= 63 && !label.starts_with('-') && !label.ends_with('-')
+    })
 }
 
 fn hop_by_hop(name: &str) -> bool {
@@ -123,7 +138,19 @@ pub fn parse_proxy_request_with_policy(
     if request.headers.count("transfer-encoding") > 0 {
         return Err(Error::Http(HttpError::UnsupportedTransferEncoding));
     }
+    let mut connection_tokens = std::collections::BTreeSet::new();
+    for value in request.headers.get_all("connection") {
+        for token in value.split(',') {
+            let token = token.trim().to_ascii_lowercase();
+            if !token.is_empty() && token.len() <= 64 {
+                connection_tokens.insert(token);
+            }
+        }
+    }
     let (host, port, target) = if connect {
+        if request.uri.is_empty() || request.uri == "*" {
+            return Err(Error::InvalidTarget);
+        }
         let (host, port) = parse_authority(&request.uri, 443)?;
         (host, port, String::new())
     } else if !request.url.schema.is_empty() {
@@ -133,17 +160,26 @@ pub fn parse_proxy_request_with_policy(
         if !request.url.user.is_empty() || !request.url.pass.is_empty() {
             return Err(Error::CredentialInUrl);
         }
+        if !request.url.frag.is_empty() {
+            return Err(Error::InvalidTarget);
+        }
         let port = if request.url.port == 0 {
             80
         } else {
             request.url.port
         };
-        (
-            request.url.host.to_ascii_lowercase(),
-            port,
-            request.url.to_request_target(),
-        )
+        let host = request.url.host.to_ascii_lowercase();
+        if let Some(host_header) = request.header("host") {
+            let (header_host, header_port) = parse_authority(host_header, 80)?;
+            if header_host != host || header_port != port {
+                return Err(Error::HostMismatch);
+            }
+        }
+        (host, port, request.url.to_request_target())
     } else {
+        if !request.uri.starts_with('/') && request.uri != "*" {
+            return Err(Error::InvalidTarget);
+        }
         let host_header = request.header("host").ok_or(Error::MissingHost)?;
         let (host, port) = parse_authority(host_header, 80)?;
         (host, port, request.uri.clone())
@@ -168,7 +204,11 @@ pub fn parse_proxy_request_with_policy(
     }
     let mut headers = Vec::new();
     for (name, value) in request.headers.iter() {
-        if hop_by_hop(name) || name.eq_ignore_ascii_case("proxy-authorization") {
+        let lower_name = name.to_ascii_lowercase();
+        if hop_by_hop(name)
+            || name.eq_ignore_ascii_case("proxy-authorization")
+            || connection_tokens.contains(&lower_name)
+        {
             continue;
         }
         if value.len() > limits.max_header_bytes || name.len() > 128 {

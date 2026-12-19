@@ -428,6 +428,16 @@ pub struct ConfigView {
     pub port: u16,
     pub ipv4: bool,
     pub ipv6: bool,
+    pub ntp_from_peers: bool,
+    pub addressbook_enabled: bool,
+    pub httpproxy_enabled: bool,
+    pub socksproxy_enabled: bool,
+    pub http_enabled: bool,
+    pub sam_enabled: bool,
+    pub i2cp_enabled: bool,
+    pub i2pcontrol_enabled: bool,
+    pub precomputation_elgamal: bool,
+    pub floodfill: bool,
 }
 
 enum LogSinkKind {
@@ -1264,7 +1274,7 @@ impl Control {
             None => ("null".to_owned(), "\"\"".to_owned()),
         };
         format!(
-            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"PersistProfiles\":{},\"PersistAddressbook\":{},\"PersistNetdbIntervalSeconds\":{},\"TrustEnabled\":{},\"TrustHidden\":{},\"TrustRouters\":[{trust_routers}],\"Family\":{},\"TrustFamily\":{},\"Notransit\":{},\"MaxTransitTunnels\":{},\"ConfigPathConfigured\":{},\"Port\":{},\"Ipv4\":{},\"Ipv6\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
+            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"PersistProfiles\":{},\"PersistAddressbook\":{},\"PersistNetdbIntervalSeconds\":{},\"TrustEnabled\":{},\"TrustHidden\":{},\"TrustRouters\":[{trust_routers}],\"Family\":{},\"TrustFamily\":{},\"Notransit\":{},\"MaxTransitTunnels\":{},\"ConfigPathConfigured\":{},\"Port\":{},\"Ipv4\":{},\"Ipv6\":{},\"NtpFromPeers\":{},\"AddressbookEnabled\":{},\"HttpProxyEnabled\":{},\"SocksProxyEnabled\":{},\"HttpEnabled\":{},\"SamEnabled\":{},\"I2cpEnabled\":{},\"I2pControlEnabled\":{},\"PrecomputationElgamal\":{},\"Floodfill\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
             self.config_snapshot.bandwidth_kbps,
             string_json(&self.config_snapshot.log_level),
             self.config_snapshot.share,
@@ -1283,7 +1293,78 @@ impl Control {
             self.config_snapshot.port,
             self.config_snapshot.ipv4,
             self.config_snapshot.ipv6,
+            self.config_snapshot.ntp_from_peers,
+            self.config_snapshot.addressbook_enabled,
+            self.config_snapshot.httpproxy_enabled,
+            self.config_snapshot.socksproxy_enabled,
+            self.config_snapshot.http_enabled,
+            self.config_snapshot.sam_enabled,
+            self.config_snapshot.i2cp_enabled,
+            self.config_snapshot.i2pcontrol_enabled,
+            self.config_snapshot.precomputation_elgamal,
+            self.config_snapshot.floodfill,
             self.reload_requested
+        )
+    }
+    fn destination_json(destination: &LocalDestinationStatus) -> String {
+        let mut out = format!(
+            "{{\"address\":{},\"aliases\":[",
+            string_json(&destination.address)
+        );
+        for (i, alias) in destination.aliases.iter().take(8).enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push_str(&string_json(alias));
+        }
+        out.push_str("],\"leasesets\":[");
+        for (i, lease) in destination.leasesets.iter().take(8).enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push_str(&format!(
+                "{{\"address\":{},\"type\":{},\"encType\":{}}}",
+                string_json(&lease.address),
+                lease.store_type,
+                lease.enc_type
+            ));
+        }
+        out.push_str("],\"streams\":[");
+        for (i, stream) in destination
+            .streams
+            .iter()
+            .take(MAX_SNAPSHOT_STREAMS)
+            .enumerate()
+        {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push_str(&format!(
+                "{{\"id\":{},\"destination\":{},\"sent\":{},\"received\":{}}}",
+                stream.id,
+                string_json(&stream.destination),
+                stream.sent,
+                stream.received
+            ));
+        }
+        out.push_str(&format!(
+            "],\"leaseSetCount\":{},\"streamCount\":{}}}",
+            destination.leasesets.len(),
+            destination.streams.len()
+        ));
+        out
+    }
+    fn service_json(service: &ServiceStatus) -> String {
+        format!(
+            "{{\"name\":{},\"kind\":{},\"enabled\":{},\"listen\":{},\"localDestination\":{},\"target\":{},\"acl\":{},\"maxConnections\":{}}}",
+            string_json(&service.name),
+            string_json(&service.kind),
+            service.enabled,
+            string_json(&service.listen),
+            string_json(&service.local_destination),
+            string_json(&service.target),
+            string_json(&service.acl),
+            service.max_connections
         )
     }
     fn destinations_json(&self) -> String {
@@ -1292,47 +1373,7 @@ impl Control {
             if index > 0 {
                 out.push(',');
             }
-            out.push_str(&format!(
-                "{{\"address\":{},\"aliases\":[",
-                string_json(&destination.address)
-            ));
-            for (i, alias) in destination.aliases.iter().take(8).enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                out.push_str(&string_json(alias));
-            }
-            out.push_str("],\"leasesets\":[");
-            for (i, lease) in destination.leasesets.iter().take(8).enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                out.push_str(&format!(
-                    "{{\"address\":{},\"type\":{},\"encType\":{}}}",
-                    string_json(&lease.address),
-                    lease.store_type,
-                    lease.enc_type
-                ));
-            }
-            out.push_str("],\"streams\":[");
-            for (i, stream) in destination
-                .streams
-                .iter()
-                .take(MAX_SNAPSHOT_STREAMS)
-                .enumerate()
-            {
-                if i > 0 {
-                    out.push(',');
-                }
-                out.push_str(&format!(
-                    "{{\"id\":{},\"destination\":{},\"sent\":{},\"received\":{}}}",
-                    stream.id,
-                    string_json(&stream.destination),
-                    stream.sent,
-                    stream.received
-                ));
-            }
-            out.push_str("]}");
+            out.push_str(&Self::destination_json(destination));
         }
         out.push(']');
         out
@@ -1364,17 +1405,7 @@ impl Control {
             if index > 0 {
                 out.push(',');
             }
-            out.push_str(&format!(
-                "{{\"name\":{},\"kind\":{},\"enabled\":{},\"listen\":{},\"localDestination\":{},\"target\":{},\"acl\":{},\"maxConnections\":{}}}",
-                string_json(&service.name),
-                string_json(&service.kind),
-                service.enabled,
-                string_json(&service.listen),
-                string_json(&service.local_destination),
-                string_json(&service.target),
-                string_json(&service.acl),
-                service.max_connections
-            ));
+            out.push_str(&Self::service_json(service));
         }
         out.push(']');
         out
@@ -1643,6 +1674,10 @@ impl Control {
                     ("SAM", self.stats.sam),
                     ("I2CP", self.stats.i2cp),
                 ];
+                let sam_udp = self
+                    .services
+                    .iter()
+                    .any(|service| service.kind == "sam-udp" && service.enabled);
                 let mut body = String::from("{");
                 for (index, (name, enabled)) in bools.iter().enumerate() {
                     if index > 0 {
@@ -1651,8 +1686,11 @@ impl Control {
                     body.push_str(&format!("\"{name}\":{{\"enabled\":{enabled}}}"));
                 }
                 body.push_str(&format!(
-                    ",\"I2PTunnel\":{{\"client\":{},\"server\":{}}}}}",
-                    self.stats.tcp_client_forwards, self.stats.tcp_server_forwards
+                    ",\"I2PTunnel\":{{\"client\":{},\"server\":{}}},\"SAMUDP\":{{\"enabled\":{sam_udp}}},\"ServiceCount\":{},\"ServiceList\":{}}}",
+                    self.stats.tcp_client_forwards,
+                    self.stats.tcp_server_forwards,
+                    self.services.len(),
+                    self.services_json()
                 ));
                 result_response(id, &body)
             }
@@ -1667,10 +1705,17 @@ impl Control {
                     return result_response(id, "{\"error\":\"destination not found\"}");
                 };
                 let mut body = format!(
-                    "{{\"destination\":{},\"leasesets\":[",
+                    "{{\"destination\":{},\"aliases\":[",
                     string_json(&destination.address)
                 );
-                for (index, lease) in destination.leasesets.iter().enumerate() {
+                for (index, alias) in destination.aliases.iter().take(8).enumerate() {
+                    if index > 0 {
+                        body.push(',');
+                    }
+                    body.push_str(&string_json(alias));
+                }
+                body.push_str("],\"leasesets\":[");
+                for (index, lease) in destination.leasesets.iter().take(8).enumerate() {
                     if index > 0 {
                         body.push(',');
                     }
@@ -1682,7 +1727,12 @@ impl Control {
                     ));
                 }
                 body.push_str("],\"streams\":[");
-                for (index, stream) in destination.streams.iter().enumerate() {
+                for (index, stream) in destination
+                    .streams
+                    .iter()
+                    .take(MAX_SNAPSHOT_STREAMS)
+                    .enumerate()
+                {
                     if index > 0 {
                         body.push(',');
                     }
@@ -1694,7 +1744,11 @@ impl Control {
                         stream.received
                     ));
                 }
-                body.push_str("]}");
+                body.push_str(&format!(
+                    "],\"leaseSetCount\":{},\"streamCount\":{}}}",
+                    destination.leasesets.len(),
+                    destination.streams.len()
+                ));
                 result_response(id, &body)
             }
             "Peers" => {
@@ -1824,11 +1878,40 @@ impl Control {
                     "list" => result_response(
                         id,
                         &format!(
-                            "{{\"Destinations\":{},\"Revision\":{}}}",
+                            "{{\"Destinations\":{},\"Count\":{},\"Revision\":{}}}",
                             self.destinations_json(),
+                            self.destinations.len(),
                             self.revision
                         ),
                     ),
+                    "info" => {
+                        let requested =
+                            match params.get("Destination").or_else(|| params.get("Address")) {
+                                Some(Value::String(value))
+                                    if !value.is_empty()
+                                        && value.len() <= 1024
+                                        && value.is_ascii()
+                                        && !value.bytes().any(|byte| byte.is_ascii_control()) =>
+                                {
+                                    value.as_str()
+                                }
+                                _ => return error_response(id, -32602, "Invalid destination"),
+                            };
+                        let Some(destination) = self.destinations.iter().find(|d| {
+                            d.address == requested
+                                || d.aliases.iter().any(|alias| alias == requested)
+                        }) else {
+                            return error_response(id, -32602, "Destination not found");
+                        };
+                        result_response(
+                            id,
+                            &format!(
+                                "{{\"Destination\":{},\"Revision\":{}}}",
+                                Self::destination_json(destination),
+                                self.revision
+                            ),
+                        )
+                    }
                     "create" => {
                         if self.destination_actions.len() >= 16 {
                             return error_response(id, -32000, "Destination action queue is full");
@@ -1893,11 +1976,35 @@ impl Control {
                     "list" => result_response(
                         id,
                         &format!(
-                            "{{\"Services\":{},\"Revision\":{}}}",
+                            "{{\"Services\":{},\"Count\":{},\"Revision\":{}}}",
                             self.services_json(),
+                            self.services.len(),
                             self.revision
                         ),
                     ),
+                    "info" => {
+                        let kind = match Self::parse_service_kind(params) {
+                            Ok(kind) => kind,
+                            Err(message) => return error_response(id, -32602, &message),
+                        };
+                        let name = match Self::parse_service_name(params) {
+                            Ok(name) => name,
+                            Err(message) => return error_response(id, -32602, &message),
+                        };
+                        let Some(service) = self.services.iter().find(|service| {
+                            service.kind == kind && (name.is_empty() || service.name == name)
+                        }) else {
+                            return error_response(id, -32602, "Service not found");
+                        };
+                        result_response(
+                            id,
+                            &format!(
+                                "{{\"Service\":{},\"Revision\":{}}}",
+                                Self::service_json(service),
+                                self.revision
+                            ),
+                        )
+                    }
                     "add" => {
                         let kind = match params.get("Kind") {
                             Some(Value::String(value)) => value.to_ascii_lowercase(),

@@ -5,8 +5,9 @@ use ghosts_client::{
     address_book::decode_destination,
     http_proxy::{self, parse_proxy_request_with_policy},
     i2cp::{
-        CREATE_SESSION, DESTROY_SESSION, I2cpServer, SEND_MESSAGE, SESSION_STATUS, STATUS_CREATED,
-        STATUS_DESTROYED, STATUS_REFUSED, encode_frame,
+        CREATE_SESSION, DESTROY_SESSION, I2cpServer, I2cpSessionOptions, RECONFIGURE_SESSION,
+        SEND_MESSAGE, SESSION_STATUS, STATUS_CREATED, STATUS_DESTROYED, STATUS_REFUSED,
+        STATUS_UPDATED, encode_frame,
     },
     sam::{MAX_LINE as SAM_MAX_LINE, SamServer, SendKind, Style, parse_send as parse_sam_send},
     socks_proxy::{self, Request as SocksRequest},
@@ -67,17 +68,21 @@ struct PendingOpen {
     blinded: Option<BlindedPublicKey>,
     stream_id: Option<u32>,
     lookup_started: bool,
+    silent: bool,
     preload: Vec<u8>,
 }
 
-#[derive(Clone, Copy)]
-struct SamSessionState {
-    destination: Hash32,
-    style: Style,
-    udp_forward: Option<SocketAddr>,
+#[derive(Clone)]
+pub(super) struct SamSessionState {
+    pub(super) destination: Hash32,
+    pub(super) style: Style,
+    pub(super) udp_forward: Option<SocketAddr>,
+    pub(super) owner: usize,
+    pub(super) master: Option<String>,
 }
 
 struct SamPendingSend {
+    local_destination: Hash32,
     target: Hash32,
     style: Style,
     size: usize,
@@ -94,12 +99,12 @@ enum ClientMode {
     },
     Sam {
         server: SamServer,
-        sessions: BTreeMap<String, SamSessionState>,
         local_destination: Hash32,
         pending_send: Option<SamPendingSend>,
     },
     SamAccept {
         local_destination: Hash32,
+        silent: bool,
     },
     I2cp {
         server: I2cpServer,
@@ -493,22 +498,10 @@ impl LiveNode {
         };
         let from_port = port_param("FROM_PORT").unwrap_or(0);
         let to_port = port_param("TO_PORT").unwrap_or(0);
-        let mut found = None;
-        for conn in self.client_conns.values() {
-            if let ClientMode::Sam {
-                sessions,
-                local_destination,
-                ..
-            } = &conn.mode
-                && let Some(session) = sessions.get(session_id)
-            {
-                found = Some((*local_destination, session.style));
-                break;
-            }
-        }
-        let Some((local_destination, style)) = found else {
+        let Some(session) = self.sam_sessions.get(session_id).cloned() else {
             return Ok(());
         };
+        let (local_destination, style) = (session.destination, session.style);
         let target = if destination.contains(".i2p") {
             match self.resolve_i2p_target(destination) {
                 Some(I2pTarget::Destination(hash)) => Some(hash),
@@ -959,48 +952,48 @@ impl LiveNode {
         let has_udp = self.sam_udp.is_some();
         let mut delivered = false;
         let mut udp_packets: Vec<(SocketAddr, Vec<u8>)> = Vec::new();
-        for conn in self.client_conns.values_mut() {
-            let mut needs_line = false;
-            {
-                let ClientMode::Sam { sessions, .. } = &mut conn.mode else {
-                    continue;
+        let mut line_owners: Vec<usize> = Vec::new();
+        for session in self.sam_sessions.values() {
+            let matches = session.destination == local_destination
+                && match (style, session.style) {
+                    (Style::Datagram(v), Style::Datagram(sv)) => v == sv,
+                    (Style::Raw, Style::Raw) => true,
+                    _ => false,
                 };
-                for session in sessions.values() {
-                    let matches = session.destination == local_destination
-                        && match (style, session.style) {
-                            (Style::Datagram(v), Style::Datagram(sv)) => v == sv,
-                            (Style::Raw, Style::Raw) => true,
-                            _ => false,
-                        };
-                    if !matches {
-                        continue;
-                    }
-                    if let Some(target) = session.udp_forward
-                        && has_udp
-                    {
-                        let packet = match style {
-                            Style::Raw => payload.to_vec(),
-                            Style::Datagram(version) => {
-                                let destination = if version == 3 {
-                                    &destination_hash
-                                } else {
-                                    &destination_full
-                                };
-                                let mut packet = destination.as_bytes().to_vec();
-                                packet.push(b'\n');
-                                packet.extend_from_slice(payload);
-                                packet
-                            }
-                            _ => continue,
-                        };
-                        udp_packets.push((target, packet));
-                        delivered = true;
-                    } else {
-                        needs_line = true;
-                    }
-                }
+            if !matches {
+                continue;
             }
-            if needs_line && conn.queue(header.as_bytes()).is_ok() && conn.queue(payload).is_ok() {
+            if let Some(target) = session.udp_forward
+                && has_udp
+            {
+                let packet = match style {
+                    Style::Raw => payload.to_vec(),
+                    Style::Datagram(version) => {
+                        let destination = if version == 3 {
+                            &destination_hash
+                        } else {
+                            &destination_full
+                        };
+                        let mut packet = destination.as_bytes().to_vec();
+                        packet.push(b'\n');
+                        packet.extend_from_slice(payload);
+                        packet
+                    }
+                    _ => continue,
+                };
+                udp_packets.push((target, packet));
+                delivered = true;
+            } else {
+                line_owners.push(session.owner);
+            }
+        }
+        line_owners.sort_unstable();
+        line_owners.dedup();
+        for owner in line_owners {
+            if let Some(conn) = self.client_conns.get_mut(&owner)
+                && conn.queue(header.as_bytes()).is_ok()
+                && conn.queue(payload).is_ok()
+            {
                 delivered = true;
             }
         }
@@ -1088,6 +1081,8 @@ impl LiveNode {
     }
 
     fn cleanup_client(&mut self, conn: &ClientConn) {
+        self.sam_sessions
+            .retain(|_, session| session.owner != conn.id);
         if let Some((_, connection_id)) = conn.forward_conn {
             self.tcp_forwarder.close(connection_id);
         }
@@ -1146,6 +1141,7 @@ impl LiveNode {
                                 blinded: None,
                                 stream_id: None,
                                 lookup_started: false,
+                                silent: false,
                                 preload: Vec::new(),
                             },
                             deadline: Instant::now() + CLIENT_OPEN_TIMEOUT,
@@ -1206,6 +1202,7 @@ impl LiveNode {
                 blinded: None,
                 stream_id: Some(stream_id),
                 lookup_started: true,
+                silent: false,
                 preload: Vec::new(),
             },
             deadline: Instant::now() + CLIENT_OPEN_TIMEOUT,
@@ -1222,25 +1219,25 @@ impl LiveNode {
                 *value = new;
             }
         };
+        for session in self.sam_sessions.values_mut() {
+            rewrite(&mut session.destination);
+        }
         for conn in self.client_conns.values_mut() {
             match &mut conn.mode {
                 ClientMode::Socks {
                     local_destination, ..
                 }
                 | ClientMode::Http { local_destination }
-                | ClientMode::SamAccept { local_destination }
+                | ClientMode::SamAccept {
+                    local_destination, ..
+                }
                 | ClientMode::Relay {
                     local_destination, ..
                 } => rewrite(local_destination),
                 ClientMode::Sam {
-                    sessions,
-                    local_destination,
-                    ..
+                    local_destination, ..
                 } => {
                     rewrite(local_destination);
-                    for session in sessions.values_mut() {
-                        rewrite(&mut session.destination);
-                    }
                 }
                 ClientMode::I2cp { sessions, .. } => {
                     for destination in sessions.values_mut() {
@@ -1255,24 +1252,66 @@ impl LiveNode {
 
     pub(super) fn client_connection_uses_destination(&self, destination: Hash32) -> bool {
         let uses = |value: &Hash32| *value == destination;
+        if self
+            .sam_sessions
+            .values()
+            .any(|session| uses(&session.destination))
+        {
+            return true;
+        }
         self.client_conns.values().any(|conn| match &conn.mode {
             ClientMode::Socks {
                 local_destination, ..
             }
             | ClientMode::Http { local_destination }
-            | ClientMode::SamAccept { local_destination }
+            | ClientMode::SamAccept {
+                local_destination, ..
+            }
             | ClientMode::Relay {
                 local_destination, ..
             } => uses(local_destination),
             ClientMode::Sam {
-                sessions,
-                local_destination,
-                ..
-            } => uses(local_destination) || sessions.values().any(|s| uses(&s.destination)),
+                local_destination, ..
+            } => uses(local_destination),
             ClientMode::I2cp { sessions, .. } => sessions.values().any(uses),
             ClientMode::Pending { open, .. } => uses(&open.local_destination),
             ClientMode::Outproxy | ClientMode::Closing => false,
         })
+    }
+
+    fn make_i2cp_server(&self, inbound: u32, outbound: u32) -> I2cpServer {
+        let mut server = I2cpServer::with_bandwidth_limits(inbound, outbound);
+        server.set_address_book(self.address_book.clone());
+        for local in self.local_destinations.values() {
+            server.register_identity(local.keys.identity());
+        }
+        server
+    }
+
+    fn apply_i2cp_session_options(
+        &mut self,
+        destination: Hash32,
+        options: &I2cpSessionOptions,
+    ) -> bool {
+        if options.destination_options_present
+            && self
+                .set_destination_policy(destination, options.destination.clone())
+                .is_err()
+        {
+            return false;
+        }
+        if (options.close_idle_present || options.new_dest_present)
+            && self
+                .configure_destination_idle(
+                    destination,
+                    options.close_idle_ms,
+                    options.new_dest_on_resume,
+                )
+                .is_err()
+        {
+            return false;
+        }
+        true
     }
 
     fn enable_service(
@@ -1368,16 +1407,12 @@ impl LiveNode {
                             },
                             ServiceKind::Http => ClientMode::Http { local_destination },
                             ServiceKind::Sam => ClientMode::Sam {
-                                server: SamServer::new(AddressBook::new()),
-                                sessions: BTreeMap::new(),
+                                server: SamServer::new(self.address_book.clone()),
                                 local_destination,
                                 pending_send: None,
                             },
                             ServiceKind::I2cp => ClientMode::I2cp {
-                                server: I2cpServer::with_bandwidth_limits(
-                                    i2cp_inbound,
-                                    i2cp_outbound,
-                                ),
+                                server: self.make_i2cp_server(i2cp_inbound, i2cp_outbound),
                                 sessions: BTreeMap::new(),
                                 next_incoming: 1,
                             },
@@ -1466,6 +1501,18 @@ impl LiveNode {
         target: I2pTarget,
         preload: Vec<u8>,
     ) {
+        self.start_pending_target_silent(conn, protocol, local_destination, target, preload, false);
+    }
+
+    fn start_pending_target_silent(
+        &mut self,
+        conn: &mut ClientConn,
+        protocol: PendingProtocol,
+        local_destination: Hash32,
+        target: I2pTarget,
+        preload: Vec<u8>,
+        silent: bool,
+    ) {
         let (target, blinded) = match target {
             I2pTarget::Destination(hash) => (hash, None),
             I2pTarget::Blinded(blinded) => (Hash32::from_bytes([0; 32]), Some(blinded)),
@@ -1479,6 +1526,7 @@ impl LiveNode {
                 blinded,
                 stream_id: None,
                 lookup_started: false,
+                silent,
                 preload,
             },
             deadline: Instant::now() + CLIENT_OPEN_TIMEOUT,
@@ -1501,9 +1549,14 @@ impl LiveNode {
         };
         let host = match socks_proxy::require_i2p_host(&request) {
             Ok(host) => host,
-            Err(_) => {
+            Err(error) => {
                 let Some(outproxy) = self.socks_outproxy else {
-                    let _ = conn.queue(&failed());
+                    let reply = if socks5 {
+                        socks_proxy::socks5_error_reply(error)
+                    } else {
+                        socks_proxy::socks4_reply(false)
+                    };
+                    let _ = conn.queue(&reply);
                     conn.close_after_write = true;
                     conn.mode = ClientMode::Closing;
                     return;
@@ -1660,8 +1713,8 @@ impl LiveNode {
                             self.begin_socks_request(conn, local_destination, request, true);
                             return Ok(());
                         }
-                        Err(_) => {
-                            conn.queue(&socks_proxy::socks5_reply(1))?;
+                        Err(error) => {
+                            conn.queue(&socks_proxy::socks5_error_reply(error))?;
                             conn.close_after_write = true;
                             conn.mode = ClientMode::Closing;
                             return Ok(());
@@ -1848,8 +1901,7 @@ impl LiveNode {
             }
             ClientMode::Sam {
                 mut server,
-                mut sessions,
-                local_destination,
+                local_destination: _local_destination,
                 mut pending_send,
             } => loop {
                 if let Some(pending) = pending_send.as_mut() {
@@ -1861,15 +1913,14 @@ impl LiveNode {
                     if pending.payload.len() < pending.size {
                         conn.mode = ClientMode::Sam {
                             server,
-                            sessions,
-                            local_destination,
+                            local_destination: _local_destination,
                             pending_send,
                         };
                         return Ok(());
                     }
                     let pending = pending_send.take().expect("pending send");
                     let _ = self.send_sam_datagram(
-                        local_destination,
+                        pending.local_destination,
                         pending.target,
                         pending.style,
                         &pending.payload,
@@ -1886,8 +1937,7 @@ impl LiveNode {
                     } else {
                         conn.mode = ClientMode::Sam {
                             server,
-                            sessions,
-                            local_destination,
+                            local_destination: _local_destination,
                             pending_send,
                         };
                     }
@@ -1913,8 +1963,19 @@ impl LiveNode {
                     .map(|s| s.to_ascii_uppercase())
                     .unwrap_or_default();
                 if command == "STREAM" && sub == "CONNECT" {
+                    let silent = match sam_param(&tokens, "SILENT") {
+                        Some(value) if value.eq_ignore_ascii_case("true") => true,
+                        Some(value) if value.eq_ignore_ascii_case("false") => false,
+                        Some(_) => {
+                            conn.queue(
+                                b"STREAM STATUS RESULT=I2P_ERROR MESSAGE=\"Invalid SILENT\"\n",
+                            )?;
+                            continue;
+                        }
+                        None => false,
+                    };
                     let id = sam_param(&tokens, "ID").unwrap_or_default();
-                    let Some(session) = sessions.get(&id) else {
+                    let Some(session) = self.sam_sessions.get(&id).cloned() else {
                         conn.queue(b"STREAM STATUS RESULT=INVALID_ID\n")?;
                         continue;
                     };
@@ -1936,18 +1997,30 @@ impl LiveNode {
                         continue;
                     };
                     let preload = std::mem::take(&mut conn.read_buf);
-                    self.start_pending_target(
+                    self.start_pending_target_silent(
                         conn,
                         PendingProtocol::Sam,
                         session.destination,
                         target,
                         preload,
+                        silent,
                     );
                     return Ok(());
                 }
                 if command == "STREAM" && sub == "ACCEPT" {
+                    let silent = match sam_param(&tokens, "SILENT") {
+                        Some(value) if value.eq_ignore_ascii_case("true") => true,
+                        Some(value) if value.eq_ignore_ascii_case("false") => false,
+                        Some(_) => {
+                            conn.queue(
+                                b"STREAM STATUS RESULT=I2P_ERROR MESSAGE=\"Invalid SILENT\"\n",
+                            )?;
+                            continue;
+                        }
+                        None => false,
+                    };
                     let id = sam_param(&tokens, "ID").unwrap_or_default();
-                    let Some(session) = sessions.get(&id) else {
+                    let Some(session) = self.sam_sessions.get(&id).cloned() else {
                         conn.queue(b"STREAM STATUS RESULT=INVALID_ID\n")?;
                         continue;
                     };
@@ -1957,14 +2030,37 @@ impl LiveNode {
                     }
                     conn.mode = ClientMode::SamAccept {
                         local_destination: session.destination,
+                        silent,
                     };
                     return Ok(());
                 }
                 if command == "SESSION" && (sub == "CREATE" || sub == "ADD") {
                     let id = sam_param(&tokens, "ID").unwrap_or_default();
+                    if !id.is_empty() && self.sam_sessions.contains_key(&id) {
+                        conn.queue(b"SESSION STATUS RESULT=DUPLICATED_ID\n")?;
+                        continue;
+                    }
                     let destination = sam_param(&tokens, "DESTINATION").unwrap_or_default();
-                    if !id.is_empty()
-                        && !destination.is_empty()
+                    let mut effective_line = line.clone();
+                    let mut transient_hash = None;
+                    if sub == "CREATE"
+                        && (destination.is_empty() || destination.eq_ignore_ascii_case("TRANSIENT"))
+                    {
+                        let Ok(hash) = self.create_transient_local_destination() else {
+                            conn.queue(b"SESSION STATUS RESULT=I2P_ERROR\n")?;
+                            continue;
+                        };
+                        let Ok(public) = self.local_destination_public(hash) else {
+                            conn.queue(b"SESSION STATUS RESULT=I2P_ERROR\n")?;
+                            continue;
+                        };
+                        let Ok(public_b64) = encode_b64(&public) else {
+                            conn.queue(b"SESSION STATUS RESULT=I2P_ERROR\n")?;
+                            continue;
+                        };
+                        transient_hash = Some(hash);
+                        effective_line = format!("{line} DESTINATION={public_b64}");
+                    } else if !destination.is_empty()
                         && let Ok(hash) = decode_destination(&destination)
                         && !self
                             .local_destinations
@@ -2003,29 +2099,36 @@ impl LiveNode {
                         }
                         udp_forward = Some(SocketAddr::new(ip, port));
                     }
-                    let master_destination = sessions
-                        .values()
-                        .find(|session| session.style == Style::Master)
-                        .map(|session| session.destination);
-                    let reply = server.handle_line(&line);
+                    let master_destination = if sub == "ADD" {
+                        self.sam_sessions
+                            .values()
+                            .find(|session| {
+                                session.owner == conn.id && session.style == Style::Master
+                            })
+                            .map(|session| session.destination)
+                    } else {
+                        None
+                    };
+                    let reply = server.handle_line(&effective_line);
                     if reply.starts_with("SESSION STATUS RESULT=OK") && !id.is_empty() {
-                        let destination_hash = if !destination.is_empty() {
-                            decode_destination(&destination)
-                                .ok()
-                                .map(|hash| Hash32::from_bytes(*hash.as_bytes()))
-                        } else if sub == "ADD" {
-                            master_destination
-                        } else {
-                            None
-                        };
+                        let destination_hash =
+                            transient_hash.or(master_destination).or_else(|| {
+                                server
+                                    .session_destination(&id)
+                                    .and_then(|encoded| decode_destination(encoded).ok())
+                                    .map(|hash| Hash32::from_bytes(*hash.as_bytes()))
+                            });
                         if let Some(destination) = destination_hash {
                             let style = server.session_style(&id).unwrap_or(Style::Stream);
-                            sessions.insert(
+                            let master = server.session_info(&id).and_then(|info| info.master);
+                            self.sam_sessions.insert(
                                 id,
                                 SamSessionState {
                                     destination,
                                     style,
                                     udp_forward,
+                                    owner: conn.id,
+                                    master,
                                 },
                             );
                         }
@@ -2035,9 +2138,17 @@ impl LiveNode {
                 }
                 if command == "SESSION" && sub == "REMOVE" {
                     let id = sam_param(&tokens, "ID").unwrap_or_default();
+                    if let Some(session) = self.sam_sessions.get(&id)
+                        && session.owner != conn.id
+                    {
+                        conn.queue(b"SESSION STATUS RESULT=INVALID_ID\n")?;
+                        continue;
+                    }
                     let reply = server.handle_line(&line);
                     if reply.starts_with("SESSION STATUS RESULT=OK") {
-                        sessions.remove(&id);
+                        self.sam_sessions.remove(&id);
+                        self.sam_sessions
+                            .retain(|_, session| session.master.as_deref() != Some(id.as_str()));
                     }
                     conn.queue(format!("{reply}\n").as_bytes())?;
                     continue;
@@ -2046,7 +2157,7 @@ impl LiveNode {
                     let Some((kind, request)) = parse_sam_send(&line) else {
                         continue;
                     };
-                    let Some(session) = sessions.get(&request.session).copied() else {
+                    let Some(session) = self.sam_sessions.get(&request.session).cloned() else {
                         continue;
                     };
                     let style = match (kind, session.style) {
@@ -2071,6 +2182,7 @@ impl LiveNode {
                         continue;
                     };
                     pending_send = Some(SamPendingSend {
+                        local_destination: session.destination,
                         target,
                         style,
                         size: request.size,
@@ -2118,17 +2230,49 @@ impl LiveNode {
                             continue;
                         }
                         for response in server.handle(kind, &payload, now_ms)? {
-                            if response.len() >= 8 && response[4] == SESSION_STATUS {
+                            if response.len() >= 8
+                                && response[4] == SESSION_STATUS
+                                && response[7] == STATUS_CREATED
+                            {
                                 let sid = u16::from_be_bytes([response[5], response[6]]);
-                                if response[7] == STATUS_CREATED {
+                                let applied =
+                                    server.session_options(sid).cloned().is_none_or(|options| {
+                                        self.apply_i2cp_session_options(identity_hash, &options)
+                                    });
+                                if applied {
                                     sessions.insert(sid, identity_hash);
+                                    conn.queue(&response)?;
+                                } else {
+                                    let _ =
+                                        server.handle(DESTROY_SESSION, &sid.to_be_bytes(), now_ms);
+                                    let frame = encode_frame(
+                                        SESSION_STATUS,
+                                        &[response[5], response[6], STATUS_REFUSED],
+                                    )?;
+                                    conn.queue(&frame)?;
                                 }
+                                continue;
                             }
                             conn.queue(&response)?;
                         }
                         continue;
                     }
                     let responses = server.handle(kind, &payload, now_ms)?;
+                    if kind == RECONFIGURE_SESSION
+                        && payload.len() >= 2
+                        && responses.iter().any(|response| {
+                            response.len() >= 8
+                                && response[4] == SESSION_STATUS
+                                && response[7] == STATUS_UPDATED
+                        })
+                    {
+                        let sid = u16::from_be_bytes([payload[0], payload[1]]);
+                        if let Some(&destination) = sessions.get(&sid)
+                            && let Ok(options) = I2cpServer::parse_signed_options(&payload[2..])
+                        {
+                            let _ = self.apply_i2cp_session_options(destination, &options);
+                        }
+                    }
                     if kind == DESTROY_SESSION
                         && payload.len() >= 2
                         && responses.iter().any(|response| {
@@ -2168,8 +2312,14 @@ impl LiveNode {
                 conn.mode = ClientMode::Pending { open, deadline };
                 Ok(())
             }
-            ClientMode::SamAccept { local_destination } => {
-                conn.mode = ClientMode::SamAccept { local_destination };
+            ClientMode::SamAccept {
+                local_destination,
+                silent,
+            } => {
+                conn.mode = ClientMode::SamAccept {
+                    local_destination,
+                    silent,
+                };
                 Ok(())
             }
             ClientMode::Relay {
@@ -2522,14 +2672,15 @@ impl LiveNode {
             for (&cid, conn) in self.client_conns.iter() {
                 if let ClientMode::SamAccept {
                     local_destination: wanted,
+                    silent,
                 } = &conn.mode
                     && *wanted == local_destination
                 {
-                    matched = Some(cid);
+                    matched = Some((cid, *silent));
                     break;
                 }
             }
-            if let Some(cid) = matched
+            if let Some((cid, silent)) = matched
                 && let Some(conn) = self.client_conns.get_mut(&cid)
             {
                 conn.mode = ClientMode::Pending {
@@ -2540,6 +2691,7 @@ impl LiveNode {
                         blinded: None,
                         stream_id: Some(stream_id),
                         lookup_started: true,
+                        silent,
                         preload: Vec::new(),
                     },
                     deadline: Instant::now() + CLIENT_OPEN_TIMEOUT,
@@ -2660,7 +2812,9 @@ impl LiveNode {
                             }
                             PendingProtocol::HttpRequest(_) => {}
                             PendingProtocol::Sam => {
-                                conn.queue(b"STREAM STATUS RESULT=OK\n")?;
+                                if !open.silent {
+                                    conn.queue(b"STREAM STATUS RESULT=OK\n")?;
+                                }
                             }
                             PendingProtocol::TcpForward => {}
                         }

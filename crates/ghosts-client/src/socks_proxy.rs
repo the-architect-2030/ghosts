@@ -184,6 +184,20 @@ pub fn socks5_reply(code: u8) -> Vec<u8> {
     vec![5, code, 0, 1, 0, 0, 0, 0, 0, 0]
 }
 
+/// Map a bounded request parse/policy error to a SOCKS5 REP status.
+pub fn socks5_error_code(error: Error) -> u8 {
+    match error {
+        Error::Policy => 0x02,
+        Error::Command => 0x07,
+        Error::Address => 0x08,
+        Error::Auth | Error::TooLarge | Error::Version | Error::Malformed => 0x01,
+    }
+}
+
+pub fn socks5_error_reply(error: Error) -> Vec<u8> {
+    socks5_reply(socks5_error_code(error))
+}
+
 pub fn socks4_reply(granted: bool) -> Vec<u8> {
     vec![0, if granted { 90 } else { 91 }, 0, 0, 0, 0, 0, 0]
 }

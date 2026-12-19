@@ -37,8 +37,8 @@ persist learned aliases.
 ## How Ghosts implements it
 
 - **M41 address book** resolves local hosts/literals, bounded subscriptions and
-  Linux persistence; blinded/B33 names are out of scope and no external DNS is
-  used.
+  Linux persistence; M65 adds direct `.b33.i2p` decoding and live blinded-name
+  resolution, and no external DNS is used.
 - **M42 client context/services** provides a bounded service registry,
   lifecycle and Rust embedding facade; listeners compose on top of it.
 - **M43 SAM** provides v3 framing/session engine with destination naming and

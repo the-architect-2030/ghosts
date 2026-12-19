@@ -31,14 +31,14 @@
   ZIP safety, with signature trust in restored M25; M09 is the reviewed
   symmetric/Noise transcript foundation.
 - **Full-parity expansion modules (added 2026-12-19):** **M54–M69 — 16
-  modules: 9 complete (M54–M60, M64, M65), 1 partial, 2 blocked, 4
+  modules: 10 complete (M54–M60, M64, M65, M68), 0 partial, 2 blocked, 4
   unstarted/deferred.** M54–M68 are router/daemon full-parity work; M69 is the
-  deferred Slint UI track. Combined ledger: **65 modules — 58 complete, 1
-  partial, 2 blocked, 4 unstarted/deferred; remaining 7/65 = 10.8% by module
-  count; started 59/65 = 90.8%; complete 58/65 = 89.2%.** See `docs/MODULES.md`
+  deferred Slint UI track. Combined ledger: **65 modules — 59 complete, 0
+  partial, 2 blocked, 4 unstarted/deferred; remaining 6/65 = 9.2% by module
+  count; started 59/65 = 90.8%; complete 59/65 = 90.8%.** See `docs/MODULES.md`
   and `docs/FULL-PARITY.md`.
 - **Partial/blocked modules:** none in the documented modern Linux core scope;
-  the full-parity expansion adds 1 partial and 2 provider-blocked modules.
+  the full-parity expansion adds 2 provider-blocked modules (M63/M67).
   Remaining full-parity work is tracked in `docs/FULL-PARITY.md` (torrents,
   BOB, GOST/PQ, legacy crypto, mesh/Yggdrasil and runtime depth
   for fail-closed compatibility options). Public-network reseed/interoperability and live
@@ -109,9 +109,11 @@
   public probe harness; M60 adds the multi-page local web console and bounded
   six-language translation framework/resources; M64 adds ECIES-P256 blocks,
   ElGamal precomputation and built-in legacy bootstrap providers; M65 adds B33
-  offline keys/signing and direct blinded-name runtime resolution (see the
-  latest ledger entry).
-- **Tests:** **689 passed, 3 ignored + 6 doctests**; three intentionally ignored
+  offline keys/signing and direct blinded-name runtime resolution; M68 adds SAM
+  option/cross-connection matrix, I2CP Mapping/Destination.h options and lookup
+  replies, HTTP/SOCKS edge matrices and expanded control detail (see the latest
+  ledger entry).
+- **Tests:** **694 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -209,12 +211,12 @@ are implemented.
 
 ## Next two-module batch
 
-Next immediate task: **M68 — client option matrices and I2PControl detail**
-(partial). M54–M60, M64 and M65 are complete; M63/M67 remain provider-blocked;
-M69 UI work stays deferred until router parity is solid. Actual systemd/KDE
-user-session installation, public-network interop (including running the M59
-probe against `stats.i2p`) and Java I2P comparison remain external gates pending
-explicit environments/network authorization.
+Next immediate task: **M61 — Torrent service** (unstarted). M54–M60, M64, M65
+and M68 are complete; M63/M67 remain provider-blocked; M69 UI work stays
+deferred until router parity is solid. Actual systemd/KDE user-session
+installation, public-network interop (including running the M59 probe against
+`stats.i2p`) and Java I2P comparison remain external gates pending explicit
+environments/network authorization.
 
 ## Open decisions and blockers
 
@@ -253,8 +255,9 @@ explicit environments/network authorization.
     forbidden by `PURE_RUST.md`. M16 therefore verifies only pure Ed25519 identities
     and returns an explicit unsupported error for the rest. Unblocking needs a
     reviewed provider or an explicit user decision to fund one.
-11. M16 is partial: private offline signing records and B33 material remain unimplemented, and legacy
-    signing-type verification is blocked (see 10).
+11. M16 legacy DSA/ECDSA/RSA signing-type verification remains blocked (see 10);
+    M65 adds bounded B33 offline records/signing and M68 completes client
+    option matrices/control detail.
 
 ## Session record — 2026-10-16 — project creation and planning
 
@@ -3880,6 +3883,45 @@ explicit environments/network authorization.
   keys exposed as bounded protocol API); b33 resolution is current-day and
   first-use async datagram/forward queuing is not implemented; public
   i2pd/Java B33 interop remains external. Next task: **M68** (partial).
+
+## 2026-12-19 — M68 client option matrices and I2PControl detail complete
+
+- Added bounded SAM option validation and version tracking: HELLO version
+  gating for MASTER/ADD, transient destination generation, duplicate
+  destination/session refusal, master/sub tracking and cleanup, `DEST
+  GENERATE` modern key material validation, `NAMING LOOKUP NAME=ME`,
+  address-book stream targets, `SILENT=true` and validated `I2CP.*`/port/
+  signature/crypto options. Live SAM now keeps a process-wide session registry
+  so master/subsessions work across SAM connections and owner disconnect
+  cleans up owned sessions; transient live sessions create local destinations.
+- Added bounded standard I2CP Mapping parsing and typed option validation
+  through the public `DestinationOptions::from_pairs`: Destination.h inventory,
+  `i2cp.messageReliability` (including status suppression for `none`),
+  `i2cp.leaseSetEncType`, `closeIdleTime`/`newDestOnResume`; retained session
+  options, atomic reconfigure, `SEND_MESSAGE_EXPIRES`, reference-format
+  HOST_LOOKUP/DEST_LOOKUP with address book/registered identities, and live
+  create/reconfigure destination-policy/idle application.
+- Hardened HTTP Host/URI agreement, fragments/targets/labels and dynamic
+  Connection-token stripping; added SOCKS parser edge validation and error-code
+  mapping (`0x02` policy, `0x07` unsupported command) through the live adapter.
+- Expanded control detail: `ClientServicesInfo` SAMUDP/ServiceCount/
+  ServiceList, `LocalDestinationInfo` aliases/counts, `Destinations`/
+  `ClientServices` list `Count` plus `info` actions, and `ConfigGet` read-only
+  NtpFromPeers/AddressbookEnabled/service-enable/PrecomputationElgamal/
+  Floodfill fields preserving existing validate/apply/reload behavior.
+- Tests: SAM option/transient/silent/master matrix; I2CP Mapping/lookup/
+  expires/options; SOCKS/HTTP edge fixtures; control detail and config fields;
+  live cross-connection SAM subsession/transient and live I2CP lookup/options.
+  Workspace tests: **694 passed, 3 ignored + 6 doctests**; strict Clippy, fmt,
+  release build, mdBook build and `git diff --check` pass. No new Cargo
+  dependencies; packages not rebuilt.
+- Module rollup: expansion M54–M69 now **10 complete (M54–M60, M64, M65, M68),
+  0 partial, 2 blocked, 4 unstarted/deferred**; combined ledger **65 modules: 59
+  complete, 0 partial, 2 blocked, 4 unstarted/deferred; remaining 6/65 = 9.2%
+  by module count; complete 59/65 = 90.8%; started 59/65 = 90.8%**. Remaining
+  notes: SAM `STREAM FORWARD` explicit unsupported; I2CP address-book lookup
+  snapshot per connection; public client interop external. Next task: **M61**
+  (unstarted).
 
 ## Future session template
 

@@ -12,18 +12,18 @@ and [full-parity roadmap](FULL-PARITY.md).
   validation/deployment gate.
 - **Modules:** **49 / 49** Linux modern-core modules implementation-complete
   within their documented scopes.
-- **Full-parity expansion (M54–M69):** 16 planning modules — 9 complete
-  (M54–M60, M64, M65), 1 partial, 2 blocked, 4 unstarted/deferred; remaining
-  7/16 = 43.8% (complete 9/16 = 56.3%; started 10/16 = 62.5% under the ledger
-  convention). Combined with the modern core: 65 modules — 58 complete, 1
-  partial, 2 blocked, 4 unstarted/deferred; remaining 7/65 = 10.8% by module
-  count; started 59/65 = 90.8%; complete 58/65 = 89.2%. M54–M68 are
+- **Full-parity expansion (M54–M69):** 16 planning modules — 10 complete
+  (M54–M60, M64, M65, M68), 0 partial, 2 blocked, 4 unstarted/deferred; remaining
+  6/16 = 37.5% (complete 10/16 = 62.5%; started 10/16 = 62.5% under the ledger
+  convention). Combined with the modern core: 65 modules — 59 complete, 0
+  partial, 2 blocked, 4 unstarted/deferred; remaining 6/65 = 9.2% by module
+  count; started 59/65 = 90.8%; complete 59/65 = 90.8%. M54–M68 are
   router/daemon parity; M69 is deferred Slint UI work.
   See [MODULES.md](MODULES.md#full-parity-expansion-modules--planning-m54m69)
   and [FULL-PARITY.md](FULL-PARITY.md).
 - **Configuration catalog:** **190 names** classified as **174 supported /
   0 deferred / 16 rejected legacy or deprecated aliases**.
-- **Tests:** **689 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
+- **Tests:** **694 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
   formatting, release build and `mdbook build .` pass.
 - **Not claimed:** production anonymity, full public-network interoperability,
   independent security review, real systemd/KDE installation or package signing.
@@ -45,7 +45,7 @@ and [full-parity roadmap](FULL-PARITY.md).
 | `[x]` | **M11** Historical signature subset | RSA-raw SHA-512 SU3 verifier, X.509 issuer-CN/RSA extraction | Legacy DSA/ECDSA signatures and RSA signing/key import not implemented (TLS ECDSA cert verification is separate) |
 | `[x]` | **M12** Legacy encryption subset | Fixed-width ElGamal block operations and ECIES-P256/AES-256-CBC blocks (M64) with independent vectors | Legacy big-integer/P-256 operations are not constant-time (reviewed residual risk) |
 | `[x]` | **M13** Blinding, RedDSA and Elligator | Elligator2, RedDSA, blinding, credentials/subcredentials, store hashes, B33 encode/decode and M65 B33 offline keys/blinded-name runtime | Public i2pd/Java B33 interop external |
-| `[x]` | **M16** Identity and certificates | Modern identity/cert parsing, hashing, Ed25519/Ed25519ph verification, online PrivateKeys | Legacy verifier types/B33 offline keys fail closed |
+| `[x]` | **M16** Identity and certificates | Modern identity/cert parsing, hashing, Ed25519/Ed25519ph verification, online PrivateKeys and M65 B33 offline records/signing material | Legacy verifier types await M63; public B33 interop external |
 | `[x]` | **M17** RouterInfo and addresses | Parse/verify/check records, build signed RouterInfo with validated addresses/options | Public peer acceptance is an external gate |
 | `[x]` | **M18** LeaseSet formats | Standard/legacy LS2, encrypted/meta LeaseSets, lease windows and key binding | None in documented scope |
 | `[x]` | **M19** I2NP messages and envelope | Bounded framing, message kinds/options/payloads, tunnel/garlic/store envelopes | None in documented scope |
@@ -70,16 +70,16 @@ and [full-parity roadmap](FULL-PARITY.md).
 | `[x]` | **M38** Local destination lifecycle | Key lifecycle, LS2 build/verify/publish/withdraw, idle/resume and remote cache; live destination management with isolated pool and `newDestOnResume` identity rebuild | Public interoperability remains external |
 | `[x]` | **M39** I2P streaming | Packet codec, bounded window/reassembly/retransmit/close/reset, live stream relay, configured window/profile/rate budgets | Full congestion control/reference calibration follow-up |
 | `[x]` | **M40** Datagrams and sessions | Shared Data envelope, raw/v1/v2/v3 codecs, auth labels, live SAM/UDP/forwarder dispatch | Encrypted/offline-signature datagram variants remain outside scope |
-| `[x]` | **M41** Address book and resolution | Local hosts, `.b32`/literal resolution, transactional subscriptions, persisted records, live bounded subscription fetch | Blinded/B33/encrypted names out of scope |
+| `[x]` | **M41** Address book and resolution | Local hosts, `.b32`/literal resolution, transactional subscriptions, persisted records, live bounded subscription fetch and M65 direct `.b33.i2p` decoding/live resolution | Public B33 interop external |
 | `[x]` | **M42** Client context and service registry | Typed service handles, bounded registry/lifecycle/teardown, embedding facade | Full UI service/control polish remains deferred |
-| `[x]` | **M43** SAM bridge | SAM v3 sessions/streams, datagram/raw, MASTER/ADD, UDP forwarding, live adapters | Full master cross-connection sharing and complete option matrix remain |
-| `[x]` | **M44** HTTP proxy | Request policy, privacy filtering, CONNECT/GET live relay, HTTP outproxy, address-helper, User-Agent controls | Full option/edge-case matrix follow-up |
-| `[x]` | **M45** SOCKS proxy | SOCKS4a/5 codecs, I2P-only policy, live relay, destination policy/shared destination, local upstream SOCKS5 outproxy relay | Richer SOCKS edge-case/option matrix follow-up |
+| `[x]` | **M43** SAM bridge | SAM v3 sessions/streams, datagram/raw, MASTER/ADD cross-connection sharing, UDP forwarding, option matrix, transient destinations, SILENT/Naming and live adapters (M68) | `STREAM FORWARD` explicit unsupported; public interop external |
+| `[x]` | **M44** HTTP proxy | Request policy, privacy filtering, CONNECT/GET live relay, HTTP outproxy, address-helper, User-Agent controls and M68 Host/target/label/dynamic-hop edge matrix | Public interop external |
+| `[x]` | **M45** SOCKS proxy | SOCKS4a/5 codecs, I2P-only policy, live relay, destination policy/shared destination, local upstream SOCKS5 outproxy relay and M68 error-code/edge matrix | No-auth handshake only; public interop external |
 | `[x]` | **M46** TCP forwarding | ACL/quota/idle lifecycle, live client/server forwarders | None in documented scope |
 | `[x]` | **M47** UDP forwarding | Flow table, ACL/quota/expiry, live UDP forwarder and datagram routing | None in documented scope |
-| `[x]` | **M48** I2CP server | Bounded framing/session/control, live TCP adapter, send/inbound payload, bandwidth limits | Richer I2CP option matrix remains follow-up |
+| `[x]` | **M48** I2CP server | Bounded framing/session/control, live TCP adapter, send/inbound payload, bandwidth limits, M68 Mapping/Destination.h option matrix, reliability/expires, HOST/DEST lookup and live policy apply | Dynamic post-connect address-book refresh; public interop external |
 | `[x]` | **M50** Daemon, platform and release | Foreground/daemon lifecycle, control socket, SIGTSTP/SIGCONT transport suspend/resume, installer/systemd/autostart templates, package generation tooling, Slint app | Real systemd/KDE/cross-distro install validation and package signing/repository publication external; UI polish deferred |
-| `[x]` | **M52** I2PControl and handlers | Bounded JSON-RPC, token auth/expiry, optional TLS 1.3 listener, expanded methods, redacted snapshots/config API | Full destination/service detail matrix and some UI control polish remain |
+| `[x]` | **M52** I2PControl and handlers | Bounded JSON-RPC, token auth/expiry, optional TLS 1.3 listener, expanded methods, redacted snapshots/config API, M68 destination/service `info` details and ConfigGet service/addressbook/NTP/legacy/floodfill flags | Some UI control polish remains deferred |
 | `[x]` | **M53** UPnP and NAT-PMP | Bounded UPnP IGD/NAT-PMP codecs/clients, live SSDP discovery and mappings | Live controlled-gateway validation external; mesh/Yggdrasil selection out of scope |
 
 ## Full-parity expansion module checklist (M54–M69)
@@ -93,7 +93,7 @@ remain complete within their documented scopes.
 | --- | --- | --- | --- | --- |
 | `[x]` | **M54** | Floodfill router service (`floodfill=true`, DHT forwarding/storage) | complete — [M54.md](M54.md) | Public remote-floodfill validation external |
 | `[x]` | **M55** | Router family policy and certificate verification | complete — [M55.md](M55.md) | Public family-network interoperability external |
-| `[x]` | **M56** | Advanced destination policy runtime (nicknames, encrypted LeaseSet auth) | complete — [M56.md](M56.md) | b33 hostname resolution remains M65 |
+| `[x]` | **M56** | Advanced destination policy runtime (nicknames, encrypted LeaseSet auth) | complete — [M56.md](M56.md) | b33 hostname resolution completed under M65 |
 | `[x]` | **M57** | Per-service tunnel pools, latency filters and idle rebuild | complete — [M57.md](M57.md) | Build-RTT latency samples; no periodic tunnel-test probe |
 | `[x]` | **M58** | Live ratchet rotation, ACK/status and reply-tunnel integration | complete — [M58.md](M58.md) | Independent i2pd/Java ratchet vectors and public validation external |
 | `[x]` | **M59** | Live destination/transport hardening and NS retry | complete — [M59.md](M59.md) | Public stats.i2p/Java I2P/SSU2 probe remains external; opt-in harness added |
@@ -105,7 +105,7 @@ remain complete within their documented scopes.
 | `[x]` | **M65** | B33 offline keys and blinded naming runtime | complete — [M65.md](M65.md) | Public i2pd/Java B33 interop external |
 | `[ ]` | **M66** | Yggdrasil mesh transport and reseed | unstarted | Implement mesh and reseed |
 | `[ ]` | **M67** | GOST and post-quantum providers | blocked | Provider/dependency decision |
-| `[ ]` | **M68** | Client option matrices and I2PControl detail | partial | Complete matrices/details |
+| `[x]` | **M68** | Client option matrices and I2PControl detail | complete — [M68.md](M68.md) | SAM `STREAM FORWARD` and public interop external |
 | `[ ]` | **M69** | Deferred Slint UI completion | partial (deferred) | Remaining UI-03..UI-07 polish |
 
 ## Implemented feature checklist
@@ -146,6 +146,7 @@ remain complete within their documented scopes.
 - [x] Live ratchet maintenance (M58): automatic/explicit ACK requests and replies, generation-bound DeliveryStatus receipts, NextKey forward/reverse rotation with proactive tagset threshold, termination send/receive and restart, reply-tunnel/garlic clove forwarding, per-session status counters and expiry cleanup.
 - [x] Streaming connections over encrypted destination sessions: corrected stream-ID direction and SYN options, seqn-0 pure ACK, gap NACK/ACK, ordering/reassembly, 9 s RTO retransmit, window, close/reset.
 - [x] B33 offline keys and blinded naming (M65): B33OfflineKeys generation/parse/select with daily blinded RedDSA verification and zeroizing transient material, master/B33 offline LeaseSet2 builders, direct `.b33.i2p` AddressBook parsing, live SOCKS/HTTP/SAM blinded lookup/decrypt/admission and cached datagram/forward mapping.
+- [x] Client option matrices and I2PControl detail (M68): SAM SAM-3.3 gating, option validation, transient destinations, SILENT/ME, live process-wide master/subsession sharing; I2CP Mapping/Destination.h validation, message reliability/expires, HOST/DEST lookup and live option application; HTTP Host/target/Connection edge validation; SOCKS error-code edge matrix; control destination/service detail and expanded ConfigGet flags.
 - [x] Legacy encryption and precomputation (M64): ECIES-P256/AES-256-CBC blocks and legacy padded key layouts, bounded ElGamal fixed-base precomputation with `precomputation.elgamal=true`, built-in ElGamal/ECIES-P256 tagged-session bootstrap/receipt/continuation providers, and documented non-constant-time legacy residual review.
 - [x] Destination/transport hardening (M59): fresh-ephemeral NS retry and byte-identical NSR `ReplyFlight` retry with deadlines/bounds and payload deduplication; expired-lease filtering, cached LeaseSet re-adoption and withdrawal suppression/timestamp advance; `maxConcurrentStreams`, `maxConnsPerMinute`, configured `maxResends`, `answerPings` echo pongs, duplicate-SYN stream reuse, bounded inbound buffers/idle cleanup; opt-in public floodfill/`stats.i2p`/SSU2 probe harness.
 - [x] Per-destination streaming policy: configured sender window, interactive profile flag and one-second outbound/inbound rate budgets.
@@ -162,8 +163,8 @@ remain complete within their documented scopes.
 - [x] SOCKS4a/SOCKS5 listener with I2P-only target policy, bounded handshakes/replies and optional `socksproxy.outproxy.enabled=true` clearnet relay through a configured local upstream SOCKS5 proxy.
 - [x] `httpproxy.*`: destination keys, shared/transient/key-file destinations, policy/stream controls, outproxy to an I2P HTTP destination, address-helper registration and User-Agent controls.
 - [x] HTTP CONNECT and GET forwarding over live destination streams.
-- [x] SAM v3 line protocol: sessions, NAMING, DEST, STREAM CONNECT/ACCEPT, datagram/raw styles, MASTER/ADD and optional SAM UDP forwarding.
-- [x] I2CP bounded TCP adapter: sessions, GET_DATE, SEND_MESSAGE, inbound destination payload delivery and bandwidth-limit responses.
+- [x] SAM v3 line protocol: sessions, NAMING (including ME), DEST with real modern key material, option matrix, transient destinations, STREAM CONNECT/ACCEPT with SILENT, datagram/raw styles, MASTER/ADD cross-connection sharing and optional SAM UDP forwarding (M43/M68).
+- [x] I2CP bounded TCP adapter: bounded Mapping/Destination.h option matrix, sessions, GET_DATE, SEND_MESSAGE/SEND_MESSAGE_EXPIRES, reliability modes, HOST_LOOKUP/DEST_LOOKUP, inbound destination payload delivery and bandwidth-limit responses (M48/M68).
 - [x] TCP client/server forwarding with ACL/quotas/idle expiry and live loopback tests.
 - [x] UDP forwarding with bounded flow/reply mapping and signed datagram routing.
 - [x] Address-book local hosts file, `.i2p`/`.b32.i2p` resolution, trusted-entry precedence and bounded subscriptions fetched over I2P streaming.
@@ -225,8 +226,10 @@ runtime activation is partial or deliberately fails closed:
   `crypto.ratchet.outboundTags` remain validated compatibility policy and
   `i2p.streaming.initialAckDelay` does not add a delayed-ACK timer. b33 hostname
   resolution remains M65.
-- [ ] **Richer live client matrices** — full SAM master cross-connection/option
-  matrix and richer I2CP/HTTP edge matrices remain follow-up work.
+- [x] **Client option matrices** — M68 complete: SAM option/cross-connection
+  matrix, transient destinations, SILENT/NAMING ME, I2CP Mapping/Destination.h
+  options and lookup replies, HTTP/SOCKS edge matrices and control details;
+  SAM `STREAM FORWARD` remains explicit unsupported.
 
 ## Remaining full-parity / not-yet-implemented checklist
 
@@ -241,8 +244,8 @@ runtime activation is partial or deliberately fails closed:
   support.
 - [ ] Mesh/Yggdrasil transport, interface/address selection and Yggdrasil reseed
   fetching.
-- [ ] Complete I2CP/HTTP/SAM option matrices and remaining I2PControl/detail
-  matrix coverage.
+- [x] Complete I2CP/HTTP/SAM option matrices and I2PControl destination/service/
+  config detail coverage (M68); SAM `STREAM FORWARD` remains explicit unsupported.
 - [ ] Slint UI polish slices (richer maps, config diff/schema editing, runtime
   GeoIP/certificate settings, real display/GPU benchmarking and remaining
   control-page depth).

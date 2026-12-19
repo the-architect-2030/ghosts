@@ -451,8 +451,18 @@ impl DestinationOptions {
         server: bool,
     ) -> Result<Self, ConfigError> {
         let entries: Section = super::Document::parse(text, limits)?.main_values()?;
+        Self::from_pairs(entries, server)
+    }
+
+    /// Validate and apply an already-decoded key/value mapping (for example an
+    /// I2CP CreateSession/ReconfigureSession option map) using the same pinned
+    /// `Destination.h` inventory as configuration files.
+    pub fn from_pairs<I>(pairs: I, server: bool) -> Result<Self, ConfigError>
+    where
+        I: IntoIterator<Item = (String, String)>,
+    {
         let mut options = Self::defaults(server);
-        for (key, value) in entries {
+        for (key, value) in pairs {
             options.apply(&key, &value)?;
         }
         options.validate()?;

@@ -90,7 +90,10 @@ control listeners or local service sockets.
   live legacy identity routing is enabled. M65 adds bounded B33 offline key
   records (transient seeds zeroized, daily blinded RedDSA verification, invalid
   signatures fail closed) and encrypted-LeaseSet blinded-name resolution with
-  verified destination caching.
+  verified destination caching. M68 bounds SAM/I2CP option parsing and live
+  session sharing, rejects HTTP Host/URI ambiguity and dynamic hop-by-hop header
+  leakage, maps SOCKS policy/command errors to proper reply codes and never
+  exposes destination private keys through control detail.
 
 ### Evidence and verification
 

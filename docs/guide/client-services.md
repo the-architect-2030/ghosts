@@ -69,7 +69,8 @@ compatibility policy. CLI `--clients-config` overrides `tunconf`, while
 persists learned aliases inside the private router store when
 `persist.addressbook=true`. Resolution succeeds only for explicitly known
 local entries; Ghosts does not perform external DNS lookups or silently query
-public name services. Blinded/B33 names remain out of scope.
+public name services. Direct `.b33.i2p` blinded names resolve through M65
+encrypted-LeaseSet lookup/decryption and live SOCKS/HTTP/SAM resolution.
 
 `addressbook.defaulturl` and `addressbook.subscriptions` configure optional
 `http://*.i2p[:port]/path` hosts subscription URLs (up to 16 unique

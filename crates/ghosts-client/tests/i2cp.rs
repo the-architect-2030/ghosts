@@ -1,5 +1,35 @@
-use ghosts_client::i2cp::*;
+use ghosts_client::{address_book::AddressBook, i2cp::*};
+use ghosts_core::encoding::{Limits, base64_encode};
 use ghosts_protocol::identity::{KeyRole, PrivateKeys};
+
+fn mapping(pairs: &[(&str, &str)]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (key, value) in pairs {
+        out.push(key.len() as u8);
+        out.extend_from_slice(key.as_bytes());
+        out.push(b'=');
+        out.push(value.len() as u8);
+        out.extend_from_slice(value.as_bytes());
+        out.push(b';');
+    }
+    out
+}
+
+fn b64_destination(keys: &PrivateKeys) -> String {
+    let bytes = keys.identity().to_bytes();
+    let mut out = vec![0u8; 1024];
+    let n = base64_encode(
+        &bytes,
+        &mut out,
+        Limits {
+            input: bytes.len(),
+            output: 1024,
+        },
+    )
+    .unwrap();
+    out.truncate(n);
+    String::from_utf8(out).unwrap()
+}
 
 fn signed_session(keys: &PrivateKeys, date: u64, options: &[u8]) -> Vec<u8> {
     let mut payload = keys.identity().to_bytes();
@@ -71,7 +101,7 @@ fn i2cp_framing_getdate_create_message_reconfigure_destroy() {
     assert_eq!(server.outgoing().len(), 1);
 
     // Reconfigure signed options with matching session ID.
-    let reconfig_body = signed_session(&alice, 1004, b"\x03key\x03val");
+    let reconfig_body = signed_session(&alice, 1004, &mapping(&[("i2p.streaming.profile", "2")]));
     let mut reconfig = session_id.to_be_bytes().to_vec();
     reconfig.extend_from_slice(&reconfig_body);
     let responses = server.handle(RECONFIGURE_SESSION, &reconfig, 1004).unwrap();
@@ -141,4 +171,115 @@ fn incoming_message_payload_frame_and_limits() {
         server.incoming(session, 1, &vec![0; MAX_MESSAGE]),
         Err(Error::TooLarge)
     );
+}
+
+#[test]
+fn i2cp_mapping_option_matrix_lookup_and_expires() {
+    let mut server = I2cpServer::new();
+    let alice = PrivateKeys::generate(KeyRole::Destination).unwrap();
+    let bob = PrivateKeys::generate(KeyRole::Destination).unwrap();
+    let options = mapping(&[
+        ("inbound.length", "3"),
+        ("outbound.length", "2"),
+        ("inbound.quantity", "4"),
+        ("outbound.quantity", "3"),
+        ("i2p.streaming.profile", "2"),
+        ("i2cp.leaseSetType", "5"),
+        ("i2cp.leaseSetEncType", "4,0"),
+        ("i2cp.messageReliability", "none"),
+        ("unknown.option", "ignored"),
+    ]);
+    let create = signed_session(&alice, 1000, &options);
+    let parsed = I2cpServer::parse_signed_options(&create).unwrap();
+    assert!(parsed.destination_options_present);
+    assert_eq!(parsed.destination.lease_set_type, 5);
+    assert_eq!(parsed.message_reliability, MessageReliability::None);
+    assert_eq!(parsed.lease_set_enc_type.as_deref(), Some("4,0"));
+    let responses = server.handle(CREATE_SESSION, &create, 1000).unwrap();
+    let (kind, payload) = decode_frame(&responses[0]);
+    assert_eq!(kind, SESSION_STATUS);
+    assert_eq!(payload[2], STATUS_CREATED);
+    let sid = u16::from_be_bytes([payload[0], payload[1]]);
+    assert_eq!(server.session_options(sid), Some(&parsed));
+
+    // Reliability none queues the message but emits no status frame.
+    let mut send = sid.to_be_bytes().to_vec();
+    send.extend_from_slice(&bob.identity().to_bytes());
+    send.extend_from_slice(&3u32.to_be_bytes());
+    send.extend_from_slice(b"abc");
+    send.extend_from_slice(&99u32.to_be_bytes());
+    let responses = server.handle(SEND_MESSAGE, &send, 1001).unwrap();
+    assert!(responses.is_empty());
+    assert_eq!(server.outgoing().len(), 1);
+    // SendMessageExpires strips the 8-byte flags/expiration trailer.
+    let mut expires = send.clone();
+    expires.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 1]);
+    let responses = server.handle(SEND_MESSAGE_EXPIRES, &expires, 1002).unwrap();
+    assert!(responses.is_empty());
+    assert_eq!(server.outgoing().len(), 2);
+
+    // Known invalid option values fail CreateSession and ReconfigureSession.
+    let bad = signed_session(&bob, 1003, &mapping(&[("i2p.streaming.profile", "9")]));
+    let responses = server.handle(CREATE_SESSION, &bad, 1003).unwrap();
+    assert_eq!(decode_frame(&responses[0]).1[2], STATUS_INVALID);
+    let invalid = mapping(&[("i2cp.closeIdleTime", "86400001")]);
+    assert_eq!(
+        validate_session_options(&parse_mapping(&invalid).unwrap()).err(),
+        Some(Error::Options)
+    );
+    let reconfigure = signed_session(&alice, 1004, &invalid);
+    let mut body = sid.to_be_bytes().to_vec();
+    body.extend_from_slice(&reconfigure);
+    let responses = server.handle(RECONFIGURE_SESSION, &body, 1004).unwrap();
+    assert_eq!(decode_frame(&responses[0]).1[2], STATUS_INVALID);
+    assert_eq!(
+        server.session_options(sid).unwrap().message_reliability,
+        MessageReliability::None
+    );
+
+    // Standard Mapping malformed/duplicate input is rejected explicitly.
+    assert_eq!(parse_mapping(b"\x03key\x03val").err(), Some(Error::Options));
+    assert_eq!(
+        parse_mapping(&mapping(&[("a", "b"), ("a", "c")])).err(),
+        Some(Error::Options)
+    );
+
+    // Host lookup with address book + known identity, and DestLookup fallback.
+    let mut book = AddressBook::new();
+    book.insert_local("alice.i2p", &b64_destination(&alice))
+        .unwrap();
+    server.set_address_book(book);
+    server.register_identity(alice.identity());
+    let mut lookup = sid.to_be_bytes().to_vec();
+    lookup.extend_from_slice(&7u32.to_be_bytes());
+    lookup.extend_from_slice(&5000u32.to_be_bytes());
+    lookup.push(1);
+    lookup.push(b"alice.i2p".len() as u8);
+    lookup.extend_from_slice(b"alice.i2p");
+    let responses = server.handle(HOST_LOOKUP, &lookup, 1005).unwrap();
+    let (kind, payload) = decode_frame(&responses[0]);
+    assert_eq!(kind, HOST_REPLY);
+    assert_eq!(&payload[..2], &sid.to_be_bytes());
+    assert_eq!(&payload[2..6], &7u32.to_be_bytes());
+    assert_eq!(payload[6], 0);
+    assert_eq!(&payload[7..], &alice.identity().to_bytes());
+    // Unknown name yields result code 1 (not found) without an identity.
+    let mut missing = lookup.clone();
+    missing.truncate(11);
+    missing.push(7);
+    missing.extend_from_slice(b"missing");
+    let responses = server.handle(HOST_LOOKUP, &missing, 1006).unwrap();
+    let (_, payload) = decode_frame(&responses[0]);
+    assert_eq!(payload[6], 1);
+    assert_eq!(payload.len(), 7);
+    // DestLookup returns known identity or 32-byte hash fallback.
+    let responses = server
+        .handle(DEST_LOOKUP, alice.identity().ident_hash().as_bytes(), 1007)
+        .unwrap();
+    let (kind, payload) = decode_frame(&responses[0]);
+    assert_eq!(kind, DEST_REPLY);
+    assert_eq!(payload, alice.identity().to_bytes());
+    let responses = server.handle(DEST_LOOKUP, &[5; 32], 1008).unwrap();
+    let (_, payload) = decode_frame(&responses[0]);
+    assert_eq!(payload, vec![5; 32]);
 }

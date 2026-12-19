@@ -213,8 +213,9 @@ Rust primitives, not new low-level cryptosystems.
 ### M16 — Identity, certificates and key serialization — 48–88 h
 
 - **Status:** implementation complete for modern identity/certificate parsing,
-  hashing, Ed25519/Ed25519ph verification and online PrivateKeys; legacy verifiers
-  and B33 offline keys are dropped and fail closed. [Contracts](M16.md).
+  hashing, Ed25519/Ed25519ph verification and online PrivateKeys; M65 adds
+  bounded B33 offline records/signing material while legacy verifiers remain
+  provider-blocked. [Contracts](M16.md).
 - **Source:** `libi2pd/Identity.cpp`, `Identity.h`.
 - **Target:** `ghosts-protocol::identity`. **Depends:** M01/M02/M09/M10;
   M11–M13 for their respective optional type IDs.
@@ -556,14 +557,14 @@ Rust primitives, not new low-level cryptosystems.
 
 ### M41 — Address book and destination name resolution — 64–112 h (implementation complete)
 
-- **Status:** implementation complete for local hosts, .b32/literal resolution, bounded subscriptions and Linux persistence; blinded/B33 names are out of scope. [M41](M41.md).
+- **Status:** implementation complete for local hosts, `.b32`/literal resolution, bounded subscriptions and Linux persistence; M65 adds direct `.b33.i2p` decoding and live blinded-name resolution. [M41](M41.md).
 
 - **Source:** `libi2pd_client/AddressBook.cpp`.
 - **Target:** `ghosts-client::address_book`. **Depends:** M02/M05/M08/M16/M18/M38;
   M13 for blinded names; injected streaming client for subscriptions.
 - **Slices:** 1. Local hosts, `.b32.i2p` and destination literal resolution.
   2. Subscriptions, persistence/conflicts and address-helper policy.
-  3. B33/encrypted lookups, authorization and bounded caching.
+  3. B33/encrypted lookups, authorization and bounded caching (M65 direct `.b33.i2p` decoding and live resolution added).
 - **Exit:** no OS DNS lookup for `.i2p`; poisoned/oversized hosts files and
   ambiguous helpers rejected or require explicit consent; name substitutions
   cannot silently override trusted local entries.
@@ -680,7 +681,7 @@ Rust primitives, not new low-level cryptosystems.
 
 ### M52 — I2PControl and handlers — 64–128 h (implementation complete; expanded matrix)
 
-- **Status:** implementation complete for bounded JSON-RPC control engine, token auth/expiry, expanded reference methods and optional HTTPS TLS 1.3 listener with Ed25519/RSA certs; full destination/service detail matrix remains integration scope. [M52](M52.md).
+- **Status:** implementation complete for bounded JSON-RPC control engine, token auth/expiry, expanded reference methods, optional HTTPS TLS 1.3 listener with Ed25519/RSA certs, and M68 destination/service detail plus expanded ConfigGet fields. [M52](M52.md).
 
 - **Source:** `daemon/I2PControl.cpp`, `I2PControlHandlers.cpp`.
 - **Target:** root `control` module. **Depends:** M04/M07/M08/M20/M42;
@@ -736,13 +737,13 @@ implementation can proceed; **unstarted** = no scoped implementation yet.
 | **M65 — B33 offline keys and blinded naming** | B33OfflineKeys generation/parse/select, master/B33 offline LeaseSet2 builders, direct `.b33.i2p` SOCKS/HTTP/SAM resolution with encrypted LeaseSet lookup/decrypt/admission — complete, see [M65](M65.md) | complete | M13/M18/M41 | 48–96 h |
 | **M66 — Yggdrasil mesh transport and reseed** | Active `meshnets.yggdrasil`, `yggaddress`/interface selection, Yggdrasil reseed fetching, coexistence with NTCP2/SSU2 and tests | unstarted | M04/M25/M26/M53 | 96–192 h |
 | **M67 — GOST and post-quantum providers** | Reviewed pure-Rust GOST and PQ algorithms/provider integration, dependency records, identity/negotiation integration and vectors | blocked | M09/M10 + provider review | 96–192 h |
-| **M68 — Client option matrices and I2PControl detail** | Complete SAM master/cross-connection/option matrix, I2CP/HTTP/SOCKS edge matrices and remaining I2PControl destination/service/config details | partial | M43/M44/M45/M48/M52 | 64–128 h |
+| **M68 — Client option matrices and I2PControl detail** | SAM version/option validation, transient destinations, DEST GENERATE material, SILENT and live process-wide master/subsession sharing; I2CP Mapping/typed Destination.h option matrix, reliability/expires, HOST/DEST lookup; HTTP/SOCKS edge matrices; control destination/service info and ConfigGet details — complete, see [M68](M68.md) | complete | M43/M44/M45/M48/M52 | 64–128 h |
 | **M69 — Deferred Slint UI completion** | Deferred UI-03..UI-07 polish: service/destination editing, schema config editor, map/flags/virtualization, logs/accessibility, package/deploy validation | partial (deferred) | M50/M52/UI core | 80–160 h |
 
 **Expansion module counts (module-count percentages, not effort):**
-- Router/daemon full-parity modules M54–M68: **15 total — 9 complete (M54–M60, M64, M65), 1 partial, 2 blocked, 3 unstarted; remaining 6/15 = 40.0% (complete 9/15 = 60.0%; started 10/15 = 66.7% under the ledger convention).**
-- Including deferred UI module M69: **16 total — 9 complete, 1 partial, 2 blocked, 4 unstarted/deferred; remaining 7/16 = 43.8% (complete 9/16 = 56.3%; started 10/16 = 62.5%).**
-- Combined with the 49 complete modern-core modules: **65 total — 58 complete, 1 partial, 2 blocked, 4 unstarted/deferred; remaining = 7/65 = 10.8% by module count; started = 59/65 = 90.8%; complete = 58/65 = 89.2%.**
+- Router/daemon full-parity modules M54–M68: **15 total — 10 complete (M54–M60, M64, M65, M68), 0 partial, 2 blocked, 3 unstarted; remaining 5/15 = 33.3% (complete 10/15 = 66.7%; started 10/15 = 66.7% under the ledger convention).**
+- Including deferred UI module M69: **16 total — 10 complete, 0 partial, 2 blocked, 4 unstarted/deferred; remaining 6/16 = 37.5% (complete 10/16 = 62.5%; started 10/16 = 62.5%).**
+- Combined with the 49 complete modern-core modules: **65 total — 59 complete, 0 partial, 2 blocked, 4 unstarted/deferred; remaining = 6/65 = 9.2% by module count; started = 59/65 = 90.8%; complete = 59/65 = 90.8%.**
 - Preliminary base engineering estimate for M54–M69: **1,064–2,128 hours** (M54–M68: 984–1,968 h; M69: 80–160 h), before the 35–50% system reserve. These are planning ranges, not commitments; provider availability and upstream feature scope may move them.
 
 **External validation/deployment gates (not counted as modules):** public Java

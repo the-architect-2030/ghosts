@@ -175,6 +175,66 @@ fn socks_fixtures_and_i2p_only_policy() {
     assert_eq!(parsed.host, "x.i2p");
     assert!(parsed.socks4);
     assert_eq!(socks4_reply(true), [0, 90, 0, 0, 0, 0, 0, 0]);
+    // Edge matrix: method selection, malformed/incomplete frames and error reply codes.
+    assert_eq!(greeting(&[5, 0]).err(), Some(Error::Auth));
+    assert_eq!(
+        greeting(&vec![5; MAX_MESSAGE + 1]).err(),
+        Some(Error::TooLarge)
+    );
+    assert_eq!(greeting(&[5, 1, 2]).unwrap(), Some([5, 0xff]));
+    assert_eq!(greeting(&[5, 2, 0, 0]).unwrap(), Some([5, 0]));
+    assert_eq!(parse_v5_request(&[5]).unwrap(), None);
+    assert_eq!(
+        parse_v5_request(&[5, 1, 0, 3, 0, 0, 80]).err(),
+        Some(Error::Address)
+    );
+    assert_eq!(
+        parse_v5_request(&[5, 1, 1, 1, 0, 0, 0, 1, 0, 80]).err(),
+        Some(Error::Malformed)
+    );
+    assert_eq!(
+        parse_v5_request(&[5, 3, 0, 1, 0, 0, 0, 1, 0, 80]).err(),
+        Some(Error::Command)
+    );
+    assert_eq!(
+        parse_v5_request(&[5, 1, 0, 1, 0, 0, 0, 1, 0, 0]).err(),
+        Some(Error::Address)
+    );
+    assert_eq!(parse_v4_request(&[4, 1, 0]).unwrap(), None);
+    assert_eq!(
+        parse_v4_request(&[4, 2, 0, 80, 1, 2, 3, 4, 0]).err(),
+        Some(Error::Command)
+    );
+    assert_eq!(
+        parse_v4_request(&[4, 1, 0, 0, 1, 2, 3, 4, 0]).err(),
+        Some(Error::Address)
+    );
+    assert_eq!(
+        parse_v4_request(&[4, 1, 0, 80, 0, 0, 0, 1, 0, 0]).err(),
+        Some(Error::Address)
+    );
+    assert_eq!(
+        require_i2p_host(&Request {
+            host: "EXAMPLE.I2P".into(),
+            port: 80,
+            socks4: false,
+        }),
+        Ok("example.i2p".into())
+    );
+    assert_eq!(
+        require_i2p_host(&Request {
+            host: "a.i2p.evil".into(),
+            port: 80,
+            socks4: false,
+        }),
+        Err(Error::Policy)
+    );
+    assert_eq!(socks5_error_code(Error::Policy), 2);
+    assert_eq!(socks5_error_code(Error::Command), 7);
+    assert_eq!(socks5_error_code(Error::Address), 8);
+    assert_eq!(socks5_error_code(Error::Malformed), 1);
+    assert_eq!(socks5_error_reply(Error::Command)[1], 7);
+    assert_eq!(socks4_reply(false), [0, 91, 0, 0, 0, 0, 0, 0]);
 }
 
 #[test]
@@ -233,5 +293,51 @@ fn http_proxy_targets_headers_and_errors() {
     assert_eq!(
         parse_proxy_request(b"GET / HTTP/1.1\r\nHost: a.i2p\r\n", &limits).unwrap(),
         None
+    );
+    // Edge matrix: Host mismatch, dynamic Connection tokens, invalid targets/schemes.
+    let mismatch = b"GET http://a.i2p/path HTTP/1.1\r\nHost: b.i2p\r\n\r\n";
+    assert_eq!(
+        parse_proxy_request(mismatch, &limits),
+        Err(ProxyError::HostMismatch)
+    );
+    let port_mismatch = b"GET http://a.i2p/path HTTP/1.1\r\nHost: a.i2p:8080\r\n\r\n";
+    assert_eq!(
+        parse_proxy_request(port_mismatch, &limits),
+        Err(ProxyError::HostMismatch)
+    );
+    let connection_listed = b"GET http://a.i2p/path HTTP/1.1\r\nHost: a.i2p\r\nConnection: X-Hop, Keep-Alive\r\nX-Hop: secret\r\nX-Keep: keep\r\nKeep-Alive: timeout=5\r\n\r\n";
+    let parsed = parse_proxy_request(connection_listed, &limits)
+        .unwrap()
+        .unwrap();
+    assert!(!parsed.headers.iter().any(|(name, _)| name == "X-Hop"));
+    assert!(!parsed.headers.iter().any(|(name, _)| name == "Keep-Alive"));
+    assert!(parsed.headers.iter().any(|(name, _)| name == "X-Keep"));
+    assert_eq!(
+        parse_proxy_request(
+            b"CONNECT a.i2p:443/path HTTP/1.1\r\nHost: a.i2p:443\r\n\r\n",
+            &limits
+        ),
+        Err(ProxyError::InvalidHost)
+    );
+    assert_eq!(
+        parse_proxy_request(
+            b"CONNECT -bad.i2p:443 HTTP/1.1\r\nHost: -bad.i2p:443\r\n\r\n",
+            &limits
+        ),
+        Err(ProxyError::NonI2pTarget)
+    );
+    assert_eq!(
+        parse_proxy_request(
+            b"GET https://a.i2p/ HTTP/1.1\r\nHost: a.i2p\r\n\r\n",
+            &limits
+        ),
+        Err(ProxyError::NonI2pTarget)
+    );
+    assert_eq!(
+        parse_proxy_request(
+            b"GET http://a.i2p/path#frag HTTP/1.1\r\nHost: a.i2p\r\n\r\n",
+            &limits
+        ),
+        Err(ProxyError::InvalidTarget)
     );
 }
