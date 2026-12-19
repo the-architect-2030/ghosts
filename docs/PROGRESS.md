@@ -30,14 +30,14 @@
   ZIP safety, with signature trust in restored M25; M09 is the reviewed
   symmetric/Noise transcript foundation.
 - **Full-parity expansion modules (added 2026-12-19):** **M54–M69 — 16
-  modules: 5 complete (M54–M58), 5 partial, 2 blocked, 4 unstarted/deferred.**
+  modules: 6 complete (M54–M59), 4 partial, 2 blocked, 4 unstarted/deferred.**
   M54–M68 are router/daemon full-parity work; M69 is the deferred Slint UI
-  track. Combined ledger: **65 modules — 54 complete, 5 partial, 2 blocked, 4
-  unstarted/deferred; remaining 11/65 = 16.9% by module count; started 59/65 =
-  90.8%; complete 54/65 = 83.1%.** See `docs/MODULES.md` and
+  track. Combined ledger: **65 modules — 55 complete, 4 partial, 2 blocked, 4
+  unstarted/deferred; remaining 10/65 = 15.4% by module count; started 59/65 =
+  90.8%; complete 55/65 = 84.6%.** See `docs/MODULES.md` and
   `docs/FULL-PARITY.md`.
 - **Partial/blocked modules:** none in the documented modern Linux core scope;
-  the full-parity expansion adds 5 partial and 2 provider-blocked modules.
+  the full-parity expansion adds 4 partial and 2 provider-blocked modules.
   Remaining full-parity work is tracked in `docs/FULL-PARITY.md` (web console/
   i18n, torrents, BOB, GOST/PQ, legacy crypto, mesh/Yggdrasil and runtime depth
   for fail-closed compatibility options). Public-network reseed/interoperability and live
@@ -93,7 +93,7 @@
   live pilot reached public NTCP2 peers, stored 75-77 routers, built 3 outbound
   and 3 inbound 2-hop tunnels, fetched local i2pd HTTP/SOCKS content exactly,
   and fetched public `blossom.i2p` HTTP pages; fresh-NS public interoperability
-  remains partial. Local destination LeaseSets now route through closest stored
+  remains externally unvalidated after the M59 retry/harness work. Local destination LeaseSets now route through closest stored
   floodfills via outbound tunnels with periodic refresh; M56 adds encrypted
   LeaseSet2 authorization/private-key handling and nicknames; M57 adds
   isolated per-destination tunnel pools, variance/latency filters and
@@ -102,19 +102,24 @@
   metrics; M55 adds router-family configuration, P-256 family certificates and
   signing keys, signed RouterInfo family claims and verified membership trust/
   selection checks; M58 adds live ratchet ACK/status maintenance, NextKey
-  rotation, termination and reply-tunnel clove forwarding (see the latest
-  ledger entry).
-- **Tests:** **671 passed, 3 ignored + 6 doctests**; three intentionally ignored
+  rotation, termination and reply-tunnel clove forwarding; M59 adds automatic
+  fresh NS/NSR retry timers, payload deduplication, lease/withdrawal hardening,
+  streaming admission/resend/echo/buffer/duplicate-SYN edges and the opt-in
+  public probe harness (see the latest ledger entry).
+- **Tests:** **679 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
   Ed25519/ECDSA interop) return early unless `GHOSTS_RUN_REFERENCE_TESTS=1`.
-  Strict Clippy, formatting and release workspace builds pass; packages are not
-  rebuilt by tests.
+  The opt-in public-network probe returns early unless
+  `GHOSTS_RUN_PUBLIC_TESTS=1` and requires an explicitly prepared preseeded
+  store. Strict Clippy, formatting and release workspace builds pass; packages
+  are not rebuilt by tests.
 - **Not implemented / deferred:** full public-network interoperability with
   Java I2P and all i2pd peers (the authorized live pilot validated NTCP2 peers,
   NetDB, tunnels, local i2pd 3.0.0 HTTP/SOCKS and public `blossom.i2p`; fresh
-  NSR to `stats.i2p` and full SSU2/Java I2P coverage remain open), actual
+  NSR to `stats.i2p` before M59's retry/harness work; the public probe has not
+  been rerun and full SSU2/Java I2P coverage remains open), actual
   systemd/KDE user-session installation and cross-distro
   package validation, full-parity modules (web console/i18n, torrents, BOB,
   GOST/PQ, legacy DSA/ECDSA/RSA, ECIES-P256, B33 offline keys, mesh/Yggdrasil),
@@ -199,12 +204,12 @@ are implemented.
 
 ## Next two-module batch
 
-Next immediate task: **M59 — live destination/transport hardening** (partial),
-then **M60 — web console and i18n** (partial). M54–M58 are complete; M63/M67
-remain provider-blocked; M69 UI work stays deferred until router parity is
-solid. Actual systemd/KDE user-session
-installation, public-network interop and Java I2P comparison remain external
-gates pending explicit environments/network authorization.
+Next immediate task: **M60 — web console and i18n** (partial). M54–M59 are
+complete; M63/M67 remain provider-blocked; M69 UI work stays deferred until
+router parity is solid. Actual systemd/KDE user-session installation,
+public-network interop (including running the M59 probe against `stats.i2p`)
+and Java I2P comparison remain external gates pending explicit
+environments/network authorization.
 
 ## Open decisions and blockers
 
@@ -3716,6 +3721,55 @@ gates pending explicit environments/network authorization.
   ratchet sessions remain in-memory with fresh handshake after restart;
   status tokens are caller-carried; independent i2pd/Java ratchet vectors and
   public validation remain external. Next task: **M59** (partial).
+
+## 2026-12-19 — M59 live destination/transport hardening complete
+
+- Added bounded automatic destination handshake retries: `LiveSettings` gains
+  `destination_handshake_retry` (3 s default, zero disables timed retry) and
+  `destination_handshake_timeout` (60 s, nonzero required). Pending NS state
+  retains inner metadata, attempts, start/deadline and retry schedule, rebuilds
+  fresh ephemeral/tag/LeaseSet flights on each retry over unexpired remote
+  leases, enforces global/per-destination caps and cleans expired state.
+  `destination_handshake_attempts`/`destination_reply_attempts` expose counts.
+- Integrated `garlic::replies::ReplyFlight::prepare_with_window` into live NS
+  acceptance: initial NSR send plus byte-identical timer retries capped by the
+  offline twelve-send/60 s rules; authenticated existing-session traffic clears
+  the reply flight, as do termination/rotation/removal. Added bounded NS payload
+  deduplication (bounded 120 s/4096 entries) so retries do not deliver one
+  application message repeatedly.
+- Hardened LeaseSet/lease edges: remote leases store expiry and expired leases
+  are filtered for initiation/NSR/established sends; remote destination cache is
+  capped at 4096; cached restored NetDb LeaseSets are re-adopted on lookup;
+  explicit withdrawal state blocks periodic-refresh/NS LeaseSet resurrection
+  until a successful publish, and withdrawal/republish timestamps strictly
+  advance even within one wall second while normal same-second refresh keeps
+  the current timestamp.
+- Applied streaming policy hardening: `maxConcurrentStreams` global per local
+  destination, `maxConnsPerMinute` bounded 60 s incoming-SYN admission window,
+  `maxResends` via `StreamConnection::new_with_policy`, `answerPings` echo
+  pong replies with `take_stream_pongs`, duplicate incoming SYN reuse/re-emitted
+  SYN-ACK via `Connection::syn_ack`, 1 MiB inbound buffer cap with RESET,
+  malformed/unknown streaming packet consumption and idle/establishment/closed
+  stream expiry (60 s/300 s/60 s).
+- Added opt-in `tests/public_interop.rs` public probe (skip unless
+  `GHOSTS_RUN_PUBLIC_TESTS=1`): resumes a preseeded store, establishes public
+  peers/tunnels, publishes local LeaseSet to closest floodfills, optionally
+  verifies remote floodfill lookup, resolves `.b32`/hosts target such as
+  `stats.i2p`, performs fresh ratchet NS/streaming HTTP 200 probe and optional
+  required SSU2 peer check. It was compiled/run in skip mode only.
+- Tests: offline configured resends/syn_ack, remote lease expiry unit test,
+  automatic fresh-NS retry with payload dedup, NSR retry/confirmation, deadline
+  expiry, withdrawal suppression/republish and live streaming limits/echo/
+  duplicate SYN. Workspace tests: **679 passed, 3 ignored + 6 doctests**;
+  strict Clippy, fmt, release build, mdBook build and `git diff --check` pass.
+  No new Cargo dependencies; packages not rebuilt.
+- Module rollup: expansion M54–M69 now **6 complete (M54–M59), 4 partial, 2
+  blocked, 4 unstarted/deferred**; combined ledger **65 modules: 55 complete, 4
+  partial, 2 blocked, 4 unstarted/deferred; remaining 10/65 = 15.4% by module
+  count; complete 55/65 = 84.6%; started 59/65 = 90.8%**. Remaining notes:
+  public `stats.i2p`/Java I2P/SSU2 validation has not been rerun with the probe;
+  legacy crypto tags/outbound tags remain compatibility policy and
+  `initialAckDelay` adds no delayed-ACK timer. Next task: **M60** (partial).
 
 ## Future session template
 

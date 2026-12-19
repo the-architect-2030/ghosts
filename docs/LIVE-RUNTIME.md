@@ -304,8 +304,11 @@ and serves bounded Unix control requests inside the poll loop.
   destination key files loaded/reused into the private destination record.
 - Proxy/shared destination policies: validated proxy and shared-destination
   tunnel/streaming options configure live stream packet window, interactive SYN
-  profile and bounded outbound/inbound one-second token-budget rate caps for
-  streams on that local destination. Each configured service/destination also
+  profile, bounded outbound/inbound one-second token-budget rate caps,
+  `maxConcurrentStreams`, `maxConnsPerMinute` and per-connection `maxResends`
+  for streams on that local destination; `answerPings` enables echo pong
+  replies. Incoming duplicate SYNs reuse the existing stream/SYN-ACK, inbound
+  buffers are capped at 1 MiB, and idle/non-established/closed streams expire. Each configured service/destination also
   gets an isolated tunnel pool with its configured inbound/outbound hop count,
   quantity, variance and latency min/max bounds; explicit/trusted/ordering
   policy applies to that pool. `i2cp.closeIdleTime` stops destination tunnel
@@ -439,12 +442,20 @@ and serves bounded Unix control requests inside the poll loop.
 
 - Local destinations now own an IK ratchet handshake `Listener` and an
   established-session `Table`. Incoming standard LeaseSets remembered from
-  NetDb supply the remote X25519 encryption key and active inbound leases.
+  NetDb supply the remote X25519 encryption key and per-lease expiry; expired
+  leases are never selected, cached NetDb LeaseSets are re-adopted on lookup,
+  and the remembered remote map is bounded to 4096 entries.
 - `start_destination_message(local, remote, message)` initiates the NS
   handshake through the active outbound tunnel to the remote destination's
-  first lease (`Delivery::Tunnel`); `send_destination_message` seals a local
-  clove in an established existing session and delivers it through the remote
-  inbound lease.
+  currently unexpired leases (`Delivery::Tunnel`); `send_destination_message`
+  seals a local clove in an established existing session and delivers it
+  through a rotating unexpired remote inbound lease. Unconfirmed handshakes
+  retry fresh NS/ephemeral/tags on the 3 s default timer until the 60 s
+  deadline; inbound NS acceptance uses `ReplyFlight` for byte-identical NSR
+  retransmission until established traffic confirms or the flight expires.
+  Retried NS application payloads are deduplicated, and
+  `destination_handshake_attempts`/`destination_reply_attempts` expose bounded
+  retry counts.
 - Local endpoint delivery of `Kind::Garlic` dispatches in order:
   established existing-session open, NSR reply completion/adopt, then new NS
   initiation acceptance/response. Replies and encrypted messages travel through
@@ -464,6 +475,13 @@ and serves bounded Unix control requests inside the poll loop.
   `terminate_destination_session` and `destination_session_status` expose the
   lifecycle; internal local DeliveryStatus cloves are consumed by receipts and
   session expiry maintenance prunes dead mappings each poll.
+- M59 hardens LeaseSet lifecycle edges: withdrawn destinations are skipped by
+  periodic refresh/NS attachment until explicitly republished, and withdrawal/
+  republish publication timestamps advance strictly even within the same second
+  while ordinary same-second refresh is not future-dated. The opt-in
+  `tests/public_interop.rs` harness exercises public peer/tunnel setup, local
+  LeaseSet floodfill publication, optional remote floodfill verification and a
+  fresh ratchet/streaming HTTP probe (`GHOSTS_RUN_PUBLIC_TESTS=1`).
 
 ## Live streaming over encrypted destination sessions
 
@@ -631,8 +649,10 @@ and serves bounded Unix control requests inside the poll loop.
   destination streaming to a local i2pd 3.0.0 server and public `blossom.i2p`,
   and fetched full HTTP bodies through both HTTP and SOCKS5 proxies. It also
   showed remaining public gaps: fresh ratchet NS to `stats.i2p` received no
-  NSR within 30 s, NS handshakes have no automatic retry timer, and older
-  DSA/SHA1 sites and broad SSU2/Java I2P interoperability remain unvalidated.
+  NSR within 30 s; M59 now adds automatic fresh NS/NSR retry, payload
+  deduplication and an opt-in public probe, but that public validation pass has
+  not yet been rerun, and older DSA/SHA1 sites and broad SSU2/Java I2P
+  interoperability remain unvalidated.
   Local destination LeaseSets now publish to closest stored floodfills via
   outbound tunnels and refresh periodically, with loopback coverage; live
   remote floodfill storage/lookup verification remains open. Ghosts now
@@ -655,8 +675,9 @@ and serves bounded Unix control requests inside the poll loop.
   / 16 rejected aliases); runtime activation remains intentionally fail-closed
   for Yggdrasil mesh transport and `precomputation.elgamal=true`. Floodfill
   (M54), router-family policy (M55), per-service tunnel pools (M57), live
-  ratchet rotation/ACK/status/reply-tunnel lifecycle (M58), and richer
-  I2CP/HTTP/SAM option matrices/Slint polish remain tracked per module.
+  ratchet rotation/ACK/status/reply-tunnel lifecycle (M58), live destination/
+  handshake/streaming/lease hardening (M59), and richer I2CP/HTTP/SAM option
+  matrices/Slint polish remain tracked per module.
 
 
 ## SAM UDP forwarding, master sessions, CLI stop and SNTP/UI controls

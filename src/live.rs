@@ -54,7 +54,7 @@ use ghosts_destination::{
         MAX_DATAGRAM_SIZE, PROTOCOL_DATAGRAM, PROTOCOL_DATAGRAM2, PROTOCOL_DATAGRAM3, PROTOCOL_RAW,
         PROTOCOL_STREAMING, decode_data_message, encode_data_message,
     },
-    garlic::{Clove, Delivery as GarlicDelivery},
+    garlic::{Clove, Delivery as GarlicDelivery, replies::ReplyFlight},
     ratchet::{
         existing::{
             Control as SessionControl, DEFAULT_RECEIVE_WINDOW,
@@ -71,7 +71,7 @@ use ghosts_destination::{
     },
     receipts::{Receipt as SessionReceipt, Response as AckResponse, SessionId},
     streaming::{
-        Connection as StreamConnection, Error as StreamError, FLAG_FROM_INCLUDED,
+        Connection as StreamConnection, Error as StreamError, FLAG_ECHO, FLAG_FROM_INCLUDED,
         FLAG_MAX_PACKET_SIZE, FLAG_SYN, MAX_PACKET_SIZE as STREAM_MAX_PACKET_SIZE,
         MTU as STREAM_MTU, Packet as StreamPacket, State as StreamState,
     },
@@ -171,6 +171,12 @@ const DESTINATION_ACK_REQUEST_INTERVAL: Duration = Duration::from_secs(33);
 const DESTINATION_ROTATION_TAG_THRESHOLD: u16 = 7680;
 const DESTINATION_ROTATION_RETRY: Duration = Duration::from_secs(5);
 const DESTINATION_SESSION_WIRE_BUDGET: usize = 65_519;
+const MAX_PENDING_DESTINATION_HANDSHAKES: usize = 1024;
+const MAX_REMOTE_DESTINATIONS: usize = 4096;
+const MAX_INBOUND_STREAM_BUFFER: usize = 1 << 20;
+const STREAM_ESTABLISH_TIMEOUT: Duration = Duration::from_secs(60);
+const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
+const STREAM_CLOSED_RETENTION: Duration = Duration::from_secs(60);
 
 #[derive(Debug)]
 pub enum LiveError {
@@ -329,6 +335,11 @@ pub struct LiveSettings {
     pub lease_set_publish_interval: Duration,
     /// Periodic NetDb cache checkpoint interval; zero disables the timer.
     pub cache_save_interval: Duration,
+    /// Automatic destination IK initiation/reply retry interval; zero disables
+    /// timed retransmission while the total handshake deadline still applies.
+    pub destination_handshake_retry: Duration,
+    /// Maximum lifetime of an unconfirmed destination IK handshake.
+    pub destination_handshake_timeout: Duration,
     /// Outbound tunnel pool quantity; zero disables tunnel construction.
     pub tunnel_quantity: usize,
     /// Outbound tunnel hop count when tunnel_quantity is nonzero.
@@ -372,6 +383,8 @@ impl Default for LiveSettings {
             refresh_interval: Duration::from_secs(600),
             lease_set_publish_interval: Duration::from_secs(120),
             cache_save_interval: Duration::from_secs(300),
+            destination_handshake_retry: Duration::from_secs(3),
+            destination_handshake_timeout: Duration::from_secs(60),
             tunnel_quantity: 0,
             tunnel_hops: 0,
             inbound_hops: 0,
@@ -1786,6 +1799,25 @@ pub struct DestinationSessionStatus {
     pub send_index: u16,
 }
 
+struct PendingDestinationHandshake {
+    remote: Hash32,
+    waiting: Waiting,
+    kind: Kind,
+    id: MessageId,
+    expires: Timestamp,
+    payload: Vec<u8>,
+    started: Instant,
+    attempts: u32,
+    next_retry: Option<Instant>,
+}
+
+struct PendingDestinationReply {
+    flight: ReplyFlight,
+    deadline: Instant,
+    attempts: u32,
+    next_retry: Option<Instant>,
+}
+
 struct OwnedGarlicClove {
     delivery: GarlicDelivery,
     kind: Kind,
@@ -1797,6 +1829,7 @@ struct OwnedGarlicClove {
 struct LiveStream {
     destination: Hash32,
     remote: Hash32,
+    incoming: bool,
     connection: StreamConnection,
     inbound: Vec<u8>,
     pending_write: Vec<u8>,
@@ -1820,10 +1853,11 @@ fn refill_stream_budget(budget: u64, elapsed: Duration, limit: u32) -> u64 {
 
 fn new_stream_connection(id: u32, options: Option<&DestinationOptions>) -> StreamConnection {
     match options {
-        Some(options) => StreamConnection::new_with_options(
+        Some(options) => StreamConnection::new_with_policy(
             id,
             u32::from(options.max_window),
             options.profile == 2,
+            options.max_resends,
         ),
         None => StreamConnection::new(id),
     }
@@ -1832,8 +1866,25 @@ fn new_stream_connection(id: u32, options: Option<&DestinationOptions>) -> Strea
 #[derive(Clone)]
 struct RemoteLeaseInfo {
     key: [u8; 32],
-    leases: Vec<(RouterHash, TunnelId)>,
+    leases: Vec<(RouterHash, TunnelId, Timestamp)>,
     identity: Vec<u8>,
+}
+
+impl RemoteLeaseInfo {
+    fn usable_leases(&self, wall: Timestamp) -> Vec<(RouterHash, TunnelId)> {
+        self.leases
+            .iter()
+            .filter(|(_, _, expires)| *expires > wall)
+            .map(|(gateway, tunnel, _)| (*gateway, *tunnel))
+            .collect()
+    }
+
+    fn first_usable_lease(&self, wall: Timestamp) -> Option<(RouterHash, TunnelId)> {
+        self.leases
+            .iter()
+            .find(|(_, _, expires)| *expires > wall)
+            .map(|(gateway, tunnel, _)| (*gateway, *tunnel))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2017,7 +2068,10 @@ pub struct LiveNode {
     inbound_lease_cursor: usize,
     last_leaseset_publish: Option<Instant>,
     leaseset_published: BTreeMap<Hash32, Timestamp>,
-    destination_pending: BTreeMap<Hash32, Vec<(Hash32, Waiting)>>,
+    leaseset_withdrawn: BTreeSet<Hash32>,
+    destination_pending: BTreeMap<Hash32, Vec<PendingDestinationHandshake>>,
+    destination_replies: BTreeMap<(Hash32, Hash32), PendingDestinationReply>,
+    destination_handshake_payloads: BTreeMap<(Hash32, Hash32, u8, MessageId), Instant>,
     destination_sessions: BTreeMap<(Hash32, Hash32), SessionId>,
     destination_session_runtime: BTreeMap<(Hash32, Hash32), DestinationSessionRuntime>,
     destination_received: Vec<DestinationReceived>,
@@ -2025,6 +2079,8 @@ pub struct LiveNode {
     streams: BTreeMap<u32, LiveStream>,
     stream_index: BTreeMap<(Hash32, Hash32, u32), u32>,
     stream_accepted: Vec<u32>,
+    stream_pongs: Vec<(Hash32, Hash32, u32)>,
+    stream_admissions: BTreeMap<Hash32, Vec<Instant>>,
     outbound_pool: Option<Pool>,
     inbound_pending: BTreeMap<MessageId, InboundPending>,
     inbound_ready: BTreeMap<TunnelId, InboundEstablished>,
@@ -2097,6 +2153,7 @@ impl LiveNode {
             || settings.padding > MAX_PADDING
             || settings.handshake_timeout.is_zero()
             || settings.idle_timeout.is_zero()
+            || settings.destination_handshake_timeout.is_zero()
             || (settings.tunnel_quantity == 0
                 && settings.inbound_quantity == 0
                 && settings.tunnel_hops != 0)
@@ -2528,7 +2585,10 @@ impl LiveNode {
             inbound_lease_cursor: 0,
             last_leaseset_publish: None,
             leaseset_published: BTreeMap::new(),
+            leaseset_withdrawn: BTreeSet::new(),
             destination_pending: BTreeMap::new(),
+            destination_replies: BTreeMap::new(),
+            destination_handshake_payloads: BTreeMap::new(),
             destination_sessions: BTreeMap::new(),
             destination_session_runtime: BTreeMap::new(),
             destination_received: Vec::new(),
@@ -2536,6 +2596,8 @@ impl LiveNode {
             streams: BTreeMap::new(),
             stream_index: BTreeMap::new(),
             stream_accepted: Vec::new(),
+            stream_pongs: Vec::new(),
+            stream_admissions: BTreeMap::new(),
             outbound_pool,
             inbound_pending: BTreeMap::new(),
             inbound_ready: BTreeMap::new(),
@@ -4523,7 +4585,17 @@ impl LiveNode {
             .get(&destination)
             .ok_or(LiveError::NotConfigured)?;
         let wall = self.wall()?;
-        let published = Timestamp::from_millis((wall.millis() / 1000) * 1000);
+        let now = Timestamp::from_millis((wall.millis() / 1000) * 1000);
+        let last = self.leaseset_published.get(&destination).copied();
+        let must_advance = self.leaseset_withdrawn.contains(&destination)
+            || last.is_some_and(|published| published > now);
+        let published = if must_advance {
+            last.map(|published| Timestamp::from_millis(published.millis().saturating_add(1000)))
+                .filter(|next| *next > now)
+                .unwrap_or(now)
+        } else {
+            now
+        };
         let end = Timestamp::from_millis(published.millis().saturating_add(300_000));
         let leases: Vec<Lease> = self
             .inbound_leases_for(destination)
@@ -4664,14 +4736,25 @@ impl LiveNode {
         let Ok(key): Result<[u8; 32], _> = key.bytes.try_into() else {
             return;
         };
-        let leases = set
+        let leases: Vec<(RouterHash, TunnelId, Timestamp)> = set
             .leases()
             .iter()
             .filter(|lease| lease.expires > wall)
-            .map(|lease| (lease.gateway, lease.tunnel))
+            .map(|lease| (lease.gateway, lease.tunnel, lease.expires))
             .collect();
         let hash = Hash32::from_bytes(*set.identity().ident_hash().as_bytes());
         let identity = set.identity().to_bytes();
+        if !self.remote_destinations.contains_key(&hash)
+            && self.remote_destinations.len() >= MAX_REMOTE_DESTINATIONS
+        {
+            self.remote_destinations
+                .retain(|_, info| info.leases.iter().any(|(_, _, expires)| *expires > wall));
+            self.remote_lease_cursor
+                .retain(|hash, _| self.remote_destinations.contains_key(hash));
+            if self.remote_destinations.len() >= MAX_REMOTE_DESTINATIONS {
+                return;
+            }
+        }
         self.remote_destinations.insert(
             hash,
             RemoteLeaseInfo {
@@ -4728,6 +4811,11 @@ impl LiveNode {
         std::mem::take(&mut self.stream_accepted)
     }
 
+    /// Drain received streaming echo pongs as `(local, remote, ping_stream_id)`.
+    pub fn take_stream_pongs(&mut self) -> Vec<(Hash32, Hash32, u32)> {
+        std::mem::take(&mut self.stream_pongs)
+    }
+
     pub fn stream_peer(&self, id: u32) -> Option<(Hash32, Hash32)> {
         let stream = self.streams.get(&id)?;
         Some((stream.destination, stream.remote))
@@ -4740,6 +4828,7 @@ impl LiveNode {
     pub fn stream_read(&mut self, id: u32) -> Result<Vec<u8>, LiveError> {
         let stream = self.streams.get_mut(&id).ok_or(LiveError::NotConfigured)?;
         let now = Instant::now();
+        stream.last_activity = now;
         stream.inbound_budget = refill_stream_budget(
             stream.inbound_budget,
             now.duration_since(stream.inbound_updated),
@@ -4888,6 +4977,12 @@ impl LiveNode {
         if let Some(published) = self.leaseset_published.remove(&old) {
             self.leaseset_published.insert(hash, published);
         }
+        self.leaseset_withdrawn.remove(&old);
+        self.destination_replies
+            .retain(|(local, _), _| *local != old);
+        self.destination_handshake_payloads
+            .retain(|(local, _, _, _), _| *local != old);
+        self.stream_admissions.remove(&old);
         for listener in [
             self.socks_listener.as_mut(),
             self.http_listener.as_mut(),
@@ -5106,6 +5201,19 @@ impl LiveNode {
         {
             return Err(LiveError::NotConfigured);
         }
+        let max_streams = self.stream_policies.get(&local_destination).map_or(
+            usize::from(DestinationOptions::defaults(false).max_concurrent_streams),
+            |options| usize::from(options.max_concurrent_streams),
+        );
+        if self
+            .streams
+            .values()
+            .filter(|stream| stream.destination == local_destination)
+            .count()
+            >= max_streams
+        {
+            return Err(LiveError::Capacity);
+        }
         let id = self.allocate_stream_id()?;
         let options = self.stream_policies.get(&local_destination).cloned();
         let mut connection = new_stream_connection(id, options.as_ref());
@@ -5136,6 +5244,7 @@ impl LiveNode {
         let stream = LiveStream {
             destination: local_destination,
             remote: remote_destination,
+            incoming: false,
             connection,
             inbound: Vec::new(),
             pending_write: Vec::new(),
@@ -5261,6 +5370,7 @@ impl LiveNode {
         let (local, remote, packet) = {
             let stream = self.streams.get_mut(&id).ok_or(LiveError::NotConfigured)?;
             let packet = stream.connection.close()?;
+            stream.last_activity = Instant::now();
             (stream.destination, stream.remote, packet)
         };
         if self.destination_sessions.contains_key(&(local, remote)) {
@@ -5275,6 +5385,7 @@ impl LiveNode {
             let stream = self.streams.get_mut(&id).ok_or(LiveError::NotConfigured)?;
             stream.pending_write.clear();
             let packet = stream.connection.reset();
+            stream.last_activity = Instant::now();
             (stream.destination, stream.remote, packet)
         };
         if self.destination_sessions.contains_key(&(local, remote)) {
@@ -5283,18 +5394,80 @@ impl LiveNode {
         Ok(())
     }
 
+    fn stream_max_concurrent(&self, destination: Hash32) -> usize {
+        self.stream_policies.get(&destination).map_or(
+            usize::from(DestinationOptions::defaults(false).max_concurrent_streams),
+            |options| usize::from(options.max_concurrent_streams),
+        )
+    }
+
+    fn incoming_stream_allowed(&mut self, destination: Hash32) -> bool {
+        let limit = self
+            .stream_policies
+            .get(&destination)
+            .map_or(0, |options| options.max_connections_per_minute as usize);
+        if limit == 0 {
+            return true;
+        }
+        let now = Instant::now();
+        let history = self.stream_admissions.entry(destination).or_default();
+        history.retain(|accepted| now.duration_since(*accepted) < Duration::from_secs(60));
+        if history.len() >= limit {
+            false
+        } else {
+            history.push(now);
+            true
+        }
+    }
+
+    fn duplicate_incoming_stream(
+        &self,
+        destination: Hash32,
+        remote: Hash32,
+        peer_stream: u32,
+    ) -> Option<(u32, StreamPacket)> {
+        self.streams.iter().find_map(|(id, stream)| {
+            (stream.incoming
+                && stream.destination == destination
+                && stream.remote == remote
+                && stream.connection.remote_id == peer_stream)
+                .then(|| stream.connection.syn_ack().map(|reply| (*id, reply)))
+                .flatten()
+        })
+    }
+
     /// Accept an incoming initial SYN and build its SYN-ACK without sending it;
     /// the caller places the encoded SYN-ACK in the ratchet NSR reply clove.
+    /// Returns `(stream_id, reply, newly_created)`; duplicate SYNs reuse the
+    /// existing stream and re-emit its original SYN-ACK instead of allocating
+    /// another stream.
     fn accept_stream_syn(
         &mut self,
         local_destination: Hash32,
         remote_destination: Hash32,
         payload: &[u8],
-    ) -> Result<Option<(u32, StreamPacket)>, LiveError> {
+    ) -> Result<Option<(u32, StreamPacket, bool)>, LiveError> {
         let Ok(packet) = StreamPacket::decode(payload) else {
             return Ok(None);
         };
         if packet.flags & FLAG_SYN == 0 || packet.send_stream != 0 || packet.receive_stream == 0 {
+            return Ok(None);
+        }
+        if let Some((stream_id, reply)) = self.duplicate_incoming_stream(
+            local_destination,
+            remote_destination,
+            packet.receive_stream,
+        ) {
+            return Ok(Some((stream_id, reply, false)));
+        }
+        if self
+            .streams
+            .values()
+            .filter(|stream| stream.destination == local_destination)
+            .count()
+            >= self.stream_max_concurrent(local_destination)
+            || !self.incoming_stream_allowed(local_destination)
+        {
             return Ok(None);
         }
         let id = self.allocate_stream_id()?;
@@ -5314,6 +5487,7 @@ impl LiveNode {
         let stream = LiveStream {
             destination: local_destination,
             remote: remote_destination,
+            incoming: true,
             connection,
             inbound: data,
             pending_write: Vec::new(),
@@ -5331,8 +5505,11 @@ impl LiveNode {
         self.streams.insert(id, stream);
         self.stream_index
             .insert((local_destination, remote_destination, id), id);
+        if self.stream_accepted.len() >= 2048 {
+            self.stream_accepted.remove(0);
+        }
         self.stream_accepted.push(id);
-        Ok(Some((id, reply)))
+        Ok(Some((id, reply, true)))
     }
 
     fn handle_incoming_stream_packet(
@@ -5342,18 +5519,48 @@ impl LiveNode {
         payload: &[u8],
     ) -> Result<bool, LiveError> {
         let Ok(packet) = StreamPacket::decode(payload) else {
-            return Ok(false);
+            return Ok(true);
         };
+        if packet.flags & FLAG_SYN != 0
+            && packet.send_stream == 0
+            && packet.seqn == 0
+            && let Some((_, reply)) = self.duplicate_incoming_stream(
+                local_destination,
+                remote_destination,
+                packet.receive_stream,
+            )
+        {
+            self.send_stream_packet(local_destination, remote_destination, &reply)?;
+            return Ok(true);
+        }
         let id = self
             .stream_index
             .get(&(local_destination, remote_destination, packet.send_stream))
             .copied();
         if let Some(id) = id {
             let Some(mut stream) = self.remove_stream(id) else {
-                return Ok(false);
+                return Ok(true);
             };
             match stream.connection.receive(packet) {
                 Ok((data, reply)) => {
+                    let overflow = !data.is_empty()
+                        && stream.inbound.len().saturating_add(data.len())
+                            > MAX_INBOUND_STREAM_BUFFER;
+                    if overflow {
+                        let reset = stream.connection.reset();
+                        stream.pending_write.clear();
+                        stream.last_activity = Instant::now();
+                        let key = (
+                            stream.destination,
+                            stream.remote,
+                            stream.connection.local_id,
+                        );
+                        self.streams.insert(id, stream);
+                        self.stream_index.insert(key, id);
+                        let _ =
+                            self.send_stream_packet(local_destination, remote_destination, &reset);
+                        return Ok(true);
+                    }
                     if !data.is_empty() {
                         stream.inbound.extend_from_slice(&data);
                     }
@@ -5376,6 +5583,7 @@ impl LiveNode {
                 }
                 Err(_) => {
                     stream.connection.state = StreamState::Closed;
+                    stream.last_activity = Instant::now();
                     let key = (
                         stream.destination,
                         stream.remote,
@@ -5386,13 +5594,43 @@ impl LiveNode {
                     Ok(true)
                 }
             }
-        } else if let Some((_, reply)) =
+        } else if packet.flags & FLAG_ECHO != 0 {
+            if packet.send_stream != 0
+                && self
+                    .stream_policies
+                    .get(&local_destination)
+                    .is_some_and(|options| options.answer_pings)
+            {
+                let pong = StreamPacket {
+                    send_stream: 0,
+                    receive_stream: packet.send_stream,
+                    seqn: 0,
+                    ack_through: 0,
+                    nacks: Vec::new(),
+                    resend_delay: 0,
+                    flags: FLAG_ECHO,
+                    options: Vec::new(),
+                    payload: packet.payload,
+                };
+                self.send_stream_packet(local_destination, remote_destination, &pong)?;
+            } else if packet.send_stream == 0 && packet.receive_stream != 0 {
+                if self.stream_pongs.len() >= 1024 {
+                    self.stream_pongs.remove(0);
+                }
+                self.stream_pongs.push((
+                    local_destination,
+                    remote_destination,
+                    packet.receive_stream,
+                ));
+            }
+            Ok(true)
+        } else if let Some((_, reply, _)) =
             self.accept_stream_syn(local_destination, remote_destination, payload)?
         {
             self.send_stream_packet(local_destination, remote_destination, &reply)?;
             Ok(true)
         } else {
-            Ok(false)
+            Ok(true)
         }
     }
 
@@ -5447,9 +5685,38 @@ impl LiveNode {
     }
 
     fn stream_tick(&mut self) -> Result<(), LiveError> {
-        let ids: Vec<u32> = self.streams.keys().copied().collect();
         let now = Instant::now();
+        self.stream_admissions.retain(|_, history| {
+            history.retain(|accepted| now.duration_since(*accepted) < Duration::from_secs(60));
+            !history.is_empty()
+        });
+        let ids: Vec<u32> = self.streams.keys().copied().collect();
         for id in ids {
+            let expired = self.streams.get(&id).and_then(|stream| {
+                let timeout = match stream.connection.state {
+                    StreamState::Closed => STREAM_CLOSED_RETENTION,
+                    StreamState::Established => STREAM_IDLE_TIMEOUT,
+                    StreamState::New | StreamState::SynSent | StreamState::SynReceived => {
+                        STREAM_ESTABLISH_TIMEOUT
+                    }
+                };
+                (now.duration_since(stream.last_activity) >= timeout).then_some((
+                    stream.destination,
+                    stream.remote,
+                    stream.connection.state,
+                ))
+            });
+            if let Some((local, remote, state)) = expired {
+                let removed = self.remove_stream(id);
+                self.stream_accepted.retain(|accepted| *accepted != id);
+                if let Some(mut stream) = removed
+                    && state == StreamState::Established
+                {
+                    let reset = stream.connection.reset();
+                    let _ = self.send_stream_packet(local, remote, &reset);
+                }
+                continue;
+            }
             self.flush_stream_write(id)?;
             let resend = {
                 let Some(stream) = self.streams.get_mut(&id) else {
@@ -5481,7 +5748,9 @@ impl LiveNode {
     }
 
     /// Start an ECIES-X25519 existing-session handshake to a remote destination
-    /// using its stored LeaseSet encryption key and first inbound lease.
+    /// using its stored LeaseSet encryption key and currently unexpired inbound
+    /// leases. Unconfirmed handshakes retry with a fresh NS/ephemeral on the
+    /// configured timer until deadline, refreshing remote-lease rotation.
     pub fn start_destination_message(
         &mut self,
         local_destination: Hash32,
@@ -5491,115 +5760,49 @@ impl LiveNode {
         let local_destination = self.note_destination_activity(local_destination);
         let wall = self.wall()?;
         let mono = self.mono()?;
-        let info = self
-            .remote_destinations
-            .get(&remote_destination)
-            .cloned()
-            .ok_or(LiveError::NotConfigured)?;
-        let lease_payload = if !self.has_inbound_for(local_destination)
-            || !self.local_leaseset_publishable(local_destination)
+        if !self.local_destinations.contains_key(&local_destination) {
+            return Err(LiveError::NotConfigured);
+        }
+        if !self.remote_destinations.contains_key(&remote_destination) {
+            return Err(LiveError::NotConfigured);
+        }
+        let total_pending: usize = self.destination_pending.values().map(Vec::len).sum();
+        if total_pending >= MAX_PENDING_DESTINATION_HANDSHAKES
+            || self
+                .destination_pending
+                .get(&local_destination)
+                .is_some_and(|pending| pending.len() >= 64)
         {
-            None
-        } else {
-            let store_type = self.local_lease_set_type(local_destination);
-            let body = self.build_local_leaseset(local_destination)?;
-            let flags = if store_type == ENCRYPTED {
-                EncryptedLeaseSet::parse(&body).ok().map(|set| set.flags())
-            } else {
-                LeaseSet::parse(STANDARD, &body)
-                    .ok()
-                    .and_then(|set| set.flags())
-            };
-            if flags.is_none_or(|flags| flags & 6 == 0) {
-                self.mark_local_leaseset_published(local_destination, &body);
-                Some(database_store(store_type, &body, None)?)
-            } else {
-                None
-            }
-        };
-        let inner = Message::new(
+            return Err(LiveError::Capacity);
+        }
+        let (wire, waiting) = self.destination_initiation_wire(
+            local_destination,
+            remote_destination,
             message.kind(),
             message.id(),
             message.expires(),
             message.payload(),
+            wall,
+            mono,
         )?;
-        let message_expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
-        let (wire, waiting) = {
-            let local = self
-                .local_destinations
-                .get(&local_destination)
-                .ok_or(LiveError::NotConfigured)?;
-            let data_clove = Clove {
-                delivery: GarlicDelivery::Destination(DestinationHash::from_bytes(
-                    *remote_destination.as_bytes(),
-                )),
-                message: inner,
-            };
-            let (initiation, waiting) = if let Some(payload) = lease_payload.as_deref() {
-                let lease_message = Message::new(
-                    Kind::DatabaseStore,
-                    Self::random_message_id()?,
-                    message_expires,
-                    payload,
-                )?;
-                let lease_clove = Clove {
-                    delivery: GarlicDelivery::Local,
-                    message: lease_message,
-                };
-                handshake::initiate_cloves(
-                    &local.encryption,
-                    &X25519Public::from_bytes(info.key),
-                    &[lease_clove, data_clove],
-                    wall,
-                    mono,
-                )
-            } else {
-                handshake::initiate_cloves(
-                    &local.encryption,
-                    &X25519Public::from_bytes(info.key),
-                    &[data_clove],
-                    wall,
-                    mono,
-                )
-            }
-            .map_err(|_| LiveError::Encrypted)?;
-            (
-                initiation
-                    .encode(65_519)
-                    .map_err(|_| LiveError::Encrypted)?,
-                waiting,
-            )
-        };
-        let outer = Message::new(
-            Kind::Garlic,
-            Self::random_message_id()?,
-            message_expires,
-            &wire,
-        )?;
-        let mut last_error = LiveError::NoTunnel;
-        let mut sent_any = false;
-        for (lease_gateway, lease_tunnel) in &info.leases {
-            match self.send_to_lease_for(
-                Some(local_destination),
-                *lease_gateway,
-                *lease_tunnel,
-                &outer,
-            ) {
-                Ok(sent) => {
-                    sent_any |= sent > 0;
-                }
-                Err(error) => {
-                    last_error = error;
-                }
-            }
-        }
-        if !sent_any {
-            return Err(last_error);
-        }
+        self.send_destination_outer_wire(local_destination, remote_destination, &wire, wall, true)?;
+        let now = Instant::now();
+        let retry = self.settings.destination_handshake_retry;
+        let next_retry = (!retry.is_zero()).then(|| now + retry);
         self.destination_pending
             .entry(local_destination)
             .or_default()
-            .push((remote_destination, waiting));
+            .push(PendingDestinationHandshake {
+                remote: remote_destination,
+                waiting,
+                kind: message.kind(),
+                id: message.id(),
+                expires: message.expires(),
+                payload: message.payload().to_vec(),
+                started: now,
+                attempts: 1,
+                next_retry,
+            });
         Ok(())
     }
 
@@ -5680,7 +5883,7 @@ impl LiveNode {
                 };
                 let (matched, kept): (Vec<_>, Vec<_>) = pending
                     .into_iter()
-                    .partition(|(_, waiting)| waiting.matches_tag(reply_tag));
+                    .partition(|pending| pending.waiting.matches_tag(reply_tag));
                 if !kept.is_empty() {
                     self.destination_pending.insert(*local_hash, kept);
                 }
@@ -5690,9 +5893,10 @@ impl LiveNode {
                 let receive_window = self.ratchet_receive_window(*local_hash);
                 let mut response_events = Vec::new();
                 let mut any_success = false;
-                for (remote, waiting) in matched {
+                for pending in matched {
+                    let remote = pending.remote;
                     let sid = self.allocate_session()?;
-                    let finished = waiting.finish_with_window(
+                    let finished = pending.waiting.finish_with_window(
                         &reply,
                         sid,
                         wall,
@@ -5754,14 +5958,21 @@ impl LiveNode {
                     let Ok((accepted, (kind, id, payload))) = accepted_inner else {
                         continue;
                     };
+                    if info.first_usable_lease(wall).is_none() {
+                        continue;
+                    }
                     let mut stream_consumed = None;
+                    let mut stream_created = false;
+                    let mut stream_handled = false;
                     let response_payload = if kind == Kind::Data
                         && let Ok(data) = decode_data_message(&payload, MAX_DATAGRAM_SIZE)
                         && data.protocol == PROTOCOL_STREAMING
                     {
+                        stream_handled = true;
                         match self.accept_stream_syn(*local_hash, *remote_hash, &data.payload)? {
-                            Some((stream_id, reply)) => {
+                            Some((stream_id, reply, created)) => {
                                 stream_consumed = Some(stream_id);
+                                stream_created = created;
                                 encode_data_message(
                                     0,
                                     0,
@@ -5780,45 +5991,79 @@ impl LiveNode {
                         Timestamp::from_millis(wall.millis().saturating_add(60_000)),
                         &response_payload,
                     )?;
-                    let mut reply_wire = None;
-                    let mut adopted = false;
-                    if let Some(local) = self.local_destinations.get_mut(local_hash)
-                        && let Ok((reply, existing)) =
-                            accepted.respond_with_window(response, sid, wall, mono, receive_window)
-                        && local.sessions.adopt(existing, mono).is_ok()
-                    {
-                        adopted = true;
-                        reply_wire = reply.encode(65_519).ok();
-                    }
-                    if adopted {
-                        self.register_destination_session(*local_hash, *remote_hash, sid);
-                        let Some((gateway, tunnel)) = info.leases.first().copied() else {
+                    let prepared = {
+                        let Some(local) = self.local_destinations.get_mut(local_hash) else {
                             continue;
                         };
-                        if let Some(wire) = reply_wire {
-                            let outer = Message::new(
-                                Kind::Garlic,
-                                Self::random_message_id()?,
-                                Timestamp::from_millis(wall.millis().saturating_add(60_000)),
-                                &wire,
-                            )?;
-                            self.send_to_lease_for(Some(*local_hash), gateway, tunnel, &outer)?;
+                        match ReplyFlight::prepare_with_window(
+                            accepted,
+                            response,
+                            sid,
+                            DESTINATION_SESSION_WIRE_BUDGET,
+                            wall,
+                            mono,
+                            receive_window,
+                        ) {
+                            Ok((mut flight, existing)) => {
+                                if local.sessions.adopt(existing, mono).is_ok() {
+                                    let wire = flight.transmit(wall, mono).ok().map(<[u8]>::to_vec);
+                                    Some((flight, wire))
+                                } else {
+                                    None
+                                }
+                            }
+                            Err(_) => None,
                         }
-                        if stream_consumed.is_none() && (!payload.is_empty() || kind == Kind::Data)
-                        {
-                            self.deliver_destination_events(vec![DestinationReceived {
-                                destination: *local_hash,
-                                remote: *remote_hash,
-                                kind,
-                                id,
-                                payload,
-                            }])?;
+                    };
+                    let Some((flight, wire)) = prepared else {
+                        if stream_created && let Some(stream_id) = stream_consumed {
+                            self.remove_stream(stream_id);
+                            self.stream_accepted.retain(|id| *id != stream_id);
                         }
-                        return Ok(());
-                    } else if let Some(stream_id) = stream_consumed {
-                        self.remove_stream(stream_id);
-                        self.stream_accepted.retain(|id| *id != stream_id);
+                        continue;
+                    };
+                    self.register_destination_session(*local_hash, *remote_hash, sid);
+                    let now = Instant::now();
+                    let retry = self.settings.destination_handshake_retry;
+                    self.destination_replies.insert(
+                        (*local_hash, *remote_hash),
+                        PendingDestinationReply {
+                            flight,
+                            deadline: now + self.settings.destination_handshake_timeout,
+                            attempts: 1,
+                            next_retry: (!retry.is_zero()).then(|| now + retry),
+                        },
+                    );
+                    if let Some(wire) = wire
+                        && let Err(error) = self.send_destination_outer_wire(
+                            *local_hash,
+                            *remote_hash,
+                            &wire,
+                            wall,
+                            false,
+                        )
+                    {
+                        self.note_log(
+                            "warn",
+                            "garlic",
+                            format!("destination NSR send failed: {error:?}"),
+                        );
                     }
+                    let duplicate_payload =
+                        self.handshake_payload_duplicate(*local_hash, *remote_hash, kind, id);
+                    if !stream_handled
+                        && !duplicate_payload
+                        && (!payload.is_empty() || kind == Kind::Data)
+                    {
+                        self.deliver_destination_events(vec![DestinationReceived {
+                            destination: *local_hash,
+                            remote: *remote_hash,
+                            kind,
+                            id,
+                            payload,
+                        }])?;
+                    }
+                    return Ok(());
                 }
             }
         }
@@ -5926,6 +6171,7 @@ impl LiveNode {
         let sent =
             self.publish_leaseset_routed(destination, routing_key, wall, &body, store_type, peers)?;
         self.mark_local_leaseset_published(destination, &body);
+        self.leaseset_withdrawn.remove(&destination);
         Ok(sent)
     }
 
@@ -5944,6 +6190,7 @@ impl LiveNode {
         let store_type = self.local_lease_set_type(destination);
         let sent = self.publish_leaseset_tunneled(destination, wall, &body, store_type, peers)?;
         self.mark_local_leaseset_published(destination, &body);
+        self.leaseset_withdrawn.remove(&destination);
         Ok(sent)
     }
 
@@ -5960,6 +6207,7 @@ impl LiveNode {
         let sent =
             self.publish_leaseset_routed(destination, routing_key, wall, &body, store_type, peers)?;
         self.mark_local_leaseset_published(destination, &body);
+        self.leaseset_withdrawn.insert(destination);
         Ok(sent)
     }
 
@@ -5975,6 +6223,7 @@ impl LiveNode {
         let store_type = self.local_lease_set_type(destination);
         let sent = self.publish_leaseset_tunneled(destination, wall, &body, store_type, peers)?;
         self.mark_local_leaseset_published(destination, &body);
+        self.leaseset_withdrawn.insert(destination);
         Ok(sent)
     }
 
@@ -6025,6 +6274,7 @@ impl LiveNode {
         };
         for destination in destinations {
             if self.destination_tunnel_idle(destination)
+                || self.leaseset_withdrawn.contains(&destination)
                 || !self.has_inbound_for(destination)
                 || !self.local_leaseset_publishable(destination)
             {
@@ -6181,7 +6431,8 @@ impl LiveNode {
             return Ok(());
         }
         let wall = self.wall()?;
-        if self.engine.get_lease_set(destination, wall)?.is_some() {
+        if let Some(raw) = self.engine.get_lease_set(destination, wall)? {
+            self.remember_remote_leaseset(&raw, wall);
             self.lookup_results
                 .push((RouterHash::from_bytes(*destination.as_bytes()), true));
             return Ok(());
@@ -7956,6 +8207,17 @@ impl LiveNode {
                 self.destination_pools.remove(&hash);
                 self.stream_policies.remove(&hash);
                 self.leaseset_published.remove(&hash);
+                self.leaseset_withdrawn.remove(&hash);
+                self.destination_pending.remove(&hash);
+                self.destination_replies
+                    .retain(|(local, _), _| *local != hash);
+                self.destination_handshake_payloads
+                    .retain(|(local, _, _, _), _| *local != hash);
+                self.destination_sessions
+                    .retain(|(local, _), _| *local != hash);
+                self.destination_session_runtime
+                    .retain(|(local, _), _| *local != hash);
+                self.stream_admissions.remove(&hash);
                 let removed = self
                     .address_book
                     .remove_local_hash(&DestinationHash::from_bytes(*hash.as_bytes()));
@@ -10116,6 +10378,36 @@ mod config_format_tests {
     };
     use ghosts_core::config::{ParseLimits, RouterConfig};
     use std::time::Duration;
+
+    #[test]
+    fn remote_lease_expiry_filters_stale_targets() {
+        use super::RemoteLeaseInfo;
+        use ghosts_core::{
+            time::Timestamp,
+            wire::{RouterHash, TunnelId},
+        };
+        let gateway = RouterHash::from_bytes([7; 32]);
+        let info = RemoteLeaseInfo {
+            key: [1; 32],
+            leases: vec![
+                (gateway, TunnelId::new(1), Timestamp::from_millis(1_001)),
+                (
+                    RouterHash::from_bytes([8; 32]),
+                    TunnelId::new(2),
+                    Timestamp::from_millis(999),
+                ),
+            ],
+            identity: Vec::new(),
+        };
+        let active = info.usable_leases(Timestamp::from_millis(1000));
+        assert_eq!(active, vec![(gateway, TunnelId::new(1))]);
+        assert_eq!(
+            info.first_usable_lease(Timestamp::from_millis(1000)),
+            Some((gateway, TunnelId::new(1)))
+        );
+        assert!(info.usable_leases(Timestamp::from_millis(1001)).is_empty());
+        assert_eq!(info.first_usable_lease(Timestamp::from_millis(1001)), None);
+    }
 
     #[test]
     fn floodfill_selection_orders_xor_distance_and_filters_caps() {

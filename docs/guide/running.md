@@ -96,4 +96,9 @@ also be configured with `certsdir=DIR` and `reseed.file=PATH_OR_HTTPS_URL` (or
 
 Inbound TCP/UDP reachability and firewall/NAT forwarding are the operator's
 responsibility. Public-network interoperability and real reseed validation
-remain external gates; Ghosts does not claim production anonymity.
+remain external gates; Ghosts does not claim production anonymity. An opt-in
+`tests/public_interop.rs` probe can resume a preseeded live store to test public
+peer/tunnel setup, local LeaseSet floodfill publication, optional remote
+floodfill verification and fresh ratchet/streaming HTTP to a `.b32.i2p` or
+hosts-file target such as `stats.i2p`; see the building and testing guide for
+its environment variables.

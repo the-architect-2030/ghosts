@@ -147,6 +147,7 @@ pub struct Connection {
     resend_now: bool,
     received: Vec<u8>,
     interactive: bool,
+    max_resends: u8,
 }
 impl Connection {
     pub fn new(local_id: u32) -> Self {
@@ -155,6 +156,11 @@ impl Connection {
     /// Build a connection with a bounded sender window and optional
     /// interactive profile advertisement for the initial SYN.
     pub fn new_with_options(local_id: u32, window: u32, interactive: bool) -> Self {
+        Self::new_with_policy(local_id, window, interactive, MAX_RESENDS)
+    }
+    /// Build a connection with explicit configurable resend budget
+    /// (`i2p.streaming.maxResends`).
+    pub fn new_with_policy(local_id: u32, window: u32, interactive: bool, max_resends: u8) -> Self {
         Self {
             local_id,
             remote_id: 0,
@@ -168,7 +174,31 @@ impl Connection {
             resend_now: false,
             received: Vec::new(),
             interactive,
+            max_resends: max_resends.clamp(1, MAX_RESENDS),
         }
+    }
+    /// Rebuild the initial SYN-ACK for a duplicate SYN without consuming
+    /// sequence space. Only valid after an incoming SYN was accepted.
+    pub fn syn_ack(&self) -> Option<Packet> {
+        if self.remote_id == 0 || matches!(self.state, State::New | State::SynSent) {
+            return None;
+        }
+        Some(Packet {
+            send_stream: self.remote_id,
+            receive_stream: self.local_id,
+            seqn: 0,
+            ack_through: 0,
+            nacks: Vec::new(),
+            resend_delay: 0,
+            flags: FLAG_SYN
+                | if self.interactive {
+                    FLAG_PROFILE_INTERACTIVE
+                } else {
+                    0
+                },
+            options: Vec::new(),
+            payload: Vec::new(),
+        })
     }
     pub fn connect(&mut self) -> Result<Packet, Error> {
         if self.state != State::New {
@@ -412,7 +442,7 @@ impl Connection {
         let Some((seq, payload, attempts)) = self.unacked.first_mut() else {
             return Ok(None);
         };
-        if *attempts >= MAX_RESENDS {
+        if *attempts >= self.max_resends {
             self.state = State::Closed;
             return Err(Error::Closed);
         }

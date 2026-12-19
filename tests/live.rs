@@ -2660,47 +2660,45 @@ fn live_streaming_over_encrypted_destination_session() {
 }
 
 fn setup_destination_pair(prefix: &str) -> (Fixture, LiveNode, LiveNode, LiveNode, Hash32, Hash32) {
+    setup_destination_pair_with(prefix, |_| {})
+}
+
+fn setup_destination_pair_with(
+    prefix: &str,
+    customize: impl Fn(&mut LiveSettings),
+) -> (Fixture, LiveNode, LiveNode, LiveNode, Hash32, Hash32) {
     let tmp = Fixture::new();
     let base = LiveSettings {
         listen: SocketAddr::from(([127, 0, 0, 1], 0)),
         advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
         ..LiveSettings::default()
     };
-    let mut a = live_node_with_settings(
-        &tmp,
-        &format!("{prefix}-a"),
-        2,
-        LiveSettings {
-            tunnel_quantity: 1,
-            tunnel_hops: 1,
-            inbound_quantity: 1,
-            accept_transit: true,
-            ..base.clone()
-        },
-    );
-    let mut b = live_node_with_settings(
-        &tmp,
-        &format!("{prefix}-b"),
-        2,
-        LiveSettings {
-            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 9)), 0)),
-            tunnel_quantity: 1,
-            tunnel_hops: 1,
-            inbound_quantity: 1,
-            accept_transit: true,
-            ..base.clone()
-        },
-    );
-    let mut x = live_node_with_settings(
-        &tmp,
-        &format!("{prefix}-x"),
-        2,
-        LiveSettings {
-            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(9, 9, 9, 9)), 0)),
-            accept_transit: true,
-            ..base
-        },
-    );
+    let mut a_settings = LiveSettings {
+        tunnel_quantity: 1,
+        tunnel_hops: 1,
+        inbound_quantity: 1,
+        accept_transit: true,
+        ..base.clone()
+    };
+    customize(&mut a_settings);
+    let mut a = live_node_with_settings(&tmp, &format!("{prefix}-a"), 2, a_settings);
+    let mut b_settings = LiveSettings {
+        advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 9)), 0)),
+        tunnel_quantity: 1,
+        tunnel_hops: 1,
+        inbound_quantity: 1,
+        accept_transit: true,
+        ..base.clone()
+    };
+    customize(&mut b_settings);
+    let mut b = live_node_with_settings(&tmp, &format!("{prefix}-b"), 2, b_settings);
+    let mut x_settings = LiveSettings {
+        advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(9, 9, 9, 9)), 0)),
+        accept_transit: true,
+        ..base
+    };
+    customize(&mut x_settings);
+    let mut x = live_node_with_settings(&tmp, &format!("{prefix}-x"), 2, x_settings);
     let a_id = a.identity();
     let b_id = b.identity();
     let x_id = x.identity();
@@ -8168,6 +8166,423 @@ fn live_ratchet_ack_status_rotation_and_reply_tunnel() {
     assert_ne!(
         a.destination_session_status(da, db).unwrap().session_id,
         old_session
+    );
+    a.shutdown();
+    b.shutdown();
+    x.shutdown();
+}
+
+#[test]
+fn live_destination_ns_retry_establishes_and_deduplicates_payload() {
+    let (_tmp, mut a, mut b, mut x, da, db) = setup_destination_pair_with("ns-retry", |s| {
+        s.destination_handshake_retry = Duration::from_millis(40);
+        s.destination_handshake_timeout = Duration::from_secs(5);
+    });
+    let wall = SystemClock::default().wall().unwrap();
+    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let message = Message::new(Kind::Data, MessageId::new(701), expires, b"retry-payload").unwrap();
+    a.start_destination_message(da, db, &message).unwrap();
+    // Keep A and the transit hop moving while B is not polled, forcing NS
+    // retries to queue. Fresh ephemerals replace the pending transcript.
+    let pause = Instant::now() + Duration::from_millis(180);
+    while Instant::now() < pause {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+    }
+    let attempts = a.destination_handshake_attempts(da, db).unwrap();
+    assert!(
+        attempts >= 2,
+        "automatic NS retry did not advance: attempts={attempts}"
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut events = Vec::new();
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        events.extend(b.take_destination_received());
+        if a.destination_session_ready(da, db)
+            && b.destination_session_ready(db, da)
+            && events.iter().any(|event| event.id == MessageId::new(701))
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "NS retry did not establish destination session"
+        );
+    }
+    let drain = Instant::now() + Duration::from_millis(250);
+    while Instant::now() < drain {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        events.extend(b.take_destination_received());
+    }
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| event.id == MessageId::new(701))
+            .count(),
+        1,
+        "retried NS payload was delivered more than once"
+    );
+    assert_eq!(a.destination_handshake_attempts(da, db), None);
+    a.shutdown();
+    b.shutdown();
+    x.shutdown();
+}
+
+#[test]
+fn live_destination_nsr_retry_establishes_and_clears_on_confirmation() {
+    let (_tmp, mut a, mut b, mut x, da, db) = setup_destination_pair_with("nsr-retry", |s| {
+        s.destination_handshake_retry = Duration::from_millis(120);
+        s.destination_handshake_timeout = Duration::from_secs(5);
+    });
+    let wall = SystemClock::default().wall().unwrap();
+    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let message = Message::new(Kind::Data, MessageId::new(704), expires, b"nsr-retry").unwrap();
+    a.start_destination_message(da, db, &message).unwrap();
+    // Flush the single NS toward B without reaching the retry interval.
+    let flush = Instant::now() + Duration::from_millis(25);
+    while Instant::now() < flush {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+    }
+    assert_eq!(a.destination_handshake_attempts(da, db), Some(1));
+    // Let B accept the NS and retry the identical NSR while A is paused.
+    let retry_start = Instant::now();
+    while retry_start.elapsed() < Duration::from_millis(300) {
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if retry_start.elapsed() > Duration::from_millis(260)
+            && b.destination_reply_attempts(db, da).is_some_and(|n| n >= 2)
+        {
+            break;
+        }
+    }
+    let reply_attempts = b.destination_reply_attempts(db, da).unwrap_or(0);
+    assert!(
+        reply_attempts >= 2,
+        "automatic NSR retry did not advance: attempts={reply_attempts}"
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut events = Vec::new();
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        events.extend(b.take_destination_received());
+        if a.destination_session_ready(da, db)
+            && b.destination_session_ready(db, da)
+            && events.iter().any(|event| event.id == MessageId::new(704))
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "retried NSR did not establish destination session"
+        );
+    }
+    // Any authenticated existing-session traffic confirms the NSR flight.
+    let follow = Message::new(Kind::Data, MessageId::new(705), expires, b"confirmed-nsr").unwrap();
+    a.send_destination_message(da, db, &follow).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        events.extend(b.take_destination_received());
+        if events.iter().any(|event| event.id == MessageId::new(705))
+            && b.destination_reply_attempts(db, da).is_none()
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "NSR reply flight was not cleared after confirmation"
+        );
+    }
+    a.shutdown();
+    b.shutdown();
+    x.shutdown();
+}
+
+#[test]
+fn live_destination_handshake_retry_expires_at_deadline() {
+    let (_tmp, mut a, mut b, mut x, da, db) = setup_destination_pair_with("ns-timeout", |s| {
+        s.destination_handshake_retry = Duration::from_millis(25);
+        s.destination_handshake_timeout = Duration::from_millis(140);
+    });
+    let wall = SystemClock::default().wall().unwrap();
+    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let message = Message::new(Kind::Data, MessageId::new(706), expires, b"timeout").unwrap();
+    a.start_destination_message(da, db, &message).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(1);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        if a.destination_handshake_attempts(da, db).is_none() {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "pending destination handshake did not expire"
+        );
+    }
+    assert_eq!(a.destination_handshake_attempts(da, db), None);
+    assert!(!a.destination_session_ready(da, db));
+    assert_eq!(a.destination_session_status(da, db), None);
+    let _ = (
+        b.poll_once(Duration::from_millis(2)),
+        x.poll_once(Duration::from_millis(2)),
+    );
+    a.shutdown();
+    b.shutdown();
+    x.shutdown();
+}
+
+#[test]
+fn live_withdrawn_leaseset_stays_withdrawn_until_republished() {
+    let (_tmp, mut a, mut b, mut x, _da, _db) = setup_destination_pair_with("withdraw", |s| {
+        s.lease_set_publish_interval = Duration::from_millis(40);
+    });
+    let x_id = x.identity();
+    let destination = a.create_local_destination().unwrap();
+    assert_eq!(a.publish_local_leaseset(destination, &[x_id]).unwrap(), 1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if x.get_leaseset(destination).unwrap().is_some() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "LeaseSet was not stored");
+    }
+    assert_eq!(a.withdraw_local_leaseset(destination, &[x_id]).unwrap(), 1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if x.get_leaseset(destination).unwrap().is_none() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "withdrawal was not stored");
+    }
+    // Several periodic publication intervals must not resurrect the withdrawal.
+    let deadline = Instant::now() + Duration::from_millis(240);
+    while Instant::now() < deadline {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+    }
+    assert!(
+        x.get_leaseset(destination).unwrap().is_none(),
+        "periodic refresh republished a withdrawn LeaseSet"
+    );
+    assert_eq!(a.publish_local_leaseset(destination, &[x_id]).unwrap(), 1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if x.get_leaseset(destination).unwrap().is_some() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "republished LeaseSet missing");
+    }
+    a.shutdown();
+    b.shutdown();
+    x.shutdown();
+}
+
+#[test]
+fn live_streaming_limits_duplicate_syn_and_echo_pongs() {
+    use ghosts_core::config::{DestinationOptions, ParseLimits};
+    use ghosts_destination::{
+        datagram::{PROTOCOL_STREAMING, encode_data_message},
+        streaming::{
+            FLAG_ECHO, FLAG_SYN, MAX_PACKET_SIZE as STREAM_MAX_PACKET_SIZE, Packet as StreamPacket,
+            State as StreamState,
+        },
+    };
+    let (_tmp, mut a, mut b, mut x, da, db) = setup_destination_pair("stream-policy-edges");
+    let policy =
+        |text: &str| DestinationOptions::parse(text, ParseLimits::default(), false).unwrap();
+    b.set_stream_policy(
+        db,
+        policy(
+            "i2p.streaming.maxConcurrentStreams=2\ni2p.streaming.maxConnsPerMinute=1\ni2p.streaming.answerPings=true\ni2p.streaming.maxResends=1",
+        ),
+    );
+    let c1 = a.stream_connect(da, db).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut accepted = Vec::new();
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        accepted.extend(b.take_stream_accepted());
+        if let Some(&first) = accepted.first()
+            && a.stream_state(c1) == Some(StreamState::Established)
+            && b.stream_state(first) == Some(StreamState::Established)
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "first stream did not establish");
+    }
+    assert_eq!(accepted.len(), 1);
+    // Per-minute incoming connection limit rejects a second SYN without
+    // creating another stream.
+    let c2 = a.stream_connect(da, db).unwrap();
+    let settle = Instant::now() + Duration::from_millis(160);
+    while Instant::now() < settle {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+    }
+    assert!(b.take_stream_accepted().is_empty());
+    assert_eq!(a.stream_state(c2), Some(StreamState::SynSent));
+    // Lift the per-minute cap; the next SYN fits under maxConcurrentStreams=2
+    // (the rejected second SYN never created a stream).
+    b.set_stream_policy(
+        db,
+        policy(
+            "i2p.streaming.maxConcurrentStreams=2\ni2p.streaming.maxConnsPerMinute=0\ni2p.streaming.answerPings=true",
+        ),
+    );
+    let c3 = a.stream_connect(da, db).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut third = None;
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if let Some(id) = b.take_stream_accepted().into_iter().next() {
+            third = Some(id);
+        }
+        if third.is_some() && a.stream_state(c3) == Some(StreamState::Established) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "third stream was not accepted");
+    }
+    // Lowering the concurrency cap to one rejects further incoming SYNs.
+    b.set_stream_policy(
+        db,
+        policy("i2p.streaming.maxConcurrentStreams=1\ni2p.streaming.answerPings=true"),
+    );
+    let c4 = a.stream_connect(da, db).unwrap();
+    let settle = Instant::now() + Duration::from_millis(160);
+    while Instant::now() < settle {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+    }
+    assert!(b.take_stream_accepted().is_empty());
+    assert_eq!(a.stream_state(c4), Some(StreamState::SynSent));
+
+    // Echo ping gets a pong only when answerPings is enabled.
+    b.set_stream_policy(
+        db,
+        policy("i2p.streaming.maxConcurrentStreams=8\ni2p.streaming.answerPings=true"),
+    );
+    let wall = SystemClock::default().wall().unwrap();
+    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let ping = StreamPacket {
+        send_stream: 0x01020304,
+        receive_stream: 0,
+        seqn: 0,
+        ack_through: 0,
+        nacks: Vec::new(),
+        resend_delay: 0,
+        flags: FLAG_ECHO,
+        options: Vec::new(),
+        payload: b"ping".to_vec(),
+    };
+    let ping_wire = encode_data_message(
+        0,
+        0,
+        PROTOCOL_STREAMING,
+        &ping.encode(STREAM_MAX_PACKET_SIZE).unwrap(),
+    )
+    .unwrap();
+    let ping_message = Message::new(Kind::Data, MessageId::new(710), expires, &ping_wire).unwrap();
+    a.send_destination_message(da, db, &ping_message).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if a.take_stream_pongs()
+            .iter()
+            .any(|(local, remote, id)| *local == da && *remote == db && *id == 0x01020304)
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "streaming echo pong missing");
+    }
+    b.set_stream_policy(db, policy("i2p.streaming.answerPings=false"));
+    let ping_message = Message::new(Kind::Data, MessageId::new(711), expires, &ping_wire).unwrap();
+    a.send_destination_message(da, db, &ping_message).unwrap();
+    let settle = Instant::now() + Duration::from_millis(160);
+    while Instant::now() < settle {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+    }
+    assert!(
+        a.take_stream_pongs().is_empty(),
+        "answerPings=false still replied to echo"
+    );
+
+    // Duplicate incoming SYN reuses the existing stream and re-emits SYN-ACK.
+    b.set_stream_policy(
+        db,
+        policy("i2p.streaming.maxConcurrentStreams=16\ni2p.streaming.answerPings=true"),
+    );
+    let syn = StreamPacket {
+        send_stream: 0,
+        receive_stream: 0x11223344,
+        seqn: 0,
+        ack_through: 0,
+        nacks: Vec::new(),
+        resend_delay: 0,
+        flags: FLAG_SYN,
+        options: Vec::new(),
+        payload: Vec::new(),
+    };
+    let syn_wire = encode_data_message(
+        0,
+        0,
+        PROTOCOL_STREAMING,
+        &syn.encode(STREAM_MAX_PACKET_SIZE).unwrap(),
+    )
+    .unwrap();
+    let first_syn = Message::new(Kind::Data, MessageId::new(712), expires, &syn_wire).unwrap();
+    a.send_destination_message(da, db, &first_syn).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut saw_syn = false;
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if let Some(id) = b.take_stream_accepted().into_iter().next() {
+            saw_syn = id != 0;
+        }
+        if saw_syn {
+            break;
+        }
+        assert!(Instant::now() < deadline, "manual SYN was not accepted");
+    }
+    let duplicate_syn = Message::new(Kind::Data, MessageId::new(713), expires, &syn_wire).unwrap();
+    a.send_destination_message(da, db, &duplicate_syn).unwrap();
+    let settle = Instant::now() + Duration::from_millis(180);
+    while Instant::now() < settle {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+    }
+    assert!(
+        b.take_stream_accepted().is_empty(),
+        "duplicate SYN created another stream"
     );
     a.shutdown();
     b.shutdown();

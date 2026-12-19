@@ -849,7 +849,7 @@ impl LiveNode {
         true
     }
 
-    pub(super) fn ssu2_established_peers(&self) -> Vec<RouterHash> {
+    pub fn ssu2_established_peers(&self) -> Vec<RouterHash> {
         let Some(runtime) = self.ssu2.as_ref() else {
             return Vec::new();
         };

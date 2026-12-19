@@ -177,3 +177,25 @@ fn gap_acks_nack_missing_packets_and_retransmit_recovers_in_order() {
     let (_, reply) = b.receive(close).unwrap();
     assert!(reply.is_some());
 }
+
+#[test]
+fn configured_max_resends_and_syn_ack_retransmission() {
+    let mut client = Connection::new_with_policy(70, 10, false, 2);
+    let mut server = Connection::new(80);
+    let syn = client.connect().unwrap();
+    let (_, syn_ack) = server.receive(syn).unwrap();
+    let syn_ack = syn_ack.unwrap();
+    assert_eq!(syn_ack.flags & FLAG_SYN, FLAG_SYN);
+    assert_eq!(server.syn_ack().unwrap(), syn_ack);
+    assert!(Connection::new(90).syn_ack().is_none());
+    let (_, ack) = client.receive(syn_ack).unwrap();
+    server.receive(ack.unwrap()).unwrap();
+    let packet = client.write(b"retry").unwrap().remove(0);
+    let _ = server.receive(packet).unwrap();
+    let first = client.resend().unwrap().unwrap();
+    let second = client.resend().unwrap().unwrap();
+    assert_eq!(first.seqn, second.seqn);
+    assert_eq!(client.state, State::Established);
+    assert_eq!(client.resend(), Err(Error::Closed));
+    assert_eq!(client.state, State::Closed);
+}

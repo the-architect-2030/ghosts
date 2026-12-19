@@ -135,8 +135,11 @@ Key behavior:
   encrypted LeaseSet2 type 5 with auth type 0/1/2 and client DH/PSK keys, and
   `i2cp.leaseSetPrivKey` remote decryption are applied with isolated
   per-section destination tunnel pools; client idle/newDestOnResume policy is
-  applied per section. Legacy `crypto.tagsToSend` and unused
-  `crypto.ratchet.outboundTags` are validated compatibility policy.
+  applied per section, with `i2p.streaming.maxConcurrentStreams`,
+  `maxConnsPerMinute`, `maxResends` and `answerPings` active in live streams.
+  Legacy `crypto.tagsToSend` and unused `crypto.ratchet.outboundTags` are
+  validated compatibility policy; `i2p.streaming.initialAckDelay` is retained
+  without a delayed-ACK timer.
 - `log` selects `stdout`, `file` (requires `logfile`) or `syslog` (`/dev/log`);
   default/empty keeps the existing `logfile` behavior. `stdout`/`syslog` with
   `logfile` are rejected instead of silently ignoring one setting.

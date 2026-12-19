@@ -38,8 +38,11 @@ the closest trusted stored floodfills (`caps=f`, XOR distance; blinded store
 hash for encrypted sets) through the outbound tunnel, falling back to direct
 peers; a 120 s periodic tick refreshes public LeaseSets before their 300 s lease
 lifetime expires; withdrawal sends a strictly-newer expiring zero-lease
-LeaseSet. Nicknames become destination aliases; `leaseSetPrivKey` decrypts
-remote encrypted LeaseSet lookups before inner NetDb admission.
+LeaseSet. Withdrawals remain suppressed across periodic refresh/NS LeaseSet
+attachments until explicitly republished, and republish timestamps advance
+strictly past the withdrawal. Nicknames become destination aliases;
+`leaseSetPrivKey` decrypts remote encrypted LeaseSet lookups before inner NetDb
+admission.
 
 ### Incoming garlic and destination delivery
 
@@ -52,6 +55,8 @@ When I2NP messages carry garlic/ratchet/destination data:
   accept/data handling,
 - replies use the sender's advertised lease/tunnel path via
   `send_to_lease`/`send_via_tunnel`;
+- unconfirmed IK handshakes retry fresh NS flights/byte-identical NSR replies on
+  bounded timers with payload deduplication and per-lease expiry filtering;
 - established sessions maintain ACKs, DeliveryStatus receipts, NextKey
   rotations, terminal control and tunnel-delivered reply cloves, with bounded
   per-session status counters and expiry cleanup.
@@ -69,8 +74,11 @@ client listeners when bytes are ready. Datagram/Data envelopes carry bounded
 port/selector payloads to SAM-UDP/UDP forwarders.
 
 Per-destination proxy/shared policies set the stream sender window, advertise
-the interactive profile flag in the SYN, and enforce bounded one-second
-outbound/inbound byte-rate token budgets. Each configured destination also owns
+the interactive profile flag in the SYN, enforce bounded one-second
+outbound/inbound byte-rate token budgets, bound concurrent streams/incoming
+SYNs per minute and configure the resend budget; echo pings can be answered,
+duplicate SYNs reuse their stream, inbound buffers are capped and idle/closed
+stream entries expire. Each configured destination also owns
 an isolated outbound/inbound tunnel pool with configured hop/quantity/variance/
 latency bounds, explicit/trusted/ordering selection and scoped LeaseSet
 publication/lookups. Idle destinations stop building/refreshing after

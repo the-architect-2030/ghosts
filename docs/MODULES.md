@@ -727,7 +727,7 @@ implementation can proceed; **unstarted** = no scoped implementation yet.
 | **M56 — Advanced destination policy runtime** | Destination.h runtime completion: nicknames, encrypted LeaseSet authorization/private-key handling, fail-closed removal after implementation — complete, see [M56](M56.md) | complete | M04/M18/M38/M40 | 32–64 h |
 | **M57 — Per-service tunnel pools and idle rebuild** | Isolated per-service/destination tunnel pools, latency filters, hop/quantity variance, closeIdleTime/newDestOnResume rebuild semantics — complete, see [M57](M57.md) | complete | M04/M34/M38/M42/M48 | 64–128 h |
 | **M58 — Live ratchet rotation and reply tunnels** | Live session rotation, ACK/status maintenance, reply-tunnel interoperability and termination integration beyond current offline core — complete, see [M58](M58.md) | complete | M36/M37/M38/M39 | 48–96 h |
-| **M59 — Live destination/transport hardening** | Automatic NS/NSR retry timer, `stats.i2p` fresh-NS interoperability, public SSU2/Java I2P validation harness, floodfill storage checks and streaming/lease edge hardening | partial | M23/M27–M30/M36–M39 | 64–128 h |
+| **M59 — Live destination/transport hardening** | Automatic NS/NSR retry timer, `stats.i2p` fresh-NS interoperability, public SSU2/Java I2P validation harness, floodfill storage checks and streaming/lease edge hardening — complete for offline/loopback/harness scope, see [M59](M59.md); public stats.i2p/Java validation remains external | complete | M23/M27–M30/M36–M39 | 64–128 h |
 | **M60 — Web console and i18n** | Full `http.*` console pages/client-tunnel/peer/log/config views and bounded translation framework/resources beyond the current English status console | partial | M08/M50/M52 | 64–128 h |
 | **M61 — Torrent service** | i2pd-compatible torrent client/tracker/service integration, persistence, destination/UI/control surfaces and bounded validation | unstarted | M38/M39/M42/M50 | 96–192 h |
 | **M62 — BOB service** | BOB command protocol, configuration, destination/stream/address-book bridges and compatibility tests | unstarted | M38/M39/M41/M43 | 64–128 h |
@@ -740,9 +740,9 @@ implementation can proceed; **unstarted** = no scoped implementation yet.
 | **M69 — Deferred Slint UI completion** | Deferred UI-03..UI-07 polish: service/destination editing, schema config editor, map/flags/virtualization, logs/accessibility, package/deploy validation | partial (deferred) | M50/M52/UI core | 80–160 h |
 
 **Expansion module counts (module-count percentages, not effort):**
-- Router/daemon full-parity modules M54–M68: **15 total — 5 complete (M54–M58), 5 partial, 2 blocked, 3 unstarted; remaining 10/15 = 66.7% (complete 5/15 = 33.3%; started 10/15 = 66.7% under the ledger convention).**
-- Including deferred UI module M69: **16 total — 5 complete, 5 partial, 2 blocked, 4 unstarted/deferred; remaining 11/16 = 68.8% (complete 5/16 = 31.3%; started 10/16 = 62.5%).**
-- Combined with the 49 complete modern-core modules: **65 total — 54 complete, 5 partial, 2 blocked, 4 unstarted/deferred; remaining = 11/65 = 16.9% by module count; started = 59/65 = 90.8%; complete = 54/65 = 83.1%.**
+- Router/daemon full-parity modules M54–M68: **15 total — 6 complete (M54–M59), 4 partial, 2 blocked, 3 unstarted; remaining 9/15 = 60.0% (complete 6/15 = 40.0%; started 10/15 = 66.7% under the ledger convention).**
+- Including deferred UI module M69: **16 total — 6 complete, 4 partial, 2 blocked, 4 unstarted/deferred; remaining 10/16 = 62.5% (complete 6/16 = 37.5%; started 10/16 = 62.5%).**
+- Combined with the 49 complete modern-core modules: **65 total — 55 complete, 4 partial, 2 blocked, 4 unstarted/deferred; remaining = 10/65 = 15.4% by module count; started = 59/65 = 90.8%; complete = 55/65 = 84.6%.**
 - Preliminary base engineering estimate for M54–M69: **1,064–2,128 hours** (M54–M68: 984–1,968 h; M69: 80–160 h), before the 35–50% system reserve. These are planning ranges, not commitments; provider availability and upstream feature scope may move them.
 
 **External validation/deployment gates (not counted as modules):** public Java

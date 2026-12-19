@@ -1,7 +1,7 @@
 //! Explicit dispatch for IK replies to one local static identity.
 use crate::{
     ratchet::existing::{
-        Error,
+        DEFAULT_RECEIVE_WINDOW, Error,
         handshake::{self, Reply, Waiting},
         table::Table,
     },
@@ -127,8 +127,29 @@ impl ReplyFlight {
         wall: Timestamp,
         now: Monotonic,
     ) -> Result<(Self, crate::ratchet::existing::Existing), Error> {
+        Self::prepare_with_window(
+            accepted,
+            message,
+            id,
+            budget,
+            wall,
+            now,
+            DEFAULT_RECEIVE_WINDOW,
+        )
+    }
+    /// Prepare one retransmittable NSR with the configured established receive
+    /// tag window.
+    pub fn prepare_with_window(
+        accepted: handshake::Accepted,
+        message: Message<'_>,
+        id: SessionId,
+        budget: usize,
+        wall: Timestamp,
+        now: Monotonic,
+        window: usize,
+    ) -> Result<(Self, crate::ratchet::existing::Existing), Error> {
         let expires = message.expires();
-        let (reply, session) = accepted.respond(message, id, wall, now)?;
+        let (reply, session) = accepted.respond_with_window(message, id, wall, now, window)?;
         let wire = reply.encode(budget)?;
         Ok((
             Self {

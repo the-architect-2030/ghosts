@@ -25,7 +25,7 @@ cargo clippy --locked --offline --workspace --all-targets -- -D warnings
 cargo build --locked --offline --release --workspace
 ```
 
-The current ledger records **637 passed, 3 ignored** workspace tests and
+The current ledger records **679 passed, 3 ignored** workspace tests and
 **6 doctests**, with strict Clippy, formatting and release build passing.
 
 ### Test layers
@@ -50,6 +50,16 @@ Example isolated loopback reference commands:
 ```bash
 unshare -rn sh -c 'ip link set lo up; ip addr add 8.8.8.8/32 dev lo; GHOSTS_RUN_REFERENCE_TESTS=1 cargo test --locked --offline --test reference_i2pd'
 GHOSTS_RUN_REFERENCE_TESTS=1 cargo test --locked --offline --test reseed_tls
+```
+
+The opt-in public-network probe is separate and requires an explicitly prepared
+preseeded live store plus public listen/advertise endpoints; it never runs from
+ordinary offline tests:
+
+```bash
+GHOSTS_RUN_PUBLIC_TESTS=1 GHOSTS_PUBLIC_STORE=/abs/store \
+  GHOSTS_PUBLIC_LISTEN=0.0.0.0:4567 GHOSTS_PUBLIC_ADVERTISE=PUBLIC_IP:4567 \
+  GHOSTS_PUBLIC_TARGET=stats.i2p cargo test --test public_interop -- --nocapture
 ```
 
 ### Packaging and documentation
