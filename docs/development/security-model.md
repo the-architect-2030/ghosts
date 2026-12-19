@@ -34,14 +34,17 @@ security. We need to state clearly:
 
 `trust.enabled` + `trust.routers` restricts connections, direct sends, tunnel
 candidates and control peer-connect requests to canonical RouterHashes.
-Changes require restart. Loopback tests cover trusted/untrusted NTCP2 and SSU2
-admission and dropped untrusted data.
+`trust.family` additionally trusts routers whose signed `family`/`family.sig`
+RouterInfo claim verifies against a loaded P-256 family certificate held in the
+i2pd `family/` layout; invalid signatures for known families are rejected at
+admission/connection, unknown claims grant no membership, missing/mismatched
+family material fails startup, and the same admission/selection paths enforce
+both lists. Changes require restart. Loopback tests cover trusted/untrusted
+NTCP2 and SSU2 admission, family-member sessions and dropped untrusted data.
 
 `trust.hidden=true` requires trust, suppresses local RouterInfo publication and
 lookup stores, and still permits authenticated trusted handshakes. It is not an
-anonymity guarantee; the `trust.family` key accepts only empty and nonempty
-family policy fails closed until router-family certificate signing/verification
-fits the modern pure-Rust boundary.
+anonymity guarantee.
 
 Proxy destination policy and address-book subscriptions are bounded and
 fail-closed: HTTP clearnet traffic is rejected unless explicitly routed through
@@ -56,9 +59,9 @@ multicast addresses. SSU2 outbound proxy mode validates unauthenticated SOCKS5
 URLs, wraps datagrams to the authenticated SOCKS5 relay association, accepts
 only non-fragmented relay-origin replies and rejects direct packets while
 proxied; Relay/PeerTest direct-only probes are disabled. Compatibility-gated
-settings (nonempty family, legacy ElGamal table, mesh transport) fail closed
-rather than silently weakening policy; `floodfill=true` is active with bounded
-storage, validation and rate budgets (M54). Tunnel-section explicit/trusted peer
+settings (legacy ElGamal table, mesh transport) fail closed rather than
+silently weakening policy; `floodfill=true` (M54) and router-family policy
+(M55) are active with bounded validation/trust paths. Tunnel-section explicit/trusted peer
 selection and ordering-key rules are applied to exploratory and
 per-destination tunnel construction
 (conflicting policies fail closed); nicknames and LeaseSet private/auth keys
@@ -102,7 +105,7 @@ tests never contact the public network.
 - Timing/confirmation attacks, malicious applications, OS compromise,
   third-party library behavior and network-level metadata leaks are outside
   what loopback tests can prove.
-- Compatibility-gated and unsupported legacy/family/mesh runtime options fail
+- Compatibility-gated and unsupported legacy/mesh runtime options fail
   closed rather than silently downgrading security.
 
 See [PURE_RUST.md](../PURE_RUST.md), [PARITY-REVIEW.md](../PARITY-REVIEW.md) and

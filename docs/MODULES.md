@@ -322,9 +322,11 @@ Rust primitives, not new low-level cryptosystems.
 
 ### M24 — Peer profiles, families and selection policy — 56–104 h
 
-- **Status:** implementation complete for offline profiles, age-based persistence,
-  fail-closed family claims and seeded diversity selection; production
-  calibration/live integration remain gates. [M24](M24.md).
+- **Status:** implementation complete for offline profiles, age-based
+  persistence and seeded diversity selection; verified router-family
+  certificates/claims/trust are implemented under M55 and production
+  calibration/live family interoperability remain external gates.
+  [M24](M24.md).
 - **Source:** `libi2pd/Profiling.cpp`, `Family.cpp`, peer ordering in
   `IdentMetrics.cpp`, other selection helpers. Primitive SipHash is M09.
 - **Target:** `ghosts-netdb::profiles` and `selection`. **Depends:** M03/M05/M09/M17/M21.
@@ -721,7 +723,7 @@ implementation can proceed; **unstarted** = no scoped implementation yet.
 | Module | Scope | Status | Depends on | Base estimate |
 | --- | --- | --- | --- | ---: |
 | **M54 — Floodfill router service** | `floodfill=true` activation, `caps=f` RouterInfo, DHT store/serve/forward for RouterInfo/LeaseSet/encrypted/meta records, lookup forwarding and hints, storage/rate budgets, metrics and transit coexistence — complete, see [M54](M54.md) | complete | M21/M22/M23/M38 | 80–160 h |
-| **M55 — Router family policy** | Nonempty `family`/`trust.family`, family certificate create/sign/verify, membership checks in admission/selection/trust, config and negative tests | unstarted | M16/M17/M24 | 24–48 h |
+| **M55 — Router family policy** | Nonempty `family`/`trust.family`, family certificate create/sign/verify, membership checks in admission/selection/trust, config and negative tests — complete, see [M55](M55.md) | complete | M16/M17/M24 | 24–48 h |
 | **M56 — Advanced destination policy runtime** | Destination.h runtime completion: nicknames, encrypted LeaseSet authorization/private-key handling, fail-closed removal after implementation — complete, see [M56](M56.md) | complete | M04/M18/M38/M40 | 32–64 h |
 | **M57 — Per-service tunnel pools and idle rebuild** | Isolated per-service/destination tunnel pools, latency filters, hop/quantity variance, closeIdleTime/newDestOnResume rebuild semantics — complete, see [M57](M57.md) | complete | M04/M34/M38/M42/M48 | 64–128 h |
 | **M58 — Live ratchet rotation and reply tunnels** | Live session rotation, ACK/status maintenance, reply-tunnel interoperability and termination integration beyond current offline core | partial | M36/M37/M38/M39 | 48–96 h |
@@ -738,9 +740,9 @@ implementation can proceed; **unstarted** = no scoped implementation yet.
 | **M69 — Deferred Slint UI completion** | Deferred UI-03..UI-07 polish: service/destination editing, schema config editor, map/flags/virtualization, logs/accessibility, package/deploy validation | partial (deferred) | M50/M52/UI core | 80–160 h |
 
 **Expansion module counts (module-count percentages, not effort):**
-- Router/daemon full-parity modules M54–M68: **15 total — 3 complete, 5 partial, 2 blocked, 5 unstarted; remaining 12/15 = 80.0% (complete 3/15 = 20.0%; started 8/15 = 53.3% under the ledger convention).**
-- Including deferred UI module M69: **16 total — 3 complete, 6 partial, 2 blocked, 5 unstarted; remaining 13/16 = 81.3% (complete 3/16 = 18.8%; started 9/16 = 56.3%).**
-- Combined with the 49 complete modern-core modules: **65 total — 52 complete, 6 partial, 2 blocked, 5 unstarted; remaining = 13/65 = 20.0% by module count; started = 58/65 = 89.2%; complete = 52/65 = 80.0%.**
+- Router/daemon full-parity modules M54–M68: **15 total — 4 complete (M54, M55, M56, M57), 6 partial, 2 blocked, 3 unstarted; remaining 11/15 = 73.3% (complete 4/15 = 26.7%; started 10/15 = 66.7% under the ledger convention).**
+- Including deferred UI module M69: **16 total — 4 complete, 6 partial, 2 blocked, 4 unstarted/deferred; remaining 12/16 = 75.0% (complete 4/16 = 25.0%; started 10/16 = 62.5%).**
+- Combined with the 49 complete modern-core modules: **65 total — 53 complete, 6 partial, 2 blocked, 4 unstarted/deferred; remaining = 12/65 = 18.5% by module count; started = 59/65 = 90.8%; complete = 53/65 = 81.5%.**
 - Preliminary base engineering estimate for M54–M69: **1,064–2,128 hours** (M54–M68: 984–1,968 h; M69: 80–160 h), before the 35–50% system reserve. These are planning ranges, not commitments; provider availability and upstream feature scope may move them.
 
 **External validation/deployment gates (not counted as modules):** public Java

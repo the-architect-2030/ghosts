@@ -194,6 +194,10 @@ impl RouterEngine {
             .map(|(hash, bytes)| (RouterHash::from_bytes(*hash.as_bytes()), bytes))
             .collect())
     }
+    pub fn remove_router(&mut self, hash: RouterHash) -> bool {
+        self.store
+            .remove_router(Hash32::from_bytes(*hash.as_bytes()))
+    }
     pub fn router_count(&self) -> usize {
         self.store.resident()
     }

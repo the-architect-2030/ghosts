@@ -12,6 +12,7 @@ mod crc32;
 pub mod compression;
 pub mod config;
 pub mod encoding;
+pub mod family;
 pub mod http;
 pub mod limits;
 pub mod runtime;

@@ -1095,7 +1095,8 @@ impl LiveNode {
             Duration::from_secs(120),
         )?;
         let remote_id = RouterHash::from_bytes(*info.identity().ident_hash().as_bytes());
-        if !self.is_trusted_router(&remote_id) {
+        let family = self.family_certs.verify_router(&info)?;
+        if !self.is_trusted_peer(&remote_id, family.as_deref()) {
             return Err(LiveError::Untrusted);
         }
         if self.ssu2_handle(&remote_id).is_some() {
@@ -1132,6 +1133,7 @@ impl LiveNode {
                 last: Instant::now(),
             },
         );
+        self.remember_family_member(remote_id, family);
         Ok(remote_id)
     }
 

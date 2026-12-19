@@ -622,17 +622,37 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         load("reseed.verify=false", &[]).unwrap_err(),
         ConfigError::UnsafeSetting
     );
+    let family = load("family=My.Family-1\ntrust.family=FamilyA, family-b", &[]).unwrap();
+    assert_eq!(family.family, "my.family-1");
+    assert_eq!(family.trust_family, "familya,family-b");
+    let cli_family = load(
+        "",
+        &["--family", "CliFamily", "--trust.family=FamilyA,family-b"],
+    )
+    .unwrap();
+    assert_eq!(cli_family.family, "clifamily");
+    assert_eq!(cli_family.trust_family, "familya,family-b");
+    assert!(load("", &[]).unwrap().reload_requires_restart(&family));
+    assert!(load("trust.enabled=true\ntrust.family=FamilyA", &[]).is_ok());
     assert_eq!(
-        load("trust.family=example", &[]).unwrap_err(),
-        ConfigError::UnsupportedOption
+        load("trust.enabled=true", &[]).unwrap_err(),
+        ConfigError::InvalidValue
+    );
+    assert_eq!(
+        load("family=bad name", &[]).unwrap_err(),
+        ConfigError::InvalidValue
+    );
+    assert_eq!(
+        load("trust.family=a,a", &[]).unwrap_err(),
+        ConfigError::InvalidValue
+    );
+    assert_eq!(
+        load("trust.family=a,", &[]).unwrap_err(),
+        ConfigError::InvalidValue
     );
     assert_eq!(
         load("httpproxy.inbound.length=0", &[]).unwrap_err(),
         ConfigError::UnsafeSetting
-    );
-    assert_eq!(
-        load("family=example", &[]).unwrap_err(),
-        ConfigError::UnsupportedOption
     );
     let floodfill = load("floodfill=true", &[]).unwrap();
     assert!(floodfill.floodfill);
@@ -656,9 +676,10 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         socks_scheme.ssu2_proxy.as_deref(),
         Some("socks://127.0.0.9:1080")
     );
-    assert_eq!(
-        load("trust.family=example", &[]).unwrap_err(),
-        ConfigError::UnsupportedOption
+    assert!(
+        load("trust.family=FamilyA", &[])
+            .unwrap()
+            .reload_requires_restart(&load("trust.family=FamilyB", &[]).unwrap())
     );
     assert_eq!(
         load("shareddest.i2cp.leaseSetType=1", &[]).unwrap_err(),

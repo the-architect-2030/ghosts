@@ -90,17 +90,20 @@ Key behavior:
   `.i2p`/`.b32.i2p` targets continue direct routing; `false` keeps I2P-only
   policy.
 - Compatibility-gated settings are parsed and validated but fail closed on
-  activation where noted below (for example nonempty `family`,
-  `meshnets.yggdrasil=true`, and `precomputation.elgamal=true`). `floodfill=true`
-  activates the bounded floodfill NetDb service.
+  activation where noted below (for example `meshnets.yggdrasil=true` and
+  `precomputation.elgamal=true`). `floodfill=true` activates the bounded
+  floodfill NetDb service and nonempty `family` activates signed router-family
+  claims (M55).
 - `reservedrange=true` is default and rejects reserved/private/loopback
   RouterInfo endpoints. `reservedrange=false` admits loopback/private/link-local
   reserved endpoints for controlled local networks (still rejecting unspecified,
   broadcast and multicast addresses) across local record construction, NetDB
   admission/restore, NTCP2/SSU2 handshakes and live dialing/tunnel selection;
   use it only for local/private deployments and restart after changing it.
-  `conf` preserves an optional config-path string; `family=` accepts only
-  empty. `service`, Windows-only `insomnia`/`close` (`ask`/`minimize`/`exit`)
+  `conf` preserves an optional config-path string; `family=` accepts empty or
+  a lowercase family name (1–68 bytes `[a-z0-9._-]`) and requires matching
+  P-256 certificate/key material at startup for signed RouterInfo claims.
+  `service`, Windows-only `insomnia`/`close` (`ask`/`minimize`/`exit`)
   and OpenBSD `openbsd.*` keys are validated and preserved as platform
   compatibility settings without applying foreign-platform behavior on Linux.
   `floodfill=true` advertises `caps=f`, stores/serves/forwards RouterInfo,
@@ -217,11 +220,15 @@ Key behavior:
   authenticated handshake timestamps have sufficient distinct-peer agreement;
   SNTP takes precedence when active.
 - `trust.routers` is a nonempty list of unique canonical Base64 RouterHashes
-  (up to 64, nonzero). `trust.enabled=true` requires at least one router.
+  (up to 64, nonzero). `trust.enabled=true` requires at least one trusted
+  router or trusted family.
 - `trust.hidden=true` requires enabled trust; hidden mode suppresses local
   RouterInfo publication and lookup stores.
-- `trust.family=` accepts only empty; nonempty values fail closed pending
-  family certificate/ECDSA verification.
+- `trust.family=` accepts a comma-separated list of up to 64 unique family
+  names (normalized lowercase); each needs a loaded certificate under
+  `<certsdir>/family/*.crt` and grants trust to routers with verified family
+  claims. `family=<name>` needs `<datadir>/family/<name>.key` matching the
+  loaded certificate; missing/mismatched material fails startup.
 - `precomputation.elgamal=false` is accepted and `true` fails closed;
   `meshnets.yggdrasil=false` is accepted and `true` fails closed;
   `meshnets.yggaddress` validates an optional Yggdrasil `200::/7` IPv6 literal.

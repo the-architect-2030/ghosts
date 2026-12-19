@@ -1060,10 +1060,12 @@ impl RouterConfig {
                     config.conf = (!value.is_empty()).then(|| PathBuf::from(value));
                 }
                 "family" => {
-                    if !value.is_empty() {
-                        return Err(ConfigError::UnsupportedOption);
-                    }
-                    config.family.clear();
+                    config.family = if value.is_empty() {
+                        String::new()
+                    } else {
+                        crate::family::normalize_name(value)
+                            .map_err(|_| ConfigError::InvalidValue)?
+                    };
                 }
                 "service" => config.service = boolean(value)?,
                 "reservedrange" => config.reservedrange = boolean(value)?,
@@ -1677,10 +1679,12 @@ impl RouterConfig {
                 "trust.enabled" => config.trust_enabled = boolean(value)?,
                 "trust.hidden" => config.trust_hidden = boolean(value)?,
                 "trust.family" => {
-                    if !value.is_empty() {
-                        return Err(ConfigError::UnsupportedOption);
-                    }
-                    config.trust_family.clear();
+                    config.trust_family = if value.is_empty() {
+                        String::new()
+                    } else {
+                        crate::family::canonical_list(value)
+                            .map_err(|_| ConfigError::InvalidValue)?
+                    };
                 }
                 "notransit" => config.notransit = boolean(value)?,
                 "limits.coresize" => config.limits_coresize = number(value)?,
@@ -1779,7 +1783,9 @@ impl RouterConfig {
                 config.log_destination,
                 LogDestination::Stdout | LogDestination::Syslog
             ) && config.log_file.is_some())
-            || (config.trust_enabled && config.trust_routers.is_empty())
+            || (config.trust_enabled
+                && config.trust_routers.is_empty()
+                && config.trust_family.is_empty())
             || (config.trust_hidden && !config.trust_enabled)
             || !(2..=25_000).contains(&config.max_transit_tunnels)
             || !(1..=8).contains(&config.outbound_length)

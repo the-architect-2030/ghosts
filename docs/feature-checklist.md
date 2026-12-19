@@ -12,18 +12,18 @@ and [full-parity roadmap](FULL-PARITY.md).
   validation/deployment gate.
 - **Modules:** **49 / 49** Linux modern-core modules implementation-complete
   within their documented scopes.
-- **Full-parity expansion (M54–M69):** 16 planning modules — 3 complete
-  (M54, M56, M57), 6 partial, 2 blocked, 5 unstarted; remaining 13/16 = 81.3%
-  (complete 3/16 = 18.8%; started 9/16 = 56.3% under the ledger convention).
-  Combined with the modern core: 65 modules — 52 complete, 6 partial, 2 blocked,
-  5 unstarted; remaining 13/65 = 20.0% by module count; started 58/65 = 89.2%;
-  complete 52/65 = 80.0%. M54–M68 are router/daemon parity; M69 is deferred
-  Slint UI work.
+- **Full-parity expansion (M54–M69):** 16 planning modules — 4 complete
+  (M54, M55, M56, M57), 6 partial, 2 blocked, 4 unstarted/deferred; remaining
+  12/16 = 75.0% (complete 4/16 = 25.0%; started 10/16 = 62.5% under the ledger
+  convention). Combined with the modern core: 65 modules — 53 complete, 6
+  partial, 2 blocked, 4 unstarted/deferred; remaining 12/65 = 18.5% by module
+  count; started 59/65 = 90.8%; complete 53/65 = 81.5%. M54–M68 are
+  router/daemon parity; M69 is deferred Slint UI work.
   See [MODULES.md](MODULES.md#full-parity-expansion-modules--planning-m54m69)
   and [FULL-PARITY.md](FULL-PARITY.md).
 - **Configuration catalog:** **190 names** classified as **174 supported /
   0 deferred / 16 rejected legacy or deprecated aliases**.
-- **Tests:** **658 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
+- **Tests:** **669 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
   formatting, release build and `mdbook build .` pass.
 - **Not claimed:** production anonymity, full public-network interoperability,
   independent security review, real systemd/KDE installation or package signing.
@@ -35,7 +35,7 @@ and [full-parity roadmap](FULL-PARITY.md).
 | `[x]` | **M01** Bounded wire primitives | Checked cursors/writers, endian codecs, fixed hash/ID types, trailing/overflow checks | Independent review external |
 | `[x]` | **M02** I2P text encodings | Bounded Base64/Base32, canonical decoding, classic destination hostnames | Blinded/B33 names covered by later scope/follow-ups |
 | `[x]` | **M03** Clocks and network time | Timestamps, virtual/real clocks, bounded consensus, live SNTP and peer-time supervision | Public NTP/network validation external |
-| `[x]` | **M04** Configuration and compatibility | INI/CLI parser, redaction, restart/reload decisions, all 190 catalog keys and 34 Destination.h parameters classified, live apply including floodfill and destination policy | Remaining compatibility-gated runtime (router family, mesh, legacy) remains |
+| `[x]` | **M04** Configuration and compatibility | INI/CLI parser, redaction, restart/reload decisions, all 190 catalog keys and 34 Destination.h parameters classified, live apply including floodfill, destination policy and router family | Remaining compatibility-gated runtime (mesh, legacy) remains |
 | `[x]` | **M05** Filesystem, persistence and keys | Private Linux x86_64 store, locks, atomic versioned records, destination/profile/cache persistence | Other OS backends out of scope; power-loss testing external |
 | `[x]` | **M06** Logging, metrics and budgets | Bounded redacted logs, counters, scopes, rate/lease budgets, log sink selection | Independent review external |
 | `[x]` | **M07** Runtime and task supervision | Budgeted channels, cooperative/CPU work, `mio` reactor and event-loop driver | Non-Linux targets out of scope |
@@ -53,7 +53,7 @@ and [full-parity roadmap](FULL-PARITY.md).
 | `[x]` | **M21** Kademlia routing | Distance/XOR keys, buckets/prefixes, migration/expiry/closest queries, live NetDb composition including floodfill hints/replication | Public floodfill calibration/interoperability remains external |
 | `[x]` | **M22** NetDb store | Validated signed caching, expiry, corruption handling, private persistence, peer admission; live floodfill store/serve/forward under M54 | Public remote-floodfill validation remains external |
 | `[x]` | **M23** Lookup and publication | Bounded request/publication state machines, live lookups/publication, encrypted/tunneled replies, floodfill exploratory/miss hints and record serving | Public reference validation remains external |
-| `[x]` | **M24** Peer profiles and selection | Profiles, persistence, age/selection policy, trusted-router policy and trusts | Router-family certificates/nonempty `trust.family` remain fail-closed |
+| `[x]` | **M24** Peer profiles and selection | Profiles, persistence, age/selection policy, trusted-router/family policy and trusts with verified family certificates | Public family-network interoperability remains external |
 | `[x]` | **M25** Reseed and HTTPS bootstrap | Local SU3/ZIP, HTTPS/SSRF policy, pure-Rust TLS 1.3/1.2 (RSA/Ed25519/ECDSA), proxy/redirect/retry/limits | Public-network reseed validation and Yggdrasil mesh reseed remain external/unavailable |
 | `[x]` | **M26** Transport supervisor | Bounded sessions, policy, fairness/credits, bandwidth limit | None in documented scope |
 | `[x]` | **M27** NTCP2 | XK handshake, framing, live TCP listener/connector, NTCP2 outbound proxy | Public interoperability validation external |
@@ -92,7 +92,7 @@ remain complete within their documented scopes.
 | Done | Module | Scope | Status | Remaining |
 | --- | --- | --- | --- | --- |
 | `[x]` | **M54** | Floodfill router service (`floodfill=true`, DHT forwarding/storage) | complete — [M54.md](M54.md) | Public remote-floodfill validation external |
-| `[ ]` | **M55** | Router family policy and certificate verification | unstarted | Implement and test |
+| `[x]` | **M55** | Router family policy and certificate verification | complete — [M55.md](M55.md) | Public family-network interoperability external |
 | `[x]` | **M56** | Advanced destination policy runtime (nicknames, encrypted LeaseSet auth) | complete — [M56.md](M56.md) | b33 hostname resolution remains M65 |
 | `[x]` | **M57** | Per-service tunnel pools, latency filters and idle rebuild | complete — [M57.md](M57.md) | Build-RTT latency samples; no periodic tunnel-test probe |
 | `[ ]` | **M58** | Live ratchet rotation, ACK/status and reply-tunnel integration | partial | Integrate live session lifecycle |
@@ -150,6 +150,7 @@ remain complete within their documented scopes.
 - [x] Local destination aliases and bounded address-book persistence.
 - [x] Advanced destination policy runtime (M56): nicknames as destination aliases/resolution; encrypted LeaseSet2 (type 5) publication/withdrawal/refresh with auth type 0/1/2 and client DH/PSK keys; `i2cp.leaseSetPrivKey` raw DH/PSK decryption for remote encrypted LeaseSet lookup, verified outer/inner handling, NetDb admission and lookup store cache; main proxy/shared-destination type 5/private-key config.
 - [x] Per-service destination tunnel pools and idle rebuild (M57): isolated exploratory and per-destination outbound/inbound pools with per-destination leases/publication/lookups; hop/quantity variance, build-RTT latency filters, closeIdleTime stop-building, activity resume and newDestOnResume key/service migration; main proxy/shared and tunnel-spec config apply dedicated pool policy.
+- [x] Router family policy (M55): nonempty `family`/`trust.family` normalization and validation, P-256 family certificates/signing keys loaded from i2pd-style directories, signed `family`/`family.sig` RouterInfo claims preserved across refresh, fail-closed family signature admission/restore validation, and verified family membership in transport, lookup, floodfill and tunnel/endpoint selection trust checks.
 - [x] Floodfill router service (M54): `floodfill=true` activation with `caps=f` RouterInfo preserved across refresh; validated store/serve/forward for RouterInfo, standard LeaseSet, EncryptedLeaseSet and MetaLeaseSet records; reply acknowledgements; closest-floodfill replication with next-day targets; exploratory/miss lookup hints and encrypted/direct/tunneled replies; bounded storage, per-second rate budgets, floodfill metrics in RuntimeStatus/RouterInfo/web and transit coexistence.
 
 ### Client services and proxies
@@ -195,8 +196,10 @@ runtime activation is partial or deliberately fails closed:
   stores/serves/forwards RouterInfo, standard/encrypted/meta LeaseSets, returns
   exploratory/miss hints under bounded storage/rate budgets, exposes metrics
   and coexists with transit.
-- [ ] **Router family policy** — empty `family`/`trust.family` accepted;
-  nonempty values fail closed pending family certificate signing/verification.
+- [x] **Router family policy** — M55 complete: `family`/`trust.family` validate,
+  family certificates and P-256 keys sign/verify i2pd `family`/`family.sig`
+  RouterInfo claims, invalid signatures fail admission and verified membership
+  drives trust/selection; missing/mismatched family material fails startup.
 - [ ] **Yggdrasil mesh** — `meshnets.yggdrasil=false` accepted; `true` fails
   closed. `meshnets.yggaddress` and `reseed.yggurls` are validated/preserved
   but mesh transport/fetching is not active.

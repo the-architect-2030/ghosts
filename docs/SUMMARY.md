@@ -111,5 +111,6 @@
   - [M52 — I2PControl](M52.md)
   - [M53 — UPnP and NAT-PMP](M53.md)
   - [M54 — Floodfill router service](M54.md)
+  - [M55 — Router family policy](M55.md)
   - [M56 — Advanced destination policy runtime](M56.md)
   - [M57 — Per-service tunnel pools and idle rebuild](M57.md)

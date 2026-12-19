@@ -5000,7 +5000,7 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     let restart_apply = call(
         &mut node,
         &socket,
-        r#"{"id":15,"method":"ConfigApply","params":{"BandwidthKbps":256,"LogLevel":"warn","Share":25,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[],"Port":7654,"Ipv4":true,"Ipv6":true,"TrustEnabled":true,"TrustHidden":true,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="]}}"#,
+        r#"{"id":15,"method":"ConfigApply","params":{"BandwidthKbps":256,"LogLevel":"warn","Share":25,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[],"Port":7654,"Ipv4":true,"Ipv6":true,"TrustEnabled":true,"TrustHidden":true,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"Family":"MyFamily","TrustFamily":"FamilyA, family-b"}}"#,
     );
     assert!(
         restart_apply.contains(r#""Accepted":true"#),
@@ -5015,6 +5015,8 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     assert!(config.contains(r#""Port":0"#), "{config}");
     assert!(config.contains(r#""TrustEnabled":false"#), "{config}");
     assert!(config.contains(r#""TrustRouters":[]"#), "{config}");
+    assert!(config.contains(r#""Family":"""#), "{config}");
+    assert!(config.contains(r#""TrustFamily":"""#), "{config}");
     assert!(config.contains(r#""LastApplyOk":true"#), "{config}");
     assert!(
         config.contains(r#""LastApplyMessage":"configuration saved; restart required""#),
@@ -5027,6 +5029,8 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     assert!(saved.contains("notransit=false"), "{saved}");
     assert!(saved.contains("trust.enabled=true"), "{saved}");
     assert!(saved.contains("trust.hidden=true"), "{saved}");
+    assert!(saved.contains("family=myfamily"), "{saved}");
+    assert!(saved.contains("trust.family=familya,family-b"), "{saved}");
     assert!(config.contains(r#""TrustHidden":false"#), "{config}");
     assert!(
         saved.contains("trust.routers=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="),
@@ -7558,4 +7562,352 @@ fn live_floodfill_stores_forwards_serves_and_hints_all_record_types() {
     g.shutdown();
     h.shutdown();
     r.shutdown();
+}
+
+fn write_family_fixture(
+    certs_root: &std::path::Path,
+    name: &str,
+) -> (
+    ghosts_netdb::family::FamilySigner,
+    ghosts_netdb::family::FamilySigner,
+) {
+    let signer = ghosts_netdb::family::FamilySigner::generate().unwrap();
+    let now = SystemClock::default().wall().unwrap().seconds();
+    let cert = signer
+        .create_certificate_pem(name, now.saturating_sub(60), now + 3600)
+        .unwrap();
+    std::fs::create_dir_all(certs_root.join("family")).unwrap();
+    std::fs::write(certs_root.join("family").join(format!("{name}.crt")), cert).unwrap();
+    let other = ghosts_netdb::family::FamilySigner::generate().unwrap();
+    (signer, other)
+}
+
+fn write_family_key(
+    tmp: &Fixture,
+    data_name: &str,
+    family: &str,
+    signer: &ghosts_netdb::family::FamilySigner,
+) {
+    let dir = tmp.path().join(data_name).join("family");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(format!("{family}.key")), signer.to_pem()).unwrap();
+}
+
+#[test]
+fn live_family_claim_activation_refresh_and_negative_admission() {
+    use ghosts::live::LiveError;
+    use ghosts_netdb::family::{FamilyCertificates, FamilyError};
+    use ghosts_protocol::{
+        identity::{KeyRole, PrivateKeys},
+        router_info::{Options, RouterInfo, build_unpublished},
+    };
+    let tmp = Fixture::new();
+    let certs_root = tmp.path().join("certs");
+    let (signer, other_signer) = write_family_fixture(&certs_root, "alpha");
+    let wall = SystemClock::default().wall().unwrap();
+    let config = RouterConfig {
+        network_id: 2,
+        family: "alpha".to_owned(),
+        ..RouterConfig::default()
+    };
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), "family-node").unwrap(),
+        &config,
+        wall,
+    )
+    .unwrap();
+    write_family_key(&tmp, "family-node", "alpha", &signer);
+    let mut node = LiveNode::new(
+        router,
+        &config,
+        LiveSettings {
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+            certs_dir: Some(certs_root.clone()),
+            ..LiveSettings::default()
+        },
+        None,
+    )
+    .unwrap();
+    let node_id = node.identity();
+    let info = RouterInfo::parse(node.descriptor()).unwrap();
+    assert_eq!(info.family(), Some("alpha"));
+    let signature = info
+        .family_signature()
+        .expect("family signature")
+        .to_owned();
+    assert_eq!(node.family_certificate_count(), 1);
+    assert_eq!(node.peer_family(&node_id), Some("alpha"));
+    let certs = FamilyCertificates::load_directory(&certs_root).unwrap();
+    assert_eq!(certs.verify_router(&info), Ok(Some("alpha".to_owned())));
+
+    std::thread::sleep(Duration::from_millis(5));
+    assert!(node.refresh_local_info().unwrap());
+    let refreshed = RouterInfo::parse(node.descriptor()).unwrap();
+    assert_eq!(refreshed.family(), Some("alpha"));
+    assert_eq!(refreshed.family_signature(), Some(signature.as_str()));
+    assert_eq!(
+        certs.verify_router(&refreshed),
+        Ok(Some("alpha".to_owned()))
+    );
+
+    // A record for another router signed by the family authority is admitted
+    // and records verified membership.
+    let keys = PrivateKeys::generate(KeyRole::Router).unwrap();
+    let peer_id =
+        ghosts_core::wire::RouterHash::from_bytes(*keys.identity().ident_hash().as_bytes());
+    let good_signature = signer.sign_claim("alpha", &peer_id).unwrap();
+    let mut options = Options::new();
+    options.insert("family", "alpha");
+    options.insert("family.sig", &good_signature);
+    let good = build_unpublished(&keys, wall, 2, &options).unwrap();
+    let before = node.router_count();
+    node.import_router_info(&good).unwrap();
+    assert_eq!(node.router_count(), before + 1);
+    assert_eq!(node.peer_family(&peer_id), Some("alpha"));
+
+    // A known-family claim signed for a different identity is rejected before
+    // admission and does not grant membership.
+    let bad_signature = signer.sign_claim("alpha", &node_id).unwrap();
+    let mut bad_options = Options::new();
+    bad_options.insert("family", "alpha");
+    bad_options.insert("family.sig", &bad_signature);
+    let bad_keys = PrivateKeys::generate(KeyRole::Router).unwrap();
+    let bad_id =
+        ghosts_core::wire::RouterHash::from_bytes(*bad_keys.identity().ident_hash().as_bytes());
+    let bad = build_unpublished(&bad_keys, wall, 2, &bad_options).unwrap();
+    assert!(matches!(
+        node.import_router_info(&bad),
+        Err(LiveError::Family(FamilyError::Signature))
+    ));
+    assert_eq!(node.peer_family(&bad_id), None);
+    // Unknown family claims are valid records but never become membership.
+    let unknown_keys = PrivateKeys::generate(KeyRole::Router).unwrap();
+    let unknown_id =
+        ghosts_core::wire::RouterHash::from_bytes(*unknown_keys.identity().ident_hash().as_bytes());
+    let unknown_signature = signer.sign_claim("unknown", &unknown_id).unwrap();
+    let mut unknown_options = Options::new();
+    unknown_options.insert("family", "unknown");
+    unknown_options.insert("family.sig", &unknown_signature);
+    let unknown = build_unpublished(&unknown_keys, wall, 2, &unknown_options).unwrap();
+    node.import_router_info(&unknown).unwrap();
+    assert_eq!(node.peer_family(&unknown_id), None);
+    node.shutdown();
+
+    // Missing certificate, missing key and mismatched key fail closed.
+    let missing_cert_config = RouterConfig {
+        network_id: 2,
+        family: "alpha".to_owned(),
+        ..RouterConfig::default()
+    };
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), "family-missing-cert").unwrap(),
+        &missing_cert_config,
+        wall,
+    )
+    .unwrap();
+    assert!(matches!(
+        LiveNode::new(
+            router,
+            &missing_cert_config,
+            LiveSettings {
+                listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+                advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+                ..LiveSettings::default()
+            },
+            None
+        ),
+        Err(LiveError::Family(FamilyError::Certificate))
+    ));
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), "family-missing-key").unwrap(),
+        &config,
+        wall,
+    )
+    .unwrap();
+    assert!(matches!(
+        LiveNode::new(
+            router,
+            &config,
+            LiveSettings {
+                listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+                advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+                certs_dir: Some(certs_root.clone()),
+                ..LiveSettings::default()
+            },
+            None
+        ),
+        Err(LiveError::Family(FamilyError::Key))
+    ));
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), "family-wrong-key").unwrap(),
+        &config,
+        wall,
+    )
+    .unwrap();
+    write_family_key(&tmp, "family-wrong-key", "alpha", &other_signer);
+    assert!(matches!(
+        LiveNode::new(
+            router,
+            &config,
+            LiveSettings {
+                listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+                advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+                certs_dir: Some(certs_root.clone()),
+                ..LiveSettings::default()
+            },
+            None
+        ),
+        Err(LiveError::Family(FamilyError::Certificate))
+    ));
+}
+
+#[test]
+fn live_trust_family_restricts_peers_and_allows_member_sessions() {
+    use ghosts::live::LiveError;
+    use ghosts_netdb::family::FamilyError;
+    let tmp = Fixture::new();
+    let certs_root = tmp.path().join("certs");
+    let (signer, _) = write_family_fixture(&certs_root, "trustedfamily");
+    let wall = SystemClock::default().wall().unwrap();
+
+    let config_a = RouterConfig {
+        network_id: 2,
+        trust_enabled: true,
+        trust_family: "TrustedFamily".to_owned(),
+        ..RouterConfig::default()
+    };
+    let router_a = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), "family-trust-a").unwrap(),
+        &config_a,
+        wall,
+    )
+    .unwrap();
+    let mut a = LiveNode::new(
+        router_a,
+        &config_a,
+        LiveSettings {
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+            accept_transit: true,
+            certs_dir: Some(certs_root.clone()),
+            ..LiveSettings::default()
+        },
+        None,
+    )
+    .unwrap();
+    let a_id = a.identity();
+    assert!(a.trust_restricted());
+
+    let config_b = RouterConfig {
+        network_id: 2,
+        family: "trustedfamily".to_owned(),
+        ..RouterConfig::default()
+    };
+    let router_b = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), "family-trust-b").unwrap(),
+        &config_b,
+        wall,
+    )
+    .unwrap();
+    write_family_key(&tmp, "family-trust-b", "trustedfamily", &signer);
+    let mut b = LiveNode::new(
+        router_b,
+        &config_b,
+        LiveSettings {
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 9)), 0)),
+            certs_dir: Some(certs_root.clone()),
+            ..LiveSettings::default()
+        },
+        None,
+    )
+    .unwrap();
+    let b_id = b.identity();
+    let mut c = live_node_with_settings(
+        &tmp,
+        "family-trust-c",
+        2,
+        LiveSettings {
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 10)), 0)),
+            ..LiveSettings::default()
+        },
+    );
+    let c_id = c.identity();
+
+    // Both member and non-member records are admissible, but only the verified
+    // member is trusted for connection.
+    a.import_router_info(b.descriptor()).unwrap();
+    a.import_router_info(c.descriptor()).unwrap();
+    assert_eq!(a.peer_family(&b_id), Some("trustedfamily"));
+    assert_eq!(a.peer_family(&c_id), None);
+    assert!(matches!(
+        a.connect(c.descriptor().to_vec(), c.listener_addr()),
+        Err(LiveError::Untrusted)
+    ));
+    assert!(matches!(
+        a.connect(b.descriptor().to_vec(), b.listener_addr()),
+        Ok(id) if id == b_id
+    ));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if a.established_peers().contains(&b_id) && b.established_peers().contains(&a_id) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "family NTCP2 handshake timed out"
+        );
+    }
+    // Untrusted inbound handshake is rejected based on the authenticated peer
+    // record family claim.
+    let _ = c.connect(a.descriptor().to_vec(), a.listener_addr());
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        c.poll_once(Duration::from_millis(2)).unwrap();
+        if !c.established_peers().contains(&a_id) && c.connection_count() == 0 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "non-family inbound session was not rejected"
+        );
+    }
+    assert_eq!(a.established_peers(), vec![b_id]);
+    a.shutdown();
+    b.shutdown();
+    c.shutdown();
+    drop(signer);
+
+    // Configured trusted family without a loaded certificate fails closed.
+    let config = RouterConfig {
+        network_id: 2,
+        trust_enabled: true,
+        trust_family: "missingfamily".to_owned(),
+        ..RouterConfig::default()
+    };
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), "family-trust-missing").unwrap(),
+        &config,
+        wall,
+    )
+    .unwrap();
+    assert!(matches!(
+        LiveNode::new(
+            router,
+            &config,
+            LiveSettings {
+                listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+                advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+                certs_dir: Some(tmp.path().join("certs")),
+                ..LiveSettings::default()
+            },
+            None
+        ),
+        Err(LiveError::Family(FamilyError::Certificate))
+    ));
 }

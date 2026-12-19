@@ -9,10 +9,11 @@ scaffolding as completed protocol support.
 
 The active Linux modern core contains 49 module IDs. The current ledger marks
 **49 / 49 implementation-complete** within documented modern Linux scopes.
-The remaining full-parity work is broken into **M54–M69 (16 modules: 3 complete
-[M54, M56, M57], 6 partial, 2 blocked, 5 unstarted)**, giving a combined
-**65-module ledger: 52 complete, 6 partial, 2 blocked, 5 unstarted; remaining
-13/65 = 20.0% by module count** (started 58/65 = 89.2%; complete 52/65 = 80.0%). Legacy
+The remaining full-parity work is broken into **M54–M69 (16 modules: 4 complete
+[M54, M55, M56, M57], 6 partial, 2 blocked, 4 unstarted/deferred)**, giving a
+combined **65-module ledger: 53 complete, 6 partial, 2 blocked, 4
+unstarted/deferred; remaining 12/65 = 18.5% by module count** (started 59/65 =
+90.8%; complete 53/65 = 81.5%). Legacy
 DSA/ECDSA identities, legacy ECIES-P256, B33 offline keys and Yggdrasil mesh
 interface selection are currently unsupported and fail closed; they are
 planned under the full-parity roadmap below. Public-network
@@ -47,8 +48,9 @@ compatibility keys. The expansion module breakdown and estimates are in
 [FULL-PARITY.md](FULL-PARITY.md) and [MODULES.md](MODULES.md). Previously retired/out-of-scope areas remain planned under
 [FULL-PARITY.md](FULL-PARITY.md): full web console/i18n, torrents, BOB, GOST/PQ,
 legacy DSA/ECDSA/RSA identities, ECIES-P256, B33 offline keys, mesh/Yggdrasil
-transport and runtime activation for compatibility-gated settings (floodfill
-nonempty router family, mesh transport and legacy ElGamal table). Native/C++/
+transport and runtime activation for compatibility-gated settings (mesh
+transport and legacy ElGamal table); floodfill (M54) and router-family policy
+(M55) are active. Native/C++/
 FFI/native-TLS/assembly fallbacks and
 verification bypasses remain forbidden. The Slint UI remains deferred until
 router parity is solid.

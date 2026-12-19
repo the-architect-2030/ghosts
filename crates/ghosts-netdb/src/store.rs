@@ -130,6 +130,12 @@ impl Store {
             .collect())
     }
 
+    /// Remove one stored RouterInfo record (for example after family-policy
+    /// validation of a restored cache). Returns whether an entry was removed.
+    pub fn remove_router(&mut self, hash: Hash32) -> bool {
+        self.entries.remove(&Key::Router(hash)).is_some()
+    }
+
     /// Count active, servable LeaseSet records.
     pub fn lease_set_count(&mut self, now: Timestamp) -> Result<usize, Error> {
         self.advance(now)?;

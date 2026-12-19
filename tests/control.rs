@@ -317,6 +317,8 @@ fn control_config_snapshot_and_reload_request_are_bounded() {
         trust_enabled: false,
         trust_hidden: false,
         trust_routers: vec![],
+        family: String::new(),
+        trust_family: String::new(),
         notransit: false,
         max_transit_tunnels: 25000,
     });
@@ -327,6 +329,8 @@ fn control_config_snapshot_and_reload_request_are_bounded() {
     assert!(out.contains(r#""LogLevel":"warn""#), "{out}");
     assert!(out.contains(r#""ConfigPathConfigured":true"#), "{out}");
     assert!(out.contains(r#""NtpServers":["127.0.0.2:123"]"#), "{out}");
+    assert!(out.contains(r#""Family":"""#), "{out}");
+    assert!(out.contains(r#""TrustFamily":"""#), "{out}");
     assert!(out.contains(r#""LastReload":null"#), "{out}");
     let reload = String::from_utf8(control.handle(
         br#"{"id":2,"method":"RouterManager","params":{"Reload":null}}"#,
@@ -431,6 +435,8 @@ fn control_state_snapshot_revision_sections_and_bounds() {
         trust_enabled: false,
         trust_hidden: false,
         trust_routers: vec![],
+        family: String::new(),
+        trust_family: String::new(),
         notransit: false,
         max_transit_tunnels: 25000,
     });
@@ -656,6 +662,8 @@ fn control_config_validate_and_apply_queue() {
         trust_enabled: false,
         trust_hidden: false,
         trust_routers: vec![],
+        family: String::new(),
+        trust_family: String::new(),
         notransit: false,
         max_transit_tunnels: 25000,
     });
@@ -700,6 +708,8 @@ fn control_config_validate_and_apply_queue() {
             trust_enabled: false,
             trust_hidden: false,
             trust_routers: vec![],
+            family: String::new(),
+            trust_family: String::new(),
             notransit: false,
             max_transit_tunnels: 25000,
             port: 4567,
@@ -796,6 +806,8 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
         trust_enabled: false,
         trust_hidden: false,
         trust_routers: vec![],
+        family: String::new(),
+        trust_family: String::new(),
         notransit: false,
         max_transit_tunnels: 25000,
     });
@@ -847,6 +859,35 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
     .unwrap();
     assert!(invalid.contains(r#""Valid":false"#), "{invalid}");
     assert!(invalid.contains("At least one address family"), "{invalid}");
+    let family = String::from_utf8(control.handle(
+        br#"{"id":12,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Family":"MyFamily","TrustFamily":"FamilyA, family-b","TrustEnabled":true,"TrustRouters":[]}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(family.contains(r#""Valid":true"#), "{family}");
+    assert!(family.contains(r#""RestartRequired":true"#), "{family}");
+    assert!(family.contains(r#""family""#), "{family}");
+    assert!(family.contains(r#""trust_family""#), "{family}");
+    let family_bad = String::from_utf8(control.handle(
+        br#"{"id":13,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Family":"bad name"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(family_bad.contains(r#""Valid":false"#), "{family_bad}");
+    assert!(family_bad.contains("Invalid family name"), "{family_bad}");
+    let trust_family_bad = String::from_utf8(control.handle(
+        br#"{"id":14,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"TrustFamily":"a,a"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        trust_family_bad.contains(r#""Valid":false"#),
+        "{trust_family_bad}"
+    );
+    assert!(
+        trust_family_bad.contains("Invalid trusted family list"),
+        "{trust_family_bad}"
+    );
     let apply = String::from_utf8(control.handle(
         br#"{"id":3,"method":"ConfigApply","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Port":7654}}"#,
         10,

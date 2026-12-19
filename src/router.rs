@@ -298,6 +298,74 @@ impl Router {
         Ok(true)
     }
 
+    /// Ensure the signed RouterInfo carries exactly the configured family
+    /// claim (`family` and `family.sig`) or removes stale family properties.
+    /// Returns true when a refreshed descriptor was persisted.
+    pub fn ensure_family_claim(
+        &mut self,
+        family: Option<&str>,
+        signature: Option<&str>,
+        now: Timestamp,
+    ) -> Result<bool, Error> {
+        if self.recovery_required {
+            return Err(Error::RecoveryRequired);
+        }
+        if family.is_some() != signature.is_some() {
+            return Err(Error::InvalidRecord);
+        }
+        let info = RouterInfo::parse(&self.descriptor).map_err(|_| Error::InvalidRecord)?;
+        if info.family() == family && info.family_signature() == signature {
+            return Ok(false);
+        }
+        let addresses: Vec<BuildAddress<'_>> = info
+            .addresses()
+            .iter()
+            .map(|address| BuildAddress {
+                cost: address.cost,
+                expires: address.expires,
+                transport: match address.transport {
+                    router_info::Transport::Ntcp2 => "NTCP2",
+                    router_info::Transport::Ssu2 => "SSU2",
+                    router_info::Transport::Unknown(name) => name,
+                },
+                options: address.options.clone(),
+            })
+            .collect();
+        let mut properties: Options<'_> = info
+            .options()
+            .iter()
+            .filter(|(key, _)| !matches!(**key, "netId" | "caps" | "family" | "family.sig"))
+            .map(|(key, value)| (*key, *value))
+            .collect();
+        if let (Some(family), Some(signature)) = (family, signature) {
+            properties.insert("family", family);
+            properties.insert("family.sig", signature);
+        }
+        let timestamp = if now > self.published {
+            now
+        } else {
+            Timestamp::from_millis(
+                self.published
+                    .millis()
+                    .checked_add(1)
+                    .ok_or(Error::ClockRegression)?,
+            )
+        };
+        let caps = self.router_caps(addresses.is_empty());
+        let descriptor = router_info::build_router_info_with_caps(
+            &self.keys,
+            timestamp,
+            self.network,
+            &properties,
+            &addresses,
+            self.check_reserved,
+            caps,
+        )
+        .map_err(|_| Error::InvalidRecord)?;
+        self.commit(descriptor, timestamp)?;
+        Ok(true)
+    }
+
     /// Replace the signed descriptor with explicit addresses and properties.
     /// Returns `false` for an identical descriptor; a changed record requires a
     /// strictly newer publication timestamp and is persisted atomically.

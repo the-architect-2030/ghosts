@@ -3,6 +3,7 @@
 //! RouterManager Shutdown with OS-random expiring tokens; unknown methods fail.
 use ghosts_core::{
     encoding::{Limits, base64_decode},
+    family,
     time::Timestamp,
 };
 use ghosts_crypto::modern::rng::random_array;
@@ -359,6 +360,8 @@ pub struct ConfigProposal {
     pub trust_enabled: bool,
     pub trust_hidden: bool,
     pub trust_routers: Vec<String>,
+    pub family: String,
+    pub trust_family: String,
     pub notransit: bool,
     pub max_transit_tunnels: u32,
     pub port: u16,
@@ -417,6 +420,8 @@ pub struct ConfigView {
     pub trust_enabled: bool,
     pub trust_hidden: bool,
     pub trust_routers: Vec<String>,
+    pub family: String,
+    pub trust_family: String,
     pub notransit: bool,
     pub max_transit_tunnels: u32,
     pub config_path_configured: bool,
@@ -998,6 +1003,29 @@ impl Control {
             Some(Value::Number(value)) if (15..=1800).contains(value) => *value as u32,
             _ => return Err("Invalid NetDb persist interval".to_owned()),
         };
+        let family = match params.get("Family") {
+            None | Some(Value::Null) => self.config_snapshot.family.clone(),
+            Some(Value::String(value)) => {
+                if value.is_empty() {
+                    String::new()
+                } else {
+                    family::normalize_name(value).map_err(|_| "Invalid family name".to_owned())?
+                }
+            }
+            _ => return Err("Invalid family name".to_owned()),
+        };
+        let trust_family = match params.get("TrustFamily") {
+            None | Some(Value::Null) => self.config_snapshot.trust_family.clone(),
+            Some(Value::String(value)) => {
+                if value.is_empty() {
+                    String::new()
+                } else {
+                    family::canonical_list(value)
+                        .map_err(|_| "Invalid trusted family list".to_owned())?
+                }
+            }
+            _ => return Err("Invalid trusted family list".to_owned()),
+        };
         let trust_enabled = match params.get("TrustEnabled") {
             None | Some(Value::Null) => self.config_snapshot.trust_enabled,
             Some(Value::Bool(value)) => *value,
@@ -1044,8 +1072,8 @@ impl Control {
         if trust_hidden && !trust_enabled {
             return Err("Hidden mode requires trust".to_owned());
         }
-        if trust_enabled && trust_routers.is_empty() {
-            return Err("Trust requires at least one trusted router".to_owned());
+        if trust_enabled && trust_routers.is_empty() && trust_family.is_empty() {
+            return Err("Trust requires at least one trusted router or family".to_owned());
         }
         let notransit = match params.get("Notransit") {
             None | Some(Value::Null) => self.config_snapshot.notransit,
@@ -1088,6 +1116,8 @@ impl Control {
             trust_enabled,
             trust_hidden,
             trust_routers,
+            family,
+            trust_family,
             notransit,
             max_transit_tunnels,
             port,
@@ -1131,6 +1161,12 @@ impl Control {
         }
         if self.config_snapshot.trust_routers != proposal.trust_routers {
             changed.push("trust_routers");
+        }
+        if self.config_snapshot.family != proposal.family {
+            changed.push("family");
+        }
+        if self.config_snapshot.trust_family != proposal.trust_family {
+            changed.push("trust_family");
         }
         if self.config_snapshot.notransit != proposal.notransit {
             changed.push("notransit");
@@ -1206,7 +1242,7 @@ impl Control {
             None => ("null".to_owned(), "\"\"".to_owned()),
         };
         format!(
-            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"PersistProfiles\":{},\"PersistAddressbook\":{},\"PersistNetdbIntervalSeconds\":{},\"TrustEnabled\":{},\"TrustHidden\":{},\"TrustRouters\":[{trust_routers}],\"Notransit\":{},\"MaxTransitTunnels\":{},\"ConfigPathConfigured\":{},\"Port\":{},\"Ipv4\":{},\"Ipv6\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
+            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"PersistProfiles\":{},\"PersistAddressbook\":{},\"PersistNetdbIntervalSeconds\":{},\"TrustEnabled\":{},\"TrustHidden\":{},\"TrustRouters\":[{trust_routers}],\"Family\":{},\"TrustFamily\":{},\"Notransit\":{},\"MaxTransitTunnels\":{},\"ConfigPathConfigured\":{},\"Port\":{},\"Ipv4\":{},\"Ipv6\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
             self.config_snapshot.bandwidth_kbps,
             string_json(&self.config_snapshot.log_level),
             self.config_snapshot.share,
@@ -1217,6 +1253,8 @@ impl Control {
             self.config_snapshot.persist_netdb_interval_seconds,
             self.config_snapshot.trust_enabled,
             self.config_snapshot.trust_hidden,
+            string_json(&self.config_snapshot.family),
+            string_json(&self.config_snapshot.trust_family),
             self.config_snapshot.notransit,
             self.config_snapshot.max_transit_tunnels,
             self.config_snapshot.config_path_configured,

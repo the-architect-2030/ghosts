@@ -30,11 +30,12 @@
   ZIP safety, with signature trust in restored M25; M09 is the reviewed
   symmetric/Noise transcript foundation.
 - **Full-parity expansion modules (added 2026-12-19):** **M54–M69 — 16
-  modules: 3 complete (M54, M56, M57), 6 partial, 2 blocked, 5 unstarted.**
-  M54–M68 are router/daemon full-parity work; M69 is the deferred Slint UI
-  track. Combined ledger: **65 modules — 52 complete, 6 partial, 2 blocked, 5
-  unstarted; remaining 13/65 = 20.0% by module count; started 58/65 = 89.2%;
-  complete 52/65 = 80.0%.** See `docs/MODULES.md` and `docs/FULL-PARITY.md`.
+  modules: 4 complete (M54, M55, M56, M57), 6 partial, 2 blocked, 4
+  unstarted/deferred.** M54–M68 are router/daemon full-parity work; M69 is the
+  deferred Slint UI track. Combined ledger: **65 modules — 53 complete, 6
+  partial, 2 blocked, 4 unstarted/deferred; remaining 12/65 = 18.5% by module
+  count; started 59/65 = 90.8%; complete 53/65 = 81.5%.** See `docs/MODULES.md`
+  and `docs/FULL-PARITY.md`.
 - **Partial/blocked modules:** none in the documented modern Linux core scope;
   the full-parity expansion adds 6 partial and 2 provider-blocked modules.
   Remaining full-parity work is tracked in `docs/FULL-PARITY.md` (web console/
@@ -98,8 +99,10 @@
   isolated per-destination tunnel pools, variance/latency filters and
   closeIdleTime/newDestOnResume rebuild; M54 adds live floodfill activation,
   store/serve/forward for all NetDb record variants, lookup hints, budgets and
-  metrics (see the latest ledger entry).
-- **Tests:** **658 passed, 3 ignored + 6 doctests**; three intentionally ignored
+  metrics; M55 adds router-family configuration, P-256 family certificates and
+  signing keys, signed RouterInfo family claims and verified membership trust/
+  selection checks (see the latest ledger entry).
+- **Tests:** **669 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -113,8 +116,8 @@
   systemd/KDE user-session installation and cross-distro
   package validation, full-parity modules (web console/i18n, torrents, BOB,
   GOST/PQ, legacy DSA/ECDSA/RSA, ECIES-P256, B33 offline keys, mesh/Yggdrasil),
-  runtime activation for compatibility-gated options (nonempty router family
-  and Yggdrasil mesh transport; floodfill is active under M54),
+  runtime activation for compatibility-gated options (Yggdrasil mesh
+  transport; floodfill and router-family policy are active under M54/M55),
   non-Linux-x86_64 filesystem backends,
   actual power-loss testing, legacy identity offline signing, or anonymity
   protection. TLS 1.3 and TLS 1.2 reseed are implemented (public endpoints
@@ -194,10 +197,10 @@ are implemented.
 
 ## Next two-module batch
 
-Next immediate task: **M55 — router family policy** (unstarted), then **M58 —
-live ratchet rotation and reply tunnels** (partial). M54/M56/M57 are complete;
-M63/M67 remain provider-blocked; M69 UI work stays deferred until router parity
-is solid. Actual systemd/KDE user-session
+Next immediate task: **M58 — live ratchet rotation and reply tunnels**
+(partial), then **M59/M60 — live destination/transport hardening or web
+console/i18n** (partial). M54/M55/M56/M57 are complete; M63/M67 remain
+provider-blocked; M69 UI work stays deferred until router parity is solid. Actual systemd/KDE user-session
 installation, public-network interop and Java I2P comparison remain external
 gates pending explicit environments/network authorization.
 
@@ -3614,6 +3617,57 @@ gates pending explicit environments/network authorization.
   52/65 = 80.0%**. Remaining notes: lookup misses use i2pd-style
   closest-floodfill hints (no recursive query forwarding), public remote
   floodfill storage/calibration remains an external gate, and M55 is next.
+
+## 2026-12-19 — M55 router family policy complete
+
+- Accepted nonempty `family` and `trust.family` in main/CLI config with
+  canonical lowercase validation (1–68 chars `[a-z0-9._-]`), comma-separated
+  trimmed unique trusted-family lists (up to 64), trust-enabled validation over
+  routers-or-families, restart classification, config-save round-trip and
+  ConfigView/ConfigGet/ConfigValidate/ConfigApply `Family`/`TrustFamily`
+  fields with negative tests. Catalog remains 174 supported / 0 deferred / 16
+  rejected.
+- Moved shared NIST P-256/P-384/P-521 ECDSA public-key verification into
+  `ghosts-crypto::ecdsa` (reused by TLS) and added P-256 deterministic RFC 6979
+  signing, raw/DER verification, SEC1/PKCS#8 key parsing/serialization and
+  SPKI/SEC1 public-key validation. RFC 6979 P-256/SHA-256 known-answer vector
+  matches exactly; opt-in OpenSSL family interop test passed (Ghosts cert/key
+  parse in OpenSSL, OpenSSL verifies Ghosts claim signature, OpenSSL SEC1
+  key/cert parse in Ghosts).
+- Added `ghosts-netdb::family`: bounded `<certsdir>/family/*.crt` X.509
+  loading (issuer CN `<family>.family...`, P-256 SPKI, 128 unique families),
+  `<datadir>/family/<name>.key` SEC1/PKCS#8 signer loading, i2pd-compatible
+  `family`/`family.sig` claim signing over lowercase family || identity hash
+  with I2P Base64, self-signed certificate creation helper, and fail-closed
+  malformed/duplicate/key-mismatch handling. Real upstream `i2pd-dev` cert
+  fixture parsed.
+- Router local descriptors set/clear family properties through
+  `Router::ensure_family_claim`, preserving addresses/caps across refresh and
+  resume; startup requires matching cert + key for nonempty `family`, fails
+  closed otherwise, and clearing removes stale claims.
+- Live admission centralizes envelope+family validation: known-family invalid
+  signatures are rejected before NetDb admission/membership update; unknown or
+  partial claims grant no membership; cached RouterInfos are revalidated on
+  restore. Verified membership map drives trust restriction (`trust.routers`
+  or trusted family) across outbound/inbound NTCP2/SSU2 connections, I2NP
+  sends, publications, lookup replies/seeds/search hints, floodfill closest
+  selection and tunnel/endpoint candidates, with `peer_family`/
+  `family_certificate_count` accessors.
+- Tests added: crypto RFC6979/encodings/bounds; netdb family cert/key/claim/
+  directory tests; config normalization/validation/CLI; router claim
+  set/refresh/resume/clear; live family activation/refresh/negative admission
+  and trust-family NTCP2 member/untrusted tests; control config fields/tests;
+  opt-in OpenSSL interop. Workspace tests: **669 passed, 3 ignored + 6
+  doctests**; strict Clippy, fmt, release build, mdBook build and
+  `git diff --check` pass. No new Cargo dependencies; packages not rebuilt.
+- Module rollup: expansion M54–M69 now **4 complete (M54, M55, M56, M57), 6
+  partial, 2 blocked, 4 unstarted/deferred**; combined ledger **65 modules: 53
+  complete, 6 partial, 2 blocked, 4 unstarted/deferred; remaining 12/65 =
+  18.5% by module count; complete 53/65 = 81.5%; started 59/65 = 90.8%**.
+  Residual notes: local family claim signing uses project-authored big-int
+  P-256 arithmetic without constant-time claim; inbound SSU2 family trust uses
+  previously verified stored membership; public family-network interop remains
+  external. Next task: **M58** (partial).
 
 ## Future session template
 

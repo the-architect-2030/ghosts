@@ -171,7 +171,7 @@ therefore *blocked*, not silently substituted with handwritten crypto:
 | Need | Module | Status |
 | --- | --- | --- |
 | RSA (PKCS#1 v1.5) verification, e.g. the `rsa`/`bsa` family | M11 SU3 verifier subset | **blocked**: no reviewed crate cached; `num-bigint` is arithmetic only, and hand-rolling RSA is forbidden by `PURE_RUST.md` |
-| DSA-SHA1 and ECDSA P-256/P-384/P-521 (`ecdsa`, `p256`/`p384`/`p521`, `elliptic-curve`) | M11 legacy-signature module | **blocked**: not cached (TLS certificate ECDSA verification is separately implemented as public-key-only arithmetic in `src/reseed_tls.rs`) |
+| DSA-SHA1 and ECDSA P-256/P-384/P-521 (`ecdsa`, `p256`/`p384`/`p521`, `elliptic-curve`) | M11 legacy-signature module | **blocked** as an external crate: not cached. Project-authored public-key-only ECDSA verification is shared by TLS (`src/reseed_tls.rs`) and M55 family certificates (`ghosts-crypto::ecdsa`); M55 also adds deterministic P-256 local family-claim signing over `num-bigint`, documented as a residual-risk local signing path (no constant-time claim, no new dependency) |
 | Ed25519ph | M10 | **blocked**: not provided by `ed25519-dalek` |
 | ElGamal / big-integer secret exponentiation | M12 | **blocked**: `num-bigint` alone is explicitly not approved for secret exponents |
 
@@ -350,6 +350,21 @@ introduced by those direct edges.
   timing/review posture as RSA padding, no secret exponents). HTTPS I2PControl
   server tests cover Ed25519 and RSA chains with authenticated requests and
   wrong-password rejection.
+
+## M55 router-family P-256 arithmetic — 2026-12-19
+
+M55 reuses the already-recorded `num-bigint` 0.4.8, `sha2` 0.10.9 and `hmac`
+0.12.1 dependencies (no manifest/lockfile or feature change). The ECDSA
+P-256/P-384/P-521 public-key verification previously embedded in
+`src/reseed_tls.rs` moved into `ghosts-crypto::ecdsa`; `src/reseed_tls.rs`
+continues to use it for TLS certificate chains and known-answer/OpenSSL interop
+tests pass. M55 adds project-authored deterministic RFC 6979 P-256/SHA-256
+signing for local router-family membership claims and P-256 SPKI/certificate
+parsing in `ghosts-netdb::family`. Like the local TLS RSA signing path, this
+uses generic big-integer secret arithmetic without a constant-time claim and is
+limited to local operator family keys (not remote-triggered identity signing);
+independent specialist review remains a documented residual risk. Legacy
+identity DSA/ECDSA verification/signing remains blocked above.
 
 ## xtask packaging-only dependency review — 2026-12-17
 

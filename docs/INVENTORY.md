@@ -56,7 +56,7 @@ Companion `.h`/`.hpp` files are included in the same responsibility.
 | `ECIESX25519AEADRatchetSession.cpp` | M37 ratchets |
 | `Ed25519.cpp` | M10 modern signatures, M13 special curve/blinding operations |
 | `Elligator.cpp` | M13 Elligator |
-| `Family.cpp` | M24 family trust/selection metadata |
+| `Family.cpp` | M24/M55 family trust/selection metadata; implemented via `ghosts-netdb::family` and live policy |
 | `FS.cpp` | M05 storage |
 | `Garlic.cpp` | M36 garlic/legacy sessions, M37 modern session integration |
 | `Gzip.cpp` | M08 compression |

@@ -154,6 +154,15 @@ impl<'a> RouterInfo<'a> {
     pub fn capabilities(&self) -> Option<&'a str> {
         self.options.get("caps").copied()
     }
+    /// Raw router-family claim property. Membership is only established after
+    /// certificate/signature verification by the caller.
+    pub fn family(&self) -> Option<&'a str> {
+        self.options.get("family").copied()
+    }
+    /// Base64 family certificate signature property.
+    pub fn family_signature(&self) -> Option<&'a str> {
+        self.options.get("family.sig").copied()
+    }
     pub fn signed_bytes(&self) -> &'a [u8] {
         self.signed
     }

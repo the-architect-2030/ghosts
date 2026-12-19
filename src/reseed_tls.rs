@@ -38,7 +38,7 @@ use sha2::{Digest, Sha256, Sha384, Sha512};
 use std::{
     io::{Read, Write},
     net::TcpStream,
-    sync::{Arc, OnceLock},
+    sync::Arc,
     time::Duration,
 };
 use zeroize::Zeroize;
@@ -760,310 +760,8 @@ const RSA_PKCS1_SHA512_ABSENT: &[u8; 13] = &[
 ];
 // --- ECDSA P-256/P-384/P-521 public-key verification ------------------------
 #[derive(Clone, Copy, Debug)]
-enum CurveKind {
-    P256,
-    P384,
-    P521,
-}
-
-struct CurveParams {
-    p: BigUint,
-    a: BigUint,
-    b: BigUint,
-    n: BigUint,
-    gx: BigUint,
-    gy: BigUint,
-    field_len: usize,
-    order_len: usize,
-}
-impl CurveParams {
-    fn new(hex: [&str; 6], field_len: usize, order_len: usize) -> Self {
-        let parse = |s: &str| BigUint::parse_bytes(s.as_bytes(), 16).expect("curve constant");
-        let p = parse(hex[0]);
-        let a = parse(hex[1]);
-        Self {
-            p,
-            a,
-            b: parse(hex[2]),
-            n: parse(hex[3]),
-            gx: parse(hex[4]),
-            gy: parse(hex[5]),
-            field_len,
-            order_len,
-        }
-    }
-}
-fn curve_params(kind: CurveKind) -> &'static CurveParams {
-    static P256: OnceLock<CurveParams> = OnceLock::new();
-    static P384: OnceLock<CurveParams> = OnceLock::new();
-    static P521: OnceLock<CurveParams> = OnceLock::new();
-    match kind {
-        CurveKind::P256 => P256.get_or_init(|| {
-            CurveParams::new(
-                [
-                    "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff",
-                    "ffffffff00000001000000000000000000000000fffffffffffffffffffffffc",
-                    "5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b",
-                    "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551",
-                    "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296",
-                    "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
-                ],
-                32,
-                32,
-            )
-        }),
-        CurveKind::P384 => P384.get_or_init(|| {
-            CurveParams::new(
-                [
-                    "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff",
-                    "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000fffffffc",
-                    "b3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aef",
-                    "ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973",
-                    "aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab7",
-                    "3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5f",
-                ],
-                48,
-                48,
-            )
-        }),
-        CurveKind::P521 => P521.get_or_init(|| {
-            CurveParams::new(
-                [
-                    "01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-                    "01fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffc",
-                    "0051953eb9618e1c9a1f929a21a0b68540eea2da725b99b315f3b8b489918ef109e156193951ec7e937b1652c0bd3bb1bf073573df883d2c34f1ef451fd46b503f00",
-                    "01fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6fb71e91386409",
-                    "00c6858e06b70404e9cd9e3ecb662395b4429c648139053fb521f828af606b4d3dbaa14b5e77efe75928fe1dc127a2ffa8de3348b3c1856a429bf97e7e31c2e5bd66",
-                    "011839296a789a3bc0045c8a5fb42c7d1bd998f54449579b446817afbd17273e662c97ee72995ef42640c550b9013fad0761353c7086a272c24088be94769fd16650",
-                ],
-                66,
-                66,
-            )
-        }),
-    }
-}
-
-#[derive(Clone)]
-struct JacPoint {
-    x: BigUint,
-    y: BigUint,
-    z: BigUint,
-}
-impl JacPoint {
-    fn infinity() -> Self {
-        Self {
-            x: BigUint::from(0u8),
-            y: BigUint::from(0u8),
-            z: BigUint::from(0u8),
-        }
-    }
-    fn is_infinity(&self) -> bool {
-        self.z == BigUint::from(0u8)
-    }
-}
-fn mod_add(a: &BigUint, b: &BigUint, m: &BigUint) -> BigUint {
-    let sum = a + b;
-    if &sum >= m { sum - m } else { sum }
-}
-fn mod_sub(a: &BigUint, b: &BigUint, m: &BigUint) -> BigUint {
-    if a >= b { a - b } else { m - (b - a) }
-}
-fn mod_mul(a: &BigUint, b: &BigUint, m: &BigUint) -> BigUint {
-    (a * b) % m
-}
-fn point_double(point: &JacPoint, params: &CurveParams) -> JacPoint {
-    if point.is_infinity() || point.y == BigUint::from(0u8) {
-        return JacPoint::infinity();
-    }
-    let p = &params.p;
-    let xx = mod_mul(&point.x, &point.x, p);
-    let yy = mod_mul(&point.y, &point.y, p);
-    let yyyy = mod_mul(&yy, &yy, p);
-    let zz = mod_mul(&point.z, &point.z, p);
-    let zzzz = mod_mul(&zz, &zz, p);
-    let s = mod_mul(&mod_add(&point.x, &point.x, p), &mod_add(&yy, &yy, p), p);
-    let three_xx = mod_add(&mod_add(&xx, &xx, p), &xx, p);
-    let m = mod_add(&three_xx, &mod_mul(&params.a, &zzzz, p), p);
-    let tt = mod_sub(&mod_mul(&m, &m, p), &mod_add(&s, &s, p), p);
-    let yyyy2 = mod_add(&yyyy, &yyyy, p);
-    let yyyy4 = mod_add(&yyyy2, &yyyy2, p);
-    let yyyy8 = mod_add(&yyyy4, &yyyy4, p);
-    let y3 = mod_sub(&mod_mul(&m, &mod_sub(&s, &tt, p), p), &yyyy8, p);
-    let z3 = mod_mul(&mod_add(&point.y, &point.y, p), &point.z, p);
-    JacPoint {
-        x: tt,
-        y: y3,
-        z: z3,
-    }
-}
-fn point_add(left: &JacPoint, right: &JacPoint, params: &CurveParams) -> JacPoint {
-    if left.is_infinity() {
-        return right.clone();
-    }
-    if right.is_infinity() {
-        return left.clone();
-    }
-    let p = &params.p;
-    let z1z1 = mod_mul(&left.z, &left.z, p);
-    let z2z2 = mod_mul(&right.z, &right.z, p);
-    let u1 = mod_mul(&left.x, &z2z2, p);
-    let u2 = mod_mul(&right.x, &z1z1, p);
-    let s1 = mod_mul(&left.y, &mod_mul(&z2z2, &right.z, p), p);
-    let s2 = mod_mul(&right.y, &mod_mul(&z1z1, &left.z, p), p);
-    let h = mod_sub(&u2, &u1, p);
-    let r = mod_sub(&s2, &s1, p);
-    if h == BigUint::from(0u8) {
-        return if r == BigUint::from(0u8) {
-            point_double(left, params)
-        } else {
-            JacPoint::infinity()
-        };
-    }
-    let hh = mod_mul(&h, &h, p);
-    let hhh = mod_mul(&hh, &h, p);
-    let v = mod_mul(&u1, &hh, p);
-    let x3 = mod_sub(
-        &mod_sub(&mod_mul(&r, &r, p), &hhh, p),
-        &mod_add(&v, &v, p),
-        p,
-    );
-    let y3 = mod_sub(
-        &mod_mul(&r, &mod_sub(&v, &x3, p), p),
-        &mod_mul(&s1, &hhh, p),
-        p,
-    );
-    let z3 = mod_mul(&mod_mul(&h, &left.z, p), &right.z, p);
-    JacPoint {
-        x: x3,
-        y: y3,
-        z: z3,
-    }
-}
-fn point_mul(scalar: &BigUint, base: &JacPoint, params: &CurveParams) -> JacPoint {
-    let mut result = JacPoint::infinity();
-    let bits = scalar.bits();
-    for bit in (0..bits).rev() {
-        result = point_double(&result, params);
-        if scalar.bit(bit) {
-            result = point_add(&result, base, params);
-        }
-    }
-    result
-}
-fn parse_ecdsa_public_key(kind: CurveKind, public_key: &[u8]) -> Option<JacPoint> {
-    let params = curve_params(kind);
-    let expected = 1usize.checked_add(params.field_len.checked_mul(2)?)?;
-    if public_key.len() != expected || public_key[0] != 0x04 {
-        return None;
-    }
-    let x = BigUint::from_bytes_be(&public_key[1..1 + params.field_len]);
-    let y = BigUint::from_bytes_be(&public_key[1 + params.field_len..]);
-    if x >= params.p || y >= params.p {
-        return None;
-    }
-    let lhs = mod_mul(&y, &y, &params.p);
-    let x2 = mod_mul(&x, &x, &params.p);
-    let x3 = mod_mul(&x2, &x, &params.p);
-    let ax = mod_mul(&params.a, &x, &params.p);
-    let rhs = mod_add(&mod_add(&x3, &ax, &params.p), &params.b, &params.p);
-    if lhs != rhs {
-        return None;
-    }
-    Some(JacPoint {
-        x,
-        y,
-        z: BigUint::from(1u8),
-    })
-}
-fn parse_der_integer(bytes: &[u8], max_len: usize) -> Option<BigUint> {
-    if bytes.is_empty() || bytes.len() > max_len + 2 || bytes[0] & 0x80 != 0 {
-        return None;
-    }
-    let value = if bytes[0] == 0 {
-        if bytes.len() > 1 && bytes[1] & 0x80 == 0 {
-            return None;
-        }
-        &bytes[1..]
-    } else {
-        bytes
-    };
-    if value.is_empty() || value.len() > max_len {
-        return None;
-    }
-    let integer = BigUint::from_bytes_be(value);
-    if integer == BigUint::from(0u8) {
-        return None;
-    }
-    Some(integer)
-}
-fn parse_ecdsa_signature(signature: &[u8], order_len: usize) -> Option<(BigUint, BigUint)> {
-    let (tag, sequence, rest) = der_tlv(signature)?;
-    if tag != 0x30 || !rest.is_empty() {
-        return None;
-    }
-    let (tag, r, rest) = der_tlv(sequence)?;
-    if tag != 0x02 {
-        return None;
-    }
-    let (tag, s, rest) = der_tlv(rest)?;
-    if tag != 0x02 || !rest.is_empty() {
-        return None;
-    }
-    Some((
-        parse_der_integer(r, order_len)?,
-        parse_der_integer(s, order_len)?,
-    ))
-}
-fn verify_ecdsa(
-    kind: CurveKind,
-    digest_kind: HashKind,
-    public_key: &[u8],
-    message: &[u8],
-    signature: &[u8],
-) -> Result<(), InvalidSignature> {
-    let params = curve_params(kind);
-    let public_point = parse_ecdsa_public_key(kind, public_key).ok_or(InvalidSignature)?;
-    let (r, s) = parse_ecdsa_signature(signature, params.order_len).ok_or(InvalidSignature)?;
-    if r >= params.n || s >= params.n {
-        return Err(InvalidSignature);
-    }
-    let digest = digest_kind.digest(message);
-    let digest_bytes = if digest.len() > params.order_len {
-        &digest[..params.order_len]
-    } else {
-        &digest[..]
-    };
-    let z = BigUint::from_bytes_be(digest_bytes) % &params.n;
-    let n_minus_2 = &params.n - BigUint::from(2u8);
-    let w = s.modpow(&n_minus_2, &params.n);
-    let u1 = (&z * &w) % &params.n;
-    let u2 = (&r * &w) % &params.n;
-    let generator = JacPoint {
-        x: params.gx.clone(),
-        y: params.gy.clone(),
-        z: BigUint::from(1u8),
-    };
-    let p1 = point_mul(&u1, &generator, params);
-    let p2 = point_mul(&u2, &public_point, params);
-    let sum = point_add(&p1, &p2, params);
-    if sum.is_infinity() {
-        return Err(InvalidSignature);
-    }
-    let p_minus_2 = &params.p - BigUint::from(2u8);
-    let z_inv = sum.z.modpow(&p_minus_2, &params.p);
-    let z_inv2 = mod_mul(&z_inv, &z_inv, &params.p);
-    let x = mod_mul(&sum.x, &z_inv2, &params.p);
-    if (x % &params.n) == r {
-        Ok(())
-    } else {
-        Err(InvalidSignature)
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
 struct EcdsaAlg {
-    curve: CurveKind,
-    hash: HashKind,
+    curve: ghosts_crypto::ecdsa::Curve,
     public_alg_id: AlgorithmIdentifier,
     signature_alg_id: AlgorithmIdentifier,
 }
@@ -1074,7 +772,8 @@ impl SignatureVerificationAlgorithm for EcdsaAlg {
         message: &[u8],
         signature: &[u8],
     ) -> Result<(), InvalidSignature> {
-        verify_ecdsa(self.curve, self.hash, public_key, message, signature)
+        ghosts_crypto::ecdsa::verify_der(self.curve, public_key, message, signature)
+            .map_err(|_| InvalidSignature)
     }
     fn public_key_alg_id(&self) -> AlgorithmIdentifier {
         self.public_alg_id
@@ -1084,20 +783,17 @@ impl SignatureVerificationAlgorithm for EcdsaAlg {
     }
 }
 static ECDSA_P256_SHA256_ALG: EcdsaAlg = EcdsaAlg {
-    curve: CurveKind::P256,
-    hash: HashKind::Sha256,
+    curve: ghosts_crypto::ecdsa::Curve::P256,
     public_alg_id: alg_id::ECDSA_P256,
     signature_alg_id: alg_id::ECDSA_SHA256,
 };
 static ECDSA_P384_SHA384_ALG: EcdsaAlg = EcdsaAlg {
-    curve: CurveKind::P384,
-    hash: HashKind::Sha384,
+    curve: ghosts_crypto::ecdsa::Curve::P384,
     public_alg_id: alg_id::ECDSA_P384,
     signature_alg_id: alg_id::ECDSA_SHA384,
 };
 static ECDSA_P521_SHA512_ALG: EcdsaAlg = EcdsaAlg {
-    curve: CurveKind::P521,
-    hash: HashKind::Sha512,
+    curve: ghosts_crypto::ecdsa::Curve::P521,
     public_alg_id: alg_id::ECDSA_P521,
     signature_alg_id: alg_id::ECDSA_SHA512,
 };

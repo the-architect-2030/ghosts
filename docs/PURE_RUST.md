@@ -115,7 +115,12 @@ The RSA PKCS#1/PSS padding, RSA-PSS signing and ECDSA curve verification are
 project-authored code, not externally reviewed primitives; RSA signing uses
 generic big-integer secret exponentiation without a constant-time claim, and
 independent specialist review is not required by the user's test-based
-acceptance policy but remains a documented residual risk. Known-answer tests cover RSA
+acceptance policy but remains a documented residual risk. M55 shares the
+P-256/P-384/P-521 verification arithmetic through `ghosts-crypto::ecdsa` and
+adds deterministic P-256 local family-claim signing over the same locked
+`num-bigint`/`sha2`/`hmac` dependencies (RFC 6979 vectors and opt-in OpenSSL
+family-certificate interop covered; no new dependency or foreign backend).
+Known-answer tests cover RSA
 PKCS#1/PSS and Ed25519; opt-in local OpenSSL TLS 1.3 interop tests cover RSA,
 Ed25519 and ECDSA P-256/P-384/P-521 server chains, and local OpenSSL TLS 1.2
 RSA/ChaCha20-Poly1305 interop covers the TLS 1.2 suite, including untrusted-root

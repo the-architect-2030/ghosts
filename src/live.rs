@@ -33,6 +33,7 @@ use ghosts_core::{
     compression::gunzip,
     config::{DestinationOptions, RouterConfig},
     encoding::{Limits, base64_decode, base64_encode, base64_encoded_len, format_destination},
+    family as family_names,
     http::{BodyFraming, HttpError, HttpLimits, Response, Url, merge_chunked},
     time::{
         AdjustmentPolicy, Clock, Monotonic, SystemClock, TimeAdjuster, Timestamp,
@@ -75,11 +76,12 @@ use ghosts_destination::{
     },
 };
 use ghosts_netdb::{
+    family::{FamilyCertificates, FamilyError, FamilySigner},
     publication::{Error as PublicationError, Publication},
     requests::{Attempt, Step, Ticket},
     reseed::{ReseedError, ReseedLimits, TrustStore, ingest_su3, ingest_zip},
     selection::{Candidate, PathPolicy, select_path_with_policy},
-    store::Key,
+    store::{Change, Key},
 };
 use ghosts_protocol::{
     i2np::{
@@ -117,7 +119,7 @@ use mio::{
     net::{TcpListener, TcpStream, UnixListener, UnixStream},
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fmt,
     io::{self, Read, Write},
     net::{IpAddr, SocketAddr, ToSocketAddrs},
@@ -175,6 +177,7 @@ pub enum LiveError {
     Protocol(I2npError),
     RouterInfo(RouterInfoError),
     Reseed(ReseedError),
+    Family(FamilyError),
     Tunnel(TunnelError),
     LeaseSet(LeaseSetError),
     Publication(PublicationError),
@@ -237,6 +240,11 @@ impl From<I2npError> for LiveError {
 impl From<NatError> for LiveError {
     fn from(error: NatError) -> Self {
         Self::Nat(error)
+    }
+}
+impl From<FamilyError> for LiveError {
+    fn from(error: FamilyError) -> Self {
+        Self::Family(error)
     }
 }
 impl From<PublicationError> for LiveError {
@@ -460,6 +468,8 @@ fn config_view(config: &RouterConfig, path_configured: bool) -> Result<ConfigVie
         trust_enabled: config.trust_enabled,
         trust_hidden: config.trust_hidden,
         trust_routers,
+        family: config.family.clone(),
+        trust_family: config.trust_family.clone(),
         notransit: config.notransit,
         max_transit_tunnels: config.max_transit_tunnels,
         config_path_configured: path_configured,
@@ -965,6 +975,7 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     ));
     out.push_str(&format!("trust.enabled={}\n", config.trust_enabled));
     out.push_str(&format!("trust.hidden={}\n", config.trust_hidden));
+    out.push_str(&format!("trust.family={}\n", config.trust_family));
     if !config.trust_routers.is_empty() {
         let mut list = Vec::with_capacity(config.trust_routers.len());
         for hash in &config.trust_routers {
@@ -1946,6 +1957,9 @@ pub struct LiveNode {
     local_destinations: BTreeMap<Hash32, LocalDestination>,
     remote_destinations: BTreeMap<Hash32, RemoteLeaseInfo>,
     remote_lease_cursor: BTreeMap<Hash32, usize>,
+    family_certs: FamilyCertificates,
+    trusted_families: BTreeSet<String>,
+    family_members: BTreeMap<RouterHash, String>,
     floodfill: FloodfillState,
     inbound_lease_cursor: usize,
     last_leaseset_publish: Option<Instant>,
@@ -2016,6 +2030,13 @@ impl LiveNode {
         } else {
             settings.inbound_hops
         };
+        let family_name = if config.family.is_empty() {
+            None
+        } else {
+            Some(family_names::normalize_name(&config.family).map_err(|_| LiveError::Config)?)
+        };
+        let trusted_family_names =
+            family_names::parse_list(&config.trust_family).map_err(|_| LiveError::Config)?;
         if config.network_id == 0
             || settings.max_connections == 0
             || settings.max_connections > 1024
@@ -2035,11 +2056,24 @@ impl LiveNode {
             || (settings
                 .ssu2_mtu6
                 .is_some_and(|mtu| !(1280..=1500).contains(&mtu)))
-            || (config.trust_enabled && config.trust_routers.is_empty())
+            || (config.trust_enabled
+                && config.trust_routers.is_empty()
+                && trusted_family_names.is_empty())
             || (config.trust_hidden && !config.trust_enabled)
             || config.trust_routers.len() > 64
         {
             return Err(LiveError::Config);
+        }
+        let certs_root = settings
+            .certs_dir
+            .clone()
+            .or_else(|| config.certs_dir.clone())
+            .unwrap_or_else(|| router.data_dir().root().join("certificates"));
+        let family_certs = FamilyCertificates::load_directory(&certs_root)?;
+        for name in &trusted_family_names {
+            if !family_certs.contains(name) {
+                return Err(LiveError::Family(FamilyError::Certificate));
+            }
         }
         let config_state = config.clone();
         let addressbook_subscription_urls = if config.addressbook_enabled {
@@ -2176,10 +2210,52 @@ impl LiveNode {
                 }
             }
         }
+        let family_signature = if let Some(name) = family_name.as_deref() {
+            if !family_certs.contains(name) {
+                return Err(LiveError::Family(FamilyError::Certificate));
+            }
+            let key_path = router
+                .data_dir()
+                .root()
+                .join("family")
+                .join(format!("{name}.key"));
+            let metadata =
+                std::fs::metadata(&key_path).map_err(|_| LiveError::Family(FamilyError::Key))?;
+            if metadata.len() > 64 * 1024 {
+                return Err(LiveError::Family(FamilyError::Limit));
+            }
+            let pem = Zeroizing::new(
+                std::fs::read(&key_path).map_err(|_| LiveError::Family(FamilyError::Key))?,
+            );
+            let pem = std::str::from_utf8(&pem).map_err(|_| LiveError::Family(FamilyError::Pem))?;
+            let signer = FamilySigner::from_pem(pem)?;
+            if !family_certs.public_key_matches(name, &signer.public_key()) {
+                return Err(LiveError::Family(FamilyError::Certificate));
+            }
+            Some(signer.sign_claim(name, &router.identity())?)
+        } else {
+            None
+        };
+        router.ensure_family_claim(family_name.as_deref(), family_signature.as_deref(), wall)?;
         router.ensure_floodfill_cap(wall)?;
         let local_record = router.descriptor()?.to_vec();
         let mut engine = RouterEngine::new(router, config, mono)?;
         let _ = engine.restore_cache(wall)?;
+        let mut family_members = BTreeMap::new();
+        for (peer, raw) in engine.stored_routers(wall)? {
+            let Ok(info) = RouterInfo::parse(&raw) else {
+                continue;
+            };
+            match family_certs.verify_router(&info) {
+                Ok(Some(family)) => {
+                    family_members.insert(peer, family);
+                }
+                Ok(None) => {}
+                Err(_) => {
+                    let _ = engine.remove_router(peer);
+                }
+            }
+        }
         if config_state.persist_profiles {
             engine.restore_profiles(mono)?;
         }
@@ -2351,6 +2427,10 @@ impl LiveNode {
             &engine.encryption_key().to_bytes(),
         ));
         let lookup_replies = OneWayLookupRegistry::new(256).map_err(|_| LiveError::Config)?;
+        if let Some(family) = family_name.as_ref() {
+            family_members.insert(local_id, family.clone());
+        }
+        let trusted_families: BTreeSet<String> = trusted_family_names.into_iter().collect();
         Ok(Self {
             engine,
             router_receiver,
@@ -2387,6 +2467,9 @@ impl LiveNode {
             local_destinations,
             remote_destinations: BTreeMap::new(),
             remote_lease_cursor: BTreeMap::new(),
+            family_certs,
+            trusted_families,
+            family_members,
             floodfill: FloodfillState::new(config_state.floodfill),
             inbound_lease_cursor: 0,
             last_leaseset_publish: None,
@@ -3080,6 +3163,15 @@ impl LiveNode {
                     .collect();
                 let restricted = self.trust_restricted();
                 let trust = self.config.trust_routers.clone();
+                let trusted_family_members: BTreeSet<RouterHash> = if restricted {
+                    self.family_members
+                        .iter()
+                        .filter(|(_, family)| self.trusted_families.contains(*family))
+                        .map(|(peer, _)| *peer)
+                        .collect()
+                } else {
+                    BTreeSet::new()
+                };
                 let local_id = self.identity();
                 let accepted = self.engine.requests.search_reply(
                     attempt,
@@ -3089,7 +3181,9 @@ impl LiveNode {
                     |candidate| {
                         if candidate == local_id
                             || reply_gateway == Some(candidate)
-                            || (restricted && !trust.contains(&candidate))
+                            || (restricted
+                                && !trust.contains(&candidate)
+                                && !trusted_family_members.contains(&candidate))
                         {
                             return false;
                         }
@@ -3232,12 +3326,12 @@ impl LiveNode {
             .unwrap_or(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED))
     }
 
-    fn admit_router_record_observed(
+    fn admit_router_info(
         &mut self,
         observed_ip: IpAddr,
         record: &[u8],
         wall: Timestamp,
-    ) -> Result<(), LiveError> {
+    ) -> Result<Change, LiveError> {
         let info = RouterInfo::parse(record)?;
         info.verify_envelope(
             self.network(),
@@ -3245,9 +3339,22 @@ impl LiveNode {
             Duration::from_secs(27 * 3600),
             Duration::from_secs(120),
         )?;
-        let _ = self
+        let hash = RouterHash::from_bytes(*info.identity().ident_hash().as_bytes());
+        let family = self.family_certs.verify_router(&info)?;
+        let change = self
             .engine
             .admit_router(record, observed_ip, wall, self.mono()?)?;
+        self.remember_family_member(hash, family);
+        Ok(change)
+    }
+
+    fn admit_router_record_observed(
+        &mut self,
+        observed_ip: IpAddr,
+        record: &[u8],
+        wall: Timestamp,
+    ) -> Result<(), LiveError> {
+        self.admit_router_info(observed_ip, record, wall)?;
         Ok(())
     }
 
@@ -4187,13 +4294,47 @@ impl LiveNode {
             .map_err(|_| LiveError::Config)
     }
 
-    /// Whether explicit trusted-router routing restrictions are active.
+    /// Whether explicit trusted-router/family routing restrictions are active.
     pub fn trust_restricted(&self) -> bool {
-        self.config.trust_enabled && !self.config.trust_routers.is_empty()
+        self.config.trust_enabled
+            && (!self.config.trust_routers.is_empty() || !self.trusted_families.is_empty())
+    }
+
+    fn is_trusted_peer(&self, peer: &RouterHash, family: Option<&str>) -> bool {
+        if !self.trust_restricted() || self.config.trust_routers.contains(peer) {
+            return true;
+        }
+        family.is_some_and(|family| self.trusted_families.contains(family))
+            || self
+                .family_members
+                .get(peer)
+                .is_some_and(|family| self.trusted_families.contains(family))
     }
 
     fn is_trusted_router(&self, peer: &RouterHash) -> bool {
-        !self.trust_restricted() || self.config.trust_routers.contains(peer)
+        self.is_trusted_peer(peer, None)
+    }
+
+    /// Verified router-family membership of a stored/admitted peer.
+    pub fn peer_family(&self, peer: &RouterHash) -> Option<&str> {
+        self.family_members.get(peer).map(String::as_str)
+    }
+
+    pub fn family_certificate_count(&self) -> usize {
+        self.family_certs.len()
+    }
+
+    fn remember_family_member(&mut self, peer: RouterHash, family: Option<String>) {
+        match family {
+            Some(family) => {
+                if self.family_members.len() < 65_536 || self.family_members.contains_key(&peer) {
+                    self.family_members.insert(peer, family);
+                }
+            }
+            None => {
+                self.family_members.remove(&peer);
+            }
+        }
     }
 
     /// Locally observed peer profile status from the bounded M24 history.
@@ -7011,7 +7152,6 @@ impl LiveNode {
         limits: &ReseedLimits,
     ) -> Result<usize, LiveError> {
         let wall = self.wall()?;
-        let mono = self.mono()?;
         let batch = ingest_su3(
             input,
             trust,
@@ -7023,11 +7163,7 @@ impl LiveNode {
         let observed = IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED);
         let mut imported = 0usize;
         for bytes in &batch.routers {
-            if self
-                .engine
-                .admit_router(bytes, observed, wall, mono)
-                .is_ok()
-            {
+            if self.admit_router_info(observed, bytes, wall).is_ok() {
                 imported += 1;
             }
         }
@@ -7041,7 +7177,6 @@ impl LiveNode {
     /// per-record network, age, signature and size validation.
     pub fn import_zip(&mut self, input: &[u8], limits: &ReseedLimits) -> Result<usize, LiveError> {
         let wall = self.wall()?;
-        let mono = self.mono()?;
         let batch = ingest_zip(
             input,
             limits,
@@ -7052,11 +7187,7 @@ impl LiveNode {
         let observed = IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED);
         let mut imported = 0usize;
         for bytes in &batch.routers {
-            if self
-                .engine
-                .admit_router(bytes, observed, wall, mono)
-                .is_ok()
-            {
+            if self.admit_router_info(observed, bytes, wall).is_ok() {
                 imported += 1;
             }
         }
@@ -7077,9 +7208,7 @@ impl LiveNode {
             Duration::from_secs(120),
         )?;
         let observed = IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED);
-        let _ = self
-            .engine
-            .admit_router(bytes, observed, wall, self.mono()?)?;
+        self.admit_router_info(observed, bytes, wall)?;
         Ok(())
     }
 
@@ -7099,6 +7228,7 @@ impl LiveNode {
             if peer == self.identity()
                 || self.by_peer.contains_key(&peer)
                 || self.ssu2_handle(&peer).is_some()
+                || !self.is_trusted_router(&peer)
             {
                 continue;
             }
@@ -8452,6 +8582,18 @@ impl LiveNode {
         next.persist_netdb_interval_seconds = proposal.persist_netdb_interval_seconds;
         next.trust_enabled = proposal.trust_enabled;
         next.trust_hidden = proposal.trust_hidden;
+        next.family = if proposal.family.is_empty() {
+            String::new()
+        } else {
+            family_names::normalize_name(&proposal.family)
+                .map_err(|_| "invalid family name".to_owned())?
+        };
+        next.trust_family = if proposal.trust_family.is_empty() {
+            String::new()
+        } else {
+            family_names::canonical_list(&proposal.trust_family)
+                .map_err(|_| "invalid trusted family list".to_owned())?
+        };
         next.notransit = proposal.notransit;
         next.max_transit_tunnels = proposal.max_transit_tunnels;
         next.trust_routers.clear();
@@ -8475,8 +8617,8 @@ impl LiveNode {
             }
             next.trust_routers.push(hash);
         }
-        if next.trust_enabled && next.trust_routers.is_empty() {
-            return Err("trust requires at least one trusted router".to_owned());
+        if next.trust_enabled && next.trust_routers.is_empty() && next.trust_family.is_empty() {
+            return Err("trust requires at least one trusted router or family".to_owned());
         }
         next.port = proposal.port;
         next.ipv4 = proposal.ipv4;
@@ -8677,7 +8819,8 @@ impl LiveNode {
             Duration::from_secs(120),
         )?;
         let remote_id = RouterHash::from_bytes(*info.identity().ident_hash().as_bytes());
-        if !self.is_trusted_router(&remote_id) {
+        let family = self.family_certs.verify_router(&info)?;
+        if !self.is_trusted_peer(&remote_id, family.as_deref()) {
             return Err(LiveError::Untrusted);
         }
         if self.by_peer.contains_key(&remote_id) {
@@ -8726,6 +8869,7 @@ impl LiveNode {
         };
         self.connections.insert(id, connection);
         self.by_peer.insert(remote_id, id);
+        self.remember_family_member(remote_id, family);
         Ok(remote_id)
     }
 
@@ -9181,10 +9325,12 @@ impl LiveNode {
                     };
                     let session = responder.finish(&confirmation, time)?;
                     let peer = session.peer();
-                    if !self.is_trusted_router(&peer) {
+                    let peer_record = session.peer_record().to_vec();
+                    let peer_info = RouterInfo::parse(&peer_record)?;
+                    let peer_family = self.family_certs.verify_router(&peer_info)?;
+                    if !self.is_trusted_peer(&peer, peer_family.as_deref()) {
                         return Err(LiveError::Untrusted);
                     }
-                    let peer_record = session.peer_record().to_vec();
                     let existing = self
                         .by_peer
                         .get(&peer)
@@ -9204,6 +9350,7 @@ impl LiveNode {
                     connection.peer = Some(peer);
                     connection.handle = Some(handle);
                     self.by_peer.insert(peer, connection.id);
+                    self.remember_family_member(peer, peer_family);
                     let _ = self.admit_peer_record(connection, &peer_record, time.wall);
                     connection.state = State::Data { session };
                     self.note_log(

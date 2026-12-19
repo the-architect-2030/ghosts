@@ -239,3 +239,44 @@ fn address_updates_resign_persist_and_resume() {
     assert_eq!(router.descriptor().unwrap(), descriptor);
     router.shutdown();
 }
+
+#[test]
+fn family_claim_properties_persist_refresh_and_clear() {
+    let tmp = Fixture::new();
+    let dir = DataDir::create(tmp.path(), "family-router").unwrap();
+    let path = dir.root().to_owned();
+    let cfg = RouterConfig::default();
+    let mut router = Router::initialize(dir, &cfg, ts(1000)).unwrap();
+    assert_eq!(
+        router.ensure_family_claim(Some("alpha"), None, ts(1000)),
+        Err(Error::InvalidRecord)
+    );
+    assert_eq!(
+        router.ensure_family_claim(None, Some("sig"), ts(1000)),
+        Err(Error::InvalidRecord)
+    );
+    assert_eq!(
+        router.ensure_family_claim(Some("alpha"), Some("sig-value"), ts(1000)),
+        Ok(true)
+    );
+    assert_eq!(
+        router.ensure_family_claim(Some("alpha"), Some("sig-value"), ts(1100)),
+        Ok(false)
+    );
+    let info = RouterInfo::parse(router.descriptor().unwrap()).unwrap();
+    assert_eq!(info.family(), Some("alpha"));
+    assert_eq!(info.family_signature(), Some("sig-value"));
+    assert_eq!(router.refresh(ts(2000)), Ok(true));
+    let refreshed = RouterInfo::parse(router.descriptor().unwrap()).unwrap();
+    assert_eq!(refreshed.family(), Some("alpha"));
+    assert_eq!(refreshed.family_signature(), Some("sig-value"));
+    router.shutdown();
+    let mut router = Router::resume(DataDir::open(&path).unwrap(), &cfg, ts(3000)).unwrap();
+    let resumed = RouterInfo::parse(router.descriptor().unwrap()).unwrap();
+    assert_eq!(resumed.family(), Some("alpha"));
+    assert_eq!(router.ensure_family_claim(None, None, ts(3000)), Ok(true));
+    let cleared = RouterInfo::parse(router.descriptor().unwrap()).unwrap();
+    assert_eq!(cleared.family(), None);
+    assert_eq!(cleared.family_signature(), None);
+    router.shutdown();
+}

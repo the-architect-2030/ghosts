@@ -78,10 +78,13 @@ policy is recorded in [PURE_RUST.md](../PURE_RUST.md).
 
 - Malformed signatures, wrong key sizes, expired/future records and algorithm
   confusion are rejected with explicit errors.
-- `trust.family` accepts only the empty value. Nonempty router-family policy
-  fails closed because family certificate signing/verification is not
-  implemented; this is separate from the pure-Rust ECDSA certificate-chain
-  verification used for HTTPS/TLS in `src/reseed_tls.rs`.
+- Router-family certificates and `trust.family` are active under M55: family
+  certificates are P-256 X.509 PEM files whose issuer CN names the family, and
+  RouterInfo claims carry an ECDSA P-256/SHA-256 `family.sig` over lowercase
+  family || identity hash. Missing/mismatched family material fails startup;
+  invalid claims for known families fail admission. This uses the shared
+  project-authored P-256 verification arithmetic also used for HTTPS/TLS
+  certificate chains; legacy DSA/ECDSA identity signatures remain unsupported.
 - The ElGamal compatibility subset uses big-integer modular exponentiation via
   `num-bigint` and is not claimed to be constant-time; that remains a recorded
   residual risk for the legacy path.

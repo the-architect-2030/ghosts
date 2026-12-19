@@ -528,16 +528,7 @@ impl LiveNode {
                 if key == local_hash {
                     Err(LiveError::Config)
                 } else {
-                    let info = RouterInfo::parse(&raw)?;
-                    info.verify_envelope(
-                        self.network(),
-                        wall,
-                        Duration::from_secs(27 * 3600),
-                        Duration::from_secs(120),
-                    )?;
-                    let change = self
-                        .engine
-                        .admit_router(&raw, observed_ip, wall, self.mono()?)?;
+                    let change = self.admit_router_info(observed_ip, &raw, wall)?;
                     Ok(FloodfillStoreOutcome {
                         kind: 0,
                         raw,

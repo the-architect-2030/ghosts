@@ -83,8 +83,12 @@ and serves bounded Unix control requests inside the poll loop.
   signs the descriptor for authenticated transport handshakes, so trusted
   neighbors see it. The daemon skips advertisements, refuses tracked and
   direct self-stores, and answers self-lookups with a search reply instead of
-  a RouterInfo. The `trust.family` key accepts only empty; nonempty router
-  family policy fails closed pending family certificate signing/verification.
+  a RouterInfo. `trust.family` accepts a validated comma-separated family list
+  and accepts routers whose verified `family`/`family.sig` claim matches a
+  trusted family (M55); configured family names must have loaded certificates
+  under `<certsdir>/family` or startup fails closed. Family trust participates
+  in the same connection/send/lookup/floodfill/candidate restriction paths and
+  requires restart.
 
 ## Outbound tunnel build and data path
 
@@ -278,8 +282,8 @@ and serves bounded Unix control requests inside the poll loop.
   `reservedrange=false` admits loopback/private/link-local/reserved endpoints
   for controlled local networks while still rejecting unspecified/broadcast/
   multicast addresses. `floodfill=true` activates the bounded floodfill NetDb
-  service (see below); `family=<nonempty>` remains fail-closed pending router
-  family support. `socksproxy.outproxy.enabled=true` has
+  service and nonempty `family` activates signed router-family claims (see
+  below); `socksproxy.outproxy.enabled=true` has
   a bounded live
   upstream relay: non-I2P SOCKS4a/5 CONNECT requests connect to the configured
   local SOCKS5 outproxy (`socksproxy.outproxy`/`outproxyport`), perform the
@@ -362,6 +366,34 @@ and serves bounded Unix control requests inside the poll loop.
   rewritten to the new destination hash; nickname/policy/pool config moves too.
   `false` keeps the same identity. Per-destination inbound leases are capped at
   64.
+
+## Router family policy
+
+- Nonempty `family` (normalized lowercase, 1–68 chars `[a-z0-9._-]`) requires
+  a matching P-256 certificate in `<certsdir>/family/*.crt` (default
+  `<datadir>/certificates/family`) and a matching SEC1/PKCS#8 private key at
+  `<datadir>/family/<family>.key`; missing/mismatched material fails startup
+  with `LiveError::Family`. `Router::ensure_family_claim` adds/removes
+  `family` and `family.sig` while preserving addresses/caps; `family.sig` is
+  canonical I2P Base64 of ECDSA P-256/SHA-256 over `lowercase(family) ||
+  ident_hash`. Refresh/resume preserve the claim; clearing `family` removes it.
+- Family certificates are X.509 PEM with issuer CN `<family>.family...` and a
+  P-256 SPKI; up to 128 unique names, malformed/duplicate/oversized `.crt`
+  files fail closed. `trust.family` is a trimmed comma list of up to 64 unique
+  names; each must have a loaded certificate at startup. `trust.enabled` now
+  requires at least one trusted router or trusted family.
+- Admission verifies family claims through one path: invalid signatures for a
+  loaded family reject the RouterInfo before store/membership updates; unknown
+  or partial claims are admitted without membership. Restored cache records
+  are revalidated and invalid family claims removed. Verified membership is
+  exposed via `LiveNode::peer_family`/`family_certificate_count`.
+- Trust/selection treats explicitly listed `trust.routers` and verified members
+  of trusted families as allowed. Outbound NTCP2/SSU2 connection attempts
+  validate the supplied record's family claim; inbound NTCP2 SessionConfirmed
+  validates the peer record; inbound SSU2 relies on previously verified stored
+  membership. Direct sends, lookup replies/seeds/search hints, floodfill
+  closest-target selection, tunnel/endpoint candidates and `connect_known_peers`
+  filter through the same check. `trust.family` changes are restart-required.
 
 ## Floodfill NetDb service
 
@@ -612,10 +644,10 @@ and serves bounded Unix control requests inside the poll loop.
   offline signing, ECIES-P256, B33 offline keys and Yggdrasil mesh transport.
 - Configuration catalog classification is complete (174 supported / 0 deferred
   / 16 rejected aliases); runtime activation remains intentionally fail-closed
-  for nonempty router family, Yggdrasil mesh transport and
-  `precomputation.elgamal=true`. Floodfill (M54), per-service tunnel pools
-  (M57), and richer I2CP/HTTP/SAM option matrices/session-rotation live
-  integration/Slint polish remain tracked per module.
+  for Yggdrasil mesh transport and `precomputation.elgamal=true`. Floodfill
+  (M54), router-family policy (M55), per-service tunnel pools (M57), and richer
+  I2CP/HTTP/SAM option matrices/session-rotation live integration/Slint polish
+  remain tracked per module.
 
 
 ## SAM UDP forwarding, master sessions, CLI stop and SNTP/UI controls

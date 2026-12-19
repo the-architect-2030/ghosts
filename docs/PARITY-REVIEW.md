@@ -12,8 +12,9 @@
 > and withholds it from lookup replies. Trusted/untrusted NTCP2 and SSU2
 > loopback admission tests pass, as do direct-vs-tunneled lookup trust checks
 > and encrypted tunneled RouterInfo query/reply delivery with authenticated
-> hints; `trust.family` accepts only empty and nonempty family policy fails
-> closed pending router-family certificate signing/verification.
+> hints; router-family policy (M55) activates `family`/`trust.family`,
+> P-256 family certificates, signed RouterInfo family claims and verified
+> membership admission/trust/selection checks.
 >
 > **Configuration update 2026-12-18:** all 190 main-catalog keys now have an
 > explicit classification: 174 supported, 0 deferred and 16 rejected legacy
@@ -107,11 +108,11 @@ Corrected planning details:
   mapping updated to include it.
 - `util.cpp` is not only M03/M05/M07/M08/M53: its `Mapping` codec is shared by
   M04/M17/M18/M36/M43, and seed/runtime/thread-name helpers affect M09/M10/M07/M50.
-- `Family.cpp` needs PEM/X.509 certificate loading plus ECDSA P-256 verification
-  for M24 family trust; ECDSA is provider-blocked (M11), and no separate
-  certificate-parser module is planned. M24 must either share M25's approved
-  certificate/TLS stack or keep family signatures explicitly unsupported until
-  that provider exists.
+- `Family.cpp` implemented under M55 using the shared project-authored
+  `ghosts-crypto::ecdsa` P-256 verification arithmetic, bounded X.509 family
+  certificate parsing and deterministic local P-256 claim signing in
+  `ghosts-netdb::family`; no foreign crypto provider or new dependency was
+  added (residual big-int/non-constant-time review risk documented).
 - `Transports.cpp` contains listener/session adapters and proxy/environment
   helpers beyond M26's deterministic supervisor; its socket adapters are
   integration consumers of M27/M28/M30/M53 rather than a missing module.
@@ -156,7 +157,7 @@ Corrected planning details:
 | `libi2pd/Ed25519.cpp` | M10 modern signatures, M13 special curve/blinding operations |
 | `libi2pd/Elligator.cpp` | M13 Elligator |
 | `libi2pd/FS.cpp` | M05 storage |
-| `libi2pd/Family.cpp` | M24 family trust/selection metadata |
+| `libi2pd/Family.cpp` | M24/M55 family certificates, claims and trust/selection metadata |
 | `libi2pd/Garlic.cpp` | M36 garlic/legacy sessions, M37 modern session integration |
 | `libi2pd/Gzip.cpp` | M08 compression |
 | `libi2pd/HTTP.cpp` | M08 HTTP helpers; M25/M44/M52 consumers |

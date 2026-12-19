@@ -65,7 +65,8 @@ an unsigned or bad archive is useless.
   waits, a hard 9500 ms lifetime, source/attempt/key correlation and
   generation tickets so canceled lookups cannot accept late replies.
 - **M24 peer profiles and selection** track age-based peer behavior, provider
-  diversity and family metadata. Family claims fail closed until verified.
+  diversity and selection policy. M55 adds verified P-256 family certificates,
+  signed RouterInfo `family`/`family.sig` claims and family-based trust checks.
 - **M25 reseed** verifies SU3 RSA signatures against trusted signer CN/key
   stores, safely extracts bounded ZIP archives and RouterInfo records, applies
   HTTPS URL/SSRF/redirect/retry policy, and performs online fetch through a
@@ -86,8 +87,11 @@ an unsigned or bad archive is useless.
   exploratory lookup hints, fixed-rate budgets, metrics and independent transit
   policy.
 - **Trust policy** restricts which RouterHashes may connect, receive direct
-  sends or be selected for tunnels when `trust.enabled` is set. Hidden mode
-  withholds the local RouterInfo from publication and lookup replies.
+  sends or be selected for tunnels when `trust.enabled` is set; `trust.family`
+  allows routers with verified family membership. Invalid family signatures
+  for loaded certificates fail admission, unknown claims grant no membership,
+  and missing family material fails startup. Hidden mode withholds the local
+  RouterInfo from publication and lookup replies.
 
 ## Failure modes and limits
 
