@@ -9,9 +9,13 @@ scaffolding as completed protocol support.
 
 The active Linux modern core contains 49 module IDs. The current ledger marks
 **49 / 49 implementation-complete** within documented modern Linux scopes.
-Legacy DSA/ECDSA identities, legacy ECIES-P256, B33 offline keys and
-mesh/Yggdrasil interface selection are currently unsupported and fail closed;
-they are planned under the full-parity roadmap below. Public-network
+The remaining full-parity work is broken into **M54–M69 (16 planning modules:
+0 complete, 9 partial, 2 blocked, 5 unstarted)**, giving a combined **65-module
+ledger: 49 complete, 9 partial, 2 blocked, 5 unstarted; remaining 16/65 = 24.6%
+by module count** (started 58/65 = 89.2%; complete 49/65 = 75.4%). Legacy
+DSA/ECDSA identities, legacy ECIES-P256, B33 offline keys and Yggdrasil mesh
+interface selection are currently unsupported and fail closed; they are
+planned under the full-parity roadmap below. Public-network
 reseed/interoperability and live controlled-gateway validation remain external
 deployment gates.
 
@@ -39,7 +43,8 @@ The router/daemon target is now full i2pd feature parity in pure Rust. The
 main configuration catalog classification is complete (**174 supported / 0
 deferred / 16 rejected legacy aliases**), including proxy/shared-destination
 policies, interface selection, address-book subscriptions and platform
-compatibility keys. Previously retired/out-of-scope areas remain planned under
+compatibility keys. The expansion module breakdown and estimates are in
+[FULL-PARITY.md](FULL-PARITY.md) and [MODULES.md](MODULES.md). Previously retired/out-of-scope areas remain planned under
 [FULL-PARITY.md](FULL-PARITY.md): full web console/i18n, torrents, BOB, GOST/PQ,
 legacy DSA/ECDSA/RSA identities, ECIES-P256, B33 offline keys, mesh/Yggdrasil
 transport and runtime activation for compatibility-gated settings (floodfill

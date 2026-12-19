@@ -29,7 +29,14 @@
   M08 is dependency-free DEFLATE/gzip encoding and decoding, HTTP parsing and
   ZIP safety, with signature trust in restored M25; M09 is the reviewed
   symmetric/Noise transcript foundation.
-- **Partial/blocked modules:** none in the documented modern Linux core scope.
+- **Full-parity expansion modules (added 2026-12-19):** **M54–M69 — 16
+  planning modules: 0 complete, 9 partial, 2 blocked, 5 unstarted.** M54–M68
+  are router/daemon full-parity work; M69 is the deferred Slint UI track.
+  Combined ledger: **65 modules — 49 complete, 9 partial, 2 blocked, 5
+  unstarted; remaining 16/65 = 24.6% by module count; started 58/65 = 89.2%;
+  complete 49/65 = 75.4%.** See `docs/MODULES.md` and `docs/FULL-PARITY.md`.
+- **Partial/blocked modules:** none in the documented modern Linux core scope;
+  the full-parity expansion adds 9 partial and 2 provider-blocked modules.
   Remaining full-parity work is tracked in `docs/FULL-PARITY.md` (web console/
   i18n, torrents, BOB, GOST/PQ, legacy crypto, mesh/Yggdrasil and runtime depth
   for fail-closed compatibility options). Public-network reseed/interoperability and live
@@ -120,8 +127,10 @@
 - **Reference:** i2pd 2.61.0 at `95ef8d1692f9c95b12757ba9851d955ec6689755`;
   local interop uses installed `/usr/bin/i2pd` 3.0.0 in an isolated loopback
   network namespace.
-- **Planning scope:** 49 modules / workspace crates / 3,220–5,940 base hours;
-  4,347–8,910 hours with integration/rework reserve.
+- **Planning scope:** 49 modern-core modules / workspace crates / 3,220–5,940
+  base hours; 4,347–8,910 hours with integration/rework reserve. Full-parity
+  expansion M54–M69 adds **16 modules / preliminary 1,064–2,128 base hours**
+  (combined 65 modules / 4,284–8,068 base hours before reserve).
 
 ## Desktop / daemon-UI architecture (user decision, 2026-12-16; expanded 2026-12-17)
 
@@ -181,12 +190,14 @@ are implemented.
 
 ## Next two-module batch
 
-Next bounded slices: (1) remaining advanced tunnel-section Destination.h
-policy runtime (nicknames, encrypted LeaseSet authorization/private keys) or
-dedicated per-service tunnel pools; (2) the next router/daemon parity item
-(floodfill, family policy or BOB). Actual systemd/KDE user-session installation,
-public-network interop and Java I2P comparison remain external gates pending
-explicit environments/network authorization.
+Next immediate task: **M56 — advanced destination policy runtime** (partial;
+complete nicknames and encrypted LeaseSet authorization/private-key runtime).
+Then **M57 — per-service tunnel pools and idle rebuild** (partial); after that
+**M54 — floodfill router service** (unstarted) and **M55 — router family
+policy** (unstarted). M63/M67 remain provider-blocked; M69 UI work stays
+deferred until router parity is solid. Actual systemd/KDE user-session
+installation, public-network interop and Java I2P comparison remain external
+gates pending explicit environments/network authorization.
 
 ## Open decisions and blockers
 
@@ -3469,6 +3480,22 @@ explicit environments/network authorization.
   floodfill storage/lookup verification was not rerun after this change, and
   NS automatic retry, `stats.i2p` fresh-NS interoperability, old DSA sites and
   broad SSU2/Java I2P coverage remain open.
+
+## 2026-12-19 — decompose full-parity remaining work into modules
+
+- Added full-parity expansion modules **M54–M69** with stable IDs, scope,
+  dependencies, base-hour planning ranges and statuses in `docs/MODULES.md`
+  and `docs/FULL-PARITY.md`; mirrored the checklist in
+  `docs/feature-checklist.md`.
+- Module-count rollup: modern core **49/49 complete**; expansion **16 total
+  — 0 complete, 9 partial, 2 blocked, 5 unstarted**; combined **65 total —
+  49 complete, 9 partial, 2 blocked, 5 unstarted; remaining 16/65 = 24.6%;
+  started 58/65 = 89.2%; complete 49/65 = 75.4%** (percentages are module
+  counts, not effort). Expansion base estimate: **1,064–2,128 h** before
+  reserve; external validation gates remain uncounted.
+- No code changed in this planning batch. Documentation-only change; mdBook
+  build and git diff check to be run. Next ready task: **M56** (advanced
+  destination policy runtime).
 
 ## Future session template
 

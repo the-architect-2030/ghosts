@@ -26,6 +26,15 @@ workstream is intentionally deferred until router/daemon parity is solid.
 Legacy/crypto additions must first pass `docs/PURE_RUST.md` provider review;
 until implemented those keys remain fail-closed (`UnsupportedOption`).
 
+## Module breakdown (2026-12-19)
+
+The remaining full-parity work is decomposed as **M54–M69** with status and
+planning estimates (16 modules total: M54–M68 router/daemon parity plus M69
+deferred UI completion). The combined ledger is **65 modules: 49 complete,
+9 partial, 2 blocked, 5 unstarted; remaining 16/65 = 24.6% by module count**.
+The full table, dependency notes and exit scope live in
+[MODULES.md](MODULES.md#full-parity-expansion-modules--planning-m54m69).
+
 ## Working phases
 
 1. Catalog/roadmap restoration and retired-key re-enablement as deferred work.

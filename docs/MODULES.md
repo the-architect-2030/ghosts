@@ -7,7 +7,9 @@ review and reference interoperability are separate gates.
 
 Module IDs are stable; names/crate boundaries can
 change through documented decisions. All hours are **base engineering hours**,
-before the plan's cross-system reserve; sum: **3,220–5,940**.
+before the plan's cross-system reserve; the 49 modern-core modules sum to
+**3,220–5,940**; the 16 full-parity expansion modules M54–M69 add a preliminary
+**1,064–2,128** base hours (combined 65 modules: **4,284–8,068** base hours).
 
 "Depends" means implementation prerequisites. A dependency may initially expose
 a tested, narrow interface; that does not make the entire prerequisite complete.
@@ -702,6 +704,50 @@ Rust primitives, not new low-level cryptosystems.
 - **Exit:** no miniupnpc binding; malicious discovery/XML cannot cause SSRF or
   unbounded work; mappings cleaned up where possible; real controlled gateway/
   mesh tests and documented unsupported environments.
+
+## Full-parity expansion modules — planning (M54–M69)
+
+Added 2026-12-19 to decompose the remaining full pure-Rust i2pd parity work
+into countable modules. These IDs are stable and do not reuse the historical
+unused IDs. Hours are preliminary **base engineering hours** before system
+reserve and exclude external deployment/validation gates. Contracts and
+detailed exit evidence will be written when each module starts.
+
+Status key: **complete** = all scoped exit evidence passes; **partial** = some
+slices already exist in the core implementation, remaining scope is open;
+**blocked** = requires a reviewed pure-Rust provider/dependency decision before
+implementation can proceed; **unstarted** = no scoped implementation yet.
+
+| Module | Scope | Status | Depends on | Base estimate |
+| --- | --- | --- | --- | ---: |
+| **M54 — Floodfill router service** | `floodfill=true` activation, `caps=f` RouterInfo, DHT store/serve/forward for RouterInfo/LeaseSet/encrypted/meta records, lookup forwarding and hints, storage/rate budgets, metrics and transit coexistence | unstarted | M21/M22/M23/M38 | 80–160 h |
+| **M55 — Router family policy** | Nonempty `family`/`trust.family`, family certificate create/sign/verify, membership checks in admission/selection/trust, config and negative tests | unstarted | M16/M17/M24 | 24–48 h |
+| **M56 — Advanced destination policy runtime** | Destination.h runtime completion: nicknames, encrypted LeaseSet authorization/private-key handling, fail-closed removal after implementation | partial | M04/M18/M38/M40 | 32–64 h |
+| **M57 — Per-service tunnel pools and idle rebuild** | Isolated per-service/destination tunnel pools, latency filters, hop/quantity variance, closeIdleTime/newDestOnResume rebuild semantics | partial | M04/M34/M38/M42/M48 | 64–128 h |
+| **M58 — Live ratchet rotation and reply tunnels** | Live session rotation, ACK/status maintenance, reply-tunnel interoperability and termination integration beyond current offline core | partial | M36/M37/M38/M39 | 48–96 h |
+| **M59 — Live destination/transport hardening** | Automatic NS/NSR retry timer, `stats.i2p` fresh-NS interoperability, public SSU2/Java I2P validation harness, floodfill storage checks and streaming/lease edge hardening | partial | M23/M27–M30/M36–M39 | 64–128 h |
+| **M60 — Web console and i18n** | Full `http.*` console pages/client-tunnel/peer/log/config views and bounded translation framework/resources beyond the current English status console | partial | M08/M50/M52 | 64–128 h |
+| **M61 — Torrent service** | i2pd-compatible torrent client/tracker/service integration, persistence, destination/UI/control surfaces and bounded validation | unstarted | M38/M39/M42/M50 | 96–192 h |
+| **M62 — BOB service** | BOB command protocol, configuration, destination/stream/address-book bridges and compatibility tests | unstarted | M38/M39/M41/M43 | 64–128 h |
+| **M63 — Legacy identity and signature compatibility** | Legacy DSA/ECDSA/RSA identity verification/signing, offline signing records, legacy key import/export and compatibility identities | blocked | M09/M10/M11/M16 + provider review | 96–192 h |
+| **M64 — Legacy encryption and ElGamal precomputation** | Legacy ECIES-P256, ElGamal precomputation/legacy sessions and constant-time review for legacy paths | partial | M12/M36 | 48–96 h |
+| **M65 — B33 offline keys and blinded naming** | B33 offline private keys/signatures, offline destination signing, blinded-name resolution/runtime and encrypted-name handling | partial | M13/M18/M41 | 48–96 h |
+| **M66 — Yggdrasil mesh transport and reseed** | Active `meshnets.yggdrasil`, `yggaddress`/interface selection, Yggdrasil reseed fetching, coexistence with NTCP2/SSU2 and tests | unstarted | M04/M25/M26/M53 | 96–192 h |
+| **M67 — GOST and post-quantum providers** | Reviewed pure-Rust GOST and PQ algorithms/provider integration, dependency records, identity/negotiation integration and vectors | blocked | M09/M10 + provider review | 96–192 h |
+| **M68 — Client option matrices and I2PControl detail** | Complete SAM master/cross-connection/option matrix, I2CP/HTTP/SOCKS edge matrices and remaining I2PControl destination/service/config details | partial | M43/M44/M45/M48/M52 | 64–128 h |
+| **M69 — Deferred Slint UI completion** | Deferred UI-03..UI-07 polish: service/destination editing, schema config editor, map/flags/virtualization, logs/accessibility, package/deploy validation | partial (deferred) | M50/M52/UI core | 80–160 h |
+
+**Expansion module counts (module-count percentages, not effort):**
+- Router/daemon full-parity modules M54–M68: **15 total — 0 complete, 8 partial, 2 blocked, 5 unstarted; remaining 15/15 (0% complete; started 8/15 = 53.3% under the ledger convention).**
+- Including deferred UI module M69: **16 total — 0 complete, 9 partial, 2 blocked, 5 unstarted; remaining 16/16 (0% complete; started 9/16 = 56.3%).**
+- Combined with the 49 complete modern-core modules: **65 total — 49 complete, 9 partial, 2 blocked, 5 unstarted; remaining = 16/65 = 24.6% by module count; started = 58/65 = 89.2%; complete = 49/65 = 75.4%.**
+- Preliminary base engineering estimate for M54–M69: **1,064–2,128 hours** (M54–M68: 984–1,968 h; M69: 80–160 h), before the 35–50% system reserve. These are planning ranges, not commitments; provider availability and upstream feature scope may move them.
+
+**External validation/deployment gates (not counted as modules):** public Java
+I2P/SSU2/`stats.i2p`/remote-floodfill validation, public HTTPS SU3 trust
+distribution, controlled UPnP/NAT-PMP gateways, real systemd/KDE/cross-distro
+installation, package signing/repository publication, power-loss testing,
+independent security review and production anonymity assessment.
 
 ## Cross-cutting work, not additional counted modules
 

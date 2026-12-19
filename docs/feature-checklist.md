@@ -12,6 +12,14 @@ and [full-parity roadmap](FULL-PARITY.md).
   validation/deployment gate.
 - **Modules:** **49 / 49** Linux modern-core modules implementation-complete
   within their documented scopes.
+- **Full-parity expansion (M54–M69):** 16 planning modules — 0 complete,
+  9 partial, 2 blocked, 5 unstarted; remaining 16/16 (0% complete; started
+  9/16 = 56.3% under the ledger convention). Combined with the modern core:
+  65 modules — 49 complete, 9 partial, 2 blocked, 5 unstarted; remaining
+  16/65 = 24.6% by module count; started 58/65 = 89.2%; complete 49/65 =
+  75.4%. M54–M68 are router/daemon parity; M69 is deferred Slint UI work.
+  See [MODULES.md](MODULES.md#full-parity-expansion-modules--planning-m54m69)
+  and [FULL-PARITY.md](FULL-PARITY.md).
 - **Configuration catalog:** **190 names** classified as **174 supported /
   0 deferred / 16 rejected legacy or deprecated aliases**.
 - **Tests:** **645 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
@@ -72,6 +80,32 @@ and [full-parity roadmap](FULL-PARITY.md).
 | `[x]` | **M50** Daemon, platform and release | Foreground/daemon lifecycle, control socket, SIGTSTP/SIGCONT transport suspend/resume, installer/systemd/autostart templates, package generation tooling, Slint app | Real systemd/KDE/cross-distro install validation and package signing/repository publication external; UI polish deferred |
 | `[x]` | **M52** I2PControl and handlers | Bounded JSON-RPC, token auth/expiry, optional TLS 1.3 listener, expanded methods, redacted snapshots/config API | Full destination/service detail matrix and some UI control polish remain |
 | `[x]` | **M53** UPnP and NAT-PMP | Bounded UPnP IGD/NAT-PMP codecs/clients, live SSDP discovery and mappings | Live controlled-gateway validation external; mesh/Yggdrasil selection out of scope |
+
+## Full-parity expansion module checklist (M54–M69)
+
+Detailed scope, dependencies and estimates are in
+[MODULES.md](MODULES.md#full-parity-expansion-modules--planning-m54m69).
+Statuses here are module-level planning statuses; the 49 core modules above
+remain complete within their documented scopes.
+
+| Done | Module | Scope | Status | Remaining |
+| --- | --- | --- | --- | --- |
+| `[ ]` | **M54** | Floodfill router service (`floodfill=true`, DHT forwarding/storage) | unstarted | Implement and test |
+| `[ ]` | **M55** | Router family policy and certificate verification | unstarted | Implement and test |
+| `[ ]` | **M56** | Advanced destination policy runtime (nicknames, encrypted LeaseSet auth) | partial | Complete remaining runtime policy |
+| `[ ]` | **M57** | Per-service tunnel pools, latency filters and idle rebuild | partial | Isolate pools and rebuild semantics |
+| `[ ]` | **M58** | Live ratchet rotation, ACK/status and reply-tunnel integration | partial | Integrate live session lifecycle |
+| `[ ]` | **M59** | Live destination/transport hardening and NS retry | partial | Close public interop gaps |
+| `[ ]` | **M60** | Web console and i18n | partial | Build full console and translations |
+| `[ ]` | **M61** | Torrent service | unstarted | Implement bounded torrent support |
+| `[ ]` | **M62** | BOB service | unstarted | Implement BOB protocol/bridges |
+| `[ ]` | **M63** | Legacy identity/signature compatibility | blocked | Provider/dependency decision |
+| `[ ]` | **M64** | Legacy encryption and ElGamal precomputation | partial | ECIES-P256 and precomputation |
+| `[ ]` | **M65** | B33 offline keys and blinded naming runtime | partial | Offline keys and runtime names |
+| `[ ]` | **M66** | Yggdrasil mesh transport and reseed | unstarted | Implement mesh and reseed |
+| `[ ]` | **M67** | GOST and post-quantum providers | blocked | Provider/dependency decision |
+| `[ ]` | **M68** | Client option matrices and I2PControl detail | partial | Complete matrices/details |
+| `[ ]` | **M69** | Deferred Slint UI completion | partial (deferred) | Remaining UI-03..UI-07 polish |
 
 ## Implemented feature checklist
 
