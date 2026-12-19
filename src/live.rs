@@ -2060,6 +2060,7 @@ pub struct LiveNode {
     lookup_results: Vec<(RouterHash, bool)>,
     local_destinations: BTreeMap<Hash32, LocalDestination>,
     remote_destinations: BTreeMap<Hash32, RemoteLeaseInfo>,
+    blinded_destinations: BTreeMap<[u8; 32], Hash32>,
     remote_lease_cursor: BTreeMap<Hash32, usize>,
     family_certs: FamilyCertificates,
     trusted_families: BTreeSet<String>,
@@ -2577,6 +2578,7 @@ impl LiveNode {
             lookup_results: Vec::new(),
             local_destinations,
             remote_destinations: BTreeMap::new(),
+            blinded_destinations: BTreeMap::new(),
             remote_lease_cursor: BTreeMap::new(),
             family_certs,
             trusted_families,
@@ -3177,12 +3179,21 @@ impl LiveNode {
         key: Hash32,
         inner: Vec<u8>,
         wall: Timestamp,
+        blinded: BlindedPublicKey,
     ) -> Result<(), LiveError> {
         let parsed = LeaseSet::parse(STANDARD, &inner)?;
         let destination = Hash32::from_bytes(*parsed.identity().ident_hash().as_bytes());
         if self.engine.admit_lease_set(&inner, wall).is_ok() {
             self.remember_remote_leaseset(&inner, wall);
         }
+        if self.blinded_destinations.len() >= 4096
+            && !self.blinded_destinations.contains_key(blinded.public_key())
+            && let Some(oldest) = self.blinded_destinations.keys().next().copied()
+        {
+            self.blinded_destinations.remove(&oldest);
+        }
+        self.blinded_destinations
+            .insert(*blinded.public_key(), destination);
         if let Some(old) = job.encrypted.take() {
             self.lookup_replies.cancel(old);
         }
@@ -3206,9 +3217,10 @@ impl LiveNode {
             self.lookups.insert(store_key, job);
             return Ok(false);
         };
+        let blinded = info.blinded;
         match self.decrypt_encrypted_leaseset(raw, &info, wall) {
             Ok(inner) => {
-                self.commit_decrypted_leaseset(job, store_key, inner, wall)?;
+                self.commit_decrypted_leaseset(job, store_key, inner, wall, blinded)?;
                 Ok(true)
             }
             Err(error) => {
@@ -3257,9 +3269,10 @@ impl LiveNode {
                 self.lookups.insert(key, job);
                 return Ok(());
             };
+            let blinded = info.blinded;
             match self.decrypt_encrypted_leaseset(raw, &info, wall) {
                 Ok(inner) => {
-                    self.commit_decrypted_leaseset(job, key, inner, wall)?;
+                    self.commit_decrypted_leaseset(job, key, inner, wall, blinded)?;
                     return Ok(());
                 }
                 Err(_) => {
@@ -6532,6 +6545,12 @@ impl LiveNode {
         );
         self.drive_lookups()?;
         Ok(key)
+    }
+
+    /// Return the destination hash learned from a decrypted blinded LeaseSet
+    /// for this b33 key descriptor, if the lookup has completed.
+    pub fn blinded_destination_resolved(&self, blinded: &BlindedPublicKey) -> Option<Hash32> {
+        self.blinded_destinations.get(blinded.public_key()).copied()
     }
 
     /// Resolve an encrypted LeaseSet lookup using the PSK private key from the

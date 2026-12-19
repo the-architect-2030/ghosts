@@ -67,6 +67,27 @@ fn address_book_resolution_subscriptions_and_conflicts() {
     assert!(book.load_text("x.b32.i2p=x\n", false).is_err());
 }
 
+#[test]
+fn address_book_decodes_direct_b33_blinded_names() {
+    let mut public = [0x66u8; 32];
+    public[0] = 0x58;
+    let blinded = ghosts_crypto::blinding::BlindedPublicKey::new(public, 7, true).unwrap();
+    let b33 = blinded.to_b33().unwrap();
+    let name = format!("{b33}.b33.i2p");
+    let book = AddressBook::new();
+    assert_eq!(book.resolve_b33(&name), Ok(Some(blinded)));
+    assert_eq!(book.resolve_b33("example.i2p"), Ok(None));
+    assert_eq!(
+        book.resolve_b33("short.b33.i2p"),
+        Err(BookError::InvalidName)
+    );
+    let mut bad = b33;
+    let first = bad.remove(0);
+    bad.insert(0, if first == 'a' { 'b' } else { 'a' });
+    assert!(book.resolve_b33(&format!("{bad}.b33.i2p")).is_err());
+    assert_eq!(book.resolve_b33("not a host"), Err(BookError::InvalidName));
+}
+
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[path = "../../ghosts-core/tests/support/storage_fixture.rs"]
 mod fixture;

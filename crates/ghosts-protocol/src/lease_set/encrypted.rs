@@ -6,12 +6,14 @@ use super::{
     ENCRYPTED, ENCRYPTED_PUBLICATION, Error, LeaseSet, MAX_RECORD_LEN, MAX_WINDOW_MS, META,
     MetaLeaseSet, OFFLINE, STANDARD, UNPUBLISHED, seconds, verify_signing_key,
 };
-use crate::identity::{IdentityError, KeyRole, PrivateKeys, SigningKeyType};
+use crate::identity::{
+    IdentityError, KeyRole, OfflineSigningMaterial, PrivateKeys, SigningKeyType,
+};
 use ghosts_core::{time::Timestamp, wire::ByteCursor};
 use ghosts_crypto::{
     blinding::{BlindedPublicKey, date_string},
     modern::{
-        reddsa::RedDsaPrivate,
+        reddsa::{RedDsaPrivate, RedDsaPublic},
         rng::random_array,
         x25519::{X25519Private, X25519Public},
     },
@@ -501,13 +503,7 @@ pub fn build_encrypted(
     published: Timestamp,
     auth: &AuthMethod,
 ) -> Result<Vec<u8>, Error> {
-    let randomness = BuildRandomness {
-        outer_salt: random_array().map_err(|_| Error::Entropy)?,
-        inner_salt: random_array().map_err(|_| Error::Entropy)?,
-        auth_cookie: random_array().map_err(|_| Error::Entropy)?,
-        auth_salt: random_array().map_err(|_| Error::Entropy)?,
-        ephemeral: random_array().map_err(|_| Error::Entropy)?,
-    };
+    let randomness = fresh_randomness()?;
     build_encrypted_with(
         identity,
         inner_store_type,
@@ -515,7 +511,40 @@ pub fn build_encrypted(
         published,
         auth,
         &randomness,
+        None,
     )
+}
+
+/// Build an outer EncryptedLeaseSet2 whose outer blinded signature is replaced
+/// by a verified daily offline delegation and an Ed25519 transient signer.
+pub fn build_encrypted_offline(
+    identity: &PrivateKeys,
+    inner_store_type: u8,
+    inner_body: &[u8],
+    published: Timestamp,
+    auth: &AuthMethod,
+    signing: &OfflineSigningMaterial,
+) -> Result<Vec<u8>, Error> {
+    let randomness = fresh_randomness()?;
+    build_encrypted_with(
+        identity,
+        inner_store_type,
+        inner_body,
+        published,
+        auth,
+        &randomness,
+        Some(signing),
+    )
+}
+
+fn fresh_randomness() -> Result<BuildRandomness, Error> {
+    Ok(BuildRandomness {
+        outer_salt: random_array().map_err(|_| Error::Entropy)?,
+        inner_salt: random_array().map_err(|_| Error::Entropy)?,
+        auth_cookie: random_array().map_err(|_| Error::Entropy)?,
+        auth_salt: random_array().map_err(|_| Error::Entropy)?,
+        ephemeral: random_array().map_err(|_| Error::Entropy)?,
+    })
 }
 
 fn build_encrypted_with(
@@ -525,6 +554,7 @@ fn build_encrypted_with(
     published: Timestamp,
     auth: &AuthMethod,
     randomness: &BuildRandomness,
+    offline: Option<&OfflineSigningMaterial>,
 ) -> Result<Vec<u8>, Error> {
     if identity.role() != KeyRole::Destination {
         return Err(Error::WrongRole);
@@ -553,12 +583,46 @@ fn build_encrypted_with(
     let blinded_key = BlindedPublicKey::new(public_key, sig_type, false)
         .map_err(|_| EncryptedError::InvalidBlinding)?;
     let date = date_string(published.seconds());
-    let seed = identity.signing_seed();
-    let (blinded_scalar, blinded_public) = blinded_key
-        .blind_private(&seed, &date)
-        .map_err(|_| EncryptedError::InvalidBlinding)?;
-    let signer =
-        RedDsaPrivate::from_bytes(&blinded_scalar).map_err(|_| EncryptedError::InvalidBlinding)?;
+    let (blinded_public, signer, offline_delegation) = if let Some(signing) = offline {
+        if signing.offline_signature.len() != 38 + 64
+            || signing.transient_type != SigningKeyType::EdDsaSha512Ed25519
+            || signing.expires.seconds() < published.seconds()
+        {
+            return Err(Error::InvalidDelegation);
+        }
+        let expires =
+            u32::try_from(signing.expires.seconds()).map_err(|_| Error::InvalidDelegation)?;
+        if signing.offline_signature[..4] != expires.to_be_bytes()
+            || signing.offline_signature[4..6] != 7u16.to_be_bytes()
+            || signing.offline_signature[6..38] != signing.transient_public
+        {
+            return Err(Error::InvalidDelegation);
+        }
+        let blinded_public = blinded_key
+            .blinded_public(&date)
+            .map_err(|_| EncryptedError::InvalidBlinding)?;
+        let verifier =
+            RedDsaPublic::from_bytes(&blinded_public).map_err(|_| Error::InvalidDelegation)?;
+        let signature: [u8; 64] = signing.offline_signature[38..]
+            .try_into()
+            .map_err(|_| Error::InvalidDelegation)?;
+        if !verifier.verify(&signing.offline_signature[..38], &signature) {
+            return Err(Error::InvalidDelegation);
+        }
+        (
+            blinded_public,
+            None,
+            Some(signing.offline_signature.as_slice()),
+        )
+    } else {
+        let seed = identity.signing_seed();
+        let (blinded_scalar, blinded_public) = blinded_key
+            .blind_private(&seed, &date)
+            .map_err(|_| EncryptedError::InvalidBlinding)?;
+        let signer = RedDsaPrivate::from_bytes(&blinded_scalar)
+            .map_err(|_| EncryptedError::InvalidBlinding)?;
+        (blinded_public, Some(signer), None)
+    };
     let subcredential = blinded_key.subcredential(&blinded_public);
     let mut outer_input = [0u8; 36];
     outer_input[..32].copy_from_slice(&subcredential);
@@ -717,13 +781,28 @@ fn build_encrypted_with(
     body.extend_from_slice(&blinded_public);
     body.extend_from_slice(&published_secs.to_be_bytes());
     body.extend_from_slice(&duration.to_be_bytes());
-    body.extend_from_slice(&0u16.to_be_bytes()); // no offline delegation
+    let flags = if offline_delegation.is_some() {
+        OFFLINE
+    } else {
+        0
+    };
+    body.extend_from_slice(&flags.to_be_bytes());
+    if let Some(delegation) = offline_delegation {
+        body.extend_from_slice(delegation);
+    }
     body.extend_from_slice(&(ciphertext.len() as u16).to_be_bytes());
     body.extend_from_slice(&ciphertext);
     let mut signed = Vec::with_capacity(1 + body.len() + 64);
     signed.push(ENCRYPTED);
     signed.extend_from_slice(&body);
-    let signature = signer.sign(&signed).map_err(|_| EncryptedError::Crypto)?;
+    let signature = if let Some(signer) = signer {
+        signer.sign(&signed).map_err(|_| EncryptedError::Crypto)?
+    } else {
+        offline
+            .ok_or(Error::InvalidDelegation)?
+            .sign(&signed)
+            .map_err(|_| Error::InvalidDelegation)?
+    };
     body.extend_from_slice(&signature);
     if body.len() > MAX_RECORD_LEN {
         return Err(Error::Oversized);

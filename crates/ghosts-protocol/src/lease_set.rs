@@ -6,9 +6,10 @@ use crate::{
     identity::{CryptoKeyType, IdentityError, IdentityEx, SigningKeyType},
     mapping::{self, Options},
 };
-pub use builder::{Publication, build_standard};
+pub use builder::{Publication, build_standard, build_standard_offline};
 pub use encrypted::{
     AuthMethod, ClientSecret, DecryptedLeaseSet, EncryptedLeaseSet, build_encrypted,
+    build_encrypted_offline,
 };
 use ghosts_core::{
     time::Timestamp,

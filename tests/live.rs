@@ -8723,3 +8723,134 @@ fn web_console_serves_translated_pages_services_peers_logs_and_config() {
     peer.shutdown();
     node.shutdown();
 }
+
+#[test]
+fn live_b33_socks_resolution_decrypts_encrypted_leaseset_and_relays() {
+    use ghosts_core::{
+        config::{DestinationOptions, ParseLimits},
+        encoding::{Limits, base64_encode},
+    };
+    use ghosts_crypto::blinding::date_string;
+    use std::{
+        io::{Read, Write},
+        net::TcpStream as StdTcpStream,
+        sync::mpsc,
+        thread,
+    };
+    let (_tmp, mut a, mut b, mut x, _da, db) = setup_destination_pair("b33-runtime");
+    let destination = a.create_local_destination().unwrap();
+    let psk = [7u8; 32];
+    let mut encoded = [0u8; 64];
+    let written = base64_encode(
+        &psk,
+        &mut encoded,
+        Limits {
+            input: 32,
+            output: 64,
+        },
+    )
+    .unwrap();
+    let psk_b64 = std::str::from_utf8(&encoded[..written]).unwrap();
+    let a_policy = DestinationOptions::parse(
+        &format!(
+            "i2cp.leaseSetType=5\ni2cp.leaseSetAuthType=2\ni2cp.leaseSetClient.psk=client:{psk_b64}"
+        ),
+        ParseLimits::default(),
+        false,
+    )
+    .unwrap();
+    a.set_stream_policy(destination, a_policy);
+    let b_policy = DestinationOptions::parse(
+        &format!("i2cp.leaseSetType=5\ni2cp.leaseSetPrivKey={psk_b64}"),
+        ParseLimits::default(),
+        false,
+    )
+    .unwrap();
+    b.set_stream_policy(db, b_policy);
+    let x_id = x.identity();
+    assert_eq!(a.publish_local_leaseset(destination, &[x_id]).unwrap(), 1);
+    let wall = SystemClock::default().wall().unwrap();
+    let blinded = a.local_destination_blinding_key(destination).unwrap();
+    let store_key = Hash32::from_bytes(blinded.store_hash(&date_string(wall.seconds())).unwrap());
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if x.encrypted_leaseset_cached(store_key) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "encrypted LeaseSet not cached");
+    }
+    let b33 = format!("{}.b33.i2p", blinded.to_b33().unwrap());
+    assert_eq!(
+        b.address_book_mut().resolve_b33(&b33).unwrap(),
+        Some(blinded)
+    );
+    let socks_addr = b
+        .enable_socks_proxy(SocketAddr::from(([127, 0, 0, 1], 0)), db)
+        .unwrap();
+    let (tx, rx) = mpsc::channel();
+    let client_host = b33.clone();
+    thread::spawn(move || {
+        let result = (|| -> Result<Vec<u8>, String> {
+            let mut stream = StdTcpStream::connect(socks_addr).map_err(|e| e.to_string())?;
+            stream
+                .set_read_timeout(Some(Duration::from_secs(20)))
+                .unwrap();
+            stream
+                .set_write_timeout(Some(Duration::from_secs(20)))
+                .unwrap();
+            stream.write_all(&[5, 1, 0]).map_err(|e| e.to_string())?;
+            let mut selected = [0u8; 2];
+            stream
+                .read_exact(&mut selected)
+                .map_err(|e| e.to_string())?;
+            if selected != [5, 0] {
+                return Err(format!("bad method selection {selected:?}"));
+            }
+            let mut request = vec![5, 1, 0, 3, client_host.len() as u8];
+            request.extend_from_slice(client_host.as_bytes());
+            request.extend_from_slice(&80u16.to_be_bytes());
+            stream.write_all(&request).map_err(|e| e.to_string())?;
+            let mut reply = [0u8; 10];
+            stream.read_exact(&mut reply).map_err(|e| e.to_string())?;
+            if reply[0] != 5 || reply[1] != 0 {
+                return Err(format!("SOCKS5 connect failed {reply:?}"));
+            }
+            stream.write_all(b"b33-ping").map_err(|e| e.to_string())?;
+            let mut echoed = [0u8; 8];
+            stream.read_exact(&mut echoed).map_err(|e| e.to_string())?;
+            Ok(echoed.to_vec())
+        })();
+        let _ = tx.send(result);
+    });
+    let mut accepted = None;
+    let deadline = Instant::now() + Duration::from_secs(25);
+    let answer = loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if accepted.is_none() {
+            accepted = a.take_stream_accepted().into_iter().next();
+        }
+        if let Some(conn) = accepted {
+            let data = a.stream_read(conn).unwrap();
+            if !data.is_empty() {
+                a.stream_write(conn, &data).unwrap();
+            }
+        }
+        if let Ok(result) = rx.try_recv() {
+            break result;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "b33 SOCKS relay timed out; resolved={:?}",
+            b.blinded_destination_resolved(&blinded)
+        );
+    };
+    assert_eq!(answer.unwrap(), b"b33-ping");
+    assert_eq!(b.blinded_destination_resolved(&blinded), Some(destination));
+    a.shutdown();
+    b.shutdown();
+    x.shutdown();
+}

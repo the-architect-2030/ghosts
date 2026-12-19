@@ -23,7 +23,12 @@
 //! Only Ed25519 verification is wired up in this module; the other signing types
 //! are provider-blocked (M11) and fail loudly rather than verifying incorrectly.
 
+mod offline;
 mod private_keys;
+pub use offline::{
+    B33OfflineKeys, MAX_B33_OFFLINE_ENTRIES, MAX_B33_OFFLINE_KEYS_LEN,
+    OFFLINE_SIGNATURE_HEADER_LEN, OfflineError, OfflineSigningMaterial, select_b33_offline_key,
+};
 pub use private_keys::{KeyRole, PrivateKeys, PrivateKeysError};
 
 use core::fmt;

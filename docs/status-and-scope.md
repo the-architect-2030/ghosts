@@ -9,12 +9,12 @@ scaffolding as completed protocol support.
 
 The active Linux modern core contains 49 module IDs. The current ledger marks
 **49 / 49 implementation-complete** within documented modern Linux scopes.
-The remaining full-parity work is broken into **M54–M69 (16 modules: 8 complete
-[M54–M60, M64], 2 partial, 2 blocked, 4 unstarted/deferred)**, giving a combined
-**65-module ledger: 57 complete, 2 partial, 2 blocked, 4 unstarted/deferred;
-remaining 8/65 = 12.3% by module count** (started 59/65 = 90.8%; complete
-57/65 = 87.7%). Legacy
-DSA/ECDSA identities, B33 offline keys and Yggdrasil mesh
+The remaining full-parity work is broken into **M54–M69 (16 modules: 9 complete
+[M54–M60, M64, M65], 1 partial, 2 blocked, 4 unstarted/deferred)**, giving a
+combined **65-module ledger: 58 complete, 1 partial, 2 blocked, 4
+unstarted/deferred; remaining 7/65 = 10.8% by module count** (started 59/65 =
+90.8%; complete 58/65 = 89.2%). Legacy
+DSA/ECDSA identities and Yggdrasil mesh
 interface selection are currently unsupported and fail closed; they are
 planned under the full-parity roadmap below. Public-network
 reseed/interoperability and live controlled-gateway validation remain external
@@ -47,11 +47,11 @@ policies, interface selection, address-book subscriptions and platform
 compatibility keys. The expansion module breakdown and estimates are in
 [FULL-PARITY.md](FULL-PARITY.md) and [MODULES.md](MODULES.md). Previously retired/out-of-scope areas remain planned under
 [FULL-PARITY.md](FULL-PARITY.md): torrents, BOB, GOST/PQ,
-legacy DSA/ECDSA/RSA identities, B33 offline keys, mesh/Yggdrasil
+legacy DSA/ECDSA/RSA identities, mesh/Yggdrasil
 transport and runtime activation for compatibility-gated settings (mesh
 transport); floodfill (M54), router-family policy (M55), the bounded
-multi-page web console/i18n (M60) and legacy ElGamal/ECIES-P256 blocks with
-precomputation (M64) are active. Native/C++/
+multi-page web console/i18n (M60), legacy ElGamal/ECIES-P256 blocks with
+precomputation (M64) and B33 offline keys/blinded-name runtime (M65) are active. Native/C++/
 FFI/native-TLS/assembly fallbacks and
 verification bypasses remain forbidden. The Slint UI remains deferred until
 router parity is solid.

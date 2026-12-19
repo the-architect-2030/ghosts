@@ -665,7 +665,8 @@ and serves bounded Unix control requests inside the poll loop.
   `leaseSetPrivKey` remote decryption and nicknames are implemented and
   loopback-tested; M57 isolated per-destination tunnel pools, variance/latency
   filters and idle/newDestOnResume rebuild are also implemented and
-  loopback-tested. b33/offline-key hostname runtime remains M65.
+  loopback-tested. Direct `.b33.i2p` blinded-name resolution and encrypted
+  LeaseSet lookup are implemented under M65 (see below).
 - Public-network HTTPS reseed validation, real controlled UPnP/NAT-PMP gateway
   tests, actual systemd/KDE user-session installation and remaining
   public-network deployment checks remain external gates. TLS 1.3/1.2 local
@@ -673,16 +674,17 @@ and serves bounded Unix control requests inside the poll loop.
   RSA ChaCha20-Poly1305.
 - Full-parity features still open: torrents, BOB,
   provider-reviewed pure-Rust GOST/PQ, legacy DSA/ECDSA/RSA identities and
-  offline signing, B33 offline keys and Yggdrasil mesh transport (legacy
-  ElGamal/ECIES-P256 blocks and precomputation are restored under M64).
+  offline signing, and Yggdrasil mesh transport (legacy ElGamal/ECIES-P256
+  blocks/precomputation are restored under M64; B33 offline keys/blinded-name
+  runtime under M65).
 - Configuration catalog classification is complete (174 supported / 0 deferred
   / 16 rejected aliases); runtime activation remains intentionally fail-closed
   for Yggdrasil mesh transport. Floodfill (M54), router-family policy (M55),
   per-service tunnel pools (M57), live ratchet rotation/ACK/status/reply-tunnel
   lifecycle (M58), live destination/handshake/streaming/lease hardening (M59),
   web console/i18n (M60), legacy ElGamal precomputation/ECIES-P256 blocks (M64),
-  and richer I2CP/HTTP/SAM option matrices/Slint polish remain tracked per
-  module.
+  B33 offline keys/blinded naming (M65), and richer I2CP/HTTP/SAM option
+  matrices/Slint polish remain tracked per module.
 
 
 ## SAM UDP forwarding, master sessions, CLI stop and SNTP/UI controls

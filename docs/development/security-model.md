@@ -81,13 +81,16 @@ control listeners or local service sockets.
 - Online reseed uses pure-Rust TLS 1.3/1.2 with certificate verification and
   trusted roots; disabled verification and unsupported cipher suites fail
   closed.
-- Legacy DSA/ECDSA identities and B33 offline keys are outside scope and fail
-  explicitly. M64 restores ECIES-P256/AES-256-CBC blocks, bounded ElGamal
+- Legacy DSA/ECDSA identities are outside scope and fail explicitly. M64
+  restores ECIES-P256/AES-256-CBC blocks, bounded ElGamal
   fixed-base precomputation and explicit offline bootstrap providers. The
   ElGamal/P-256 compatibility paths use big-integer arithmetic that is not
   constant-time and BigUint intermediates are not zeroized; timing and
   secret-erasure risk remains a documented residual deployment risk, and no
-  live legacy identity routing is enabled.
+  live legacy identity routing is enabled. M65 adds bounded B33 offline key
+  records (transient seeds zeroized, daily blinded RedDSA verification, invalid
+  signatures fail closed) and encrypted-LeaseSet blinded-name resolution with
+  verified destination caching.
 
 ### Evidence and verification
 

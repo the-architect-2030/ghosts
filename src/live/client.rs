@@ -54,10 +54,17 @@ enum PendingProtocol {
     TcpForward,
 }
 
+#[derive(Clone, Copy)]
+enum I2pTarget {
+    Destination(Hash32),
+    Blinded(BlindedPublicKey),
+}
+
 struct PendingOpen {
     protocol: PendingProtocol,
     local_destination: Hash32,
     target: Hash32,
+    blinded: Option<BlindedPublicKey>,
     stream_id: Option<u32>,
     lookup_started: bool,
     preload: Vec<u8>,
@@ -503,7 +510,11 @@ impl LiveNode {
             return Ok(());
         };
         let target = if destination.contains(".i2p") {
-            self.resolve_i2p_host(destination)
+            match self.resolve_i2p_target(destination) {
+                Some(I2pTarget::Destination(hash)) => Some(hash),
+                Some(I2pTarget::Blinded(blinded)) => self.blinded_destination_resolved(&blinded),
+                None => None,
+            }
         } else {
             self.resolve_endpoint_destination(destination)
         };
@@ -528,6 +539,9 @@ impl LiveNode {
 
     pub(super) fn resolve_endpoint_destination(&self, endpoint: &str) -> Option<Hash32> {
         if endpoint.contains(".i2p") {
+            if let Ok(Some(blinded)) = self.address_book.resolve_b33(endpoint) {
+                return self.blinded_destination_resolved(&blinded);
+            }
             return self
                 .address_book
                 .resolve(endpoint)
@@ -1129,6 +1143,7 @@ impl LiveNode {
                                 protocol: PendingProtocol::TcpForward,
                                 local_destination,
                                 target,
+                                blinded: None,
                                 stream_id: None,
                                 lookup_started: false,
                                 preload: Vec::new(),
@@ -1188,6 +1203,7 @@ impl LiveNode {
                 protocol: PendingProtocol::TcpForward,
                 local_destination,
                 target: remote,
+                blinded: None,
                 stream_id: Some(stream_id),
                 lookup_started: true,
                 preload: Vec::new(),
@@ -1385,15 +1401,19 @@ impl LiveNode {
         result
     }
 
-    fn resolve_i2p_host(&self, host: &str) -> Option<Hash32> {
+    fn resolve_i2p_target(&self, host: &str) -> Option<I2pTarget> {
         let lower = host.to_ascii_lowercase();
         if !lower.ends_with(".i2p") || lower.len() > 255 {
             return None;
         }
-        match self.address_book.resolve(&lower) {
-            Ok(Some(hash)) => Some(Hash32::from_bytes(*hash.as_bytes())),
-            _ => None,
+        if let Ok(Some(blinded)) = self.address_book.resolve_b33(&lower) {
+            return Some(I2pTarget::Blinded(blinded));
         }
+        self.address_book
+            .resolve(&lower)
+            .ok()
+            .flatten()
+            .map(|hash| I2pTarget::Destination(Hash32::from_bytes(*hash.as_bytes())))
     }
 
     fn send_live_destination_payload(
@@ -1438,20 +1458,25 @@ impl LiveNode {
         conn.mode = ClientMode::Closing;
     }
 
-    fn start_pending(
+    fn start_pending_target(
         &mut self,
         conn: &mut ClientConn,
         protocol: PendingProtocol,
         local_destination: Hash32,
-        target: Hash32,
+        target: I2pTarget,
         preload: Vec<u8>,
     ) {
+        let (target, blinded) = match target {
+            I2pTarget::Destination(hash) => (hash, None),
+            I2pTarget::Blinded(blinded) => (Hash32::from_bytes([0; 32]), Some(blinded)),
+        };
         conn.read_buf.clear();
         conn.mode = ClientMode::Pending {
             open: PendingOpen {
                 protocol,
                 local_destination,
                 target,
+                blinded,
                 stream_id: None,
                 lookup_started: false,
                 preload,
@@ -1529,7 +1554,7 @@ impl LiveNode {
                 return;
             }
         };
-        let Some(target) = self.resolve_i2p_host(&host) else {
+        let Some(target) = self.resolve_i2p_target(&host) else {
             let code = if socks5 {
                 socks_proxy::socks5_reply(4)
             } else {
@@ -1541,7 +1566,7 @@ impl LiveNode {
             return;
         };
         let preload = std::mem::take(&mut conn.read_buf);
-        self.start_pending(
+        self.start_pending_target(
             conn,
             if socks5 {
                 PendingProtocol::Socks5
@@ -1727,7 +1752,7 @@ impl LiveNode {
                     }
                 }
                 let target = if request.i2p {
-                    let Some(target) = self.resolve_i2p_host(&request.host) else {
+                    let Some(target) = self.resolve_i2p_target(&request.host) else {
                         conn.queue(&http_proxy::error_response(
                             502,
                             "destination name not found",
@@ -1751,7 +1776,7 @@ impl LiveNode {
                         conn.mode = ClientMode::Closing;
                         return Ok(());
                     }
-                    let Some(target) = self.resolve_i2p_host(&url.host.to_ascii_lowercase()) else {
+                    let Some(target) = self.resolve_i2p_target(&url.host) else {
                         conn.queue(&http_proxy::error_response(
                             502,
                             "outproxy destination not found",
@@ -1765,7 +1790,7 @@ impl LiveNode {
                 let extra = conn.read_buf.split_off(header_end);
                 conn.read_buf.clear();
                 if request.connect && request.i2p {
-                    self.start_pending(
+                    self.start_pending_target(
                         conn,
                         PendingProtocol::HttpConnect,
                         local_destination,
@@ -1811,7 +1836,7 @@ impl LiveNode {
                     }
                     bytes.extend_from_slice(b"\r\n");
                     bytes.extend_from_slice(&extra);
-                    self.start_pending(
+                    self.start_pending_target(
                         conn,
                         PendingProtocol::HttpRequest(bytes),
                         local_destination,
@@ -1898,13 +1923,20 @@ impl LiveNode {
                         continue;
                     }
                     let destination = sam_param(&tokens, "DESTINATION").unwrap_or_default();
-                    let Ok(target) = decode_destination(&destination) else {
+                    let target = if let Ok(target) = decode_destination(&destination) {
+                        I2pTarget::Destination(Hash32::from_bytes(*target.as_bytes()))
+                    } else if destination.to_ascii_lowercase().ends_with(".i2p") {
+                        let Some(target) = self.resolve_i2p_target(&destination) else {
+                            conn.queue(b"STREAM STATUS RESULT=INVALID_KEY\n")?;
+                            continue;
+                        };
+                        target
+                    } else {
                         conn.queue(b"STREAM STATUS RESULT=INVALID_KEY\n")?;
                         continue;
                     };
-                    let target = Hash32::from_bytes(*target.as_bytes());
                     let preload = std::mem::take(&mut conn.read_buf);
-                    self.start_pending(
+                    self.start_pending_target(
                         conn,
                         PendingProtocol::Sam,
                         session.destination,
@@ -2023,7 +2055,13 @@ impl LiveNode {
                         _ => continue,
                     };
                     let target = if request.destination.contains(".i2p") {
-                        self.resolve_i2p_host(&request.destination)
+                        match self.resolve_i2p_target(&request.destination) {
+                            Some(I2pTarget::Destination(hash)) => Some(hash),
+                            Some(I2pTarget::Blinded(blinded)) => {
+                                self.blinded_destination_resolved(&blinded)
+                            }
+                            None => None,
+                        }
                     } else {
                         decode_destination(&request.destination)
                             .ok()
@@ -2499,6 +2537,7 @@ impl LiveNode {
                         protocol: PendingProtocol::Sam,
                         local_destination,
                         target: remote,
+                        blinded: None,
                         stream_id: Some(stream_id),
                         lookup_started: true,
                         preload: Vec::new(),
@@ -2564,6 +2603,22 @@ impl LiveNode {
                     return Ok(true);
                 }
                 if open.stream_id.is_none() {
+                    if let Some(blinded) = open.blinded {
+                        if let Some(resolved) = self.blinded_destination_resolved(&blinded) {
+                            open.target = resolved;
+                            open.blinded = None;
+                        } else {
+                            if !open.lookup_started
+                                && self
+                                    .lookup_encrypted_leaseset_for(open.local_destination, blinded)
+                                    .is_ok()
+                            {
+                                open.lookup_started = true;
+                            }
+                            conn.mode = ClientMode::Pending { open, deadline };
+                            return Ok(true);
+                        }
+                    }
                     if !self.remote_destinations.contains_key(&open.target) {
                         if !open.lookup_started {
                             let _ = self.lookup_leaseset(open.target);

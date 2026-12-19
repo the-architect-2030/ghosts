@@ -5,6 +5,7 @@ use ghosts_core::{
     encoding::{Limits, base64_decode, base64_decoded_len, parse_destination},
     wire::DestinationHash,
 };
+use ghosts_crypto::blinding::BlindedPublicKey;
 use ghosts_protocol::identity::IdentityEx;
 use std::collections::BTreeMap;
 
@@ -154,6 +155,36 @@ impl AddressBook {
         *self = next;
         Ok(added)
     }
+    /// Resolve a direct `.b33.i2p` blinded destination name without requiring
+    /// a hosts-file entry. The returned descriptor carries the original public
+    /// key and client-auth flag used for daily blinded LeaseSet lookups.
+    pub fn resolve_b33(&self, name: &str) -> Result<Option<BlindedPublicKey>, Error> {
+        if !name.is_ascii()
+            || name.is_empty()
+            || name.len() > MAX_NAME
+            || name
+                .bytes()
+                .any(|byte| byte.is_ascii_whitespace() || byte.is_ascii_control())
+        {
+            return Err(Error::InvalidName);
+        }
+        let lower = name.to_ascii_lowercase();
+        let Some(body) = lower.strip_suffix(".b33.i2p") else {
+            return Ok(None);
+        };
+        if body.len() < 52
+            || body.len() > 64
+            || !body
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || (b'2'..=b'7').contains(&byte))
+        {
+            return Err(Error::InvalidName);
+        }
+        BlindedPublicKey::from_b33(body)
+            .map(Some)
+            .map_err(|_| Error::InvalidName)
+    }
+
     /// Resolve a canonical `.b32.i2p`, trusted local entry, or subscription.
     pub fn resolve(&self, name: &str) -> Result<Option<DestinationHash>, Error> {
         if !name.is_ascii() || name.is_empty() || name.len() > MAX_NAME {

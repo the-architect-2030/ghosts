@@ -69,7 +69,8 @@ identities and fail closed.
   compatibility requires: the SU3 RSA-raw SHA-512 verifier plus X.509
   issuer/key extraction, fixed-width ElGamal block operations, bounded ElGamal
   precomputation and ECIES-P256/AES-256-CBC blocks with explicit legacy
-  bootstrap providers. DSA/ECDSA identities remain unsupported explicit errors.
+  bootstrap providers; M65 adds B33 daily offline-key records and offline
+  LeaseSet2 builders. DSA/ECDSA identities remain unsupported explicit errors.
 - **Private key storage** lives in the daemon's private M05 store. The parent must
   not be group- or world-writable, the store directory is mode `0700`, and
   records are mode `0600` with atomic replacement and locks.

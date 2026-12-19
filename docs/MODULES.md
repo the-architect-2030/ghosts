@@ -201,7 +201,7 @@ Rust primitives, not new low-level cryptosystems.
 
 ### M13 — Blinding, RedDSA and Elligator — 72–128 h
 
-- **Status:** implementation complete for Elligator2 mapping/eligibility, RedDSA signing/verification, daily key blinding, credentials/subcredentials, store hashes and b33 encode/decode (including two-byte/client-auth flags). Independent Python-derived vectors; B33 offline keys are unsupported. [M13](M13.md).
+- **Status:** implementation complete for Elligator2 mapping/eligibility, RedDSA signing/verification, daily key blinding, credentials/subcredentials, store hashes and b33 encode/decode (including two-byte/client-auth flags). Independent Python-derived vectors; M65 adds B33 offline key records/signing and direct b33 runtime resolution. [M13](M13.md).
 - **Source:** `libi2pd/Blinding.cpp`, `Elligator.cpp`, `Ed25519.cpp` special operations.
 - **Target:** `ghosts-crypto::blinding`. **Depends:** M09/M10.
 - **Slices:** 1. Blinded identities, date/secret derivation and address encodings.
@@ -733,16 +733,16 @@ implementation can proceed; **unstarted** = no scoped implementation yet.
 | **M62 — BOB service** | BOB command protocol, configuration, destination/stream/address-book bridges and compatibility tests | unstarted | M38/M39/M41/M43 | 64–128 h |
 | **M63 — Legacy identity and signature compatibility** | Legacy DSA/ECDSA/RSA identity verification/signing, offline signing records, legacy key import/export and compatibility identities | blocked | M09/M10/M11/M16 + provider review | 96–192 h |
 | **M64 — Legacy encryption and ElGamal precomputation** | Legacy ECIES-P256/AES-256-CBC blocks, bounded ElGamal fixed-base precomputation config/API, built-in ElGamal/ECIES-P256 legacy bootstrap providers and documented constant-time residual review — complete, see [M64](M64.md) | complete | M12/M36 | 48–96 h |
-| **M65 — B33 offline keys and blinded naming** | B33 offline private keys/signatures, offline destination signing, blinded-name resolution/runtime and encrypted-name handling | partial | M13/M18/M41 | 48–96 h |
+| **M65 — B33 offline keys and blinded naming** | B33OfflineKeys generation/parse/select, master/B33 offline LeaseSet2 builders, direct `.b33.i2p` SOCKS/HTTP/SAM resolution with encrypted LeaseSet lookup/decrypt/admission — complete, see [M65](M65.md) | complete | M13/M18/M41 | 48–96 h |
 | **M66 — Yggdrasil mesh transport and reseed** | Active `meshnets.yggdrasil`, `yggaddress`/interface selection, Yggdrasil reseed fetching, coexistence with NTCP2/SSU2 and tests | unstarted | M04/M25/M26/M53 | 96–192 h |
 | **M67 — GOST and post-quantum providers** | Reviewed pure-Rust GOST and PQ algorithms/provider integration, dependency records, identity/negotiation integration and vectors | blocked | M09/M10 + provider review | 96–192 h |
 | **M68 — Client option matrices and I2PControl detail** | Complete SAM master/cross-connection/option matrix, I2CP/HTTP/SOCKS edge matrices and remaining I2PControl destination/service/config details | partial | M43/M44/M45/M48/M52 | 64–128 h |
 | **M69 — Deferred Slint UI completion** | Deferred UI-03..UI-07 polish: service/destination editing, schema config editor, map/flags/virtualization, logs/accessibility, package/deploy validation | partial (deferred) | M50/M52/UI core | 80–160 h |
 
 **Expansion module counts (module-count percentages, not effort):**
-- Router/daemon full-parity modules M54–M68: **15 total — 8 complete (M54–M60, M64), 2 partial, 2 blocked, 3 unstarted; remaining 7/15 = 46.7% (complete 8/15 = 53.3%; started 10/15 = 66.7% under the ledger convention).**
-- Including deferred UI module M69: **16 total — 8 complete, 2 partial, 2 blocked, 4 unstarted/deferred; remaining 8/16 = 50.0% (complete 8/16 = 50.0%; started 10/16 = 62.5%).**
-- Combined with the 49 complete modern-core modules: **65 total — 57 complete, 2 partial, 2 blocked, 4 unstarted/deferred; remaining = 8/65 = 12.3% by module count; started = 59/65 = 90.8%; complete = 57/65 = 87.7%.**
+- Router/daemon full-parity modules M54–M68: **15 total — 9 complete (M54–M60, M64, M65), 1 partial, 2 blocked, 3 unstarted; remaining 6/15 = 40.0% (complete 9/15 = 60.0%; started 10/15 = 66.7% under the ledger convention).**
+- Including deferred UI module M69: **16 total — 9 complete, 1 partial, 2 blocked, 4 unstarted/deferred; remaining 7/16 = 43.8% (complete 9/16 = 56.3%; started 10/16 = 62.5%).**
+- Combined with the 49 complete modern-core modules: **65 total — 58 complete, 1 partial, 2 blocked, 4 unstarted/deferred; remaining = 7/65 = 10.8% by module count; started = 59/65 = 90.8%; complete = 58/65 = 89.2%.**
 - Preliminary base engineering estimate for M54–M69: **1,064–2,128 hours** (M54–M68: 984–1,968 h; M69: 80–160 h), before the 35–50% system reserve. These are planning ranges, not commitments; provider availability and upstream feature scope may move them.
 
 **External validation/deployment gates (not counted as modules):** public Java

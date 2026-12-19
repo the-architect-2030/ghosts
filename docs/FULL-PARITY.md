@@ -16,7 +16,7 @@ workstream is intentionally deferred until router/daemon parity is solid.
 - GOST and post-quantum features (requires approved pure-Rust providers and
   dependency review; no native/assembly fallback)
 - Legacy DSA/ECDSA/RSA identity verification/signing
-- B33 offline keys (legacy ECIES-P256 is restored under M64)
+- Provider-reviewed GOST/PQ and remaining client/p2p surfaces (B33 offline keys/name runtime are restored under M65)
 - Mesh/Yggdrasil interface/address handling and OpenBSD/platform option
   compatibility where applicable
 - Runtime depth for proxy/shared-destination policies, SAM/I2CP option
@@ -30,10 +30,10 @@ until implemented those keys remain fail-closed (`UnsupportedOption`).
 
 The remaining full-parity work is decomposed as **M54–M69** with status and
 planning estimates (16 modules total: M54–M68 router/daemon parity plus M69
-deferred UI completion). M54–M60 and M64 are complete; the combined ledger is
-**65 modules: 57 complete, 2 partial, 2 blocked, 4 unstarted/deferred; remaining
-8/65 = 12.3% by module count** (started 59/65 = 90.8%; complete 57/65 =
-87.7%).
+deferred UI completion). M54–M60, M64 and M65 are complete; the combined
+ledger is **65 modules: 58 complete, 1 partial, 2 blocked, 4 unstarted/deferred;
+remaining 7/65 = 10.8% by module count** (started 59/65 = 90.8%; complete
+58/65 = 89.2%).
 The full table, dependency notes and exit scope live in
 [MODULES.md](MODULES.md#full-parity-expansion-modules--planning-m54m69).
 
@@ -46,8 +46,9 @@ The full table, dependency notes and exit scope live in
    rejected aliases; deeper runtime feature work continues per phase).
 4. Web console/i18n (complete under M60), torrents, BOB and remaining
    top-level/network options.
-5. Provider-reviewed pure-Rust PQ/GOST and legacy identity/B33 support
-   (legacy ElGamal/ECIES-P256 blocks are complete under M64).
+5. Provider-reviewed pure-Rust PQ/GOST and legacy identity support (legacy
+   ElGamal/ECIES-P256 blocks are complete under M64 and B33 offline keys/name
+   runtime under M65).
 6. Mesh/Yggdrasil, remaining limits/platform options and full config/section
    parity tests.
 7. Only after router parity: return to deferred Slint UI polish.
