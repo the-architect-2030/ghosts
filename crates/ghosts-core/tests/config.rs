@@ -662,8 +662,14 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         ConfigError::UnsupportedOption
     );
     assert_eq!(
-        load("shareddest.i2cp.leaseSetType=5", &[]).unwrap_err(),
+        load("shareddest.i2cp.leaseSetType=1", &[]).unwrap_err(),
         ConfigError::UnsupportedOption
+    );
+    assert_eq!(
+        load("shareddest.i2cp.leaseSetType=5", &[])
+            .unwrap()
+            .shareddest_lease_set_type,
+        5
     );
     assert_eq!(
         load("shareddest.i2cp.leaseSetEncType=6", &[]).unwrap_err(),
@@ -937,8 +943,10 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         ConfigError::UnsupportedOption
     );
     assert_eq!(
-        load("socksproxy.i2cp.leaseSetType=5", &[]).unwrap_err(),
-        ConfigError::UnsupportedOption
+        load("socksproxy.i2cp.leaseSetType=5", &[])
+            .unwrap()
+            .socksproxy_lease_set_type,
+        5
     );
     assert_eq!(
         load("socksproxy.i2cp.leaseSetEncType=6,4,0", &[]).unwrap_err(),
@@ -946,7 +954,16 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
     );
     assert_eq!(
         load("socksproxy.i2cp.leaseSetPrivKey=opaque", &[]).unwrap_err(),
-        ConfigError::UnsupportedOption
+        ConfigError::InvalidValue
+    );
+    let psk = load(
+        "socksproxy.i2cp.leaseSetPrivKey=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+        &[],
+    )
+    .unwrap();
+    assert_eq!(
+        psk.socksproxy_destination.lease_set_priv_key,
+        Some([1u8; 32])
     );
     let outproxy = load("httpproxy.outproxy=http://outproxy.i2p:4444", &[]).unwrap();
     assert_eq!(

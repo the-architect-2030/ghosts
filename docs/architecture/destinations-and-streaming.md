@@ -32,11 +32,14 @@ state and ratchet sessions. Destinations are:
 - listed/published/withdrawn/imported/removed through control/UI actions.
 
 `build_local_leaseset` turns established inbound tunnel leases into a signed
-LeaseSet2; `publish_local_leaseset` routes signed DatabaseStore records to the
-closest trusted stored floodfills (`caps=f`, XOR distance) through the outbound
-tunnel, falling back to direct peers; a 120 s periodic tick refreshes public
-LeaseSets before their 300 s lease lifetime expires; withdrawal sends a
-strictly-newer expiring zero-lease LeaseSet.
+LeaseSet2 (standard or encrypted outer type 5 with auth type 0/1/2 and client
+DH/PSK keys); `publish_local_leaseset` routes signed DatabaseStore records to
+the closest trusted stored floodfills (`caps=f`, XOR distance; blinded store
+hash for encrypted sets) through the outbound tunnel, falling back to direct
+peers; a 120 s periodic tick refreshes public LeaseSets before their 300 s lease
+lifetime expires; withdrawal sends a strictly-newer expiring zero-lease
+LeaseSet. Nicknames become destination aliases; `leaseSetPrivKey` decrypts
+remote encrypted LeaseSet lookups before inner NetDb admission.
 
 ### Incoming garlic and destination delivery
 

@@ -96,6 +96,7 @@ pub struct DestinationOptions {
     pub inbound_nickname: Option<String>,
     pub outbound_nickname: Option<String>,
     pub dont_publish_lease_set: Option<bool>,
+    pub lease_set_type: u8,
     pub lease_set_priv_key: Option<[u8; 32]>,
     pub lease_set_auth_type: u8,
     pub lease_set_client_dh: Vec<LeaseSetAuthKey>,
@@ -118,7 +119,7 @@ impl fmt::Debug for DestinationOptions {
     }
 }
 
-fn decode_fixed32(value: &str) -> Result<[u8; 32], ConfigError> {
+pub(super) fn decode_fixed32(value: &str) -> Result<[u8; 32], ConfigError> {
     if value.is_empty() || value.len() > 44 {
         return Err(ConfigError::InvalidValue);
     }
@@ -225,6 +226,7 @@ impl DestinationOptions {
             inbound_nickname: None,
             outbound_nickname: None,
             dont_publish_lease_set: None,
+            lease_set_type: 3,
             lease_set_priv_key: None,
             lease_set_auth_type: 0,
             lease_set_client_dh: Vec::new(),
@@ -306,9 +308,11 @@ impl DestinationOptions {
                 }
             }
             "i2cp.leaseSetType" => {
-                if number::<u16>(value)? != 3 {
+                let lease_set_type = number::<u16>(value)?;
+                if !matches!(lease_set_type, 3 | 5) {
                     return Err(ConfigError::UnsupportedOption);
                 }
+                self.lease_set_type = lease_set_type as u8;
             }
             "i2cp.leaseSetEncType" => {
                 if value != "4" {
@@ -426,20 +430,15 @@ impl DestinationOptions {
         Ok(())
     }
 
-    /// Fail closed when validated destination policy requires runtime support
-    /// that the live router does not yet provide. `dontPublishLeaseSet`,
-    /// streaming/tunnel policy, `crypto.ratchet.inboundTags`, legacy/unused
-    /// tag-count compatibility fields, explicit/trusted peers and peer ordering
-    /// keys are active or preserved; remaining nicknames and encrypted LeaseSet
-    /// authorization/private keys are schema-only.
+    /// All validated Destination.h policy fields are now active in the live
+    /// runtime: nicknames configure destination display aliases, LeaseSet type
+    /// 5 builds/decrypts encrypted LeaseSet2 with optional DH/PSK client
+    /// authorization, and `leaseSetPrivKey` supplies the PSK decryption secret
+    /// for encrypted remote LeaseSet lookups. Unknown/unsupported values still
+    /// fail during parsing/validation; this method remains the activation gate
+    /// for future schema-only fields.
     pub fn require_runtime_support(&self) -> Result<(), ConfigError> {
-        if self.inbound_nickname.is_some()
-            || self.outbound_nickname.is_some()
-            || self.lease_set_priv_key.is_some()
-            || self.lease_set_auth_type != 0
-            || !self.lease_set_client_dh.is_empty()
-            || !self.lease_set_client_psk.is_empty()
-        {
+        if !matches!(self.lease_set_type, 3 | 5) {
             return Err(ConfigError::UnsupportedOption);
         }
         Ok(())

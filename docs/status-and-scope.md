@@ -9,10 +9,10 @@ scaffolding as completed protocol support.
 
 The active Linux modern core contains 49 module IDs. The current ledger marks
 **49 / 49 implementation-complete** within documented modern Linux scopes.
-The remaining full-parity work is broken into **M54–M69 (16 planning modules:
-0 complete, 9 partial, 2 blocked, 5 unstarted)**, giving a combined **65-module
-ledger: 49 complete, 9 partial, 2 blocked, 5 unstarted; remaining 16/65 = 24.6%
-by module count** (started 58/65 = 89.2%; complete 49/65 = 75.4%). Legacy
+The remaining full-parity work is broken into **M54–M69 (16 modules: 1 complete
+[M56], 8 partial, 2 blocked, 5 unstarted)**, giving a combined **65-module
+ledger: 50 complete, 8 partial, 2 blocked, 5 unstarted; remaining 15/65 = 23.1%
+by module count** (started 58/65 = 89.2%; complete 50/65 = 76.9%). Legacy
 DSA/ECDSA identities, legacy ECIES-P256, B33 offline keys and Yggdrasil mesh
 interface selection are currently unsupported and fail closed; they are
 planned under the full-parity roadmap below. Public-network

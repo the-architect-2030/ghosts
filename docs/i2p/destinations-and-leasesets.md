@@ -57,9 +57,12 @@ configuration concern; Ghosts does not silently resolve names through DNS.
   keys in the protected `destinations` record, builds signed LeaseSet2 records
   from established inbound tunnel leases (up to 16 leases, 300 s lifetime),
   publishes them to closest stored floodfills via outbound tunnels (direct-peer
-  fallback, 120 s periodic refresh), withdraws them via DatabaseStore with
-  newer publication timestamps, and exposes destination actions in the control
-  API and UI.
+  fallback, 120 s periodic refresh), supports encrypted LeaseSet2 (store type 5)
+  with no-auth/DH/PSK client authorization and `leaseSetPrivKey` remote
+  decryption, withdraws them via DatabaseStore with newer publication
+  timestamps, applies inbound/outbound nicknames, and exposes destination
+  actions in the control API and UI. b33 hostname resolution remains future
+  M65 work.
 - **M41 address book** resolves local `.i2p` hosts, literals and bounded
   subscriptions, persists entries when enabled, and leaves blinded/B33 names
   out of scope.

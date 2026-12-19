@@ -31,6 +31,7 @@ fn destination_defaults_and_named_sections_have_typed_reference_values() {
     assert!(client.inbound_random_key.is_none() && client.outbound_random_key.is_none());
     assert!(client.inbound_nickname.is_none() && client.outbound_nickname.is_none());
     assert!(client.dont_publish_lease_set.is_none());
+    assert_eq!(client.lease_set_type, 3);
     assert!(client.lease_set_priv_key.is_none());
     assert_eq!(client.lease_set_auth_type, 0);
     assert!(client.lease_set_client_dh.is_empty() && client.lease_set_client_psk.is_empty());
@@ -81,7 +82,7 @@ fn destination_extended_schema_parses_validates_and_gates_runtime_policy() {
     const KEY16: &str = "AQEBAQEBAQEBAQEBAQEBAQ==";
     const KEY32: &str = "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=";
     let dh_text = format!(
-        "explicitPeers={HASH1}\ntrustedRouters={HASH2}\ninbound.randomKey={KEY16}\noutbound.randomKey={KEY32}\ncrypto.tagsToSend=64\ncrypto.ratchet.inboundTags=32\ncrypto.ratchet.outboundTags=24\ninbound.nickname=inbound-name\noutbound.nickname=outbound-name\ni2cp.dontPublishLeaseSet=true\ni2cp.leaseSetAuthType=1\ni2cp.leaseSetClient.dh=client:{HASH1}\ni2cp.leaseSetClient.dh.2=second:{HASH2}"
+        "explicitPeers={HASH1}\ntrustedRouters={HASH2}\ninbound.randomKey={KEY16}\noutbound.randomKey={KEY32}\ncrypto.tagsToSend=64\ncrypto.ratchet.inboundTags=32\ncrypto.ratchet.outboundTags=24\ninbound.nickname=inbound-name\noutbound.nickname=outbound-name\ni2cp.dontPublishLeaseSet=true\ni2cp.leaseSetType=5\ni2cp.leaseSetAuthType=1\ni2cp.leaseSetClient.dh=client:{HASH1}\ni2cp.leaseSetClient.dh.2=second:{HASH2}"
     );
     let options = DestinationOptions::parse(&dh_text, ParseLimits::default(), false).unwrap();
     assert_eq!(options.explicit_peers[0].as_bytes(), &[1u8; 32]);
@@ -99,29 +100,25 @@ fn destination_extended_schema_parses_validates_and_gates_runtime_policy() {
     assert_eq!(options.inbound_nickname.as_deref(), Some("inbound-name"));
     assert_eq!(options.outbound_nickname.as_deref(), Some("outbound-name"));
     assert_eq!(options.dont_publish_lease_set, Some(true));
+    assert_eq!(options.lease_set_type, 5);
     assert_eq!(options.lease_set_auth_type, 1);
     assert_eq!(options.lease_set_client_dh.len(), 2);
     assert_eq!(options.lease_set_client_dh[0].name, "client");
     assert_eq!(options.lease_set_client_dh[0].key, [1u8; 32]);
-    assert_eq!(
-        options.require_runtime_support(),
-        Err(ConfigError::UnsupportedOption)
-    );
+    assert_eq!(options.require_runtime_support(), Ok(()));
     let debug = format!("{options:?}");
     assert!(!debug.contains(HASH1) && !debug.contains("client") && debug.contains("redacted"));
 
     let psk_text = format!(
-        "i2cp.leaseSetAuthType=2\ni2cp.leaseSetPrivKey={HASH1}\ni2cp.leaseSetClient.psk.001=client:{HASH2}"
+        "i2cp.leaseSetType=5\ni2cp.leaseSetAuthType=2\ni2cp.leaseSetPrivKey={HASH1}\ni2cp.leaseSetClient.psk.001=client:{HASH2}"
     );
     let options = DestinationOptions::parse(&psk_text, ParseLimits::default(), true).unwrap();
+    assert_eq!(options.lease_set_type, 5);
     assert_eq!(options.lease_set_auth_type, 2);
     assert_eq!(options.lease_set_priv_key, Some([1u8; 32]));
     assert_eq!(options.lease_set_client_psk[0].name, "client");
     assert_eq!(options.lease_set_client_psk[0].key, [2u8; 32]);
-    assert_eq!(
-        options.require_runtime_support(),
-        Err(ConfigError::UnsupportedOption)
-    );
+    assert_eq!(options.require_runtime_support(), Ok(()));
 
     let local_only = DestinationOptions::parse(
         "i2cp.dontPublishLeaseSet=true\ni2p.streaming.profile=2\ncrypto.tagsToSend=64\ncrypto.ratchet.inboundTags=48\ncrypto.ratchet.outboundTags=24",
@@ -152,10 +149,7 @@ fn destination_extended_schema_parses_validates_and_gates_runtime_policy() {
         false,
     )
     .unwrap();
-    assert_eq!(
-        nickname.require_runtime_support(),
-        Err(ConfigError::UnsupportedOption)
-    );
+    assert_eq!(nickname.require_runtime_support(), Ok(()));
 }
 
 #[test]
@@ -204,7 +198,8 @@ fn destination_bounds_and_security_downgrades_are_not_clamped_or_ignored() {
         );
     }
     for text in [
-        "i2cp.leaseSetType=5",
+        "i2cp.leaseSetType=1",
+        "i2cp.leaseSetType=7",
         "i2cp.leaseSetEncType=6,4",
         "i2cp.leaseSetEncType=4,0",
     ] {
@@ -214,6 +209,14 @@ fn destination_bounds_and_security_downgrades_are_not_clamped_or_ignored() {
         );
     }
     assert!(DestinationOptions::parse("i2cp.leaseSetType=3\ni2cp.leaseSetEncType=4\ni2cp.leaseSetAuthType=0\ni2p.streaming.dontSign=false", ParseLimits::default(), false).is_ok());
+    let encrypted = DestinationOptions::parse(
+        "i2cp.leaseSetType=5\ni2cp.leaseSetEncType=4\ni2cp.leaseSetAuthType=2\ni2cp.leaseSetClient.psk=client:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+        ParseLimits::default(),
+        false,
+    )
+    .unwrap();
+    assert_eq!(encrypted.lease_set_type, 5);
+    assert_eq!(encrypted.require_runtime_support(), Ok(()));
 }
 
 #[test]

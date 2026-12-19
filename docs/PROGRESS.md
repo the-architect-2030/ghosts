@@ -30,13 +30,13 @@
   ZIP safety, with signature trust in restored M25; M09 is the reviewed
   symmetric/Noise transcript foundation.
 - **Full-parity expansion modules (added 2026-12-19):** **M54–M69 — 16
-  planning modules: 0 complete, 9 partial, 2 blocked, 5 unstarted.** M54–M68
+  modules: 1 complete (M56), 8 partial, 2 blocked, 5 unstarted.** M54–M68
   are router/daemon full-parity work; M69 is the deferred Slint UI track.
-  Combined ledger: **65 modules — 49 complete, 9 partial, 2 blocked, 5
-  unstarted; remaining 16/65 = 24.6% by module count; started 58/65 = 89.2%;
-  complete 49/65 = 75.4%.** See `docs/MODULES.md` and `docs/FULL-PARITY.md`.
+  Combined ledger: **65 modules — 50 complete, 8 partial, 2 blocked, 5
+  unstarted; remaining 15/65 = 23.1% by module count; started 58/65 = 89.2%;
+  complete 50/65 = 76.9%.** See `docs/MODULES.md` and `docs/FULL-PARITY.md`.
 - **Partial/blocked modules:** none in the documented modern Linux core scope;
-  the full-parity expansion adds 9 partial and 2 provider-blocked modules.
+  the full-parity expansion adds 8 partial and 2 provider-blocked modules.
   Remaining full-parity work is tracked in `docs/FULL-PARITY.md` (web console/
   i18n, torrents, BOB, GOST/PQ, legacy crypto, mesh/Yggdrasil and runtime depth
   for fail-closed compatibility options). Public-network reseed/interoperability and live
@@ -93,9 +93,10 @@
   and 3 inbound 2-hop tunnels, fetched local i2pd HTTP/SOCKS content exactly,
   and fetched public `blossom.i2p` HTTP pages; fresh-NS public interoperability
   remains partial. Local destination LeaseSets now route through closest stored
-  floodfills via outbound tunnels with periodic refresh (see the latest ledger
-  entry).
-- **Tests:** **645 passed, 3 ignored + 6 doctests**; three intentionally ignored
+  floodfills via outbound tunnels with periodic refresh; M56 adds encrypted
+  LeaseSet2 authorization/private-key handling and nicknames (see the latest
+  ledger entry).
+- **Tests:** **647 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -190,12 +191,10 @@ are implemented.
 
 ## Next two-module batch
 
-Next immediate task: **M56 — advanced destination policy runtime** (partial;
-complete nicknames and encrypted LeaseSet authorization/private-key runtime).
-Then **M57 — per-service tunnel pools and idle rebuild** (partial); after that
-**M54 — floodfill router service** (unstarted) and **M55 — router family
-policy** (unstarted). M63/M67 remain provider-blocked; M69 UI work stays
-deferred until router parity is solid. Actual systemd/KDE user-session
+Next immediate task: **M57 — per-service tunnel pools and idle rebuild**
+(partial); then **M54 — floodfill router service** (unstarted) and **M55 —
+router family policy** (unstarted). M63/M67 remain provider-blocked; M69 UI
+work stays deferred until router parity is solid. Actual systemd/KDE user-session
 installation, public-network interop and Java I2P comparison remain external
 gates pending explicit environments/network authorization.
 
@@ -3494,8 +3493,40 @@ gates pending explicit environments/network authorization.
   counts, not effort). Expansion base estimate: **1,064–2,128 h** before
   reserve; external validation gates remain uncounted.
 - No code changed in this planning batch. Documentation-only change; mdBook
-  build and git diff check to be run. Next ready task: **M56** (advanced
-  destination policy runtime).
+  build and git diff check passed. Next ready task at that time was **M56**
+  (advanced destination policy runtime), completed in the following ledger
+  entry.
+
+## 2026-12-19 — M56 advanced destination policy runtime complete
+
+- Activated the remaining Destination.h policy: `DestinationOptions` now stores
+  LeaseSet type 3/5; `i2cp.leaseSetType=5`, auth type 0/1/2, bounded client
+  DH/PSK groups, `i2cp.leaseSetPrivKey` and nicknames pass
+  `require_runtime_support()`; main proxy/shared-destination crypto settings
+  accept type 5 and valid 32-byte private keys and synchronize typed policy.
+- Local destinations build encrypted LeaseSet2 outer records with
+  `AuthMethod::None`/`Dh`/`Psk`, publish/withdraw/refresh by blinded store hash
+  through closest floodfills or direct peers, attach type-5 LeaseSets in
+  ratchet NS cloves, and report type 5 in destination status. Nicknames map to
+  destination aliases/status and destination action resolution.
+- Added live encrypted LeaseSet cache and lookup: verified outer records are
+  served for LeaseSet requests; direct, inbound and tunneled one-way replies
+  decrypt using `leaseSetPrivKey` as a raw DH/PSK secret (`ClientSecret::Raw`),
+  verify/admit the inner standard LeaseSet2 to NetDb and remember the remote
+  destination. One-way lookup carries encrypted answers for caller decryption.
+  Protocol exposes encrypted outer raw bytes without re-encoding.
+- Tests: config type-5/auth/nickname/private-key parsing and main-config
+  validation; one-way encrypted answer test; loopback PSK and DH encrypted
+  LeaseSet build/decrypt, wrong-secret rejection, peer cache, encrypted lookup
+  and NetDb admission, encrypted withdrawal, and nickname policy activation.
+  Workspace tests: **647 passed, 3 ignored + 6 doctests**; strict Clippy, fmt,
+  release build, mdBook build and `git diff --check` pass. No dependencies
+  added; packages were not rebuilt.
+- Module rollup: expansion M54–M69 now **1 complete (M56), 8 partial, 2
+  blocked, 5 unstarted**; combined ledger **65 modules: 50 complete, 8 partial,
+  2 blocked, 5 unstarted; remaining 15/65 = 23.1% by module count**. Remaining:
+  b33/offline-key hostname resolution (M65), per-service tunnel pools (M57),
+  and external public floodfill validation. Next task: **M57**.
 
 ## Future session template
 

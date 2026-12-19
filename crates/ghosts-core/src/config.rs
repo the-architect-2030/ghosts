@@ -825,6 +825,10 @@ fn valid_proxy_url(value: &str) -> bool {
         && (url.schema == "http" || (url.user.is_empty() && url.pass.is_empty()))
 }
 
+fn valid_lease_set_priv_key(value: &str) -> bool {
+    value.is_empty() || destination::decode_fixed32(value).is_ok()
+}
+
 fn valid_lease_set_enc_type(value: &str) -> bool {
     let mut entries = Vec::new();
     for entry in value.split(',') {
@@ -1393,13 +1397,15 @@ impl RouterConfig {
                 }
                 "httpproxy.i2cp.leaseSetType" | "socksproxy.i2cp.leaseSetType" => {
                     let value = number::<u8>(value)?;
-                    if value != 3 {
+                    if !matches!(value, 3 | 5) {
                         return Err(ConfigError::UnsupportedOption);
                     }
                     if key.starts_with("httpproxy") {
                         config.httpproxy_lease_set_type = value;
+                        config.httpproxy_destination.lease_set_type = value;
                     } else {
                         config.socksproxy_lease_set_type = value;
+                        config.socksproxy_destination.lease_set_type = value;
                     }
                 }
                 "httpproxy.i2cp.leaseSetEncType" | "socksproxy.i2cp.leaseSetEncType" => {
@@ -1521,10 +1527,11 @@ impl RouterConfig {
                 }
                 "shareddest.i2cp.leaseSetType" => {
                     let value = number::<u8>(value)?;
-                    if value != 3 {
+                    if !matches!(value, 3 | 5) {
                         return Err(ConfigError::UnsupportedOption);
                     }
                     config.shareddest_lease_set_type = value;
+                    config.shareddest_destination.lease_set_type = value;
                 }
                 "shareddest.i2cp.leaseSetEncType" => {
                     if !valid_lease_set_enc_type(value) {
@@ -1533,13 +1540,23 @@ impl RouterConfig {
                     config.shareddest_lease_set_enc_type = value.clone();
                 }
                 "httpproxy.i2cp.leaseSetPrivKey" | "socksproxy.i2cp.leaseSetPrivKey" => {
-                    if !value.is_empty() {
-                        return Err(ConfigError::UnsupportedOption);
+                    if !valid_lease_set_priv_key(value) {
+                        return Err(ConfigError::InvalidValue);
                     }
-                    if key.starts_with("httpproxy") {
-                        config.httpproxy_lease_set_priv_key.clear();
+                    let decoded = if value.is_empty() {
+                        None
                     } else {
-                        config.socksproxy_lease_set_priv_key.clear();
+                        Some(
+                            destination::decode_fixed32(value)
+                                .map_err(|_| ConfigError::InvalidValue)?,
+                        )
+                    };
+                    if key.starts_with("httpproxy") {
+                        config.httpproxy_lease_set_priv_key = value.clone();
+                        config.httpproxy_destination.lease_set_priv_key = decoded;
+                    } else {
+                        config.socksproxy_lease_set_priv_key = value.clone();
+                        config.socksproxy_destination.lease_set_priv_key = decoded;
                     }
                 }
                 "http.lang" => {

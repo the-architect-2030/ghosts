@@ -3091,12 +3091,14 @@ fn live_destination_policy_honors_dont_publish_and_gates_unrouted_options() {
             .unwrap();
     assert_eq!(set.flags(), Some(0));
 
-    let text = "[deny]\ntype=client\nport=65000\ndestination=example.i2p\ninbound.nickname=gate\n";
+    let text = "[gate]\ntype=server\nhost=127.0.0.1\nport=65000\nkeys=gate-keys.dat\ninbound.nickname=gate\noutbound.nickname=gate-out\n";
     let specs = parse_tunnels(text, ParseLimits::default()).unwrap();
-    assert!(matches!(
-        node.apply_tunnel_specs(&specs),
-        Err(ghosts::live::LiveError::Config)
-    ));
+    assert_eq!(specs[0].require_runtime_support(), Ok(()));
+    node.set_stream_policy(destination, specs[0].destination_options.clone());
+    assert_eq!(
+        node.local_destination_nickname(destination).as_deref(),
+        Some("gate")
+    );
     node.shutdown();
 }
 
@@ -6422,4 +6424,205 @@ fn live_periodic_leaseset_publication_refreshes_to_connected_peer() {
     }
     a.shutdown();
     b.shutdown();
+}
+
+#[test]
+fn live_encrypted_leaseset_publication_and_psk_lookup() {
+    use ghosts_crypto::{blinding::date_string, modern::x25519::X25519Private};
+    use ghosts_protocol::lease_set::{ClientSecret, EncryptedLeaseSet, LeaseSet, STANDARD};
+    let tmp = Fixture::new();
+    let base = LiveSettings {
+        listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+        advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+        ..LiveSettings::default()
+    };
+    let mut a = live_node_with_settings(
+        &tmp,
+        "enc-a",
+        2,
+        LiveSettings {
+            tunnel_hops: 1,
+            inbound_quantity: 1,
+            accept_transit: true,
+            ..base.clone()
+        },
+    );
+    let mut x = live_node_with_settings(
+        &tmp,
+        "enc-x",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 9)), 0)),
+            accept_transit: true,
+            ..base.clone()
+        },
+    );
+    let mut b = live_node_with_settings(
+        &tmp,
+        "enc-b",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(9, 9, 9, 9)), 0)),
+            ..base
+        },
+    );
+    let a_id = a.identity();
+    let b_id = b.identity();
+    let x_id = x.identity();
+    connect_pair(&mut a, &mut x, x_id, a_id);
+    connect_pair(&mut b, &mut x, x_id, b_id);
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if a.inbound_tunnel_count() == 1
+            && x.established_peers().contains(&a_id)
+            && x.established_peers().contains(&b_id)
+            && b.established_peers().contains(&x_id)
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "encrypted LeaseSet tunnel setup timed out"
+        );
+    }
+    let da = a.create_local_destination().unwrap();
+    let db = b.create_local_destination().unwrap();
+    const PSK_B64: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+    let psk = [1u8; 32];
+    let policy = ghosts_core::config::DestinationOptions::parse(
+        &format!(
+            "i2cp.leaseSetType=5\ni2cp.leaseSetAuthType=2\ni2cp.leaseSetClient.psk=client:{PSK_B64}\ninbound.nickname=encrypted-gate"
+        ),
+        ghosts_core::config::ParseLimits::default(),
+        false,
+    )
+    .unwrap();
+    assert_eq!(policy.require_runtime_support(), Ok(()));
+    a.set_stream_policy(da, policy);
+    assert_eq!(
+        a.local_destination_nickname(da).as_deref(),
+        Some("encrypted-gate")
+    );
+    let wall = SystemClock::default().wall().unwrap();
+    let body = a.build_local_leaseset(da).unwrap();
+    let outer = EncryptedLeaseSet::parse(&body).unwrap();
+    outer.verify_outer(wall, Duration::ZERO).unwrap();
+    let blinded = a.local_destination_blinding_key(da).unwrap();
+    let decrypted = outer
+        .decrypt(
+            &blinded,
+            Some(&ClientSecret::psk(psk)),
+            wall,
+            Duration::ZERO,
+        )
+        .unwrap();
+    assert_eq!(decrypted.store_type, STANDARD);
+    let inner = LeaseSet::parse(STANDARD, &decrypted.body).unwrap();
+    assert_eq!(inner.identity().ident_hash().as_bytes(), da.as_bytes());
+    assert!(!inner.leases().is_empty());
+    assert!(
+        outer
+            .decrypt(
+                &blinded,
+                Some(&ClientSecret::psk([2u8; 32])),
+                wall,
+                Duration::ZERO
+            )
+            .is_err()
+    );
+    // DH client authorization builds and decrypts with the matching private key.
+    let da_dh = a.create_local_destination().unwrap();
+    let client = X25519Private::from_bytes(&[7u8; 32]);
+    let mut encoded_key = [0u8; 64];
+    let written = ghosts_core::encoding::base64_encode(
+        client.public_key().as_bytes(),
+        &mut encoded_key,
+        ghosts_core::encoding::Limits {
+            input: 32,
+            output: 64,
+        },
+    )
+    .unwrap();
+    let dh_text = format!(
+        "i2cp.leaseSetType=5\ni2cp.leaseSetAuthType=1\ni2cp.leaseSetClient.dh=client:{}",
+        std::str::from_utf8(&encoded_key[..written]).unwrap()
+    );
+    let dh_policy = ghosts_core::config::DestinationOptions::parse(
+        &dh_text,
+        ghosts_core::config::ParseLimits::default(),
+        false,
+    )
+    .unwrap();
+    a.set_stream_policy(da_dh, dh_policy);
+    let wall = SystemClock::default().wall().unwrap();
+    let dh_body = a.build_local_leaseset(da_dh).unwrap();
+    let dh_outer = EncryptedLeaseSet::parse(&dh_body).unwrap();
+    let dh_blinded = a.local_destination_blinding_key(da_dh).unwrap();
+    let dh_decrypted = dh_outer
+        .decrypt(
+            &dh_blinded,
+            Some(&ClientSecret::dh(client.to_bytes())),
+            wall,
+            Duration::from_secs(1),
+        )
+        .unwrap();
+    assert_eq!(
+        LeaseSet::parse(STANDARD, &dh_decrypted.body)
+            .unwrap()
+            .identity()
+            .ident_hash()
+            .as_bytes(),
+        da_dh.as_bytes()
+    );
+    // Publish A's encrypted LeaseSet via X, then fetch/decrypt it from B.
+    assert_eq!(a.publish_local_leaseset(da, &[x_id]).unwrap(), 1);
+    let date = date_string(wall.seconds());
+    let store_key = ghosts_core::wire::Hash32::from_bytes(blinded.store_hash(&date).unwrap());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if x.encrypted_leaseset_cached(store_key) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "encrypted LeaseSet not cached at X"
+        );
+    }
+    let b_policy = ghosts_core::config::DestinationOptions::parse(
+        &format!("i2cp.leaseSetType=5\ni2cp.leaseSetPrivKey={PSK_B64}"),
+        ghosts_core::config::ParseLimits::default(),
+        false,
+    )
+    .unwrap();
+    b.set_stream_policy(db, b_policy);
+    let looked_up = b.lookup_encrypted_leaseset_for(db, blinded).unwrap();
+    assert_eq!(looked_up, store_key);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if b.remote_leaseset_ready(da) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "encrypted LeaseSet lookup did not decrypt"
+        );
+    }
+    assert!(b.get_leaseset(da).unwrap().is_some());
+    assert!(
+        b.take_lookup_results()
+            .iter()
+            .any(|(hash, ok)| *ok && hash.as_bytes() == da.as_bytes())
+    );
+    assert_eq!(a.withdraw_local_leaseset(da, &[x_id]).unwrap(), 1);
+    a.shutdown();
+    b.shutdown();
+    x.shutdown();
 }

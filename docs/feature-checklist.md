@@ -12,17 +12,18 @@ and [full-parity roadmap](FULL-PARITY.md).
   validation/deployment gate.
 - **Modules:** **49 / 49** Linux modern-core modules implementation-complete
   within their documented scopes.
-- **Full-parity expansion (M54–M69):** 16 planning modules — 0 complete,
-  9 partial, 2 blocked, 5 unstarted; remaining 16/16 (0% complete; started
-  9/16 = 56.3% under the ledger convention). Combined with the modern core:
-  65 modules — 49 complete, 9 partial, 2 blocked, 5 unstarted; remaining
-  16/65 = 24.6% by module count; started 58/65 = 89.2%; complete 49/65 =
-  75.4%. M54–M68 are router/daemon parity; M69 is deferred Slint UI work.
+- **Full-parity expansion (M54–M69):** 16 planning modules — 1 complete
+  (M56), 8 partial, 2 blocked, 5 unstarted; remaining 15/16 = 93.8% (complete
+  1/16 = 6.3%; started 9/16 = 56.3% under the ledger convention). Combined with
+  the modern core: 65 modules — 50 complete, 8 partial, 2 blocked, 5 unstarted;
+  remaining 15/65 = 23.1% by module count; started 58/65 = 89.2%; complete
+  50/65 = 76.9%. M54–M68 are router/daemon parity; M69 is deferred Slint UI
+  work.
   See [MODULES.md](MODULES.md#full-parity-expansion-modules--planning-m54m69)
   and [FULL-PARITY.md](FULL-PARITY.md).
 - **Configuration catalog:** **190 names** classified as **174 supported /
   0 deferred / 16 rejected legacy or deprecated aliases**.
-- **Tests:** **645 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
+- **Tests:** **647 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
   formatting, release build and `mdbook build .` pass.
 - **Not claimed:** production anonymity, full public-network interoperability,
   independent security review, real systemd/KDE installation or package signing.
@@ -92,7 +93,7 @@ remain complete within their documented scopes.
 | --- | --- | --- | --- | --- |
 | `[ ]` | **M54** | Floodfill router service (`floodfill=true`, DHT forwarding/storage) | unstarted | Implement and test |
 | `[ ]` | **M55** | Router family policy and certificate verification | unstarted | Implement and test |
-| `[ ]` | **M56** | Advanced destination policy runtime (nicknames, encrypted LeaseSet auth) | partial | Complete remaining runtime policy |
+| `[x]` | **M56** | Advanced destination policy runtime (nicknames, encrypted LeaseSet auth) | complete — [M56.md](M56.md) | b33 hostname resolution remains M65 |
 | `[ ]` | **M57** | Per-service tunnel pools, latency filters and idle rebuild | partial | Isolate pools and rebuild semantics |
 | `[ ]` | **M58** | Live ratchet rotation, ACK/status and reply-tunnel integration | partial | Integrate live session lifecycle |
 | `[ ]` | **M59** | Live destination/transport hardening and NS retry | partial | Close public interop gaps |
@@ -147,6 +148,7 @@ remain complete within their documented scopes.
 - [x] Shared gzip/Data-envelope dispatcher for stream, datagram, raw, I2CP and forwarder traffic.
 - [x] Datagram1/2/3/raw payloads, signed/repliable handling and bounded session tables.
 - [x] Local destination aliases and bounded address-book persistence.
+- [x] Advanced destination policy runtime (M56): nicknames as destination aliases/resolution; encrypted LeaseSet2 (type 5) publication/withdrawal/refresh with auth type 0/1/2 and client DH/PSK keys; `i2cp.leaseSetPrivKey` raw DH/PSK decryption for remote encrypted LeaseSet lookup, verified outer/inner handling, NetDb admission and lookup store cache; main proxy/shared-destination type 5/private-key config.
 
 ### Client services and proxies
 
@@ -197,14 +199,12 @@ runtime activation is partial or deliberately fails closed:
   `true` fails closed because no ElGamal precomputation table is supported.
 - [ ] **Platform-only options** — `service`, `insomnia`, `close` and `openbsd.*`
   are validated/preserved compatibility settings without Linux runtime effect.
-- [ ] **Advanced tunnel Destination.h runtime policy** — all 34 parameters are
-  schema-supported and validated; streaming/tunnel policy,
-  `i2cp.dontPublishLeaseSet`, `crypto.ratchet.inboundTags` (24–800 receive tag
-  window), legacy/unused tag-count compatibility policy,
-  explicit/trusted peer selection and inbound/outbound ordering keys are active
-  on the shared tunnel pool (conflicting destination policies fail closed),
-  while nicknames and encrypted LeaseSet authorization/private keys fail
-  activation (`UnsupportedOption`) as documented in [M04](M04.md).
+- [x] **Advanced destination policy runtime** — M56 complete: all 34
+  Destination.h parameters are active on the shared tunnel/destination runtime,
+  including nicknames, LeaseSet type 5 with auth type 0/1/2 and client DH/PSK
+  keys, `i2cp.leaseSetPrivKey` remote decryption, `i2cp.dontPublishLeaseSet`,
+  ratchet inbound tags, explicit/trusted peers and ordering keys. Per-service
+  tunnel-pool isolation and b33 hostname resolution remain M57/M65.
 - [ ] **Richer live client matrices** — full SAM master cross-connection/option
   matrix, richer I2CP/HTTP edge matrices and per-service tunnel-pool isolation
   remain follow-up work.
@@ -233,9 +233,8 @@ runtime activation is partial or deliberately fails closed:
 - [ ] Slint UI polish slices (richer maps, config diff/schema editing, runtime
   GeoIP/certificate settings, real display/GPU benchmarking and remaining
   control-page depth).
-- [ ] Full runtime application of advanced tunnel-section Destination.h
-  policies (per-service pools, nicknames, encrypted LeaseSet authorization)
-  and schema/migration coverage.
+- [ ] Full per-service tunnel pools/latency selection (M57) and b33/offline-key
+  hostname resolution (M65); advanced Destination.h policy runtime M56 is complete.
 
 ## External validation and deployment gates
 

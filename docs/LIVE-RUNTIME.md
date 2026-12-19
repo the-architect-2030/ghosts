@@ -132,7 +132,12 @@ and serves bounded Unix control requests inside the poll loop.
 - `LiveNode::create_local_destination` creates an in-memory destination
   (Ed25519/X25519 key record) keyed by destination hash.
 - `build_local_leaseset` signs a standard LeaseSet2 from established inbound
-  tunnel gateway leases (up to 16, 300 s lease lifetime, public flag).
+  tunnel gateway leases (up to 16, 300 s lease lifetime, public flag), or wraps
+  it in an encrypted LeaseSet2 outer (store type 5) when the destination policy
+  selects `i2cp.leaseSetType=5`, using auth type 0/1/2 and bounded client DH/PSK
+  keys. `i2cp.leaseSetPrivKey` supplies the raw DH/PSK secret used to decrypt
+  remote encrypted LeaseSets; `inbound.nickname`/`outbound.nickname` set the
+  destination alias used in status and action resolution.
   `publish_local_leaseset`/`withdraw_local_leaseset` select up to 8 closest
   trusted stored floodfills (`caps=f`, XOR distance to the destination hash)
   and send signed DatabaseStore messages through the active outbound tunnel,
@@ -144,9 +149,19 @@ and serves bounded Unix control requests inside the poll loop.
   LeaseSets before their 300 s lease lifetime expires and skips unpublished
   destinations. Incoming tunnel `Delivery::Router(self)` messages are
   processed for DatabaseStore/DatabaseLookup/Garlic as well as surfaced.
+- Verified encrypted LeaseSet2 records are cached by blinded store hash and
+  served for LeaseSet lookups. Direct, inbound and tunneled encrypted lookup
+  replies are outer-verified then decrypted with the configured blinded key and
+  raw DH/PSK secret; the inner signed standard LeaseSet2 is admitted to NetDb
+  and remembered as a remote destination. `lookup_encrypted_leaseset` returns
+  the current-day store hash; `lookup_encrypted_leaseset_for` reads the
+  destination policy's `leaseSetPrivKey`. b33 hostname resolution remains M65.
 - Test: loopback outbound-tunnel publication/withdrawal reaches a router
   target and updates its NetDb LeaseSet store; a periodic-refresh loopback test
-  publishes to a connected peer; unit tests verify XOR/cap filtering.
+  publishes to a connected peer; encrypted LeaseSet2 PSK/DH build/decrypt,
+  wrong-secret rejection, publication/cache and lookup/NetDb admission are
+  covered by `live_encrypted_leaseset_publication_and_psk_lookup`; unit tests
+  verify XOR/cap filtering and encrypted one-way lookup answers.
 - Incoming standard LeaseSet DatabaseStore records are admitted to the
   validated NetDb store via `RouterEngine::admit_lease_set` (raw body accessor
   added to `LeaseSet`); private/expired/invalid records fail closed.
@@ -513,7 +528,9 @@ and serves bounded Unix control requests inside the poll loop.
   outbound tunnels and refresh periodically, with loopback coverage; live
   remote floodfill storage/lookup verification remains open. Ghosts itself is
   not yet a floodfill router (`floodfill=true` fails closed). Offline tests
-  still never contact the public network.
+  still never contact the public network. M56 encrypted LeaseSet authorization,
+  `leaseSetPrivKey` remote decryption and nicknames are implemented and
+  loopback-tested; b33/offline-key hostname runtime remains M65.
 - Public-network HTTPS reseed validation, real controlled UPnP/NAT-PMP gateway
   tests, actual systemd/KDE user-session installation and remaining
   public-network deployment checks remain external gates. TLS 1.3/1.2 local

@@ -40,7 +40,10 @@ use ghosts_core::{
     },
     wire::{ByteCursor, DestinationHash, Hash32, MessageId, RouterHash, TunnelId},
 };
-use ghosts_crypto::modern::x25519::{X25519Private, X25519Public};
+use ghosts_crypto::{
+    blinding::{BlindedPublicKey, date_string},
+    modern::x25519::{X25519Private, X25519Public},
+};
 use ghosts_destination::{
     datagram::{
         MAX_DATAGRAM_SIZE, PROTOCOL_DATAGRAM, PROTOCOL_DATAGRAM2, PROTOCOL_DATAGRAM3, PROTOCOL_RAW,
@@ -83,7 +86,8 @@ use ghosts_protocol::{
     },
     identity::{CryptoKeyType, KeyRole, PrivateKeys},
     lease_set::{
-        Lease, LeaseSet, LeaseSetError, Publication as LeasePublication, STANDARD, build_standard,
+        AuthMethod, ClientSecret, ENCRYPTED, EncryptedLeaseSet, Lease, LeaseSet, LeaseSetError,
+        Publication as LeasePublication, STANDARD, build_encrypted, build_standard,
     },
     router_info::{BuildAddress, Options, RouterInfo, RouterInfoError, Transport},
 };
@@ -1546,6 +1550,7 @@ fn load_local_destinations(
                     encryption,
                     listener,
                     sessions: Table::default(),
+                    nickname: None,
                     transient: false,
                 },
             )
@@ -1591,6 +1596,7 @@ struct LocalDestination {
     encryption: X25519Private,
     listener: Listener,
     sessions: Table,
+    nickname: Option<String>,
     transient: bool,
 }
 
@@ -1645,12 +1651,18 @@ pub struct DestinationReceived {
     pub payload: Vec<u8>,
 }
 
+struct EncryptedLeaseSetLookup {
+    blinded: BlindedPublicKey,
+    secret: Option<ClientSecret>,
+}
+
 struct LookupJob {
     ticket: Ticket,
     current_attempt: Option<Attempt>,
     encrypted: Option<OneWayAttempt>,
     lease_set: bool,
     tunneled: bool,
+    encrypted_lease_set: Option<EncryptedLeaseSetLookup>,
 }
 
 struct ControlConn {
@@ -1803,6 +1815,7 @@ pub struct LiveNode {
     local_destinations: BTreeMap<Hash32, LocalDestination>,
     remote_destinations: BTreeMap<Hash32, RemoteLeaseInfo>,
     remote_lease_cursor: BTreeMap<Hash32, usize>,
+    encrypted_leasesets: BTreeMap<Hash32, (Vec<u8>, Timestamp)>,
     inbound_lease_cursor: usize,
     last_leaseset_publish: Option<Instant>,
     leaseset_published: BTreeMap<Hash32, Timestamp>,
@@ -2241,6 +2254,7 @@ impl LiveNode {
             local_destinations,
             remote_destinations: BTreeMap::new(),
             remote_lease_cursor: BTreeMap::new(),
+            encrypted_leasesets: BTreeMap::new(),
             inbound_lease_cursor: 0,
             last_leaseset_publish: None,
             leaseset_published: BTreeMap::new(),
@@ -2551,6 +2565,11 @@ impl LiveNode {
                 if let Some(raw) = self.engine.get_lease_set(lookup.key, wall)? {
                     let payload = database_store(STANDARD, &raw, None)?;
                     Ok(Some((Kind::DatabaseStore, payload)))
+                } else if let Some((raw, expires)) = self.encrypted_leasesets.get(&lookup.key)
+                    && *expires > wall
+                {
+                    let payload = database_store(ENCRYPTED, raw, None)?;
+                    Ok(Some((Kind::DatabaseStore, payload)))
                 } else {
                     let local_id = self.identity();
                     let reply = SearchReply {
@@ -2615,7 +2634,7 @@ impl LiveNode {
                 }
             }
             Some(ReplyEncryption::Ecies { session, tags }) => {
-                if lookup.kind != LookupKind::RouterInfo {
+                if !matches!(lookup.kind, LookupKind::RouterInfo | LookupKind::LeaseSet) {
                     return Ok(());
                 }
                 let Some(tunnel) = lookup.tunnel else {
@@ -2720,6 +2739,97 @@ impl LiveNode {
         Ok(())
     }
 
+    fn remember_encrypted_leaseset(
+        &mut self,
+        raw: &[u8],
+        wall: Timestamp,
+    ) -> Result<Hash32, LiveError> {
+        let set = EncryptedLeaseSet::parse(raw)?;
+        set.verify_outer(wall, Duration::from_secs(120))?;
+        let key = Hash32::from_bytes(set.store_hash());
+        let expires = set.expires();
+        self.encrypted_leasesets
+            .retain(|_, (_, stored_expires)| *stored_expires > wall);
+        if self.encrypted_leasesets.len() >= 1024 && !self.encrypted_leasesets.contains_key(&key) {
+            return Ok(key);
+        }
+        self.encrypted_leasesets
+            .insert(key, (raw.to_vec(), expires));
+        Ok(key)
+    }
+
+    fn decrypt_encrypted_leaseset(
+        &self,
+        raw: &[u8],
+        lookup: &EncryptedLeaseSetLookup,
+        wall: Timestamp,
+    ) -> Result<Vec<u8>, LiveError> {
+        let set = EncryptedLeaseSet::parse(raw)?;
+        let decrypted = set.decrypt(
+            &lookup.blinded,
+            lookup.secret.as_ref(),
+            wall,
+            Duration::from_secs(120),
+        )?;
+        if decrypted.store_type != STANDARD {
+            return Err(LiveError::Config);
+        }
+        Ok(decrypted.body)
+    }
+
+    fn commit_decrypted_leaseset(
+        &mut self,
+        mut job: LookupJob,
+        key: Hash32,
+        inner: Vec<u8>,
+        wall: Timestamp,
+    ) -> Result<(), LiveError> {
+        let parsed = LeaseSet::parse(STANDARD, &inner)?;
+        let destination = Hash32::from_bytes(*parsed.identity().ident_hash().as_bytes());
+        if self.engine.admit_lease_set(&inner, wall).is_ok() {
+            self.remember_remote_leaseset(&inner, wall);
+        }
+        if let Some(old) = job.encrypted.take() {
+            self.lookup_replies.cancel(old);
+        }
+        let _ = self.engine.requests.cancel(job.ticket);
+        let _ = key;
+        self.lookup_results
+            .push((RouterHash::from_bytes(*destination.as_bytes()), true));
+        Ok(())
+    }
+
+    fn accept_encrypted_leaseset(
+        &mut self,
+        store_key: Hash32,
+        raw: &[u8],
+        wall: Timestamp,
+    ) -> Result<bool, LiveError> {
+        let _ = self.remember_encrypted_leaseset(raw, wall);
+        let Some(mut job) = self.lookups.remove(&store_key) else {
+            return Ok(false);
+        };
+        let Some(info) = job.encrypted_lease_set.take() else {
+            self.lookups.insert(store_key, job);
+            return Ok(false);
+        };
+        match self.decrypt_encrypted_leaseset(raw, &info, wall) {
+            Ok(inner) => {
+                self.commit_decrypted_leaseset(job, store_key, inner, wall)?;
+                Ok(true)
+            }
+            Err(error) => {
+                let mono = self.mono()?;
+                if let Some(attempt) = job.current_attempt.take() {
+                    let _ = self.engine.requests.failed(attempt, mono);
+                }
+                job.encrypted_lease_set = Some(info);
+                self.lookups.insert(store_key, job);
+                Err(error)
+            }
+        }
+    }
+
     fn process_encrypted_lookup_reply(
         &mut self,
         message: &Message<'_>,
@@ -2746,6 +2856,25 @@ impl LiveNode {
         };
         let lease_set_lookup = job.lease_set;
         let reply_gateway = self.inbound_lease().map(|(gateway, _)| gateway);
+        if let Ok(OneWayAnswer::EncryptedLeases(raw)) = &completion.answer {
+            let Some(info) = job.encrypted_lease_set.take() else {
+                let _ = self.engine.requests.failed(attempt, mono);
+                self.lookups.insert(key, job);
+                return Ok(());
+            };
+            match self.decrypt_encrypted_leaseset(raw, &info, wall) {
+                Ok(inner) => {
+                    self.commit_decrypted_leaseset(job, key, inner, wall)?;
+                    return Ok(());
+                }
+                Err(_) => {
+                    let _ = self.engine.requests.failed(attempt, mono);
+                    job.encrypted_lease_set = Some(info);
+                    self.lookups.insert(key, job);
+                    return Ok(());
+                }
+            }
+        }
         match completion.answer {
             Ok(OneWayAnswer::Hints(hints)) => {
                 let stored: Vec<RouterHash> = self
@@ -2793,6 +2922,9 @@ impl LiveNode {
                     self.remember_remote_leaseset(&raw, wall);
                 }
             },
+            Ok(OneWayAnswer::EncryptedLeases(_)) => {
+                // Handled above before taking the mutable borrow of self.
+            }
             Err(_) => {
                 let _ = self.engine.requests.failed(attempt, mono);
             }
@@ -3138,6 +3270,11 @@ impl LiveNode {
                                     self.remember_remote_leaseset(&raw, wall);
                                 }
                             }
+                            StoreRecord::EncryptedLeaseSet(lease) => {
+                                let raw = lease.raw().to_vec();
+                                let key = Hash32::from_bytes(lease.store_hash());
+                                let _ = self.accept_encrypted_leaseset(key, &raw, wall);
+                            }
                             _ => {}
                         }
                         if let Some(reply) = reply
@@ -3226,6 +3363,7 @@ impl LiveNode {
                 encryption,
                 listener,
                 sessions: Table::default(),
+                nickname: None,
                 transient: false,
             },
         );
@@ -3284,6 +3422,7 @@ impl LiveNode {
                 encryption,
                 listener,
                 sessions: Table::default(),
+                nickname: None,
                 transient: false,
             },
         );
@@ -3307,6 +3446,7 @@ impl LiveNode {
                 encryption,
                 listener,
                 sessions: Table::default(),
+                nickname: None,
                 transient: true,
             },
         );
@@ -3609,6 +3749,14 @@ impl LiveNode {
                         (encoded == hex_bytes(hash.as_bytes())).then(|| name.to_owned())
                     })
                     .collect();
+                if let Some(nickname) = self
+                    .local_destinations
+                    .get(hash)
+                    .and_then(|local| local.nickname.as_deref())
+                    && !aliases.iter().any(|alias| alias == nickname)
+                {
+                    aliases.insert(0, nickname.to_owned());
+                }
                 if !aliases.iter().any(|alias| alias == &b32) {
                     aliases.push(b32.clone());
                 }
@@ -3618,7 +3766,7 @@ impl LiveNode {
                 } else {
                     vec![LeaseSetStatus {
                         address: b32.clone(),
-                        store_type: STANDARD,
+                        store_type: self.local_lease_set_type(*hash),
                         enc_type: 4,
                     }]
                 };
@@ -3870,9 +4018,52 @@ impl LiveNode {
             .map_err(|_| LiveError::Config)
     }
 
-    /// Build a standard LeaseSet2 body from the current established inbound
-    /// tunnel leases, signed by the local destination. `dontPublishLeaseSet`
-    /// emits an unpublished LeaseSet that cannot be stored/published.
+    fn local_lease_set_type(&self, destination: Hash32) -> u8 {
+        self.stream_policies
+            .get(&destination)
+            .map_or(STANDARD, |options| options.lease_set_type)
+    }
+
+    fn local_lease_set_auth(&self, destination: Hash32) -> Result<AuthMethod, LiveError> {
+        let Some(options) = self.stream_policies.get(&destination) else {
+            return Ok(AuthMethod::None);
+        };
+        match options.lease_set_auth_type {
+            0 => Ok(AuthMethod::None),
+            1 => Ok(AuthMethod::Dh(
+                options
+                    .lease_set_client_dh
+                    .iter()
+                    .map(|entry| entry.key)
+                    .collect(),
+            )),
+            2 => Ok(AuthMethod::Psk(
+                options
+                    .lease_set_client_psk
+                    .iter()
+                    .map(|entry| entry.key)
+                    .collect(),
+            )),
+            _ => Err(LiveError::Config),
+        }
+    }
+
+    fn local_leaseset_routing_key(
+        &self,
+        destination: Hash32,
+        body: &[u8],
+    ) -> Result<Hash32, LiveError> {
+        if self.local_lease_set_type(destination) == ENCRYPTED {
+            let set = EncryptedLeaseSet::parse(body)?;
+            Ok(Hash32::from_bytes(set.store_hash()))
+        } else {
+            Ok(destination)
+        }
+    }
+
+    /// Build a standard LeaseSet2 body, or an encrypted LeaseSet2 outer body
+    /// for `i2cp.leaseSetType=5`, from current established inbound tunnel
+    /// leases. `dontPublishLeaseSet` emits an unpublished inner LeaseSet.
     pub fn build_local_leaseset(&self, destination: Hash32) -> Result<Vec<u8>, LiveError> {
         let local = self
             .local_destinations
@@ -3901,20 +4092,32 @@ impl LiveNode {
         } else {
             LeasePublication::Public
         };
-        let body = build_standard(
+        let inner = build_standard(
             &local.keys,
             &local.encryption,
             published,
             publication,
             &leases,
         )?;
-        Ok(body)
+        if self.local_lease_set_type(destination) == ENCRYPTED {
+            let auth = self.local_lease_set_auth(destination)?;
+            build_encrypted(&local.keys, STANDARD, &inner, published, &auth).map_err(Into::into)
+        } else {
+            Ok(inner)
+        }
     }
 
     fn mark_local_leaseset_published(&mut self, destination: Hash32, body: &[u8]) {
-        if let Ok(set) = LeaseSet::parse(STANDARD, body)
-            && let Some(published) = set.published()
-        {
+        let published = if self.local_lease_set_type(destination) == ENCRYPTED {
+            EncryptedLeaseSet::parse(body)
+                .ok()
+                .map(|set| set.published())
+        } else {
+            LeaseSet::parse(STANDARD, body)
+                .ok()
+                .and_then(|set| set.published())
+        };
+        if let Some(published) = published {
             self.leaseset_published.insert(destination, published);
         }
     }
@@ -3935,13 +4138,58 @@ impl LiveNode {
             .map(|last| Timestamp::from_millis(last.millis().saturating_add(1000)))
             .filter(|next| *next > now)
             .unwrap_or(now);
-        Ok(build_standard(
+        let inner = build_standard(
             &local.keys,
             &local.encryption,
             published,
             LeasePublication::Public,
             &[],
-        )?)
+        )?;
+        if self.local_lease_set_type(destination) == ENCRYPTED {
+            let auth = self.local_lease_set_auth(destination)?;
+            build_encrypted(&local.keys, STANDARD, &inner, published, &auth).map_err(Into::into)
+        } else {
+            Ok(inner)
+        }
+    }
+
+    /// Public Ed25519 destination key prepared for b33/blinded LeaseSet store
+    /// hash derivation. The per-client-auth flag follows `leaseSetAuthType`.
+    pub fn local_destination_blinding_key(
+        &self,
+        destination: Hash32,
+    ) -> Result<BlindedPublicKey, LiveError> {
+        let local = self
+            .local_destinations
+            .get(&destination)
+            .ok_or(LiveError::NotConfigured)?;
+        let identity = local.keys.identity();
+        let public: [u8; 32] = identity
+            .signing_public_key()
+            .map_err(|_| LiveError::Config)?
+            .as_slice()
+            .try_into()
+            .map_err(|_| LiveError::Config)?;
+        let client_auth = self
+            .stream_policies
+            .get(&destination)
+            .is_some_and(|options| options.lease_set_auth_type != 0);
+        BlindedPublicKey::new(public, identity.signing_key_type().as_u16(), client_auth)
+            .map_err(|_| LiveError::Config)
+    }
+
+    pub fn local_destination_nickname(&self, destination: Hash32) -> Option<String> {
+        self.local_destinations
+            .get(&destination)
+            .and_then(|local| local.nickname.clone())
+    }
+
+    pub fn remote_leaseset_ready(&self, destination: Hash32) -> bool {
+        self.remote_destinations.contains_key(&destination)
+    }
+
+    pub fn encrypted_leaseset_cached(&self, store_key: Hash32) -> bool {
+        self.encrypted_leasesets.contains_key(&store_key)
     }
 
     pub fn get_leaseset(&mut self, destination: Hash32) -> Result<Option<Vec<u8>>, LiveError> {
@@ -4057,6 +4305,15 @@ impl LiveNode {
     /// Preserve validated per-service destination streaming policy for streams
     /// using this local destination.
     pub fn set_stream_policy(&mut self, local_destination: Hash32, options: DestinationOptions) {
+        let nickname = options
+            .inbound_nickname
+            .clone()
+            .or_else(|| options.outbound_nickname.clone());
+        if let Some(nickname) = nickname
+            && let Some(local) = self.local_destinations.get_mut(&local_destination)
+        {
+            local.nickname = Some(nickname);
+        }
         self.stream_policies.insert(local_destination, options);
     }
 
@@ -4529,14 +4786,23 @@ impl LiveNode {
             .get(&remote_destination)
             .cloned()
             .ok_or(LiveError::NotConfigured)?;
-        let lease_payload = if self.inbound_ready.is_empty() {
+        let lease_payload = if self.inbound_ready.is_empty()
+            || !self.local_leaseset_publishable(local_destination)
+        {
             None
         } else {
+            let store_type = self.local_lease_set_type(local_destination);
             let body = self.build_local_leaseset(local_destination)?;
-            let set = LeaseSet::parse(STANDARD, &body)?;
-            if set.flags().is_none_or(|flags| flags & 6 == 0) {
+            let flags = if store_type == ENCRYPTED {
+                EncryptedLeaseSet::parse(&body).ok().map(|set| set.flags())
+            } else {
+                LeaseSet::parse(STANDARD, &body)
+                    .ok()
+                    .and_then(|set| set.flags())
+            };
+            if flags.is_none_or(|flags| flags & 6 == 0) {
                 self.mark_local_leaseset_published(local_destination, &body);
-                Some(database_store(STANDARD, &body, None)?)
+                Some(database_store(store_type, &body, None)?)
             } else {
                 None
             }
@@ -4912,6 +5178,7 @@ impl LiveNode {
         &mut self,
         wall: Timestamp,
         body: &[u8],
+        store_type: u8,
         peers: &[RouterHash],
     ) -> Result<usize, LiveError> {
         if self
@@ -4922,7 +5189,7 @@ impl LiveNode {
             return Err(LiveError::NoTunnel);
         }
         let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
-        let payload = database_store(STANDARD, body, None)?;
+        let payload = database_store(store_type, body, None)?;
         let mut sent = 0;
         let mut last_error = LiveError::NoTunnel;
         for &peer in peers {
@@ -4943,23 +5210,31 @@ impl LiveNode {
 
     fn publish_leaseset_routed(
         &mut self,
-        destination: Hash32,
+        routing_key: Hash32,
         wall: Timestamp,
         body: &[u8],
+        store_type: u8,
         peers: &[RouterHash],
     ) -> Result<usize, LiveError> {
-        let floodfills = self.closest_floodfill_routers(destination, 8, None)?;
+        let floodfills = self.closest_floodfill_routers(routing_key, 8, None)?;
         if !floodfills.is_empty()
             && self
                 .outbound_pool
                 .as_ref()
                 .is_some_and(|pool| pool.active() > 0)
-            && let Ok(sent) = self.publish_leaseset_tunneled(wall, body, &floodfills)
+            && let Ok(sent) = self.publish_leaseset_tunneled(wall, body, store_type, &floodfills)
             && sent > 0
         {
             return Ok(sent);
         }
-        self.publish_leaseset_body(wall, body, peers)
+        self.publish_leaseset_body(wall, body, store_type, peers)
+    }
+
+    fn local_leaseset_publishable(&self, destination: Hash32) -> bool {
+        self.stream_policies
+            .get(&destination)
+            .and_then(|options| options.dont_publish_lease_set)
+            != Some(true)
     }
 
     /// Publish the local destination's LeaseSet2 to the closest stored
@@ -4970,9 +5245,14 @@ impl LiveNode {
         destination: Hash32,
         peers: &[RouterHash],
     ) -> Result<usize, LiveError> {
+        if !self.local_leaseset_publishable(destination) {
+            return Err(LiveError::Config);
+        }
         let body = self.build_local_leaseset(destination)?;
         let wall = self.wall()?;
-        let sent = self.publish_leaseset_routed(destination, wall, &body, peers)?;
+        let store_type = self.local_lease_set_type(destination);
+        let routing_key = self.local_leaseset_routing_key(destination, &body)?;
+        let sent = self.publish_leaseset_routed(routing_key, wall, &body, store_type, peers)?;
         self.mark_local_leaseset_published(destination, &body);
         Ok(sent)
     }
@@ -4984,9 +5264,13 @@ impl LiveNode {
         destination: Hash32,
         peers: &[RouterHash],
     ) -> Result<usize, LiveError> {
+        if !self.local_leaseset_publishable(destination) {
+            return Err(LiveError::Config);
+        }
         let body = self.build_local_leaseset(destination)?;
         let wall = self.wall()?;
-        let sent = self.publish_leaseset_tunneled(wall, &body, peers)?;
+        let store_type = self.local_lease_set_type(destination);
+        let sent = self.publish_leaseset_tunneled(wall, &body, store_type, peers)?;
         self.mark_local_leaseset_published(destination, &body);
         Ok(sent)
     }
@@ -4999,7 +5283,9 @@ impl LiveNode {
     ) -> Result<usize, LiveError> {
         let wall = self.wall()?;
         let body = self.build_withdrawal_leaseset(destination, wall)?;
-        let sent = self.publish_leaseset_routed(destination, wall, &body, peers)?;
+        let store_type = self.local_lease_set_type(destination);
+        let routing_key = self.local_leaseset_routing_key(destination, &body)?;
+        let sent = self.publish_leaseset_routed(routing_key, wall, &body, store_type, peers)?;
         self.mark_local_leaseset_published(destination, &body);
         Ok(sent)
     }
@@ -5013,7 +5299,8 @@ impl LiveNode {
     ) -> Result<usize, LiveError> {
         let wall = self.wall()?;
         let body = self.build_withdrawal_leaseset(destination, wall)?;
-        let sent = self.publish_leaseset_tunneled(wall, &body, peers)?;
+        let store_type = self.local_lease_set_type(destination);
+        let sent = self.publish_leaseset_tunneled(wall, &body, store_type, peers)?;
         self.mark_local_leaseset_published(destination, &body);
         Ok(sent)
     }
@@ -5022,10 +5309,11 @@ impl LiveNode {
         &mut self,
         wall: Timestamp,
         body: &[u8],
+        store_type: u8,
         peers: &[RouterHash],
     ) -> Result<usize, LiveError> {
         let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
-        let payload = database_store(STANDARD, body, None)?;
+        let payload = database_store(store_type, body, None)?;
         let message = Message::new(
             Kind::DatabaseStore,
             Self::random_message_id()?,
@@ -5063,19 +5351,30 @@ impl LiveNode {
             return;
         };
         for destination in destinations {
+            if !self.local_leaseset_publishable(destination) {
+                continue;
+            }
+            let store_type = self.local_lease_set_type(destination);
             let Ok(body) = self.build_local_leaseset(destination) else {
                 continue;
             };
-            let Ok(set) = LeaseSet::parse(STANDARD, &body) else {
-                continue;
+            let flags = if store_type == ENCRYPTED {
+                EncryptedLeaseSet::parse(&body).ok().map(|set| set.flags())
+            } else {
+                LeaseSet::parse(STANDARD, &body)
+                    .ok()
+                    .and_then(|set| set.flags())
             };
             // Skip unpublished/encrypted-publication LeaseSets; database_store
             // also rejects those flags, but avoid building/sending them.
-            if set.flags().is_some_and(|flags| flags & 6 != 0) {
+            if flags.is_some_and(|flags| flags & 6 != 0) {
                 continue;
             }
+            let Ok(routing_key) = self.local_leaseset_routing_key(destination, &body) else {
+                continue;
+            };
             if self
-                .publish_leaseset_routed(destination, wall, &body, &peers)
+                .publish_leaseset_routed(routing_key, wall, &body, store_type, &peers)
                 .is_ok()
             {
                 self.mark_local_leaseset_published(destination, &body);
@@ -5111,6 +5410,7 @@ impl LiveNode {
                 encrypted: None,
                 lease_set: false,
                 tunneled: false,
+                encrypted_lease_set: None,
             },
         );
         self.drive_lookups()?;
@@ -5170,6 +5470,7 @@ impl LiveNode {
                 encrypted: None,
                 lease_set: false,
                 tunneled: true,
+                encrypted_lease_set: None,
             },
         );
         self.drive_lookups()?;
@@ -5220,10 +5521,78 @@ impl LiveNode {
                 encrypted: None,
                 lease_set: true,
                 tunneled,
+                encrypted_lease_set: None,
             },
         );
         self.drive_lookups()?;
         Ok(())
+    }
+
+    /// Start a bounded lookup for an EncryptedLeaseSet2 stored at the current
+    /// day's blinded store hash. `secret` decrypts DH or PSK client auth; the
+    /// inner signed LeaseSet2 is admitted to NetDb and remembered as a normal
+    /// remote destination on success.
+    pub fn lookup_encrypted_leaseset(
+        &mut self,
+        blinded: BlindedPublicKey,
+        secret: Option<ClientSecret>,
+    ) -> Result<Hash32, LiveError> {
+        let wall = self.wall()?;
+        let date = date_string(wall.seconds());
+        let store_hash = blinded.store_hash(&date).map_err(|_| LiveError::Config)?;
+        let key = Hash32::from_bytes(store_hash);
+        if self.lookups.contains_key(&key) {
+            return Ok(key);
+        }
+        let gateway = self.inbound_lease().map(|(gateway, _)| gateway);
+        let tunneled_ready = gateway.is_some()
+            && self
+                .outbound_pool
+                .as_ref()
+                .is_some_and(|pool| pool.active() > 0);
+        let mut tunneled = false;
+        let mut seeds = Vec::new();
+        if tunneled_ready {
+            seeds = self.closest_floodfill_routers(key, 16, gateway)?;
+            tunneled = !seeds.is_empty();
+        }
+        if !tunneled {
+            seeds = self.established_peers();
+        }
+        if seeds.is_empty() {
+            return Err(LiveError::NotConnected);
+        }
+        let ticket =
+            self.engine
+                .start_lookup_with_seeds(Key::LeaseSet(key), &seeds, self.mono()?)?;
+        self.lookups.insert(
+            key,
+            LookupJob {
+                ticket,
+                current_attempt: None,
+                encrypted: None,
+                lease_set: true,
+                tunneled,
+                encrypted_lease_set: Some(EncryptedLeaseSetLookup { blinded, secret }),
+            },
+        );
+        self.drive_lookups()?;
+        Ok(key)
+    }
+
+    /// Resolve an encrypted LeaseSet lookup using the PSK private key from the
+    /// selected local destination's `i2cp.leaseSetPrivKey` policy.
+    pub fn lookup_encrypted_leaseset_for(
+        &mut self,
+        local_destination: Hash32,
+        blinded: BlindedPublicKey,
+    ) -> Result<Hash32, LiveError> {
+        let secret = self
+            .stream_policies
+            .get(&local_destination)
+            .and_then(|options| options.lease_set_priv_key)
+            .map(ClientSecret::raw);
+        self.lookup_encrypted_leaseset(blinded, secret)
     }
 
     pub fn lookup_pending(&self, target: RouterHash) -> bool {
@@ -5256,7 +5625,11 @@ impl LiveNode {
             let wall = self.wall()?;
             let mono = self.mono()?;
             let found = if job.lease_set {
-                self.engine.get_lease_set(key, wall)?.is_some()
+                if job.encrypted_lease_set.is_some() {
+                    false
+                } else {
+                    self.engine.get_lease_set(key, wall)?.is_some()
+                }
             } else {
                 self.engine.get_router(target, wall)?.is_some()
             };
@@ -6415,6 +6788,14 @@ impl LiveNode {
                 .local()
                 .iter()
                 .any(|(name, value)| *value == destination && name.eq_ignore_ascii_case(requested))
+            {
+                return Some(*hash);
+            }
+            if self
+                .local_destinations
+                .get(hash)
+                .and_then(|local| local.nickname.as_deref())
+                .is_some_and(|name| name.eq_ignore_ascii_case(requested))
             {
                 return Some(*hash);
             }
@@ -7690,6 +8071,11 @@ impl LiveNode {
                             if self.engine.admit_lease_set(&raw, wall).is_ok() {
                                 self.remember_remote_leaseset(&raw, wall);
                             }
+                        }
+                        StoreRecord::EncryptedLeaseSet(lease) => {
+                            let raw = lease.raw().to_vec();
+                            let key = Hash32::from_bytes(lease.store_hash());
+                            let _ = self.accept_encrypted_leaseset(key, &raw, wall);
                         }
                         _ => {}
                     }

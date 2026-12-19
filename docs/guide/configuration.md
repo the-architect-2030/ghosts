@@ -124,11 +124,11 @@ Key behavior:
   Client/server sections accept all 34 Destination.h parameter names (with bare
   or numeric `.nnn` DH/PSK client groups); streaming/tunnel policy,
   `i2cp.dontPublishLeaseSet`, `crypto.ratchet.inboundTags` (24–800 receive tag
-  window), explicit/trusted peers and inbound/outbound ordering keys are applied
-  to the shared destination/tunnel pool (conflicting selection policies fail
-  closed), while remaining advanced policy (nicknames and encrypted LeaseSet
-  authorization/private keys) validates but fails activation until live
-  pool/crypto support is wired. Legacy `crypto.tagsToSend` and unused
+  window), explicit/trusted peers, inbound/outbound ordering keys, nicknames,
+  encrypted LeaseSet2 type 5 with auth type 0/1/2 and client DH/PSK keys, and
+  `i2cp.leaseSetPrivKey` remote decryption are applied to the shared
+  destination runtime (conflicting selection policies fail closed; per-service
+  tunnel-pool isolation remains M57). Legacy `crypto.tagsToSend` and unused
   `crypto.ratchet.outboundTags` are validated compatibility policy.
 - `log` selects `stdout`, `file` (requires `logfile`) or `syslog` (`/dev/log`);
   default/empty keeps the existing `logfile` behavior. `stdout`/`syslog` with

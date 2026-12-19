@@ -42,6 +42,9 @@ pub enum Answer {
     Router(Vec<u8>),
     /// Signed, current standard LeaseSet for the requested destination hash.
     Leases(Vec<u8>),
+    /// Outer-verified encrypted LeaseSet2 for a blinded store hash; caller
+    /// decrypts with its blinded key/client secret and validates the inner set.
+    EncryptedLeases(Vec<u8>),
 }
 impl Query {
     fn prepare(
@@ -141,15 +144,27 @@ impl Pending {
                 }
                 Payload::Store(store) if store.key == self.target && store.reply.is_none() => {
                     if self.lease_set {
-                        let StoreRecord::Leases(lease) = store.record else {
-                            return Err(Error::Invalid);
-                        };
-                        let raw = lease.raw_bytes().to_vec();
-                        let parsed = LeaseSet::parse(STANDARD, &raw).map_err(|_| Error::Invalid)?;
-                        parsed
-                            .verify(wall, self.query.future_skew)
-                            .map_err(|_| Error::Invalid)?;
-                        Ok(Answer::Leases(raw))
+                        match store.record {
+                            StoreRecord::Leases(lease) => {
+                                let raw = lease.raw_bytes().to_vec();
+                                let parsed =
+                                    LeaseSet::parse(STANDARD, &raw).map_err(|_| Error::Invalid)?;
+                                parsed
+                                    .verify(wall, self.query.future_skew)
+                                    .map_err(|_| Error::Invalid)?;
+                                Ok(Answer::Leases(raw))
+                            }
+                            StoreRecord::EncryptedLeaseSet(encrypted) => {
+                                if encrypted.store_hash() != *self.target.as_bytes() {
+                                    return Err(Error::Invalid);
+                                }
+                                encrypted
+                                    .verify_outer(wall, self.query.future_skew)
+                                    .map_err(|_| Error::Invalid)?;
+                                Ok(Answer::EncryptedLeases(encrypted.raw().to_vec()))
+                            }
+                            _ => Err(Error::Invalid),
+                        }
                     } else {
                         let StoreRecord::Router(raw) = store.record else {
                             return Err(Error::Invalid);

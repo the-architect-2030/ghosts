@@ -55,6 +55,9 @@ pub enum AuthMethod {
 pub enum ClientSecret {
     Dh(Zeroizing<[u8; 32]>),
     Psk(Zeroizing<[u8; 32]>),
+    /// Raw 32-byte secret interpreted as DH private key or PSK according to
+    /// the outer authentication scheme (matching i2pd's `leaseSetPrivKey`).
+    Raw(Zeroizing<[u8; 32]>),
 }
 impl ClientSecret {
     pub fn dh(key: [u8; 32]) -> Self {
@@ -63,12 +66,16 @@ impl ClientSecret {
     pub fn psk(key: [u8; 32]) -> Self {
         Self::Psk(Zeroizing::new(key))
     }
+    pub fn raw(key: [u8; 32]) -> Self {
+        Self::Raw(Zeroizing::new(key))
+    }
 }
 impl std::fmt::Debug for ClientSecret {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Dh(_) => f.write_str("ClientSecret::Dh(..)"),
             Self::Psk(_) => f.write_str("ClientSecret::Psk(..)"),
+            Self::Raw(_) => f.write_str("ClientSecret::Raw(..)"),
         }
     }
 }
@@ -93,6 +100,7 @@ pub struct EncryptedLeaseSet<'a> {
     ciphertext: &'a [u8],
     body: &'a [u8],
     signature: &'a [u8],
+    raw: &'a [u8],
 }
 
 fn parse_outer_delegation<'a>(
@@ -169,6 +177,7 @@ impl<'a> EncryptedLeaseSet<'a> {
             ciphertext,
             body,
             signature,
+            raw: bytes,
         })
     }
 
@@ -189,6 +198,9 @@ impl<'a> EncryptedLeaseSet<'a> {
     }
     pub fn ciphertext(&self) -> &'a [u8] {
         self.ciphertext
+    }
+    pub fn raw(&self) -> &'a [u8] {
+        self.raw
     }
     /// NetDb store key for an encrypted LeaseSet: SHA-256(blinded sig type ||
     /// blinded public key).
@@ -395,7 +407,7 @@ impl<'a> EncryptedLeaseSet<'a> {
         let auth_len = offset - 1 + clients_len;
         let secret = secret.ok_or(EncryptedError::AuthRequired)?;
         let okm = match (scheme_dh, secret) {
-            (true, ClientSecret::Dh(csk)) => {
+            (true, ClientSecret::Dh(csk) | ClientSecret::Raw(csk)) => {
                 let private = X25519Private::from_bytes(csk);
                 let shared = private
                     .diffie_hellman(&X25519Public::from_bytes(salt_or_epk))
@@ -410,7 +422,7 @@ impl<'a> EncryptedLeaseSet<'a> {
                     .map_err(|_| EncryptedError::Crypto)?;
                 okm
             }
-            (false, ClientSecret::Psk(psk)) => {
+            (false, ClientSecret::Psk(psk) | ClientSecret::Raw(psk)) => {
                 let mut auth_input = [0u8; 68];
                 auth_input[..32].copy_from_slice(&psk[..]);
                 auth_input[32..64].copy_from_slice(subcredential);
