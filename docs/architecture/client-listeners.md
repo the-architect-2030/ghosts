@@ -75,10 +75,12 @@ files, or select `shareddest`. Per-destination policy options configure live
 stream packet windows, interactive SYN profile and bounded one-second
 outbound/inbound byte-rate token budgets, `crypto.ratchet.inboundTags`
 configures the established-session receive tag window, and explicit/trusted
-peer plus ordering-key selection applies to the router's shared tunnel pool
-with conflicting policies failing closed. Tunnel hop/quantity/latency and
-idle-rebuild values remain validated/stored destination policy while dedicated
-per-service tunnel pools remain follow-up work.
+peer plus ordering-key selection applies to that destination's isolated tunnel
+pool. Hop/quantity/variance, build-RTT latency filters and
+closeIdleTime/newDestOnResume stop/resume/rebuild are active for dedicated
+destinations (M57); single-section tunnel configs retain the legacy first
+destination, while multi-section configs get separate transient destinations
+unless they share a key file or `shareddest`.
 
 ## Control and UI integration
 
@@ -96,8 +98,8 @@ a network proxy.
   service action failures do not leak threads/sockets.
 - Full matrix coverage for every client protocol edge and public interoperability
   remains an integration gate; offline/loopback tests cover documented behavior.
-- Richer SAM multi-session/option matrices and per-service tunnel-pool
-  isolation remain follow-up work; unsupported activation fails closed.
+- Richer SAM multi-session/option matrices remain follow-up work; unsupported
+  activation fails closed.
 
 See [M41](../M41.md)–[M48](../M48.md), [Guide: client services](../guide/client-services.md)
 and `src/live/client.rs`.

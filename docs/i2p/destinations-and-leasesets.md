@@ -61,8 +61,10 @@ configuration concern; Ghosts does not silently resolve names through DNS.
   with no-auth/DH/PSK client authorization and `leaseSetPrivKey` remote
   decryption, withdraws them via DatabaseStore with newer publication
   timestamps, applies inbound/outbound nicknames, and exposes destination
-  actions in the control API and UI. b33 hostname resolution remains future
-  M65 work.
+  actions in the control API and UI. M57 adds isolated per-destination
+  inbound/outbound tunnel pools with configured hop/quantity variance,
+  build-RTT latency filters and closeIdleTime/newDestOnResume identity/service
+  rebuild. b33 hostname resolution remains future M65 work.
 - **M41 address book** resolves local `.i2p` hosts, literals and bounded
   subscriptions, persists entries when enabled, and leaves blinded/B33 names
   out of scope.

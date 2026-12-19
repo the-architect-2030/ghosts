@@ -81,14 +81,11 @@ fn response(
 }
 
 fn status_page(node: &LiveNode, show_total_tcsr: bool, dark: bool) -> String {
-    let outbound = node.outbound_pool.as_ref().map_or(0, |pool| pool.active());
-    let outbound_pending = node.outbound_pool.as_ref().map_or(0, |pool| pool.pending());
+    let outbound = node.tunnel_active();
+    let outbound_pending = node.tunnel_pending();
     let uptime = node.started.elapsed().as_secs();
     let tcsr = if show_total_tcsr {
-        let (started, successful) = node
-            .outbound_pool
-            .as_ref()
-            .map_or((0, 0), |pool| pool.build_stats());
+        let (started, successful) = node.total_tunnel_build_stats();
         let value = if started == 0 {
             "n/a".to_owned()
         } else {
@@ -115,7 +112,7 @@ fn status_page(node: &LiveNode, show_total_tcsr: bool, dark: bool) -> String {
         node.connections.len(),
         outbound,
         outbound_pending,
-        node.inbound_ready.len(),
+        node.inbound_tunnel_count(),
         node.local_destinations.len(),
         node.address_book.local().len() + node.address_book.subscriptions().len(),
         uptime,

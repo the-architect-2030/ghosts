@@ -552,16 +552,40 @@ impl LiveNode {
     }
 
     /// Activate validated `clients.config`/tunnels sections on the live node.
-    /// Uses the first local destination; server tunnels map accepted streams to
-    /// the configured local TCP target, client tunnels bind the local address.
+    /// Each section gets an isolated destination tunnel pool and optional idle
+    /// rebuild policy; server tunnels map accepted streams to the configured
+    /// local TCP target, client tunnels bind the local address.
     pub fn apply_tunnel_specs(&mut self, specs: &[TunnelSpec]) -> Result<usize, LiveError> {
-        let local_destination = self.ensure_local_destination()?;
         let mut applied = 0usize;
+        let single = specs.len() == 1;
+        let mut first_destination: Option<Hash32> = None;
         for spec in specs {
             spec.destination_options
                 .require_runtime_support()
                 .map_err(|_| LiveError::Config)?;
-            self.set_stream_policy(local_destination, spec.destination_options.clone());
+            let local_destination = if spec.keys == "shareddest" {
+                self.ensure_local_destination()?
+            } else if !spec.keys.is_empty() && !spec.keys.starts_with("transient") {
+                self.load_destination_key_file(std::path::Path::new(&spec.keys))?
+            } else if single {
+                if let Some(destination) = first_destination {
+                    destination
+                } else {
+                    let destination = self.ensure_local_destination()?;
+                    first_destination = Some(destination);
+                    destination
+                }
+            } else {
+                self.create_transient_local_destination()?
+            };
+            self.set_destination_policy(local_destination, spec.destination_options.clone())?;
+            if !spec.server && spec.close_idle_ms > 0 {
+                self.configure_destination_idle(
+                    local_destination,
+                    spec.close_idle_ms,
+                    spec.new_destination_on_resume,
+                )?;
+            }
             if spec.server {
                 let host = spec.endpoint.as_str();
                 let ip = if host.eq_ignore_ascii_case("localhost") {
@@ -756,6 +780,7 @@ impl LiveNode {
         to_port: u16,
         payload: &[u8],
     ) -> Result<(), LiveError> {
+        let local_destination = self.note_destination_activity(local_destination);
         let encoded = {
             let local = self
                 .local_destinations
@@ -775,7 +800,7 @@ impl LiveNode {
     }
 
     pub(super) fn udp_readable(&mut self, listener_id: u16) -> Result<(), LiveError> {
-        let Some(service) = self.udp_listeners.remove(&listener_id) else {
+        let Some(mut service) = self.udp_listeners.remove(&listener_id) else {
             return Ok(());
         };
         let result = (|| -> Result<(), LiveError> {
@@ -788,6 +813,8 @@ impl LiveNode {
                             self.udp_forwarder
                                 .send(listener_id, client, &buffer[..n], mono)
                         {
+                            service.local_destination =
+                                self.note_destination_activity(service.local_destination);
                             let target = Hash32::from_bytes(*outgoing.destination.as_bytes());
                             self.send_destination_datagram(
                                 service.local_destination,
@@ -980,6 +1007,7 @@ impl LiveNode {
         from_port: u16,
         to_port: u16,
     ) -> Result<(), LiveError> {
+        let local_destination = self.note_destination_activity(local_destination);
         let local_hash = DestinationHash::from_bytes(*local_destination.as_bytes());
         let target_hash = DestinationHash::from_bytes(*target.as_bytes());
         let (protocol, body) = {
@@ -1065,7 +1093,7 @@ impl LiveNode {
                 TcpForwardTarget::Destination { hash, .. } => hash,
                 TcpForwardTarget::Local(_) => return Ok(()),
             };
-            let local_destination = service.local_destination;
+            let mut local_destination = service.local_destination;
             while let Some(listener) = service.listener.as_mut() {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
@@ -1080,6 +1108,8 @@ impl LiveNode {
                             continue;
                         };
                         stream.set_nodelay(true)?;
+                        local_destination = self.note_destination_activity(local_destination);
+                        service.local_destination = local_destination;
                         let id = self.next_client_id;
                         self.next_client_id = self.next_client_id.wrapping_add(1);
                         if id == 0 || TOKEN_CLIENT_BASE + id >= TOKEN_CONTROL_BASE {
@@ -1170,6 +1200,65 @@ impl LiveNode {
         Ok(())
     }
 
+    pub(super) fn rewrite_client_destination_references(&mut self, old: Hash32, new: Hash32) {
+        let rewrite = |value: &mut Hash32| {
+            if *value == old {
+                *value = new;
+            }
+        };
+        for conn in self.client_conns.values_mut() {
+            match &mut conn.mode {
+                ClientMode::Socks {
+                    local_destination, ..
+                }
+                | ClientMode::Http { local_destination }
+                | ClientMode::SamAccept { local_destination }
+                | ClientMode::Relay {
+                    local_destination, ..
+                } => rewrite(local_destination),
+                ClientMode::Sam {
+                    sessions,
+                    local_destination,
+                    ..
+                } => {
+                    rewrite(local_destination);
+                    for session in sessions.values_mut() {
+                        rewrite(&mut session.destination);
+                    }
+                }
+                ClientMode::I2cp { sessions, .. } => {
+                    for destination in sessions.values_mut() {
+                        rewrite(destination);
+                    }
+                }
+                ClientMode::Pending { open, .. } => rewrite(&mut open.local_destination),
+                ClientMode::Outproxy | ClientMode::Closing => {}
+            }
+        }
+    }
+
+    pub(super) fn client_connection_uses_destination(&self, destination: Hash32) -> bool {
+        let uses = |value: &Hash32| *value == destination;
+        self.client_conns.values().any(|conn| match &conn.mode {
+            ClientMode::Socks {
+                local_destination, ..
+            }
+            | ClientMode::Http { local_destination }
+            | ClientMode::SamAccept { local_destination }
+            | ClientMode::Relay {
+                local_destination, ..
+            } => uses(local_destination),
+            ClientMode::Sam {
+                sessions,
+                local_destination,
+                ..
+            } => uses(local_destination) || sessions.values().any(|s| uses(&s.destination)),
+            ClientMode::I2cp { sessions, .. } => sessions.values().any(uses),
+            ClientMode::Pending { open, .. } => uses(&open.local_destination),
+            ClientMode::Outproxy | ClientMode::Closing => false,
+        })
+    }
+
     fn enable_service(
         &mut self,
         kind: ServiceKind,
@@ -1218,7 +1307,8 @@ impl LiveNode {
             ServiceKind::I2cp => self.i2cp_listener.take(),
         }
         .ok_or(LiveError::NotConfigured)?;
-        let local_destination = service.local_destination;
+        let mut service = service;
+        let mut local_destination = service.local_destination;
         let i2cp_limit = |configured: u32| {
             if configured != 0 {
                 configured
@@ -1240,6 +1330,8 @@ impl LiveNode {
                             continue;
                         }
                         stream.set_nodelay(true)?;
+                        local_destination = self.note_destination_activity(local_destination);
+                        service.local_destination = local_destination;
                         let id = self.next_client_id;
                         self.next_client_id = self.next_client_id.wrapping_add(1);
                         if id == 0 || TOKEN_CLIENT_BASE + id >= TOKEN_CONTROL_BASE {
@@ -1310,6 +1402,7 @@ impl LiveNode {
         target: Hash32,
         payload: &[u8],
     ) -> Result<(), LiveError> {
+        let local_destination = self.note_destination_activity(local_destination);
         let wall = self.wall()?;
         let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
         let message = Message::new(Kind::Data, Self::random_message_id()?, expires, payload)?;
@@ -2481,6 +2574,10 @@ impl LiveNode {
                     }
                     match self.stream_connect(open.local_destination, open.target) {
                         Ok(sid) => open.stream_id = Some(sid),
+                        Err(LiveError::NoTunnel) => {
+                            conn.mode = ClientMode::Pending { open, deadline };
+                            return Ok(true);
+                        }
                         Err(_) => {
                             self.fail_pending(conn, &open);
                             return Ok(true);

@@ -320,6 +320,7 @@ pub struct InboundEstablished {
     gateway: Target,
     local: Target,
     started: Monotonic,
+    latency_micros: u64,
 }
 
 impl Inbound {
@@ -464,12 +465,14 @@ impl InboundPending {
         if !accepted {
             return Err(Error::Rejected);
         }
+        let latency_micros = now.micros().saturating_sub(self.started.micros());
         Ok(InboundEstablished {
             last: now,
             layers: self.states.into_iter().map(|s| s.layer).collect(),
             gateway: self.gateway,
             local: self.local,
             started: self.started,
+            latency_micros,
         })
     }
 }
@@ -480,6 +483,10 @@ impl InboundEstablished {
     }
     pub fn started(&self) -> Monotonic {
         self.started
+    }
+    /// Measured build round-trip latency rounded to milliseconds.
+    pub fn latency_ms(&self) -> u32 {
+        u32::try_from(self.latency_micros.saturating_add(500) / 1000).unwrap_or(u32::MAX)
     }
     /// Inbound tunnels are rebuilt after their 600 s validity window.
     pub fn expired(&self, now: Monotonic) -> bool {

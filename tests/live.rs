@@ -4480,7 +4480,7 @@ fn live_tunnel_config_activates_client_and_server_forwarders() {
     let listen_port = free.local_addr().unwrap().port();
     drop(free);
     let text = format!(
-        "[server]\ntype=server\nhost=127.0.0.1\nport={}\nkeys=transient\ninport=9001\n[client]\ntype=client\naddress=127.0.0.1\nport={listen_port}\ndestination=bob.i2p\ndestinationport=80\n",
+        "[server]\ntype=server\nhost=127.0.0.1\nport={}\nkeys=transient\ninport=9001\ninbound.length=1\noutbound.length=1\ninbound.quantity=1\noutbound.quantity=1\n[client]\ntype=client\naddress=127.0.0.1\nport={listen_port}\ndestination=bob.i2p\ndestinationport=80\ninbound.length=1\noutbound.length=1\ninbound.quantity=1\noutbound.quantity=1\n",
         echo_addr.port()
     );
     let specs = parse_tunnels(&text, ParseLimits::default()).unwrap();
@@ -6625,4 +6625,407 @@ fn live_encrypted_leaseset_publication_and_psk_lookup() {
     a.shutdown();
     b.shutdown();
     x.shutdown();
+}
+
+#[test]
+fn live_destination_pools_isolate_explicit_policy_and_leases() {
+    use ghosts_core::{
+        config::{DestinationOptions, ParseLimits},
+        encoding::{Limits, base64_encode},
+    };
+    use ghosts_protocol::lease_set::{LeaseSet, STANDARD};
+    let tmp = Fixture::new();
+    let base = LiveSettings {
+        listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+        advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+        ..LiveSettings::default()
+    };
+    let mut a = live_node_with_settings(&tmp, "pool-iso-a", 2, base.clone());
+    let mut b = live_node_with_settings(
+        &tmp,
+        "pool-iso-b",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 9)), 0)),
+            accept_transit: true,
+            ..base.clone()
+        },
+    );
+    let mut c = live_node_with_settings(
+        &tmp,
+        "pool-iso-c",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(9, 9, 9, 9)), 0)),
+            accept_transit: true,
+            ..base
+        },
+    );
+    let a_id = a.identity();
+    let b_id = b.identity();
+    let c_id = c.identity();
+    let encode_hash = |hash: ghosts_core::wire::RouterHash| {
+        let mut out = [0u8; 44];
+        let written = base64_encode(
+            hash.as_bytes(),
+            &mut out,
+            Limits {
+                input: 32,
+                output: 44,
+            },
+        )
+        .unwrap();
+        std::str::from_utf8(&out[..written]).unwrap().to_owned()
+    };
+    connect_pair(&mut a, &mut b, b_id, a_id);
+    connect_pair(&mut a, &mut c, c_id, a_id);
+    let da_b = a.create_local_destination().unwrap();
+    let da_c = a.create_local_destination().unwrap();
+    let policy = |peer: String| {
+        DestinationOptions::parse(
+            &format!(
+                "explicitPeers={peer}\ninbound.length=1\noutbound.length=1\ninbound.quantity=1\noutbound.quantity=1"
+            ),
+            ParseLimits::default(),
+            false,
+        )
+        .unwrap()
+    };
+    a.set_destination_policy(da_b, policy(encode_hash(b_id)))
+        .unwrap();
+    a.set_destination_policy(da_c, policy(encode_hash(c_id)))
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        c.poll_once(Duration::from_millis(2)).unwrap();
+        if a.destination_tunnel_active(da_b) == 1
+            && a.destination_inbound_tunnel_count(da_b) == 1
+            && a.destination_tunnel_active(da_c) == 1
+            && a.destination_inbound_tunnel_count(da_c) == 1
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "isolated dest pools did not build: ab={} ib={} pending_b={} ac={} ic={} pending_c={} peers={:?}",
+            a.destination_tunnel_active(da_b),
+            a.destination_inbound_tunnel_count(da_b),
+            a.destination_tunnel_pending(da_b),
+            a.destination_tunnel_active(da_c),
+            a.destination_inbound_tunnel_count(da_c),
+            a.destination_tunnel_pending(da_c),
+            a.established_peers().len(),
+        );
+    }
+    assert_eq!(
+        a.destination_inbound_lease(da_b).map(|lease| lease.0),
+        Some(b_id)
+    );
+    assert_eq!(
+        a.destination_inbound_lease(da_c).map(|lease| lease.0),
+        Some(c_id)
+    );
+    assert_eq!(a.destination_tunnel_active(da_b), 1);
+    assert_eq!(a.destination_tunnel_active(da_c), 1);
+    // The exploratory router pool was disabled and service pools stay isolated.
+    assert_eq!(a.tunnel_active(), 2);
+    let body_b = a.build_local_leaseset(da_b).unwrap();
+    let lease_b = LeaseSet::parse(STANDARD, &body_b).unwrap();
+    assert_eq!(lease_b.leases().len(), 1);
+    assert_eq!(lease_b.leases()[0].gateway, b_id);
+    let body_c = a.build_local_leaseset(da_c).unwrap();
+    let lease_c = LeaseSet::parse(STANDARD, &body_c).unwrap();
+    assert_eq!(lease_c.leases().len(), 1);
+    assert_eq!(lease_c.leases()[0].gateway, c_id);
+    a.shutdown();
+    b.shutdown();
+    c.shutdown();
+}
+
+#[test]
+fn live_destination_idle_stops_builds_and_resumes_with_new_identity() {
+    use ghosts_core::{
+        config::{DestinationOptions, ParseLimits},
+        encoding::{Limits, base64_encode},
+    };
+    use std::{
+        io::{Read, Write},
+        net::TcpStream as StdTcpStream,
+        sync::mpsc,
+        thread,
+    };
+    let tmp = Fixture::new();
+    let base = LiveSettings {
+        listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+        advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+        ..LiveSettings::default()
+    };
+    let mut a = live_node_with_settings(&tmp, "idle-a", 2, base.clone());
+    let mut b = live_node_with_settings(
+        &tmp,
+        "idle-b",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 9)), 0)),
+            accept_transit: true,
+            ..base
+        },
+    );
+    let a_id = a.identity();
+    let b_id = b.identity();
+    connect_pair(&mut a, &mut b, b_id, a_id);
+    let mut encoded = [0u8; 44];
+    let written = base64_encode(
+        b_id.as_bytes(),
+        &mut encoded,
+        Limits {
+            input: 32,
+            output: 44,
+        },
+    )
+    .unwrap();
+    let b_hash = std::str::from_utf8(&encoded[..written]).unwrap();
+    let destination = a.create_local_destination().unwrap();
+    let options = DestinationOptions::parse(
+        &format!(
+            "explicitPeers={b_hash}\ninbound.length=1\noutbound.length=1\ninbound.quantity=1\noutbound.quantity=1\ninbound.nickname=idle-gate"
+        ),
+        ParseLimits::default(),
+        false,
+    )
+    .unwrap();
+    a.set_destination_policy(destination, options).unwrap();
+    a.configure_destination_idle(destination, 40, true).unwrap();
+    let socks = a
+        .enable_socks_proxy(SocketAddr::from(([127, 0, 0, 1], 0)), destination)
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(70));
+    a.poll_once(Duration::from_millis(2)).unwrap();
+    assert!(a.destination_tunnel_idle(destination));
+    // No destination tunnels are built while idling.
+    for _ in 0..60 {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+    }
+    assert_eq!(a.destination_tunnel_active(destination), 0);
+    assert_eq!(a.destination_tunnel_pending(destination), 0);
+    assert_eq!(a.destination_inbound_tunnel_count(destination), 0);
+
+    // A SOCKS handshake is service activity: it resumes the destination and
+    // rotates its identity/bindings because newDestOnResume is enabled.
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let result = (|| -> Result<[u8; 2], String> {
+            let mut stream = StdTcpStream::connect(socks).map_err(|e| e.to_string())?;
+            stream
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            stream.write_all(&[5, 1, 0]).map_err(|e| e.to_string())?;
+            let mut reply = [0u8; 2];
+            stream.read_exact(&mut reply).map_err(|e| e.to_string())?;
+            Ok(reply)
+        })();
+        let _ = tx.send(result);
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let reply = loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if let Ok(result) = rx.try_recv() {
+            break result.unwrap();
+        }
+        assert!(Instant::now() < deadline, "SOCKS greeting timed out");
+    };
+    assert_eq!(reply, [5, 0]);
+    let new_destination = a
+        .resolve_local_destination_nickname("idle-gate")
+        .expect("nickname migrated");
+    assert_ne!(new_destination, destination);
+    assert!(a.local_destination_public(destination).is_err());
+    assert!(a.local_destination_public(new_destination).is_ok());
+    assert_eq!(a.local_destination_count(), 1);
+    assert!(!a.destination_tunnel_idle(new_destination));
+    assert_eq!(a.destination_tunnel_active(destination), 0);
+
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if a.destination_tunnel_active(new_destination) == 1
+            && a.destination_inbound_tunnel_count(new_destination) == 1
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "resumed destination did not rebuild tunnels"
+        );
+    }
+    assert_eq!(
+        a.destination_inbound_lease(new_destination)
+            .map(|lease| lease.0),
+        Some(b_id)
+    );
+    a.shutdown();
+    b.shutdown();
+}
+
+#[test]
+fn live_destination_latency_filter_blocks_and_recovers() {
+    use ghosts_core::{
+        config::{DestinationOptions, ParseLimits},
+        encoding::{Limits, base64_encode},
+    };
+    use ghosts_protocol::{
+        i2np::Message,
+        lease_set::{LeaseSet, STANDARD},
+    };
+    let tmp = Fixture::new();
+    let base = LiveSettings {
+        listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+        advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+        ..LiveSettings::default()
+    };
+    let mut a = live_node_with_settings(&tmp, "latency-a", 2, base.clone());
+    let mut b = live_node_with_settings(
+        &tmp,
+        "latency-b",
+        2,
+        LiveSettings {
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 9)), 0)),
+            accept_transit: true,
+            ..base
+        },
+    );
+    let a_id = a.identity();
+    let b_id = b.identity();
+    connect_pair(&mut a, &mut b, b_id, a_id);
+    let mut encoded = [0u8; 44];
+    let written = base64_encode(
+        b_id.as_bytes(),
+        &mut encoded,
+        Limits {
+            input: 32,
+            output: 44,
+        },
+    )
+    .unwrap();
+    let b_hash = std::str::from_utf8(&encoded[..written]).unwrap();
+    let destination = a.create_local_destination().unwrap();
+    let strict = DestinationOptions::parse(
+        &format!(
+            "explicitPeers={b_hash}\ninbound.length=1\noutbound.length=1\ninbound.quantity=1\noutbound.quantity=1\nlatency.min=600000\nlatency.max=600000"
+        ),
+        ParseLimits::default(),
+        false,
+    )
+    .unwrap();
+    a.set_destination_policy(destination, strict).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if a.destination_tunnel_active(destination) == 1
+            && a.destination_inbound_tunnel_count(destination) == 1
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "latency test tunnels missing");
+    }
+    // Loopback build latency is far below the strict minimum, so the filtered
+    // lease and outbound selection expose no usable tunnel.
+    assert!(a.destination_inbound_lease(destination).is_none());
+    let empty_body = a.build_local_leaseset(destination).unwrap();
+    let empty = LeaseSet::parse(STANDARD, &empty_body).unwrap();
+    assert!(empty.leases().is_empty());
+    let wall = SystemClock::default().wall().unwrap();
+    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis().saturating_add(60_000));
+    let message = Message::new(Kind::Data, MessageId::new(31), expires, b"blocked").unwrap();
+    assert!(matches!(
+        a.send_via_destination_tunnel(destination, b_id, &message),
+        Err(ghosts::live::LiveError::NoTunnel)
+    ));
+    // Removing the latency bounds makes the same live tunnels usable again.
+    let relaxed = DestinationOptions::parse(
+        &format!(
+            "explicitPeers={b_hash}\ninbound.length=1\noutbound.length=1\ninbound.quantity=1\noutbound.quantity=1"
+        ),
+        ParseLimits::default(),
+        false,
+    )
+    .unwrap();
+    a.set_destination_policy(destination, relaxed).unwrap();
+    assert_eq!(
+        a.destination_inbound_lease(destination)
+            .map(|lease| lease.0),
+        Some(b_id)
+    );
+    let relaxed_body = a.build_local_leaseset(destination).unwrap();
+    assert!(
+        !LeaseSet::parse(STANDARD, &relaxed_body)
+            .unwrap()
+            .leases()
+            .is_empty()
+    );
+    assert_eq!(
+        a.send_via_destination_tunnel(destination, b_id, &message)
+            .unwrap(),
+        1
+    );
+    a.shutdown();
+    b.shutdown();
+}
+
+#[test]
+fn live_tunnel_specs_isolate_destinations_and_apply_idle_policy() {
+    use ghosts_core::{
+        config::{ParseLimits, parse_tunnels},
+        encoding::{Limits, base64_encode},
+    };
+    let tmp = Fixture::new();
+    let mut node = live_node(&tmp, "spec-pools", 2);
+    let free_port = || {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    let encoded = |byte: u8| {
+        let mut out = [0u8; 44];
+        let written = base64_encode(
+            &[byte; 32],
+            &mut out,
+            Limits {
+                input: 32,
+                output: 44,
+            },
+        )
+        .unwrap();
+        std::str::from_utf8(&out[..written]).unwrap().to_owned()
+    };
+    let port_one = free_port();
+    let port_two = free_port();
+    let text = format!(
+        "[one]\ntype=client\naddress=127.0.0.1\nport={port_one}\ndestination={}\ndestinationport=80\ninbound.length=1\noutbound.length=1\ninbound.quantity=1\noutbound.quantity=1\ninbound.nickname=svc-one\ni2cp.closeIdleTime=30\ni2cp.newDestOnResume=false\n[two]\ntype=client\naddress=127.0.0.1\nport={port_two}\ndestination={}\ndestinationport=80\ninbound.length=1\noutbound.length=1\ninbound.quantity=1\noutbound.quantity=1\ninbound.nickname=svc-two\n",
+        encoded(7),
+        encoded(8),
+    );
+    let specs = parse_tunnels(&text, ParseLimits::default()).unwrap();
+    assert_eq!(node.apply_tunnel_specs(&specs).unwrap(), 2);
+    assert_eq!(node.local_destination_count(), 2);
+    let one = node
+        .resolve_local_destination_nickname("svc-one")
+        .expect("one destination");
+    let two = node
+        .resolve_local_destination_nickname("svc-two")
+        .expect("two destination");
+    assert_ne!(one, two);
+    std::thread::sleep(Duration::from_millis(60));
+    node.poll_once(Duration::from_millis(2)).unwrap();
+    assert!(node.destination_tunnel_idle(one));
+    assert!(!node.destination_tunnel_idle(two));
+    // Activity resumes the original identity when newDestOnResume is false.
+    assert_eq!(node.note_destination_activity(one), one);
+    assert!(!node.destination_tunnel_idle(one));
+    node.shutdown();
 }

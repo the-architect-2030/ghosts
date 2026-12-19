@@ -381,3 +381,88 @@ fn endpoint_reply_credential_matches_relay_endpoint() {
     assert_eq!(garlic_key, key);
     assert!(pending.reply_credential().is_some());
 }
+
+#[test]
+fn pool_applies_hop_variance_within_configured_bounds() {
+    let broad_peers: Vec<_> = (1..=4)
+        .map(|i| Peer {
+            candidate: Candidate {
+                peer: target(i).router,
+                observed: [192, 0, i, 1].into(),
+            },
+            key: private(i).public_key(),
+        })
+        .collect();
+    let mut pool = Pool::new_configured(target(10).router, 16, 3, 1, 0, 0).unwrap();
+    let mut profiles = Profiles::new(5).unwrap();
+    let mut seen = [false; 5];
+    for step in 0..64u64 {
+        let now = t(step * 31);
+        let request = pool
+            .tick(&mut profiles, &broad_peers, target(99), WALL, now)
+            .unwrap()
+            .expect("build turn");
+        let statuses = pool.pending_statuses(now);
+        assert_eq!(statuses.len(), 1);
+        let hops = statuses[0].hops;
+        assert!((2..=4).contains(&hops), "unexpected hops {hops}");
+        assert_eq!(statuses[0].latency_ms, None);
+        seen[hops] = true;
+        let _ = request;
+    }
+    assert!(seen[2] && seen[3] && seen[4]);
+    assert_eq!(
+        Pool::new_configured(target(10).router, 1, 1, 1, 0, 0).err(),
+        Some(Error::Route)
+    );
+}
+
+#[test]
+fn pool_latency_filter_tracks_measured_build_latency() {
+    use crate::data::{Delivery, pack};
+    use ghosts_protocol::i2np::Message;
+    fn data_pack() -> Vec<crate::data::Packed> {
+        let message = Message::new(
+            Kind::Data,
+            MessageId::new(7),
+            Timestamp::from_millis(180_000),
+            b"latency",
+        )
+        .unwrap();
+        pack(Delivery::Router(target(55).router), &message).unwrap()
+    }
+    let mut profiles = Profiles::new(2).unwrap();
+    let mut build = |pool: &mut Pool, at: u64| {
+        let request = pool
+            .tick(&mut profiles, &peers(), target(99), WALL, t(at))
+            .unwrap()
+            .unwrap();
+        let (data, _) = transit(request.payload, 1, 0, request.reply);
+        pool.finish(&reply(&data, request.reply), WALL, t(at + 1))
+            .unwrap();
+    };
+    let mut fitting = Pool::new_configured(target(10).router, 1, 1, 0, 1000, 1000).unwrap();
+    build(&mut fitting, 0);
+    assert_eq!(fitting.active_statuses(t(2))[0].latency_ms, Some(1000));
+    let now = t(2);
+    let prepared = fitting.prepare(data_pack(), now).unwrap();
+    assert_eq!(prepared[0].0, target(1).router);
+    fitting.prepare(data_pack(), now).unwrap();
+
+    let mut too_fast = Pool::new_configured(target(10).router, 1, 1, 0, 1001, 0).unwrap();
+    build(&mut too_fast, 0);
+    assert_eq!(
+        too_fast.prepare(data_pack(), t(2)).err(),
+        Some(Error::Route)
+    );
+    let mut too_slow = Pool::new_configured(target(10).router, 1, 1, 0, 0, 999).unwrap();
+    build(&mut too_slow, 0);
+    assert_eq!(
+        too_slow.prepare(data_pack(), t(2)).err(),
+        Some(Error::Route)
+    );
+    assert_eq!(
+        Pool::new_configured(target(10).router, 1, 1, 0, 20, 10).err(),
+        Some(Error::Route)
+    );
+}

@@ -71,7 +71,11 @@ and state on behalf of strangers, the router enforces:
 - **M34 tunnel pools** manage outbound demand, rotation, expiry and lookup
   handoff. Exploratory length/quantity settings follow i2pd-style defaults
   (two hops, three tunnels per direction) and are configurable through
-  `exploratory.*`.
+  `exploratory.*`. M57 extends pools with configured hop variance, build-RTT
+  latency filters and isolated per-destination pools; destination services use
+  their own inbound/outbound tunnels/leases and idle destinations can stop
+  building until activity resumes (optionally with a fresh destination
+  identity).
 - **M35 transit registry** enforces explicit policy enablement, a 25,000-tunnel
   maximum, peer caps, 600-second lifetime, 1028-byte payload accounting,
   global/peer token buckets and a fixed 1,048,576-cell replay budget shared

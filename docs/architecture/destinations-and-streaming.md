@@ -67,9 +67,13 @@ port/selector payloads to SAM-UDP/UDP forwarders.
 
 Per-destination proxy/shared policies set the stream sender window, advertise
 the interactive profile flag in the SYN, and enforce bounded one-second
-outbound/inbound byte-rate token budgets. Failures/timeouts reset or close only
-the affected stream. Proxy hop/quantity/latency and idle-rebuild policy is
-stored/validated, but tunnel pools remain shared across destination services.
+outbound/inbound byte-rate token budgets. Each configured destination also owns
+an isolated outbound/inbound tunnel pool with configured hop/quantity/variance/
+latency bounds, explicit/trusted/ordering selection and scoped LeaseSet
+publication/lookups. Idle destinations stop building/refreshing after
+`closeIdleTime` with no active streams/clients; activity resumes them and
+`newDestOnResume=true` rotates keys/sessions and migrates service/forwarder
+bindings. Failures/timeouts reset or close only the affected stream.
 
 The shared gzip/Data-envelope dispatcher is now used live: streaming packets
 are encoded with protocol 6, datagram protocols 17–20 route to signed/raw/SAM/

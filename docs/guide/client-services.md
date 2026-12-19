@@ -30,10 +30,11 @@ Each service uses an established local destination; services can be created
 and managed after daemon startup, and dormant services can be retained while
 stopped. Configured proxy services may use transient destinations, a bounded
 key file, or `shareddest`; their destination streaming policy controls live
-stream window, profile and per-stream outbound/inbound byte budgets. Their
-hop/quantity/latency and idle-rebuild options are validated and preserved as
-destination policy, while live tunnel construction still uses the shared
-tunnel pool.
+stream window, profile and per-stream outbound/inbound byte budgets. Each
+configured service/destination has an isolated tunnel pool for hop/quantity/
+variance/latency policy; `i2cp.closeIdleTime` stops destination building after
+inactivity and service activity resumes it, with `i2cp.newDestOnResume=true`
+rotating destination identity and migrating service/forwarder bindings.
 
 ## CLI examples
 
@@ -55,10 +56,12 @@ sections across sources, invalid entries, unsupported advanced destination
 policy and symlinked/non-regular files fail validation rather than creating
 partial services. Streaming/tunnel destination policy,
 `i2cp.dontPublishLeaseSet`, `crypto.ratchet.inboundTags`, explicit/trusted peer
-selection and ordering keys are applied to the shared local destination/tunnel
-pool; conflicting selection policies fail closed and legacy/unused tag-count
-fields are preserved as compatibility policy. CLI `--clients-config` overrides
-`tunconf`, while `tunnelsdir` files are loaded in deterministic sorted order.
+selection, ordering keys and nicknames are applied per section; multi-section
+configs receive isolated destination tunnel pools (single-section configs keep
+the existing first destination for compatibility) and client sections apply
+idle/newDestOnResume policy. Legacy/unused tag-count fields are preserved as
+compatibility policy. CLI `--clients-config` overrides `tunconf`, while
+`tunnelsdir` files are loaded in deterministic sorted order.
 
 ## Address book and hostnames
 

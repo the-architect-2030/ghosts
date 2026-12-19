@@ -30,13 +30,13 @@
   ZIP safety, with signature trust in restored M25; M09 is the reviewed
   symmetric/Noise transcript foundation.
 - **Full-parity expansion modules (added 2026-12-19):** **M54–M69 — 16
-  modules: 1 complete (M56), 8 partial, 2 blocked, 5 unstarted.** M54–M68
+  modules: 2 complete (M56, M57), 7 partial, 2 blocked, 5 unstarted.** M54–M68
   are router/daemon full-parity work; M69 is the deferred Slint UI track.
-  Combined ledger: **65 modules — 50 complete, 8 partial, 2 blocked, 5
-  unstarted; remaining 15/65 = 23.1% by module count; started 58/65 = 89.2%;
-  complete 50/65 = 76.9%.** See `docs/MODULES.md` and `docs/FULL-PARITY.md`.
+  Combined ledger: **65 modules — 51 complete, 7 partial, 2 blocked, 5
+  unstarted; remaining 14/65 = 21.5% by module count; started 58/65 = 89.2%;
+  complete 51/65 = 78.5%.** See `docs/MODULES.md` and `docs/FULL-PARITY.md`.
 - **Partial/blocked modules:** none in the documented modern Linux core scope;
-  the full-parity expansion adds 8 partial and 2 provider-blocked modules.
+  the full-parity expansion adds 7 partial and 2 provider-blocked modules.
   Remaining full-parity work is tracked in `docs/FULL-PARITY.md` (web console/
   i18n, torrents, BOB, GOST/PQ, legacy crypto, mesh/Yggdrasil and runtime depth
   for fail-closed compatibility options). Public-network reseed/interoperability and live
@@ -94,9 +94,10 @@
   and fetched public `blossom.i2p` HTTP pages; fresh-NS public interoperability
   remains partial. Local destination LeaseSets now route through closest stored
   floodfills via outbound tunnels with periodic refresh; M56 adds encrypted
-  LeaseSet2 authorization/private-key handling and nicknames (see the latest
-  ledger entry).
-- **Tests:** **647 passed, 3 ignored + 6 doctests**; three intentionally ignored
+  LeaseSet2 authorization/private-key handling and nicknames; M57 adds
+  isolated per-destination tunnel pools, variance/latency filters and
+  closeIdleTime/newDestOnResume rebuild (see the latest ledger entry).
+- **Tests:** **653 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 190 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -191,10 +192,9 @@ are implemented.
 
 ## Next two-module batch
 
-Next immediate task: **M57 — per-service tunnel pools and idle rebuild**
-(partial); then **M54 — floodfill router service** (unstarted) and **M55 —
-router family policy** (unstarted). M63/M67 remain provider-blocked; M69 UI
-work stays deferred until router parity is solid. Actual systemd/KDE user-session
+Next immediate task: **M54 — floodfill router service** (unstarted), then
+**M55 — router family policy** (unstarted). M57 is complete; M63/M67 remain
+provider-blocked; M69 UI work stays deferred until router parity is solid. Actual systemd/KDE user-session
 installation, public-network interop and Java I2P comparison remain external
 gates pending explicit environments/network authorization.
 
@@ -3527,6 +3527,50 @@ gates pending explicit environments/network authorization.
   2 blocked, 5 unstarted; remaining 15/65 = 23.1% by module count**. Remaining:
   b33/offline-key hostname resolution (M65), per-service tunnel pools (M57),
   and external public floodfill validation. Next task: **M57**.
+
+## 2026-12-19 — M57 per-service tunnel pools and idle rebuild complete
+
+- Isolated destination tunnel state in `DestinationTunnelPool` keyed by local
+  destination alongside the exploratory router pool. `set_destination_policy`
+  activates validated Destination.h hop/quantity/variance/latency and
+  explicit/trusted/ordering policy per destination; main proxy/shared services
+  and tunnel-spec sections create dedicated pools (multi-section configs get
+  separate transient destinations unless sharing a key file/`shareddest`).
+  LeaseSet build/publish/withdraw/refresh, destination sends, scoped lookups,
+  NS cloves and ratchet replies use the destination pool while exploratory
+  RouterInfo lookups stay on the router pool. Reply correlation, inbound build
+  pending/completion and endpoint cell decryption route across pools.
+- Extended `ghosts-tunnel::pool::Pool` with configured variance and latency
+  bounds, per-build hop sampling, build-RTT latency samples, latency-filtered
+  selection/rotation and pending lookup; inbound established tunnels record
+  build latency. Live inbound builds sample variance, filter leases/reply
+  selection, allow replacement builds for unusable latency, and cap
+  per-destination leases at 64; tunnel status/detail/control/web totals
+  aggregate exploratory and destination pools.
+- Added `i2cp.closeIdleTime`/`i2cp.newDestOnResume` runtime: idle tick marks a
+  destination idle after the timeout when no streams/client connections are
+  active, stops destination builds and LeaseSet refresh, and resumes on
+  service/forwarder/UDP/stream activity. `newDestOnResume=true` rotates
+  destination keys/encryption, saves persistent keys when applicable, clears
+  old streams/sessions/pool state and migrates listeners, TCP/UDP forwarders,
+  SAM-UDP, stopped services, subscriptions and client connection bindings;
+  `false` preserves identity. Main proxy/shared config wires idle values and
+  tunnel specs apply client idle policy.
+- Tests: Pool variance-bound and measured-latency boundary/rejection tests;
+  live explicit-policy isolation and per-destination LeaseSets; idle
+  stop-build plus SOCKS-triggered new-identity resume and pool rebuild;
+  latency-filter blocking/recovery; multi-spec destination isolation and
+  idle/no-rotation resume. Updated the existing tunnel-config forwarder test to
+  request 1-hop/1-tunnel destination policy since isolated pools no longer
+  borrow exploratory defaults. Workspace tests: **653 passed, 3 ignored + 6
+  doctests**; strict Clippy, fmt, release build, mdBook build and
+  `git diff --check` pass. No dependencies added; packages were not rebuilt.
+- Module rollup: expansion M54–M69 now **2 complete (M56, M57), 7 partial, 2
+  blocked, 5 unstarted**; combined ledger **65 modules: 51 complete, 7 partial,
+  2 blocked, 5 unstarted; remaining 14/65 = 21.5% by module count; complete
+  51/65 = 78.5%**. Remaining notes: latency samples use build round-trip (no
+  periodic tunnel-test probe), b33/offline-key resolution is M65, and public
+  interoperability/calibration gates remain external. Next task: **M54**.
 
 ## Future session template
 

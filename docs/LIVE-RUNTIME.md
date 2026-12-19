@@ -300,9 +300,16 @@ and serves bounded Unix control requests inside the poll loop.
 - Proxy/shared destination policies: validated proxy and shared-destination
   tunnel/streaming options configure live stream packet window, interactive SYN
   profile and bounded outbound/inbound one-second token-budget rate caps for
-  streams on that local destination. Per-service tunnel hop/quantity/latency and
-  closeIdle/newDestOnResume policy values are preserved but live transport tunnel
-  construction remains shared.
+  streams on that local destination. Each configured service/destination also
+  gets an isolated tunnel pool with its configured inbound/outbound hop count,
+  quantity, variance and latency min/max bounds; explicit/trusted/ordering
+  policy applies to that pool. `i2cp.closeIdleTime` stops destination tunnel
+  building and LeaseSet refresh after inactivity with no active streams/client
+  connections; service activity resumes it, and `i2cp.newDestOnResume=true`
+  rotates the destination key/encryption and migrates listeners, forwarders,
+  subscriptions and client bindings to the new hash (persistent keys saved).
+  `newDestOnResume=false` preserves identity. Multi-section tunnel configs get
+  dedicated destinations/pools, with client idle policy applied per section.
 - NTCP2 outbound proxy: `ntcp2.proxy` validates HTTP CONNECT or
   unauthenticated SOCKS5 URLs and tunnels outbound NTCP2 TCP connections while
   suppressing publication.
@@ -323,6 +330,37 @@ and serves bounded Unix control requests inside the poll loop.
   daemon (advertise requires listen). PeerTest/Relay NAT flows are implemented
   and loopback-tested (see live SSU2 section); public-network probing remains an
   external validation gate.
+
+## Per-destination tunnel pools and idle rebuild
+
+- `DestinationTunnelPool` maintains an isolated outbound `Pool`, inbound
+  pending/established tunnels, next-build timer and lease cursor per local
+  destination. `set_destination_policy` creates/reconfigures it; destination
+  lease building/publication/withdrawal, destination sends, scoped LeaseSet
+  lookups, ratchet NS leases and reply-tunnel selection use that pool, while
+  exploratory/global lookups remain on the router pool. Build replies and
+  inbound cell IDs are correlated across all pools.
+- `Pool` records authenticated build round-trip latency in milliseconds and
+  `InboundEstablished` records the same for inbound builds. Configured
+  `latency.min`/`latency.max` filter outbound selection and inbound
+  leases/reply selection; outbound candidate counts and live inbound builds
+  ignore unfitting tunnels so bounded replacement builds can recover. Latency
+  status is optional (`pending` builds have none). There is no separate
+  periodic tunnel-test probe yet.
+- Hop variance is sampled per build within 1..=8 hops, bounded by explicit peer
+  list length; explicit peers also cap outbound selection in `Pool`. Per-pool
+  quantities are enforced by build cadence/timeout/lifetime limits.
+- `configure_destination_idle(destination, close_idle_ms, new_dest_on_resume)`:
+  the idle tick marks a destination idle once the timeout passes with no active
+  snippets for that destination; idling stops new destination builds and
+  periodic publication while existing tunnels expire normally. Activity from
+  fixed services, TCP/UDP forwarders, SAM datagrams, streams or the public
+  `note_destination_activity` hook clears idle. With `newDestOnResume=true`,
+  new destination keys/encryption are generated, persistent keys saved, old
+  sessions/streams/pool path state cleared and service/forwarder/client bindings
+  rewritten to the new destination hash; nickname/policy/pool config moves too.
+  `false` keeps the same identity. Per-destination inbound leases are capped at
+  64.
 
 ## Outbound-to-inbound lease delivery
 
@@ -530,7 +568,9 @@ and serves bounded Unix control requests inside the poll loop.
   not yet a floodfill router (`floodfill=true` fails closed). Offline tests
   still never contact the public network. M56 encrypted LeaseSet authorization,
   `leaseSetPrivKey` remote decryption and nicknames are implemented and
-  loopback-tested; b33/offline-key hostname runtime remains M65.
+  loopback-tested; M57 isolated per-destination tunnel pools, variance/latency
+  filters and idle/newDestOnResume rebuild are also implemented and
+  loopback-tested. b33/offline-key hostname runtime remains M65.
 - Public-network HTTPS reseed validation, real controlled UPnP/NAT-PMP gateway
   tests, actual systemd/KDE user-session installation and remaining
   public-network deployment checks remain external gates. TLS 1.3/1.2 local

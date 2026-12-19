@@ -9,10 +9,10 @@ scaffolding as completed protocol support.
 
 The active Linux modern core contains 49 module IDs. The current ledger marks
 **49 / 49 implementation-complete** within documented modern Linux scopes.
-The remaining full-parity work is broken into **M54–M69 (16 modules: 1 complete
-[M56], 8 partial, 2 blocked, 5 unstarted)**, giving a combined **65-module
-ledger: 50 complete, 8 partial, 2 blocked, 5 unstarted; remaining 15/65 = 23.1%
-by module count** (started 58/65 = 89.2%; complete 50/65 = 76.9%). Legacy
+The remaining full-parity work is broken into **M54–M69 (16 modules: 2 complete
+[M56, M57], 7 partial, 2 blocked, 5 unstarted)**, giving a combined **65-module
+ledger: 51 complete, 7 partial, 2 blocked, 5 unstarted; remaining 14/65 = 21.5%
+by module count** (started 58/65 = 89.2%; complete 51/65 = 78.5%). Legacy
 DSA/ECDSA identities, legacy ECIES-P256, B33 offline keys and Yggdrasil mesh
 interface selection are currently unsupported and fail closed; they are
 planned under the full-parity roadmap below. Public-network
@@ -48,8 +48,8 @@ compatibility keys. The expansion module breakdown and estimates are in
 [FULL-PARITY.md](FULL-PARITY.md): full web console/i18n, torrents, BOB, GOST/PQ,
 legacy DSA/ECDSA/RSA identities, ECIES-P256, B33 offline keys, mesh/Yggdrasil
 transport and runtime activation for compatibility-gated settings (floodfill
-forwarding, nonempty router family, legacy ElGamal table and per-service
-tunnel pools). Native/C++/FFI/native-TLS/assembly fallbacks and
+forwarding, nonempty router family and legacy ElGamal table). Native/C++/FFI/
+native-TLS/assembly fallbacks and
 verification bypasses remain forbidden. The Slint UI remains deferred until
 router parity is solid.
 

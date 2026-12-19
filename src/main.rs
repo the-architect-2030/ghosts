@@ -796,7 +796,7 @@ fn ensure_shared_service_destination(
         return Ok(destination);
     }
     let destination = node.ensure_local_destination()?;
-    node.set_stream_policy(destination, options.clone());
+    node.set_destination_policy(destination, options.clone())?;
     *shared = Some(destination);
     Ok(destination)
 }
@@ -816,7 +816,7 @@ fn configured_service_destination(
     } else {
         node.load_destination_key_file(std::path::Path::new(keys))?
     };
-    node.set_stream_policy(destination, options.clone());
+    node.set_destination_policy(destination, options.clone())?;
     Ok(destination)
 }
 
@@ -1619,6 +1619,16 @@ fn main() -> ExitCode {
                                 )?
                             };
                             node.enable_socks_proxy(addr, destination)?;
+                            if socks_from_config
+                                && config.socksproxy_close_idle_ms > 0
+                                && config.socksproxy_keys != "shareddest"
+                            {
+                                node.configure_destination_idle(
+                                    destination,
+                                    config.socksproxy_close_idle_ms,
+                                    config.socksproxy_new_dest_on_resume,
+                                )?;
+                            }
                         }
                         if let Some(addr) = http {
                             let destination = if http_from_config {
@@ -1637,6 +1647,16 @@ fn main() -> ExitCode {
                                 )?
                             };
                             node.enable_http_proxy(addr, destination)?;
+                            if http_from_config
+                                && config.httpproxy_close_idle_ms > 0
+                                && config.httpproxy_keys != "shareddest"
+                            {
+                                node.configure_destination_idle(
+                                    destination,
+                                    config.httpproxy_close_idle_ms,
+                                    config.httpproxy_new_dest_on_resume,
+                                )?;
+                            }
                         }
                         let destination = if sam.is_some() || sam_udp.is_some() || i2cp.is_some() {
                             Some(ensure_shared_service_destination(

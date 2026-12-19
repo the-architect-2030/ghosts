@@ -107,7 +107,7 @@ use ghosts_tunnel::{
         endpoint::{Complete, Endpoint},
         pack, unpack,
     },
-    pool::{Peer as PoolPeer, Pool},
+    pool::{Peer as PoolPeer, Pool, Request as TunnelBuildRequest},
     transit::{Forwarded, Policy as TransitPolicy, Registry},
 };
 use mio::{
@@ -1600,6 +1600,134 @@ struct LocalDestination {
     transient: bool,
 }
 
+fn latency_fits(min_ms: u32, max_ms: u32, latency_ms: u32) -> bool {
+    (min_ms == 0 || latency_ms >= min_ms) && (max_ms == 0 || latency_ms <= max_ms)
+}
+
+fn sample_variance_hops(
+    base: usize,
+    variance: i8,
+    explicit_peers: usize,
+) -> Result<usize, LiveError> {
+    let span = i16::from(variance).abs();
+    let base = i16::try_from(base).map_err(|_| LiveError::Config)?;
+    let mut lower = usize::try_from((base - span).max(1)).map_err(|_| LiveError::Config)?;
+    let mut upper = usize::try_from((base + span).min(8)).map_err(|_| LiveError::Config)?;
+    if explicit_peers > 0 {
+        lower = lower.min(explicit_peers).max(1);
+        upper = upper.min(explicit_peers).max(lower);
+    }
+    let width = upper.saturating_sub(lower) + 1;
+    let offset = usize::from(
+        ghosts_crypto::modern::rng::random_array::<1>().map_err(|_| LiveError::Entropy)?[0],
+    ) % width;
+    Ok(lower + offset)
+}
+
+/// Isolated tunnel pool and idle policy for one local destination/service.
+struct DestinationTunnelPool {
+    options: DestinationOptions,
+    outbound: Pool,
+    inbound_pending: BTreeMap<MessageId, InboundPending>,
+    inbound_ready: BTreeMap<TunnelId, InboundEstablished>,
+    inbound_next_attempt: Instant,
+    inbound_lease_cursor: usize,
+    idle: bool,
+    last_activity: Instant,
+    close_idle: Option<Duration>,
+    new_dest_on_resume: bool,
+}
+
+impl DestinationTunnelPool {
+    fn new(router: RouterHash, options: DestinationOptions) -> Result<Self, LiveError> {
+        let outbound = Pool::new_configured(
+            router,
+            usize::from(options.outbound.quantity),
+            usize::from(options.outbound.length),
+            options.outbound.variance,
+            options.min_latency_ms,
+            options.max_latency_ms,
+        )?;
+        Ok(Self {
+            options,
+            outbound,
+            inbound_pending: BTreeMap::new(),
+            inbound_ready: BTreeMap::new(),
+            inbound_next_attempt: Instant::now(),
+            inbound_lease_cursor: 0,
+            idle: false,
+            last_activity: Instant::now(),
+            close_idle: None,
+            new_dest_on_resume: false,
+        })
+    }
+
+    fn reconfigure(&mut self, options: DestinationOptions) -> Result<(), LiveError> {
+        self.outbound.reconfigure(
+            usize::from(options.outbound.quantity),
+            usize::from(options.outbound.length),
+            options.outbound.variance,
+            options.min_latency_ms,
+            options.max_latency_ms,
+        )?;
+        self.options = options;
+        Ok(())
+    }
+
+    fn inbound_policy(&self) -> PathPolicy {
+        PathPolicy {
+            explicit_peers: self.options.explicit_peers.clone(),
+            trusted_routers: self.options.trusted_routers.clone(),
+            ordering_key: self.options.inbound_random_key,
+        }
+    }
+
+    fn outbound_policy(&self) -> PathPolicy {
+        PathPolicy {
+            explicit_peers: self.options.explicit_peers.clone(),
+            trusted_routers: self.options.trusted_routers.clone(),
+            ordering_key: self.options.outbound_random_key,
+        }
+    }
+
+    fn inbound_latency_fits(&self, tunnel: &InboundEstablished) -> bool {
+        latency_fits(
+            self.options.min_latency_ms,
+            self.options.max_latency_ms,
+            tunnel.latency_ms(),
+        )
+    }
+
+    fn inbound_leases(&self) -> impl Iterator<Item = &InboundEstablished> {
+        self.inbound_ready
+            .values()
+            .filter(|tunnel| self.inbound_latency_fits(tunnel))
+    }
+
+    fn has_usable_inbound(&self) -> bool {
+        self.inbound_leases().next().is_some()
+    }
+
+    fn first_inbound_lease(&self) -> Option<(RouterHash, TunnelId)> {
+        self.inbound_leases()
+            .next()
+            .map(|tunnel| (tunnel.gateway().router, tunnel.gateway().tunnel))
+    }
+
+    fn next_inbound_lease(&mut self) -> Option<(RouterHash, TunnelId)> {
+        let leases: Vec<(RouterHash, TunnelId)> = self
+            .inbound_leases()
+            .map(|tunnel| (tunnel.gateway().router, tunnel.gateway().tunnel))
+            .collect();
+        if leases.is_empty() {
+            return None;
+        }
+        let index = self.inbound_lease_cursor % leases.len();
+        self.inbound_lease_cursor = self.inbound_lease_cursor.wrapping_add(1);
+        Some(leases[index])
+    }
+}
+
 struct LiveStream {
     destination: Hash32,
     remote: Hash32,
@@ -1662,6 +1790,7 @@ struct LookupJob {
     encrypted: Option<OneWayAttempt>,
     lease_set: bool,
     tunneled: bool,
+    local_destination: Option<Hash32>,
     encrypted_lease_set: Option<EncryptedLeaseSetLookup>,
 }
 
@@ -1830,6 +1959,7 @@ pub struct LiveNode {
     inbound_pending: BTreeMap<MessageId, InboundPending>,
     inbound_ready: BTreeMap<TunnelId, InboundEstablished>,
     inbound_next_attempt: Instant,
+    destination_pools: BTreeMap<Hash32, DestinationTunnelPool>,
     publication: Publication,
     publish_pending: Option<(RouterHash, MessageId, Instant)>,
     publish_results: Vec<(RouterHash, bool)>,
@@ -2269,6 +2399,7 @@ impl LiveNode {
             inbound_pending: BTreeMap::new(),
             inbound_ready: BTreeMap::new(),
             inbound_next_attempt: Instant::now(),
+            destination_pools: BTreeMap::new(),
             publication,
             publish_pending: None,
             publish_results: Vec::new(),
@@ -2381,6 +2512,12 @@ impl LiveNode {
             }
             self.inbound_pending.clear();
             self.inbound_ready.clear();
+            for pool in self.destination_pools.values_mut() {
+                pool.outbound.shutdown();
+                pool.inbound_pending.clear();
+                pool.inbound_ready.clear();
+                pool.inbound_next_attempt = Instant::now();
+            }
             self.build_replies.clear();
             self.inbound_next_attempt = Instant::now();
             self.last_dial = Instant::now();
@@ -2399,6 +2536,20 @@ impl LiveNode {
                         "failed to rebuild outbound pool after resume",
                     ),
                 }
+            }
+            let router = self.identity();
+            for pool in self.destination_pools.values_mut() {
+                if let Ok(replacement) = Pool::new_configured(
+                    router,
+                    usize::from(pool.options.outbound.quantity),
+                    usize::from(pool.options.outbound.length),
+                    pool.options.outbound.variance,
+                    pool.options.min_latency_ms,
+                    pool.options.max_latency_ms,
+                ) {
+                    pool.outbound = replacement;
+                }
+                pool.inbound_next_attempt = Instant::now();
             }
             self.last_dial = Instant::now()
                 .checked_sub(Duration::from_secs(3))
@@ -2707,9 +2858,7 @@ impl LiveNode {
             return Ok(());
         }
         let inner = Message::new(kind, id, expires, &payload)?;
-        if let Some(pool) = self.outbound_pool.as_mut() {
-            let _ = pool.finish(&inner, wall, mono);
-        }
+        let _ = self.finish_outbound_tunnel(&inner, wall, mono);
         Ok(())
     }
 
@@ -2855,7 +3004,9 @@ impl LiveNode {
             return Ok(());
         };
         let lease_set_lookup = job.lease_set;
-        let reply_gateway = self.inbound_lease().map(|(gateway, _)| gateway);
+        let reply_gateway = self
+            .inbound_lease_for(job.local_destination)
+            .map(|(gateway, _)| gateway);
         if let Ok(OneWayAnswer::EncryptedLeases(raw)) = &completion.answer {
             let Some(info) = job.encrypted_lease_set.take() else {
                 let _ = self.engine.requests.failed(attempt, mono);
@@ -2948,6 +3099,7 @@ impl LiveNode {
 
     fn send_encrypted_lookup_query(
         &mut self,
+        local_destination: Option<Hash32>,
         attempt: Attempt,
         lookup: Lookup<'_>,
         wall: Timestamp,
@@ -2975,7 +3127,7 @@ impl LiveNode {
         let wire = offer.bytes().to_vec();
         let reply_attempt = offer.commit();
         let outer = Message::new(Kind::Garlic, Self::random_message_id()?, expires, &wire)?;
-        match self.send_via_tunnel(attempt.peer(), &outer) {
+        match self.send_via_tunnel_for(local_destination, attempt.peer(), &outer) {
             Ok(sent) if sent > 0 => Ok(Some(reply_attempt)),
             _ => {
                 self.lookup_replies.cancel(reply_attempt);
@@ -2986,6 +3138,7 @@ impl LiveNode {
 
     fn send_leaseset_lookup_query(
         &mut self,
+        local_destination: Option<Hash32>,
         attempt: Attempt,
         lookup: Lookup<'_>,
         wall: Timestamp,
@@ -3018,7 +3171,7 @@ impl LiveNode {
             self.lookup_replies.cancel(reply_attempt);
             return Ok(None);
         };
-        match self.send_via_tunnel(attempt.peer(), &message) {
+        match self.send_via_tunnel_for(local_destination, attempt.peer(), &message) {
             Ok(sent) if sent > 0 => Ok(Some(reply_attempt)),
             _ => {
                 self.lookup_replies.cancel(reply_attempt);
@@ -3082,10 +3235,25 @@ impl LiveNode {
         match message.kind() {
             Kind::ShortTunnelBuild => {
                 let mono = self.mono()?;
-                if let Some(pending) = self.inbound_pending.remove(&message.id()) {
+                if let Some((destination, pending)) = self.take_inbound_pending(message.id()) {
                     if let Ok(established) = pending.finish(&message, wall, mono) {
                         let local_id = established.local_id();
-                        self.inbound_ready.insert(local_id, established);
+                        if let Some(destination) = destination {
+                            if let Some(pool) = self.destination_pools.get_mut(&destination) {
+                                if pool.inbound_ready.len() >= 64
+                                    && let Some(oldest) = pool
+                                        .inbound_ready
+                                        .iter()
+                                        .min_by_key(|(_, tunnel)| tunnel.started())
+                                        .map(|(id, _)| *id)
+                                {
+                                    pool.inbound_ready.remove(&oldest);
+                                }
+                                pool.inbound_ready.insert(local_id, established);
+                            }
+                        } else {
+                            self.inbound_ready.insert(local_id, established);
+                        }
                     }
                 } else {
                     let local_id = self.identity();
@@ -3128,9 +3296,7 @@ impl LiveNode {
                                 )?;
                                 if to == self.identity() {
                                     if tunnel.value() == 1 {
-                                        if let Some(pool) = self.outbound_pool.as_mut() {
-                                            let _ = pool.finish(&reply, wall, mono);
-                                        }
+                                        let _ = self.finish_outbound_tunnel(&reply, wall, mono);
                                     } else if let Some(registry) = self.transit.as_mut()
                                         && let Ok(frames) =
                                             registry.gateway_message(tunnel, &reply, wall, mono)
@@ -3181,24 +3347,29 @@ impl LiveNode {
             }
             Kind::ShortTunnelBuildReply => {
                 let mono = self.mono()?;
-                if let Some(pool) = self.outbound_pool.as_mut() {
-                    let _ = pool.finish(&message, wall, mono);
-                }
+                let _ = self.finish_outbound_tunnel(&message, wall, mono);
             }
             Kind::TunnelData => {
                 let mono = self.mono()?;
                 if let Payload::TunnelData { tunnel, block } = message.decode(wall)? {
-                    if self.inbound_ready.contains_key(&tunnel) {
-                        let mut cell = [0u8; 1024];
-                        if block.len() != 1024 {
-                            return Err(LiveError::Protocol(I2npError::Length));
+                    if block.len() != 1024 {
+                        return Err(LiveError::Protocol(I2npError::Length));
+                    }
+                    let mut cell = [0u8; 1024];
+                    cell.copy_from_slice(block);
+                    let opened = if let Some(ready) = self.inbound_ready.get_mut(&tunnel) {
+                        Some(ready.open_cell(&mut cell, mono))
+                    } else {
+                        let mut result = None;
+                        for pool in self.destination_pools.values_mut() {
+                            if let Some(ready) = pool.inbound_ready.get_mut(&tunnel) {
+                                result = Some(ready.open_cell(&mut cell, mono));
+                                break;
+                            }
                         }
-                        cell.copy_from_slice(block);
-                        let opened = self
-                            .inbound_ready
-                            .get_mut(&tunnel)
-                            .expect("checked")
-                            .open_cell(&mut cell, mono);
+                        result
+                    };
+                    if let Some(opened) = opened {
                         if opened.is_ok() {
                             self.accept_endpoint_cell(&cell, mono, wall)?;
                         }
@@ -3233,9 +3404,7 @@ impl LiveNode {
                                 self.process_encrypted_lookup_reply(&inner, wall)?;
                             }
                             Kind::ShortTunnelBuildReply => {
-                                if let Some(pool) = self.outbound_pool.as_mut() {
-                                    let _ = pool.finish(&inner, wall, mono);
-                                }
+                                let _ = self.finish_outbound_tunnel(&inner, wall, mono);
                             }
                             _ => {}
                         }
@@ -3761,14 +3930,14 @@ impl LiveNode {
                     aliases.push(b32.clone());
                 }
                 let address = aliases.first().cloned().unwrap_or_else(|| b32.clone());
-                let leasesets = if self.inbound_ready.is_empty() {
-                    Vec::new()
-                } else {
+                let leasesets = if self.has_inbound_for(*hash) {
                     vec![LeaseSetStatus {
                         address: b32.clone(),
                         store_type: self.local_lease_set_type(*hash),
                         enc_type: 4,
                     }]
+                } else {
+                    Vec::new()
                 };
                 let streams = self
                     .streams
@@ -4018,6 +4187,73 @@ impl LiveNode {
             .map_err(|_| LiveError::Config)
     }
 
+    fn inbound_leases_for(&self, destination: Hash32) -> Vec<(RouterHash, TunnelId)> {
+        if let Some(pool) = self.destination_pools.get(&destination) {
+            pool.inbound_leases()
+                .map(|tunnel| (tunnel.gateway().router, tunnel.gateway().tunnel))
+                .collect()
+        } else {
+            self.inbound_ready
+                .values()
+                .map(|tunnel| (tunnel.gateway().router, tunnel.gateway().tunnel))
+                .collect()
+        }
+    }
+
+    fn has_inbound_for(&self, destination: Hash32) -> bool {
+        if let Some(pool) = self.destination_pools.get(&destination) {
+            pool.has_usable_inbound()
+        } else {
+            !self.inbound_ready.is_empty()
+        }
+    }
+
+    fn outbound_ready_for(&self, destination: Option<Hash32>) -> bool {
+        match destination {
+            Some(destination) if self.destination_pools.contains_key(&destination) => self
+                .destination_pools
+                .get(&destination)
+                .is_some_and(|pool| pool.outbound.active() > 0),
+            _ => self
+                .outbound_pool
+                .as_ref()
+                .is_some_and(|pool| pool.active() > 0),
+        }
+    }
+
+    fn inbound_lease_for(&self, destination: Option<Hash32>) -> Option<(RouterHash, TunnelId)> {
+        if let Some(destination) = destination
+            && let Some(pool) = self.destination_pools.get(&destination)
+        {
+            return pool.first_inbound_lease();
+        }
+        self.inbound_ready
+            .values()
+            .next()
+            .map(|tunnel| (tunnel.gateway().router, tunnel.gateway().tunnel))
+    }
+
+    fn next_inbound_lease_for(
+        &mut self,
+        destination: Option<Hash32>,
+    ) -> Option<(RouterHash, TunnelId)> {
+        if let Some(destination) = destination
+            && let Some(pool) = self.destination_pools.get_mut(&destination)
+        {
+            return pool.next_inbound_lease();
+        }
+        let count = self.inbound_ready.len();
+        if count == 0 {
+            return None;
+        }
+        let index = self.inbound_lease_cursor % count;
+        self.inbound_lease_cursor = self.inbound_lease_cursor.wrapping_add(1);
+        self.inbound_ready
+            .values()
+            .nth(index)
+            .map(|tunnel| (tunnel.gateway().router, tunnel.gateway().tunnel))
+    }
+
     fn local_lease_set_type(&self, destination: Hash32) -> u8 {
         self.stream_policies
             .get(&destination)
@@ -4073,12 +4309,12 @@ impl LiveNode {
         let published = Timestamp::from_millis((wall.millis() / 1000) * 1000);
         let end = Timestamp::from_millis(published.millis().saturating_add(300_000));
         let leases: Vec<Lease> = self
-            .inbound_ready
-            .values()
+            .inbound_leases_for(destination)
+            .into_iter()
             .take(usize::from(ghosts_protocol::lease_set::MAX_LEASES))
-            .map(|tunnel| Lease {
-                gateway: tunnel.gateway().router,
-                tunnel: tunnel.gateway().tunnel,
+            .map(|(gateway, tunnel)| Lease {
+                gateway,
+                tunnel,
                 expires: end,
             })
             .collect();
@@ -4303,7 +4539,8 @@ impl LiveNode {
     }
 
     /// Preserve validated per-service destination streaming policy for streams
-    /// using this local destination.
+    /// using this local destination. Existing isolated tunnel pools are
+    /// reconfigured; use `set_destination_policy` to create a dedicated pool.
     pub fn set_stream_policy(&mut self, local_destination: Hash32, options: DestinationOptions) {
         let nickname = options
             .inbound_nickname
@@ -4314,7 +4551,278 @@ impl LiveNode {
         {
             local.nickname = Some(nickname);
         }
+        if let Some(pool) = self.destination_pools.get_mut(&local_destination) {
+            let _ = pool.reconfigure(options.clone());
+        }
         self.stream_policies.insert(local_destination, options);
+    }
+
+    /// Configure a dedicated tunnel pool for a local destination/service. This
+    /// isolates its hop, quantity, variance, latency and peer policy from the
+    /// exploratory router pool and from every other destination.
+    pub fn set_destination_policy(
+        &mut self,
+        local_destination: Hash32,
+        options: DestinationOptions,
+    ) -> Result<(), LiveError> {
+        if !self.local_destinations.contains_key(&local_destination) {
+            return Err(LiveError::NotConfigured);
+        }
+        options
+            .require_runtime_support()
+            .map_err(|_| LiveError::Config)?;
+        let router = self.identity();
+        self.set_stream_policy(local_destination, options.clone());
+        if let Some(pool) = self.destination_pools.get_mut(&local_destination) {
+            pool.reconfigure(options)?;
+        } else {
+            let pool = DestinationTunnelPool::new(router, options)?;
+            self.destination_pools.insert(local_destination, pool);
+        }
+        Ok(())
+    }
+
+    /// Apply `i2cp.closeIdleTime` and `i2cp.newDestOnResume` to a destination.
+    /// Zero idle time disables idle tunnel shutdown.
+    pub fn configure_destination_idle(
+        &mut self,
+        local_destination: Hash32,
+        close_idle_ms: u64,
+        new_dest_on_resume: bool,
+    ) -> Result<(), LiveError> {
+        if close_idle_ms > 86_400_000 || (new_dest_on_resume && close_idle_ms == 0) {
+            return Err(LiveError::Config);
+        }
+        if !self.local_destinations.contains_key(&local_destination) {
+            return Err(LiveError::NotConfigured);
+        }
+        if !self.destination_pools.contains_key(&local_destination) {
+            let options = self
+                .stream_policies
+                .get(&local_destination)
+                .cloned()
+                .unwrap_or_else(|| DestinationOptions::defaults(false));
+            self.set_destination_policy(local_destination, options)?;
+        }
+        if let Some(pool) = self.destination_pools.get_mut(&local_destination) {
+            pool.close_idle = (close_idle_ms != 0).then(|| Duration::from_millis(close_idle_ms));
+            pool.new_dest_on_resume = new_dest_on_resume;
+            pool.idle = false;
+            pool.last_activity = Instant::now();
+        }
+        Ok(())
+    }
+
+    fn rotate_local_destination(&mut self, old: Hash32) -> Result<Hash32, LiveError> {
+        let Some(old_local) = self.local_destinations.get(&old) else {
+            return Err(LiveError::NotConfigured);
+        };
+        let transient = old_local.transient;
+        let nickname = old_local.nickname.clone();
+        let keys = PrivateKeys::generate(KeyRole::Destination).map_err(|_| LiveError::Entropy)?;
+        let encryption = X25519Private::generate().map_err(|_| LiveError::Entropy)?;
+        let hash = Hash32::from_bytes(*keys.identity().ident_hash().as_bytes());
+        if self.local_destinations.contains_key(&hash) {
+            return Err(LiveError::Config);
+        }
+        let listener = Listener::new(X25519Private::from_bytes(&encryption.to_bytes()));
+        self.local_destinations.insert(
+            hash,
+            LocalDestination {
+                keys,
+                encryption,
+                listener,
+                sessions: Table::default(),
+                nickname,
+                transient,
+            },
+        );
+        let Some(removed) = self.local_destinations.remove(&old) else {
+            return Err(LiveError::NotConfigured);
+        };
+        if !transient && self.save_local_destinations().is_err() {
+            self.local_destinations.remove(&hash);
+            self.local_destinations.insert(old, removed);
+            return Err(LiveError::Config);
+        }
+        if let Some(options) = self.stream_policies.remove(&old) {
+            self.stream_policies.insert(hash, options);
+        }
+        if let Some(mut pool) = self.destination_pools.remove(&old) {
+            pool.outbound.shutdown();
+            pool.inbound_pending.clear();
+            pool.inbound_ready.clear();
+            pool.inbound_next_attempt = Instant::now();
+            pool.inbound_lease_cursor = 0;
+            let router = self.identity();
+            let replacement = Pool::new_configured(
+                router,
+                usize::from(pool.options.outbound.quantity),
+                usize::from(pool.options.outbound.length),
+                pool.options.outbound.variance,
+                pool.options.min_latency_ms,
+                pool.options.max_latency_ms,
+            )?;
+            pool.outbound = replacement;
+            pool.idle = false;
+            pool.last_activity = Instant::now();
+            self.destination_pools.insert(hash, pool);
+        }
+        if let Some(published) = self.leaseset_published.remove(&old) {
+            self.leaseset_published.insert(hash, published);
+        }
+        for listener in [
+            self.socks_listener.as_mut(),
+            self.http_listener.as_mut(),
+            self.sam_listener.as_mut(),
+            self.i2cp_listener.as_mut(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if listener.local_destination == old {
+                listener.local_destination = hash;
+            }
+        }
+        for forward in self.tcp_forwards.values_mut() {
+            if forward.local_destination == old {
+                forward.local_destination = hash;
+            }
+        }
+        for listener in self.udp_listeners.values_mut() {
+            if listener.local_destination == old {
+                listener.local_destination = hash;
+            }
+        }
+        if let Some(listener) = self.sam_udp.as_mut()
+            && listener.local_destination == old
+        {
+            listener.local_destination = hash;
+        }
+        for service in self.stopped_services.values_mut() {
+            if service.local_destination == old {
+                service.local_destination = hash;
+            }
+        }
+        if let Some(job) = self.addressbook_subscription.as_mut()
+            && job.local_destination == old
+        {
+            job.local_destination = hash;
+        }
+        self.rewrite_client_destination_references(old, hash);
+        let old_streams: Vec<u32> = self
+            .streams
+            .values()
+            .filter(|stream| stream.destination == old)
+            .map(|stream| stream.connection.local_id)
+            .collect();
+        for id in old_streams {
+            self.remove_stream(id);
+        }
+        self.destination_sessions
+            .retain(|(local, _), _| *local != old);
+        self.destination_pending.remove(&old);
+        Ok(hash)
+    }
+
+    /// Record service/destination activity and resume an idling destination.
+    /// When `newDestOnResume` is set, the destination key is rotated and all
+    /// service/forwarder/connection bindings are migrated to the new identity.
+    pub fn note_destination_activity(&mut self, destination: Hash32) -> Hash32 {
+        let Some(pool) = self.destination_pools.get(&destination) else {
+            return destination;
+        };
+        if pool.close_idle.is_none() {
+            return destination;
+        }
+        let was_idle = pool.idle;
+        let rotate = was_idle && pool.new_dest_on_resume;
+        if rotate {
+            match self.rotate_local_destination(destination) {
+                Ok(new) => {
+                    if let Some(pool) = self.destination_pools.get_mut(&new) {
+                        pool.idle = false;
+                        pool.last_activity = Instant::now();
+                    }
+                    return new;
+                }
+                Err(_) => {
+                    if let Some(pool) = self.destination_pools.get_mut(&destination) {
+                        pool.idle = false;
+                        pool.last_activity = Instant::now();
+                    }
+                    return destination;
+                }
+            }
+        }
+        if let Some(pool) = self.destination_pools.get_mut(&destination) {
+            pool.idle = false;
+            pool.last_activity = Instant::now();
+        }
+        destination
+    }
+
+    pub fn destination_tunnel_idle(&self, destination: Hash32) -> bool {
+        self.destination_pools
+            .get(&destination)
+            .is_some_and(|pool| pool.idle)
+    }
+
+    pub fn destination_tunnel_active(&self, destination: Hash32) -> usize {
+        self.destination_pools
+            .get(&destination)
+            .map_or(0, |pool| pool.outbound.active())
+    }
+
+    pub fn destination_tunnel_pending(&self, destination: Hash32) -> usize {
+        self.destination_pools
+            .get(&destination)
+            .map_or(0, |pool| pool.outbound.pending())
+    }
+
+    pub fn destination_inbound_tunnel_count(&self, destination: Hash32) -> usize {
+        self.destination_pools
+            .get(&destination)
+            .map_or(0, |pool| pool.inbound_ready.len())
+    }
+
+    pub fn destination_inbound_lease(&self, destination: Hash32) -> Option<(RouterHash, TunnelId)> {
+        self.destination_pools
+            .get(&destination)
+            .and_then(DestinationTunnelPool::first_inbound_lease)
+    }
+
+    pub fn resolve_local_destination_nickname(&self, nickname: &str) -> Option<Hash32> {
+        self.local_destinations.iter().find_map(|(hash, local)| {
+            local
+                .nickname
+                .as_deref()
+                .is_some_and(|name| name == nickname)
+                .then_some(*hash)
+        })
+    }
+
+    fn destination_idle_tick(&mut self) {
+        let now = Instant::now();
+        let keys: Vec<Hash32> = self.destination_pools.keys().copied().collect();
+        for key in keys {
+            let has_streams = self
+                .streams
+                .values()
+                .any(|stream| stream.destination == key);
+            let has_clients = self.client_connection_uses_destination(key);
+            let Some(pool) = self.destination_pools.get_mut(&key) else {
+                continue;
+            };
+            if pool.idle || has_streams || has_clients {
+                continue;
+            }
+            if let Some(close_idle) = pool.close_idle
+                && now.duration_since(pool.last_activity) >= close_idle
+            {
+                pool.idle = true;
+            }
+        }
     }
 
     fn active_tunnel_policy(&self, inbound: bool) -> Result<PathPolicy, ()> {
@@ -4373,6 +4881,7 @@ impl LiveNode {
         local_destination: Hash32,
         remote_destination: Hash32,
     ) -> Result<u32, LiveError> {
+        let local_destination = self.note_destination_activity(local_destination);
         if !self.local_destinations.contains_key(&local_destination)
             || !self.remote_destinations.contains_key(&remote_destination)
         {
@@ -4779,6 +5288,7 @@ impl LiveNode {
         remote_destination: Hash32,
         message: &Message<'_>,
     ) -> Result<(), LiveError> {
+        let local_destination = self.note_destination_activity(local_destination);
         let wall = self.wall()?;
         let mono = self.mono()?;
         let info = self
@@ -4786,7 +5296,7 @@ impl LiveNode {
             .get(&remote_destination)
             .cloned()
             .ok_or(LiveError::NotConfigured)?;
-        let lease_payload = if self.inbound_ready.is_empty()
+        let lease_payload = if !self.has_inbound_for(local_destination)
             || !self.local_leaseset_publishable(local_destination)
         {
             None
@@ -4869,7 +5379,12 @@ impl LiveNode {
         let mut last_error = LiveError::NoTunnel;
         let mut sent_any = false;
         for (lease_gateway, lease_tunnel) in &info.leases {
-            match self.send_to_lease(*lease_gateway, *lease_tunnel, &outer) {
+            match self.send_to_lease_for(
+                Some(local_destination),
+                *lease_gateway,
+                *lease_tunnel,
+                &outer,
+            ) {
                 Ok(sent) => {
                     sent_any |= sent > 0;
                 }
@@ -4896,6 +5411,7 @@ impl LiveNode {
         remote_destination: Hash32,
         message: &Message<'_>,
     ) -> Result<(), LiveError> {
+        let local_destination = self.note_destination_activity(local_destination);
         let wall = self.wall()?;
         let mono = self.mono()?;
         let session = *self
@@ -4951,7 +5467,7 @@ impl LiveNode {
             Timestamp::from_millis(wall.millis().saturating_add(60_000)),
             &wire,
         )?;
-        self.send_to_lease(gateway, tunnel, &outer)?;
+        self.send_to_lease_for(Some(local_destination), gateway, tunnel, &outer)?;
         Ok(())
     }
 
@@ -5127,7 +5643,7 @@ impl LiveNode {
                                 Timestamp::from_millis(wall.millis().saturating_add(60_000)),
                                 &wire,
                             )?;
-                            self.send_to_lease(gateway, tunnel, &outer)?;
+                            self.send_to_lease_for(Some(*local_hash), gateway, tunnel, &outer)?;
                         }
                         if stream_consumed.is_none() && (!payload.is_empty() || kind == Kind::Data)
                         {
@@ -5176,16 +5692,13 @@ impl LiveNode {
 
     fn publish_leaseset_tunneled(
         &mut self,
+        destination: Hash32,
         wall: Timestamp,
         body: &[u8],
         store_type: u8,
         peers: &[RouterHash],
     ) -> Result<usize, LiveError> {
-        if self
-            .outbound_pool
-            .as_ref()
-            .is_none_or(|pool| pool.active() == 0)
-        {
+        if !self.outbound_ready_for(Some(destination)) {
             return Err(LiveError::NoTunnel);
         }
         let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
@@ -5199,7 +5712,7 @@ impl LiveNode {
                 expires,
                 &payload,
             )?;
-            match self.send_via_tunnel(peer, &message) {
+            match self.send_via_tunnel_for(Some(destination), peer, &message) {
                 Ok(cells) if cells > 0 => sent += 1,
                 Ok(_) => {}
                 Err(error) => last_error = error,
@@ -5210,6 +5723,7 @@ impl LiveNode {
 
     fn publish_leaseset_routed(
         &mut self,
+        destination: Hash32,
         routing_key: Hash32,
         wall: Timestamp,
         body: &[u8],
@@ -5218,11 +5732,9 @@ impl LiveNode {
     ) -> Result<usize, LiveError> {
         let floodfills = self.closest_floodfill_routers(routing_key, 8, None)?;
         if !floodfills.is_empty()
-            && self
-                .outbound_pool
-                .as_ref()
-                .is_some_and(|pool| pool.active() > 0)
-            && let Ok(sent) = self.publish_leaseset_tunneled(wall, body, store_type, &floodfills)
+            && self.outbound_ready_for(Some(destination))
+            && let Ok(sent) =
+                self.publish_leaseset_tunneled(destination, wall, body, store_type, &floodfills)
             && sent > 0
         {
             return Ok(sent);
@@ -5252,7 +5764,8 @@ impl LiveNode {
         let wall = self.wall()?;
         let store_type = self.local_lease_set_type(destination);
         let routing_key = self.local_leaseset_routing_key(destination, &body)?;
-        let sent = self.publish_leaseset_routed(routing_key, wall, &body, store_type, peers)?;
+        let sent =
+            self.publish_leaseset_routed(destination, routing_key, wall, &body, store_type, peers)?;
         self.mark_local_leaseset_published(destination, &body);
         Ok(sent)
     }
@@ -5270,7 +5783,7 @@ impl LiveNode {
         let body = self.build_local_leaseset(destination)?;
         let wall = self.wall()?;
         let store_type = self.local_lease_set_type(destination);
-        let sent = self.publish_leaseset_tunneled(wall, &body, store_type, peers)?;
+        let sent = self.publish_leaseset_tunneled(destination, wall, &body, store_type, peers)?;
         self.mark_local_leaseset_published(destination, &body);
         Ok(sent)
     }
@@ -5285,7 +5798,8 @@ impl LiveNode {
         let body = self.build_withdrawal_leaseset(destination, wall)?;
         let store_type = self.local_lease_set_type(destination);
         let routing_key = self.local_leaseset_routing_key(destination, &body)?;
-        let sent = self.publish_leaseset_routed(routing_key, wall, &body, store_type, peers)?;
+        let sent =
+            self.publish_leaseset_routed(destination, routing_key, wall, &body, store_type, peers)?;
         self.mark_local_leaseset_published(destination, &body);
         Ok(sent)
     }
@@ -5300,7 +5814,7 @@ impl LiveNode {
         let wall = self.wall()?;
         let body = self.build_withdrawal_leaseset(destination, wall)?;
         let store_type = self.local_lease_set_type(destination);
-        let sent = self.publish_leaseset_tunneled(wall, &body, store_type, peers)?;
+        let sent = self.publish_leaseset_tunneled(destination, wall, &body, store_type, peers)?;
         self.mark_local_leaseset_published(destination, &body);
         Ok(sent)
     }
@@ -5336,7 +5850,7 @@ impl LiveNode {
         if interval.is_zero() || !self.online {
             return;
         }
-        if self.inbound_ready.is_empty() || self.local_destinations.is_empty() {
+        if self.local_destinations.is_empty() {
             return;
         }
         if self
@@ -5351,7 +5865,10 @@ impl LiveNode {
             return;
         };
         for destination in destinations {
-            if !self.local_leaseset_publishable(destination) {
+            if self.destination_tunnel_idle(destination)
+                || !self.has_inbound_for(destination)
+                || !self.local_leaseset_publishable(destination)
+            {
                 continue;
             }
             let store_type = self.local_lease_set_type(destination);
@@ -5374,7 +5891,7 @@ impl LiveNode {
                 continue;
             };
             if self
-                .publish_leaseset_routed(routing_key, wall, &body, store_type, &peers)
+                .publish_leaseset_routed(destination, routing_key, wall, &body, store_type, &peers)
                 .is_ok()
             {
                 self.mark_local_leaseset_published(destination, &body);
@@ -5410,6 +5927,7 @@ impl LiveNode {
                 encrypted: None,
                 lease_set: false,
                 tunneled: false,
+                local_destination: None,
                 encrypted_lease_set: None,
             },
         );
@@ -5431,7 +5949,7 @@ impl LiveNode {
             self.lookup_results.push((target, true));
             return Ok(());
         }
-        let Some((gateway, _)) = self.inbound_lease() else {
+        let Some((gateway, _)) = self.global_inbound_lease() else {
             return Err(LiveError::NoTunnel);
         };
         if self
@@ -5470,6 +5988,7 @@ impl LiveNode {
                 encrypted: None,
                 lease_set: false,
                 tunneled: true,
+                local_destination: None,
                 encrypted_lease_set: None,
             },
         );
@@ -5481,6 +6000,24 @@ impl LiveNode {
     /// floodfill queries when an inbound reply lease and outbound tunnel exist,
     /// falling back to direct connected peers otherwise.
     pub fn lookup_leaseset(&mut self, destination: Hash32) -> Result<(), LiveError> {
+        self.lookup_leaseset_inner(destination, None)
+    }
+
+    /// LeaseSet lookup scoped to a local destination's isolated tunnel pool.
+    pub fn lookup_leaseset_for(
+        &mut self,
+        local_destination: Hash32,
+        destination: Hash32,
+    ) -> Result<(), LiveError> {
+        let local_destination = self.note_destination_activity(local_destination);
+        self.lookup_leaseset_inner(destination, Some(local_destination))
+    }
+
+    fn lookup_leaseset_inner(
+        &mut self,
+        destination: Hash32,
+        local_destination: Option<Hash32>,
+    ) -> Result<(), LiveError> {
         if self.lookups.contains_key(&destination) {
             return Ok(());
         }
@@ -5490,12 +6027,10 @@ impl LiveNode {
                 .push((RouterHash::from_bytes(*destination.as_bytes()), true));
             return Ok(());
         }
-        let gateway = self.inbound_lease().map(|(gateway, _)| gateway);
-        let tunneled_ready = gateway.is_some()
-            && self
-                .outbound_pool
-                .as_ref()
-                .is_some_and(|pool| pool.active() > 0);
+        let gateway = self
+            .inbound_lease_for(local_destination)
+            .map(|(gateway, _)| gateway);
+        let tunneled_ready = gateway.is_some() && self.outbound_ready_for(local_destination);
         let mut tunneled = false;
         let mut seeds = Vec::new();
         if tunneled_ready {
@@ -5521,6 +6056,7 @@ impl LiveNode {
                 encrypted: None,
                 lease_set: true,
                 tunneled,
+                local_destination,
                 encrypted_lease_set: None,
             },
         );
@@ -5537,6 +6073,15 @@ impl LiveNode {
         blinded: BlindedPublicKey,
         secret: Option<ClientSecret>,
     ) -> Result<Hash32, LiveError> {
+        self.lookup_encrypted_leaseset_inner(blinded, secret, None)
+    }
+
+    fn lookup_encrypted_leaseset_inner(
+        &mut self,
+        blinded: BlindedPublicKey,
+        secret: Option<ClientSecret>,
+        local_destination: Option<Hash32>,
+    ) -> Result<Hash32, LiveError> {
         let wall = self.wall()?;
         let date = date_string(wall.seconds());
         let store_hash = blinded.store_hash(&date).map_err(|_| LiveError::Config)?;
@@ -5544,12 +6089,10 @@ impl LiveNode {
         if self.lookups.contains_key(&key) {
             return Ok(key);
         }
-        let gateway = self.inbound_lease().map(|(gateway, _)| gateway);
-        let tunneled_ready = gateway.is_some()
-            && self
-                .outbound_pool
-                .as_ref()
-                .is_some_and(|pool| pool.active() > 0);
+        let gateway = self
+            .inbound_lease_for(local_destination)
+            .map(|(gateway, _)| gateway);
+        let tunneled_ready = gateway.is_some() && self.outbound_ready_for(local_destination);
         let mut tunneled = false;
         let mut seeds = Vec::new();
         if tunneled_ready {
@@ -5573,6 +6116,7 @@ impl LiveNode {
                 encrypted: None,
                 lease_set: true,
                 tunneled,
+                local_destination,
                 encrypted_lease_set: Some(EncryptedLeaseSetLookup { blinded, secret }),
             },
         );
@@ -5587,12 +6131,13 @@ impl LiveNode {
         local_destination: Hash32,
         blinded: BlindedPublicKey,
     ) -> Result<Hash32, LiveError> {
+        let local_destination = self.note_destination_activity(local_destination);
         let secret = self
             .stream_policies
             .get(&local_destination)
             .and_then(|options| options.lease_set_priv_key)
             .map(ClientSecret::raw);
-        self.lookup_encrypted_leaseset(blinded, secret)
+        self.lookup_encrypted_leaseset_inner(blinded, secret, Some(local_destination))
     }
 
     pub fn lookup_pending(&self, target: RouterHash) -> bool {
@@ -5647,7 +6192,7 @@ impl LiveNode {
                         self.lookup_replies.cancel(old);
                     }
                     let sent = if job.tunneled {
-                        let query = match self.next_inbound_lease() {
+                        let query = match self.next_inbound_lease_for(job.local_destination) {
                             Some((gateway, tunnel)) if job.lease_set => self
                                 .engine
                                 .requests
@@ -5661,9 +6206,21 @@ impl LiveNode {
                         match query {
                             Ok(query) => {
                                 let result = if job.lease_set {
-                                    self.send_leaseset_lookup_query(attempt, query, wall, mono)
+                                    self.send_leaseset_lookup_query(
+                                        job.local_destination,
+                                        attempt,
+                                        query,
+                                        wall,
+                                        mono,
+                                    )
                                 } else {
-                                    self.send_encrypted_lookup_query(attempt, query, wall, mono)
+                                    self.send_encrypted_lookup_query(
+                                        job.local_destination,
+                                        attempt,
+                                        query,
+                                        wall,
+                                        mono,
+                                    )
                                 };
                                 match result {
                                     Ok(Some(reply_attempt)) => {
@@ -5730,7 +6287,7 @@ impl LiveNode {
         Ok(())
     }
 
-    /// Enable or configure the outbound tunnel pool on an existing node.
+    /// Enable or configure the exploratory outbound tunnel pool on an existing node.
     pub fn enable_outbound_tunnels(
         &mut self,
         quantity: usize,
@@ -5747,43 +6304,78 @@ impl LiveNode {
         Ok(())
     }
 
+    /// Aggregate active outbound tunnels across exploratory and destination pools.
     pub fn tunnel_active(&self) -> usize {
         self.outbound_pool.as_ref().map_or(0, |pool| pool.active())
+            + self
+                .destination_pools
+                .values()
+                .map(|pool| pool.outbound.active())
+                .sum::<usize>()
     }
 
     pub fn tunnel_pending(&self) -> usize {
         self.outbound_pool.as_ref().map_or(0, |pool| pool.pending())
+            + self
+                .destination_pools
+                .values()
+                .map(|pool| pool.outbound.pending())
+                .sum::<usize>()
+    }
+
+    pub(super) fn total_tunnel_build_stats(&self) -> (u64, u64) {
+        let mut started = 0u64;
+        let mut successful = 0u64;
+        let pools = self
+            .outbound_pool
+            .iter()
+            .chain(self.destination_pools.values().map(|pool| &pool.outbound));
+        for pool in pools {
+            let (a, b) = pool.build_stats();
+            started = started.saturating_add(a);
+            successful = successful.saturating_add(b);
+        }
+        (started, successful)
     }
 
     pub fn inbound_tunnel_count(&self) -> usize {
         self.inbound_ready.len()
+            + self
+                .destination_pools
+                .values()
+                .map(|pool| pool.inbound_ready.len())
+                .sum::<usize>()
     }
 
     pub fn inbound_pending_count(&self) -> usize {
         self.inbound_pending.len()
+            + self
+                .destination_pools
+                .values()
+                .map(|pool| pool.inbound_pending.len())
+                .sum::<usize>()
     }
 
     /// First established inbound tunnel lease target: (gateway router, gateway
     /// receive tunnel ID advertised to remote senders).
     pub fn inbound_lease(&self) -> Option<(RouterHash, TunnelId)> {
-        self.inbound_ready
+        if let Some(lease) = self
+            .inbound_ready
             .values()
             .next()
             .map(|tunnel| (tunnel.gateway().router, tunnel.gateway().tunnel))
+        {
+            return Some(lease);
+        }
+        self.destination_pools
+            .values()
+            .find_map(DestinationTunnelPool::first_inbound_lease)
     }
 
-    /// Rotate reply tunnel selection across established inbound tunnels so a
-    /// single broken inbound path does not stall every lookup.
-    fn next_inbound_lease(&mut self) -> Option<(RouterHash, TunnelId)> {
-        let count = self.inbound_ready.len();
-        if count == 0 {
-            return None;
-        }
-        let index = self.inbound_lease_cursor % count;
-        self.inbound_lease_cursor = self.inbound_lease_cursor.wrapping_add(1);
+    fn global_inbound_lease(&self) -> Option<(RouterHash, TunnelId)> {
         self.inbound_ready
             .values()
-            .nth(index)
+            .next()
             .map(|tunnel| (tunnel.gateway().router, tunnel.gateway().tunnel))
     }
 
@@ -5797,6 +6389,19 @@ impl LiveNode {
             }
         }
         Err(LiveError::Entropy)
+    }
+
+    fn inbound_reply_in_use(
+        &self,
+        reply: MessageId,
+        current: Option<&BTreeMap<MessageId, InboundPending>>,
+    ) -> bool {
+        self.inbound_pending.contains_key(&reply)
+            || current.is_some_and(|pending| pending.contains_key(&reply))
+            || self
+                .destination_pools
+                .values()
+                .any(|pool| pool.inbound_pending.contains_key(&reply))
     }
 
     fn try_build_inbound(&mut self, wall: Timestamp, mono: Monotonic) -> Result<(), LiveError> {
@@ -5860,7 +6465,7 @@ impl LiveNode {
             return Ok(());
         };
         let mut reply = Self::random_message_id()?;
-        while self.inbound_pending.contains_key(&reply) {
+        while self.inbound_reply_in_use(reply, None) {
             reply = Self::random_message_id()?;
         }
         let Ok((pending, payload)) = inbound.request(reply, wall, mono) else {
@@ -5873,6 +6478,178 @@ impl LiveNode {
         self.inbound_next_attempt = Instant::now() + Duration::from_secs(10);
         let _ = self.send_i2np(first, &message);
         Ok(())
+    }
+
+    fn dispatch_outbound_build_request(
+        &mut self,
+        request: TunnelBuildRequest,
+        wall: Timestamp,
+        mono: Monotonic,
+    ) -> Result<(), LiveError> {
+        if let Some((tag, key)) = request.reply_credential {
+            if self.build_replies.len() >= 64 || self.build_replies.contains_key(&tag) {
+                return Ok(());
+            }
+            let until = Monotonic::from_micros(mono.micros().saturating_add(30_000_000));
+            let Ok(pending) = OneWayReplyKey::new(Zeroizing::new(key), tag)
+                .and_then(|key| key.expect(mono, until))
+            else {
+                return Ok(());
+            };
+            self.build_replies.insert(tag, pending);
+        }
+        let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
+        let message = Message::new(
+            Kind::ShortTunnelBuild,
+            request.reply,
+            expires,
+            &request.payload,
+        )?;
+        let _ = self.send_i2np(request.first, &message);
+        Ok(())
+    }
+
+    fn tick_destination_pool(
+        &mut self,
+        destination: Hash32,
+        wall: Timestamp,
+        mono: Monotonic,
+    ) -> Result<(), LiveError> {
+        let Some(mut state) = self.destination_pools.remove(&destination) else {
+            return Ok(());
+        };
+        let result = (|| -> Result<(), LiveError> {
+            state
+                .inbound_ready
+                .retain(|_, tunnel| !tunnel.expired(mono));
+            let stale: Vec<MessageId> = state
+                .inbound_pending
+                .iter()
+                .filter(|(_, pending)| {
+                    mono.micros().saturating_sub(pending.started().micros()) >= 30_000_000
+                })
+                .map(|(reply, _)| *reply)
+                .collect();
+            for reply in stale {
+                state.inbound_pending.remove(&reply);
+            }
+            state.outbound.advance(mono)?;
+            if state.idle {
+                return Ok(());
+            }
+            // Per-destination inbound tunnel builds.
+            let inbound_quantity = usize::from(state.options.inbound.quantity);
+            let usable_inbound = state
+                .inbound_ready
+                .values()
+                .filter(|tunnel| state.inbound_latency_fits(tunnel))
+                .count();
+            if inbound_quantity > 0
+                && usable_inbound + state.inbound_pending.len() < inbound_quantity
+                && Instant::now() >= state.inbound_next_attempt
+            {
+                let policy = state.inbound_policy();
+                let hops = sample_variance_hops(
+                    usize::from(state.options.inbound.length),
+                    state.options.inbound.variance,
+                    policy.explicit_peers.len(),
+                )?;
+                let peers = self.tunnel_peers(wall)?;
+                if hops != 0 && peers.len() >= hops {
+                    let candidates: Vec<Candidate> =
+                        peers.iter().map(|peer| peer.candidate).collect();
+                    let local_id = self.identity();
+                    if let Ok(route) = select_path_with_policy(
+                        &mut self.engine.profiles,
+                        local_id,
+                        &candidates,
+                        &[],
+                        hops,
+                        mono,
+                        &policy,
+                    ) && route.len() == hops
+                    {
+                        let mut route_hops = Vec::with_capacity(hops);
+                        let mut complete = true;
+                        for router in route {
+                            if let Some(peer) =
+                                peers.iter().find(|peer| peer.candidate.peer == router)
+                            {
+                                route_hops.push(Hop {
+                                    target: Target {
+                                        router,
+                                        tunnel: Self::random_tunnel_id()?,
+                                    },
+                                    key: peer.key,
+                                });
+                            } else {
+                                complete = false;
+                                break;
+                            }
+                        }
+                        if complete
+                            && let Ok(inbound) = Inbound::new(
+                                route_hops,
+                                Target {
+                                    router: local_id,
+                                    tunnel: Self::random_tunnel_id()?,
+                                },
+                            )
+                        {
+                            let mut reply = Self::random_message_id()?;
+                            while self.inbound_reply_in_use(reply, Some(&state.inbound_pending)) {
+                                reply = Self::random_message_id()?;
+                            }
+                            if let Ok((pending, payload)) = inbound.request(reply, wall, mono) {
+                                let first = pending.gateway().router;
+                                let expires =
+                                    Timestamp::from_millis(wall.millis().saturating_add(60_000));
+                                let message =
+                                    Message::new(Kind::ShortTunnelBuild, reply, expires, &payload)?;
+                                state.inbound_pending.insert(reply, pending);
+                                state.inbound_next_attempt =
+                                    Instant::now() + Duration::from_secs(10);
+                                let _ = self.send_i2np(first, &message);
+                            }
+                        }
+                    }
+                }
+            }
+            // Per-destination outbound tunnel builds keep the reply target on
+            // the same destination's inbound pool.
+            let policy = state.outbound_policy();
+            let base = usize::from(state.options.outbound.length);
+            let span = i16::from(state.options.outbound.variance).abs();
+            let mut lower =
+                (i16::try_from(base).map_err(|_| LiveError::Config)? - span).max(1) as usize;
+            if !policy.explicit_peers.is_empty() {
+                lower = lower.min(policy.explicit_peers.len()).max(1);
+            }
+            let peers = self.tunnel_peers(wall)?;
+            if lower > 0 && peers.len() >= lower {
+                let reply = state.first_inbound_lease().map_or(
+                    Target {
+                        router: self.identity(),
+                        tunnel: TunnelId::new(1),
+                    },
+                    |(router, tunnel)| Target { router, tunnel },
+                );
+                let request = state.outbound.tick_with_policy(
+                    &mut self.engine.profiles,
+                    &peers,
+                    reply,
+                    wall,
+                    mono,
+                    &policy,
+                );
+                if let Ok(Some(request)) = request {
+                    self.dispatch_outbound_build_request(request, wall, mono)?;
+                }
+            }
+            Ok(())
+        })();
+        self.destination_pools.insert(destination, state);
+        result
     }
 
     fn accept_endpoint_cell(
@@ -5955,7 +6732,11 @@ impl LiveNode {
     }
 
     fn tunnel_tick(&mut self) -> Result<(), LiveError> {
-        if !self.online || (self.outbound_pool.is_none() && self.settings.inbound_quantity == 0) {
+        if !self.online
+            || (self.outbound_pool.is_none()
+                && self.settings.inbound_quantity == 0
+                && self.destination_pools.is_empty())
+        {
             return Ok(());
         }
         let wall = self.wall()?;
@@ -5986,88 +6767,132 @@ impl LiveNode {
         if self.settings.inbound_quantity > 0 {
             self.try_build_inbound(wall, mono)?;
         }
-        if self.outbound_pool.is_none() {
-            return Ok(());
-        }
-        let Ok(policy) = self.active_tunnel_policy(false) else {
-            return Ok(());
-        };
-        let effective_hops = if policy.explicit_peers.is_empty() {
-            self.settings.tunnel_hops
-        } else {
-            self.settings.tunnel_hops.min(policy.explicit_peers.len())
-        };
-        let peers = self.tunnel_peers(wall)?;
-        if effective_hops == 0 || peers.len() < effective_hops {
-            return Ok(());
-        }
-        let reply = self.inbound_lease().map_or(
-            Target {
-                router: self.identity(),
-                tunnel: TunnelId::new(1),
-            },
-            |(router, tunnel)| Target { router, tunnel },
-        );
-        let request = {
-            let pool = self.outbound_pool.as_mut().expect("checked");
-            pool.tick_with_policy(
-                &mut self.engine.profiles,
-                &peers,
-                reply,
-                wall,
-                mono,
-                &policy,
-            )
-        };
-        if let Ok(Some(request)) = request {
-            if let Some((tag, key)) = request.reply_credential {
-                if self.build_replies.len() >= 64 || self.build_replies.contains_key(&tag) {
-                    return Ok(());
+        if self.outbound_pool.is_some()
+            && let Ok(policy) = self.active_tunnel_policy(false)
+        {
+            let effective_hops = if policy.explicit_peers.is_empty() {
+                self.settings.tunnel_hops
+            } else {
+                self.settings.tunnel_hops.min(policy.explicit_peers.len())
+            };
+            if effective_hops > 0 {
+                let peers = self.tunnel_peers(wall)?;
+                if peers.len() >= effective_hops {
+                    let reply = self.global_inbound_lease().map_or(
+                        Target {
+                            router: self.identity(),
+                            tunnel: TunnelId::new(1),
+                        },
+                        |(router, tunnel)| Target { router, tunnel },
+                    );
+                    let request = if let Some(pool) = self.outbound_pool.as_mut() {
+                        pool.tick_with_policy(
+                            &mut self.engine.profiles,
+                            &peers,
+                            reply,
+                            wall,
+                            mono,
+                            &policy,
+                        )
+                        .ok()
+                        .flatten()
+                    } else {
+                        None
+                    };
+                    if let Some(request) = request {
+                        self.dispatch_outbound_build_request(request, wall, mono)?;
+                    }
                 }
-                let until = Monotonic::from_micros(mono.micros().saturating_add(30_000_000));
-                let Ok(pending) = OneWayReplyKey::new(Zeroizing::new(key), tag)
-                    .and_then(|key| key.expect(mono, until))
-                else {
-                    return Ok(());
-                };
-                self.build_replies.insert(tag, pending);
             }
-            let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
-            let message = Message::new(
-                Kind::ShortTunnelBuild,
-                request.reply,
-                expires,
-                &request.payload,
-            )?;
-            let _ = self.send_i2np(request.first, &message);
+        }
+        let destinations: Vec<Hash32> = self.destination_pools.keys().copied().collect();
+        for destination in destinations {
+            self.tick_destination_pool(destination, wall, mono)?;
         }
         Ok(())
     }
 
-    /// Pack and send one I2NP message through the active outbound tunnel to the
-    /// endpoint's `Delivery::Router(target)` instruction.
-    pub fn send_via_tunnel(
+    fn finish_outbound_tunnel(
         &mut self,
-        target: RouterHash,
         message: &Message<'_>,
-    ) -> Result<usize, LiveError> {
-        let mono = self.mono()?;
-        let Some(pool) = self.outbound_pool.as_mut() else {
-            return Err(LiveError::NoTunnel);
-        };
-        if pool.active() == 0 {
-            return Err(LiveError::NoTunnel);
+        wall: Timestamp,
+        mono: Monotonic,
+    ) -> bool {
+        if self
+            .outbound_pool
+            .as_mut()
+            .is_some_and(|pool| pool.pending_contains(message.id()))
+        {
+            if let Some(pool) = self.outbound_pool.as_mut() {
+                let _ = pool.finish(message, wall, mono);
+            }
+            return true;
         }
-        let cells = pack(Delivery::Router(target), message)?;
-        let prepared = pool.prepare(cells, mono)?;
+        for pool in self.destination_pools.values_mut() {
+            if pool.outbound.pending_contains(message.id()) {
+                let _ = pool.outbound.finish(message, wall, mono);
+                return true;
+            }
+        }
+        false
+    }
+
+    fn take_inbound_pending(
+        &mut self,
+        reply: MessageId,
+    ) -> Option<(Option<Hash32>, InboundPending)> {
+        if let Some(pending) = self.inbound_pending.remove(&reply) {
+            return Some((None, pending));
+        }
+        for (&destination, pool) in self.destination_pools.iter_mut() {
+            if let Some(pending) = pool.inbound_pending.remove(&reply) {
+                return Some((Some(destination), pending));
+            }
+        }
+        None
+    }
+
+    fn prepare_outbound_cells(
+        &mut self,
+        destination: Option<Hash32>,
+        cells: Vec<ghosts_tunnel::data::Packed>,
+        mono: Monotonic,
+    ) -> Result<Vec<(RouterHash, [u8; 1028])>, LiveError> {
+        let prepared = match destination {
+            Some(destination) if self.destination_pools.contains_key(&destination) => {
+                let Some(state) = self.destination_pools.get_mut(&destination) else {
+                    return Err(LiveError::NoTunnel);
+                };
+                if state.outbound.active() == 0 {
+                    return Err(LiveError::NoTunnel);
+                }
+                state.outbound.prepare(cells, mono)
+            }
+            _ => {
+                let Some(pool) = self.outbound_pool.as_mut() else {
+                    return Err(LiveError::NoTunnel);
+                };
+                if pool.active() == 0 {
+                    return Err(LiveError::NoTunnel);
+                }
+                pool.prepare(cells, mono)
+            }
+        };
+        prepared.map_err(|error| match error {
+            TunnelError::Route | TunnelError::Time => LiveError::NoTunnel,
+            other => LiveError::Tunnel(other),
+        })
+    }
+
+    fn queue_tunnel_cells(
+        &mut self,
+        prepared: Vec<(RouterHash, [u8; 1028])>,
+        expires: Timestamp,
+    ) -> Result<usize, LiveError> {
         let mut sent = 0usize;
         for (router, wire) in prepared {
-            let forwarded = Message::new(
-                Kind::TunnelData,
-                Self::random_message_id()?,
-                message.expires(),
-                &wire,
-            )?;
+            let forwarded =
+                Message::new(Kind::TunnelData, Self::random_message_id()?, expires, &wire)?;
             self.pending_outbound.push(PendingOutbound {
                 peer: router,
                 kind: forwarded.kind(),
@@ -6081,46 +6906,66 @@ impl LiveNode {
         Ok(sent)
     }
 
-    /// Deliver one I2NP message through the active outbound tunnel to a remote
-    /// inbound tunnel lease target (outbound endpoint's Delivery::Tunnel).
+    fn send_via_tunnel_for(
+        &mut self,
+        destination: Option<Hash32>,
+        target: RouterHash,
+        message: &Message<'_>,
+    ) -> Result<usize, LiveError> {
+        let mono = self.mono()?;
+        let cells = pack(Delivery::Router(target), message)?;
+        let prepared = self.prepare_outbound_cells(destination, cells, mono)?;
+        self.queue_tunnel_cells(prepared, message.expires())
+    }
+
+    /// Pack and send one I2NP message through an isolated destination pool when
+    /// configured, otherwise through the exploratory outbound pool.
+    pub fn send_via_destination_tunnel(
+        &mut self,
+        destination: Hash32,
+        target: RouterHash,
+        message: &Message<'_>,
+    ) -> Result<usize, LiveError> {
+        let destination = self.note_destination_activity(destination);
+        self.send_via_tunnel_for(Some(destination), target, message)
+    }
+
+    /// Pack and send one I2NP message through the exploratory active outbound
+    /// tunnel to the endpoint's `Delivery::Router(target)` instruction.
+    pub fn send_via_tunnel(
+        &mut self,
+        target: RouterHash,
+        message: &Message<'_>,
+    ) -> Result<usize, LiveError> {
+        self.send_via_tunnel_for(None, target, message)
+    }
+
+    fn send_to_lease_for(
+        &mut self,
+        destination: Option<Hash32>,
+        gateway: RouterHash,
+        lease_tunnel: TunnelId,
+        message: &Message<'_>,
+    ) -> Result<usize, LiveError> {
+        let mono = self.mono()?;
+        let delivery = Delivery::Tunnel(Target {
+            router: gateway,
+            tunnel: lease_tunnel,
+        });
+        let cells = pack(delivery, message)?;
+        let prepared = self.prepare_outbound_cells(destination, cells, mono)?;
+        self.queue_tunnel_cells(prepared, message.expires())
+    }
+
+    /// Deliver one I2NP message through the exploratory active outbound tunnel
+    /// to a remote inbound tunnel lease target.
     pub fn send_to_lease(
         &mut self,
         gateway: RouterHash,
         lease_tunnel: TunnelId,
         message: &Message<'_>,
     ) -> Result<usize, LiveError> {
-        let mono = self.mono()?;
-        let Some(pool) = self.outbound_pool.as_mut() else {
-            return Err(LiveError::NoTunnel);
-        };
-        if pool.active() == 0 {
-            return Err(LiveError::NoTunnel);
-        }
-        let delivery = Delivery::Tunnel(Target {
-            router: gateway,
-            tunnel: lease_tunnel,
-        });
-        let cells = pack(delivery, message)?;
-        let prepared = pool.prepare(cells, mono)?;
-        let mut sent = 0usize;
-        for (router, wire) in prepared {
-            let forwarded = Message::new(
-                Kind::TunnelData,
-                Self::random_message_id()?,
-                message.expires(),
-                &wire,
-            )?;
-            self.pending_outbound.push(PendingOutbound {
-                peer: router,
-                kind: forwarded.kind(),
-                id: forwarded.id(),
-                expires: forwarded.expires(),
-                payload: forwarded.payload().to_vec(),
-            });
-            sent += 1;
-        }
-        self.flush_pending_outbound()?;
-        Ok(sent)
+        self.send_to_lease_for(None, gateway, lease_tunnel, message)
     }
 
     /// Fetch and import one SU3 reseed archive over verified pure-Rust HTTPS.
@@ -6551,7 +7396,11 @@ impl LiveNode {
             return Vec::new();
         };
         let mut entries = Vec::new();
-        if let Some(pool) = &self.outbound_pool {
+        let outbound_pools = self
+            .outbound_pool
+            .iter()
+            .chain(self.destination_pools.values().map(|pool| &pool.outbound));
+        for pool in outbound_pools {
             for info in pool.active_statuses(now) {
                 entries.push(TunnelDetail {
                     direction: "outbound".to_owned(),
@@ -6573,27 +7422,42 @@ impl LiveNode {
                 });
             }
         }
-        for (id, tunnel) in &self.inbound_ready {
-            let gateway = tunnel.gateway();
-            entries.push(TunnelDetail {
-                direction: "inbound".to_owned(),
-                state: "active".to_owned(),
-                first_hop: hex_bytes(gateway.router.as_bytes()),
-                hops: tunnel.hops() as u32,
-                age_seconds: now.micros().saturating_sub(tunnel.started().micros()) / 1_000_000,
-                tunnel_id: id.value(),
-            });
+        let inbound_pools = std::iter::once(&self.inbound_ready).chain(
+            self.destination_pools
+                .values()
+                .map(|pool| &pool.inbound_ready),
+        );
+        for inbound_ready in inbound_pools {
+            for (id, tunnel) in inbound_ready {
+                let gateway = tunnel.gateway();
+                entries.push(TunnelDetail {
+                    direction: "inbound".to_owned(),
+                    state: "active".to_owned(),
+                    first_hop: hex_bytes(gateway.router.as_bytes()),
+                    hops: tunnel.hops() as u32,
+                    age_seconds: now.micros().saturating_sub(tunnel.started().micros()) / 1_000_000,
+                    tunnel_id: id.value(),
+                });
+            }
         }
-        for pending in self.inbound_pending.values() {
-            let gateway = pending.gateway();
-            entries.push(TunnelDetail {
-                direction: "inbound".to_owned(),
-                state: "building".to_owned(),
-                first_hop: hex_bytes(gateway.router.as_bytes()),
-                hops: pending.hops() as u32,
-                age_seconds: now.micros().saturating_sub(pending.started().micros()) / 1_000_000,
-                tunnel_id: gateway.tunnel.value(),
-            });
+        let inbound_pending = std::iter::once(&self.inbound_pending).chain(
+            self.destination_pools
+                .values()
+                .map(|pool| &pool.inbound_pending),
+        );
+        for pending_map in inbound_pending {
+            for pending in pending_map.values() {
+                let gateway = pending.gateway();
+                entries.push(TunnelDetail {
+                    direction: "inbound".to_owned(),
+                    state: "building".to_owned(),
+                    first_hop: hex_bytes(gateway.router.as_bytes()),
+                    hops: pending.hops() as u32,
+                    age_seconds: now.micros().saturating_sub(pending.started().micros())
+                        / 1_000_000,
+                    tunnel_id: gateway.tunnel.value(),
+                });
+            }
         }
         entries.sort_by(|a, b| {
             (&a.direction, &a.state, &a.first_hop, a.tunnel_id).cmp(&(
@@ -6941,6 +7805,9 @@ impl LiveNode {
                     self.local_destinations.insert(hash, local);
                     return Err("cannot save destination store".to_owned());
                 }
+                self.destination_pools.remove(&hash);
+                self.stream_policies.remove(&hash);
+                self.leaseset_published.remove(&hash);
                 let removed = self
                     .address_book
                     .remove_local_hash(&DestinationHash::from_bytes(*hash.as_bytes()));
@@ -8143,9 +9010,7 @@ impl LiveNode {
             Delivery::Local => {
                 if kind == Kind::ShortTunnelBuildReply {
                     let mono = self.mono()?;
-                    if let Some(pool) = self.outbound_pool.as_mut() {
-                        let _ = pool.finish(&message, wall, mono);
-                    }
+                    let _ = self.finish_outbound_tunnel(&message, wall, mono);
                 } else {
                     let _ = message.decode(wall)?;
                     self.process_local_destination_message(&message, wall)?;
@@ -8717,6 +9582,7 @@ impl LiveNode {
             }
         }
         self.drive_lookups()?;
+        self.destination_idle_tick();
         self.tunnel_tick()?;
         self.stream_tick()?;
         self.client_tick()?;
@@ -8898,9 +9764,9 @@ impl LiveNode {
         let services = self.collect_service_statuses();
         let tunnel_details = self.collect_tunnel_details();
         let tunnels = TunnelStatus {
-            outbound: self.outbound_pool.as_ref().map_or(0, |pool| pool.active()),
+            outbound: self.tunnel_active(),
             outbound_pending: self.tunnel_pending(),
-            inbound: self.inbound_ready.len(),
+            inbound: self.inbound_tunnel_count(),
             inbound_pending: self.inbound_pending_count(),
         };
         if let Some(control) = self.control.as_mut() {

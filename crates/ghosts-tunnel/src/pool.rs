@@ -40,17 +40,22 @@ struct Waiting {
 struct Live {
     started: Monotonic,
     path: Established,
+    latency_micros: u64,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TunnelInfo {
     pub first: RouterHash,
     pub hops: usize,
     pub age_micros: u64,
+    pub latency_ms: Option<u32>,
 }
 pub struct Pool {
     local: RouterHash,
     quantity: usize,
     hops: usize,
+    variance: i8,
+    min_latency_ms: u32,
+    max_latency_ms: u32,
     clock: Monotonic,
     next: u64,
     waiting: Vec<Waiting>,
@@ -67,16 +72,57 @@ fn number() -> Result<u32, Error> {
     }
     Ok(n)
 }
+fn validate_configuration(
+    local: RouterHash,
+    quantity: usize,
+    hops: usize,
+    variance: i8,
+    min_latency_ms: u32,
+    max_latency_ms: u32,
+) -> Result<(), Error> {
+    let span = i16::from(variance).abs();
+    if !(1..=16).contains(&quantity)
+        || !(1..=8).contains(&hops)
+        || local.as_bytes() == &[0; 32]
+        || i16::from(hops as u8) - span < 1
+        || i16::from(hops as u8) + span > 8
+        || min_latency_ms > 600_000
+        || max_latency_ms > 600_000
+        || (max_latency_ms != 0 && min_latency_ms > max_latency_ms)
+    {
+        return Err(Error::Route);
+    }
+    Ok(())
+}
 impl Pool {
     pub fn new(local: RouterHash, quantity: usize, hops: usize) -> Result<Self, Error> {
-        if !(1..=16).contains(&quantity) || !(1..=8).contains(&hops) || local.as_bytes() == &[0; 32]
-        {
-            return Err(Error::Route);
-        }
+        Self::new_configured(local, quantity, hops, 0, 0, 0)
+    }
+
+    /// Create a pool with Destination.h hop variance and latency filter.
+    pub fn new_configured(
+        local: RouterHash,
+        quantity: usize,
+        hops: usize,
+        variance: i8,
+        min_latency_ms: u32,
+        max_latency_ms: u32,
+    ) -> Result<Self, Error> {
+        validate_configuration(
+            local,
+            quantity,
+            hops,
+            variance,
+            min_latency_ms,
+            max_latency_ms,
+        )?;
         Ok(Self {
             local,
             quantity,
             hops,
+            variance,
+            min_latency_ms,
+            max_latency_ms,
             clock: Monotonic::from_micros(0),
             next: 0,
             waiting: Vec::new(),
@@ -85,6 +131,84 @@ impl Pool {
             started_builds: 0,
             successful_builds: 0,
         })
+    }
+
+    /// Apply live destination policy changes without discarding usable paths.
+    pub fn reconfigure(
+        &mut self,
+        quantity: usize,
+        hops: usize,
+        variance: i8,
+        min_latency_ms: u32,
+        max_latency_ms: u32,
+    ) -> Result<(), Error> {
+        validate_configuration(
+            self.local,
+            quantity,
+            hops,
+            variance,
+            min_latency_ms,
+            max_latency_ms,
+        )?;
+        self.quantity = quantity;
+        self.hops = hops;
+        self.variance = variance;
+        self.min_latency_ms = min_latency_ms;
+        self.max_latency_ms = max_latency_ms;
+        while self.live.len() > quantity {
+            let (idx, _) = self
+                .live
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, l)| l.started)
+                .expect("nonempty pool");
+            self.live.remove(idx);
+        }
+        Ok(())
+    }
+
+    pub fn pending_contains(&self, id: MessageId) -> bool {
+        self.waiting.iter().any(|waiting| waiting.id == id)
+    }
+
+    fn latency_fits(&self, latency_micros: u64) -> bool {
+        let latency_ms =
+            u32::try_from(latency_micros.saturating_add(500) / 1000).unwrap_or(u32::MAX);
+        if self.min_latency_ms != 0 && latency_ms < self.min_latency_ms {
+            return false;
+        }
+        if self.max_latency_ms != 0 && latency_ms > self.max_latency_ms {
+            return false;
+        }
+        true
+    }
+
+    fn sample_hops(&self, explicit_peers: usize) -> Result<usize, Error> {
+        let span = i16::from(self.variance).abs();
+        let base = i16::from(self.hops as u8);
+        let lower = (base - span).max(1) as usize;
+        let upper = (base + span).min(8) as usize;
+        let width = upper - lower + 1;
+        let offset = usize::from(random_array::<1>().map_err(|_| Error::Entropy)?[0]) % width;
+        let hops = lower + offset;
+        if explicit_peers > 0 {
+            Ok(hops.min(explicit_peers).max(1))
+        } else {
+            Ok(hops)
+        }
+    }
+
+    fn usable_live_index(&self, now: Monotonic) -> Result<usize, Error> {
+        if self.live.is_empty() {
+            return Err(Error::Route);
+        }
+        self.live
+            .iter()
+            .position(|live| {
+                now.micros().saturating_sub(live.started.micros()) < 600 * SECOND
+                    && self.latency_fits(live.latency_micros)
+            })
+            .ok_or(Error::Route)
     }
     pub fn pending(&self) -> usize {
         self.waiting.len()
@@ -115,6 +239,10 @@ impl Pool {
                 first: live.path.first().router,
                 hops: live.path.hops(),
                 age_micros: now.micros().saturating_sub(live.path.started().micros()),
+                latency_ms: Some(
+                    u32::try_from(live.latency_micros.saturating_add(500) / 1000)
+                        .unwrap_or(u32::MAX),
+                ),
             })
             .collect()
     }
@@ -127,6 +255,7 @@ impl Pool {
                 age_micros: now
                     .micros()
                     .saturating_sub(waiting.build.started().micros()),
+                latency_ms: None,
             })
             .collect()
     }
@@ -172,7 +301,10 @@ impl Pool {
         let fresh = self
             .live
             .iter()
-            .filter(|l| now.micros() - l.started.micros() < 540 * SECOND)
+            .filter(|l| {
+                now.micros().saturating_sub(l.started.micros()) < 540 * SECOND
+                    && self.latency_fits(l.latency_micros)
+            })
             .count();
         if fresh + self.waiting.len() >= self.quantity {
             return Ok(None);
@@ -182,12 +314,13 @@ impl Pool {
             return Err(Error::Route);
         }
         let candidates: Vec<_> = peers.iter().map(|p| p.candidate).collect();
+        let build_hops = self.sample_hops(policy.explicit_peers.len())?;
         let route = select_path_with_policy(
             profiles,
             self.local,
             &candidates,
             &[reply.router],
-            self.hops,
+            build_hops,
             now,
             policy,
         )
@@ -253,6 +386,7 @@ impl Pool {
             .position(|p| p.id == msg.id())
             .ok_or(Error::Reply)?;
         let w = self.waiting.swap_remove(idx);
+        let latency_micros = now.micros().saturating_sub(w.started.micros());
         let path = w.build.finish(msg, wall, now)?;
         if self.live.len() == self.quantity {
             let (idx, _) = self
@@ -266,6 +400,7 @@ impl Pool {
         self.live.push_back(Live {
             started: w.started,
             path,
+            latency_micros,
         });
         self.successful_builds = self.successful_builds.saturating_add(1);
         Ok(())
@@ -280,8 +415,10 @@ impl Pool {
         if !(1..=64).contains(&cells.len()) {
             return Err(Error::Length);
         }
-        let live = self.live.front_mut().ok_or(Error::Route)?;
-        let items = cells
+        let index = self.usable_live_index(now)?;
+        self.live.rotate_left(index);
+        let live = self.live.front_mut().expect("usable live path");
+        let items: Result<Vec<_>, _> = cells
             .into_iter()
             .map(|cell| cell.prepare(&mut live.path, now))
             .collect();
@@ -299,7 +436,8 @@ impl Pool {
         now: Monotonic,
     ) -> Result<(RouterHash, [u8; 1028]), Error> {
         self.advance(now)?;
-        if self.live.is_empty() || inbound.router == self.local || attempt.peer() == self.local {
+        let index = self.usable_live_index(now)?;
+        if inbound.router == self.local || attempt.peer() == self.local {
             return Err(Error::Route);
         }
         let expires = Timestamp::from_millis(wall.millis().checked_add(10_000).ok_or(Error::Time)?);
@@ -319,8 +457,9 @@ impl Pool {
         if cells.len() != 1 {
             return Err(Error::Length);
         }
+        self.live.rotate_left(index);
         let result = cells.pop().expect("single lookup").prepare(
-            &mut self.live.front_mut().expect("checked live path").path,
+            &mut self.live.front_mut().expect("usable live path").path,
             now,
         )?;
         self.live.rotate_left(1);

@@ -12,18 +12,18 @@ and [full-parity roadmap](FULL-PARITY.md).
   validation/deployment gate.
 - **Modules:** **49 / 49** Linux modern-core modules implementation-complete
   within their documented scopes.
-- **Full-parity expansion (M54–M69):** 16 planning modules — 1 complete
-  (M56), 8 partial, 2 blocked, 5 unstarted; remaining 15/16 = 93.8% (complete
-  1/16 = 6.3%; started 9/16 = 56.3% under the ledger convention). Combined with
-  the modern core: 65 modules — 50 complete, 8 partial, 2 blocked, 5 unstarted;
-  remaining 15/65 = 23.1% by module count; started 58/65 = 89.2%; complete
-  50/65 = 76.9%. M54–M68 are router/daemon parity; M69 is deferred Slint UI
-  work.
+- **Full-parity expansion (M54–M69):** 16 planning modules — 2 complete
+  (M56, M57), 7 partial, 2 blocked, 5 unstarted; remaining 14/16 = 87.5%
+  (complete 2/16 = 12.5%; started 9/16 = 56.3% under the ledger convention).
+  Combined with the modern core: 65 modules — 51 complete, 7 partial, 2 blocked,
+  5 unstarted; remaining 14/65 = 21.5% by module count; started 58/65 = 89.2%;
+  complete 51/65 = 78.5%. M54–M68 are router/daemon parity; M69 is deferred
+  Slint UI work.
   See [MODULES.md](MODULES.md#full-parity-expansion-modules--planning-m54m69)
   and [FULL-PARITY.md](FULL-PARITY.md).
 - **Configuration catalog:** **190 names** classified as **174 supported /
   0 deferred / 16 rejected legacy or deprecated aliases**.
-- **Tests:** **647 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
+- **Tests:** **653 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
   formatting, release build and `mdbook build .` pass.
 - **Not claimed:** production anonymity, full public-network interoperability,
   independent security review, real systemd/KDE installation or package signing.
@@ -63,12 +63,12 @@ and [full-parity roadmap](FULL-PARITY.md).
 | `[x]` | **M31** Tunnel crypto and config | AES layers, IV/cell encryption, inbound/outbound route validation | None in documented scope |
 | `[x]` | **M32** Tunnel build protocol | Short build requests/replies, layered build, inbound/outbound live pools | Legacy/other build variants and reference calibration follow-ups |
 | `[x]` | **M33** Tunnel gateway/endpoint | Fragmentation/coalescing, endpoint reassembly, delivery, live gateway dispatch | None in documented scope |
-| `[x]` | **M34** Tunnel pools and exploratory routing | Outbound/inbound pools, rotation/expiry, exploratory hop/quantity config, tunnel status/rebuild | Per-service destination tunnel pools/latency filtering not isolated yet |
+| `[x]` | **M34** Tunnel pools and exploratory routing | Outbound/inbound pools, rotation/expiry, exploratory hop/quantity/variance/latency config, per-destination pools, tunnel status/rebuild | Periodic live tunnel-test probes and public calibration remain external validation |
 | `[x]` | **M35** Transit tunnels | Participant state, forwarding roles, credits, replay, expiry, live registry/cap/reload | Public transit validation external |
 | `[x]` | **M36** Garlic and legacy sessions | Modern garlic/status/AES-tag envelopes, encrypted receipts, local clove delivery | Legacy ElGamal bootstrap dropped; live full rotation/ACK-status/reply-tunnel integration follow-up |
 | `[x]` | **M37** ECIES-X25519 ratchet | IK/Elligator2, tags, configurable receive tag window, rotation, Noise N, receipts, termination, single-use replies | Full live rotation/reply-tunnel integration and independent vectors remain follow-up |
-| `[x]` | **M38** Local destination lifecycle | Key lifecycle, LS2 build/verify/publish/withdraw, idle/resume and remote cache; live destination management | Per-destination tunnel-pool/idle rebuild policy depth remains |
-| `[x]` | **M39** I2P streaming | Packet codec, bounded window/reassembly/retransmit/close/reset, live stream relay, configured window/profile/rate budgets | Full congestion control/reference calibration and per-service tunnel pools follow-up |
+| `[x]` | **M38** Local destination lifecycle | Key lifecycle, LS2 build/verify/publish/withdraw, idle/resume and remote cache; live destination management with isolated pool and `newDestOnResume` identity rebuild | Public interoperability remains external |
+| `[x]` | **M39** I2P streaming | Packet codec, bounded window/reassembly/retransmit/close/reset, live stream relay, configured window/profile/rate budgets | Full congestion control/reference calibration follow-up |
 | `[x]` | **M40** Datagrams and sessions | Shared Data envelope, raw/v1/v2/v3 codecs, auth labels, live SAM/UDP/forwarder dispatch | Encrypted/offline-signature datagram variants remain outside scope |
 | `[x]` | **M41** Address book and resolution | Local hosts, `.b32`/literal resolution, transactional subscriptions, persisted records, live bounded subscription fetch | Blinded/B33/encrypted names out of scope |
 | `[x]` | **M42** Client context and service registry | Typed service handles, bounded registry/lifecycle/teardown, embedding facade | Full UI service/control polish remains deferred |
@@ -94,7 +94,7 @@ remain complete within their documented scopes.
 | `[ ]` | **M54** | Floodfill router service (`floodfill=true`, DHT forwarding/storage) | unstarted | Implement and test |
 | `[ ]` | **M55** | Router family policy and certificate verification | unstarted | Implement and test |
 | `[x]` | **M56** | Advanced destination policy runtime (nicknames, encrypted LeaseSet auth) | complete — [M56.md](M56.md) | b33 hostname resolution remains M65 |
-| `[ ]` | **M57** | Per-service tunnel pools, latency filters and idle rebuild | partial | Isolate pools and rebuild semantics |
+| `[x]` | **M57** | Per-service tunnel pools, latency filters and idle rebuild | complete — [M57.md](M57.md) | Build-RTT latency samples; no periodic tunnel-test probe |
 | `[ ]` | **M58** | Live ratchet rotation, ACK/status and reply-tunnel integration | partial | Integrate live session lifecycle |
 | `[ ]` | **M59** | Live destination/transport hardening and NS retry | partial | Close public interop gaps |
 | `[ ]` | **M60** | Web console and i18n | partial | Build full console and translations |
@@ -149,6 +149,7 @@ remain complete within their documented scopes.
 - [x] Datagram1/2/3/raw payloads, signed/repliable handling and bounded session tables.
 - [x] Local destination aliases and bounded address-book persistence.
 - [x] Advanced destination policy runtime (M56): nicknames as destination aliases/resolution; encrypted LeaseSet2 (type 5) publication/withdrawal/refresh with auth type 0/1/2 and client DH/PSK keys; `i2cp.leaseSetPrivKey` raw DH/PSK decryption for remote encrypted LeaseSet lookup, verified outer/inner handling, NetDb admission and lookup store cache; main proxy/shared-destination type 5/private-key config.
+- [x] Per-service destination tunnel pools and idle rebuild (M57): isolated exploratory and per-destination outbound/inbound pools with per-destination leases/publication/lookups; hop/quantity variance, build-RTT latency filters, closeIdleTime stop-building, activity resume and newDestOnResume key/service migration; main proxy/shared and tunnel-spec config apply dedicated pool policy.
 
 ### Client services and proxies
 
@@ -185,9 +186,10 @@ remain complete within their documented scopes.
 These are parsed, validated and preserved for configuration compatibility, but
 runtime activation is partial or deliberately fails closed:
 
-- [ ] **Per-service proxy tunnel policy** — destination stream window/profile/rate
-  caps are active; hop/quantity/latency and idle-rebuild values are stored
-  policy while tunnel construction remains a shared pool.
+- [x] **Per-service proxy tunnel policy** — M57 complete: destination stream
+  window/profile/rate caps, isolated per-service tunnel pools, hop/quantity
+  variance, latency filters and idle/newDestOnResume rebuild are active on
+  dedicated destinations.
 - [ ] **Floodfill** — `floodfill=false` is accepted; `floodfill=true` fails
   closed pending floodfill DHT forwarding/storage behavior.
 - [ ] **Router family policy** — empty `family`/`trust.family` accepted;
@@ -200,14 +202,14 @@ runtime activation is partial or deliberately fails closed:
 - [ ] **Platform-only options** — `service`, `insomnia`, `close` and `openbsd.*`
   are validated/preserved compatibility settings without Linux runtime effect.
 - [x] **Advanced destination policy runtime** — M56 complete: all 34
-  Destination.h parameters are active on the shared tunnel/destination runtime,
-  including nicknames, LeaseSet type 5 with auth type 0/1/2 and client DH/PSK
-  keys, `i2cp.leaseSetPrivKey` remote decryption, `i2cp.dontPublishLeaseSet`,
-  ratchet inbound tags, explicit/trusted peers and ordering keys. Per-service
-  tunnel-pool isolation and b33 hostname resolution remain M57/M65.
+  Destination.h parameters are active on destination/isolated tunnel-pool state
+  and the shared streaming/datagram runtime, including nicknames, LeaseSet type
+  5 with auth type 0/1/2 and client DH/PSK keys, `i2cp.leaseSetPrivKey` remote
+  decryption, `i2cp.dontPublishLeaseSet`, ratchet inbound tags,
+  explicit/trusted peers, ordering keys, variance/latency filters and
+  closeIdle/newDestOnResume rebuild. b33 hostname resolution remains M65.
 - [ ] **Richer live client matrices** — full SAM master cross-connection/option
-  matrix, richer I2CP/HTTP edge matrices and per-service tunnel-pool isolation
-  remain follow-up work.
+  matrix and richer I2CP/HTTP edge matrices remain follow-up work.
 
 ## Remaining full-parity / not-yet-implemented checklist
 
@@ -224,8 +226,6 @@ runtime activation is partial or deliberately fails closed:
 - [ ] Mesh/Yggdrasil transport, interface/address selection and Yggdrasil reseed
   fetching.
 - [ ] Floodfill DHT forwarding.
-- [ ] Full per-service tunnel pools, latency-based tunnel selection and
-  idle-destination rebuild/resume semantics for proxy destination policy.
 - [ ] Complete I2CP/HTTP/SAM option matrices and remaining I2PControl/detail
   matrix coverage.
 - [ ] Full session-rotation/ACK-status live integration and reply-tunnel
@@ -233,8 +233,8 @@ runtime activation is partial or deliberately fails closed:
 - [ ] Slint UI polish slices (richer maps, config diff/schema editing, runtime
   GeoIP/certificate settings, real display/GPU benchmarking and remaining
   control-page depth).
-- [ ] Full per-service tunnel pools/latency selection (M57) and b33/offline-key
-  hostname resolution (M65); advanced Destination.h policy runtime M56 is complete.
+- [ ] b33/offline-key hostname resolution (M65); advanced Destination.h policy
+  runtime M56 and per-service tunnel pools/idle rebuild M57 are complete.
 
 ## External validation and deployment gates
 

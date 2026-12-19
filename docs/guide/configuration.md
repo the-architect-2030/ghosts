@@ -66,8 +66,9 @@ Key behavior:
   defaults (proxies 3 hops/5 tunnels/profile 1; shared destination 3 hops/3
   tunnels/profile 2, window 512). The streaming window/profile and
   maxOutboundSpeed/maxInboundSpeed byte caps are applied to live streams on that
-  destination; hop/quantity/latency/closeIdle/newDestOnResume values are typed
-  and validated but per-service tunnel pools remain a future parity extension.
+  destination; hop/quantity/variance/latency values configure an isolated
+  destination tunnel pool, and closeIdleTime/newDestOnResume stop/resume builds
+  and optionally rotate the destination identity on resume.
   `i2cp.dontPublishLeaseSet=true` builds unpublished LeaseSet2 records and causes
   publication attempts to fail closed.
   `newDestOnResume=true` requires nonzero `i2cp.closeIdleTime`; lease-set crypto
@@ -126,9 +127,9 @@ Key behavior:
   `i2cp.dontPublishLeaseSet`, `crypto.ratchet.inboundTags` (24–800 receive tag
   window), explicit/trusted peers, inbound/outbound ordering keys, nicknames,
   encrypted LeaseSet2 type 5 with auth type 0/1/2 and client DH/PSK keys, and
-  `i2cp.leaseSetPrivKey` remote decryption are applied to the shared
-  destination runtime (conflicting selection policies fail closed; per-service
-  tunnel-pool isolation remains M57). Legacy `crypto.tagsToSend` and unused
+  `i2cp.leaseSetPrivKey` remote decryption are applied with isolated
+  per-section destination tunnel pools; client idle/newDestOnResume policy is
+  applied per section. Legacy `crypto.tagsToSend` and unused
   `crypto.ratchet.outboundTags` are validated compatibility policy.
 - `log` selects `stdout`, `file` (requires `logfile`) or `syslog` (`/dev/log`);
   default/empty keeps the existing `logfile` behavior. `stdout`/`syslog` with

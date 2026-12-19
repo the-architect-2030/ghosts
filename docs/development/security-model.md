@@ -58,7 +58,8 @@ only non-fragmented relay-origin replies and rejects direct packets while
 proxied; Relay/PeerTest direct-only probes are disabled. Compatibility-gated
 settings (floodfill, nonempty family, legacy ElGamal table, mesh) fail closed
 rather than silently weakening policy. Tunnel-section explicit/trusted peer
-selection and ordering-key rules are applied to shared tunnel construction
+selection and ordering-key rules are applied to exploratory and
+per-destination tunnel construction
 (conflicting policies fail closed); nicknames and LeaseSet private/auth keys
 parse and validate but fail activation with `UnsupportedOption` instead of
 being ignored. `i2cp.dontPublishLeaseSet=true` builds unpublished LeaseSets

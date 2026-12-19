@@ -70,8 +70,8 @@ boundaries. Do not reject forwarded encrypted receipts globally.
 Follow-up checks for partial/unstarted work: M37 reply retry state, M17
 RouterInfo address changes, M18 LeaseSet expiration boundaries, M25 redirect
 limits and certificate loading, M28–M30 handshake-state restrictions, resend
-timing and fragment limits, M34 hop variance after reload, and M43/M45/M48
-client input validation. M24 family certificate updates require trust review;
+timing and fragment limits, M34 hop variance after reload (now sampled per
+build within configured bounds), and M43/M45/M48 client input validation. M24 family certificate updates require trust review;
 M50 deployment should account for changed OpenRC files. These are review
 targets, not claims of tested compatibility. No live router or Slint
 integration was exercised.
@@ -86,7 +86,7 @@ These are recommendations, not new module IDs.
 | M08/M19/M38–M40 | Streaming.cpp:2540–2562 and Destination.cpp:1260–1302 share a gzip Data envelope carrying two ports and a protocol selector. Ghosts M40 now provides the bounded codec and the live destination dispatcher routes protocol 6 streaming, protocol 17–20 datagrams/raw, rejects malformed envelopes/unknown selectors, and preserves raw I2CP payload handling. | Envelope port byte order, caps, unknown selectors, streaming, raw, repliable, Datagram2 and Datagram3 are covered by M40 offline vectors plus live loopback tests; independent reference fixtures remain external. |
 | M08/M19/M28/M39/M40 | SSU2Session.cpp:2976, I2NPProtocol.cpp:293 and Streaming.cpp:2548 use actual compression. M08 now provides a bounded compressor and M19 follows the 940-byte stored/deflected rule with a short-message budget. | Remaining: keep packet-fit budgets aligned when M38–M40 share the gzip Data envelope; test those separately. |
 | M19/M20/M23/M26/M27/M50 | daemon/Daemon.cpp starts NetDb, transports, tunnels, context and clients. Root composition is now implemented offline (`engine::RouterEngine`, `tests/integration.rs`: two identities, signed RouterInfo exchange, lookup completion, transport frame handoff, shutdown/restart); live transport sockets/reference interop remain separate. | Keep live socket adapters and reference G2 interop separate; extend integration with destination/tunnel engines as they go live. |
-| M04/M22/M34/M38 | TunnelPool.cpp:252,343,537,547 measures and filters latency. NetDb.cpp:660 reads limits.zombies. Ghosts validates latency settings; M34 is an offline outbound pool. | Test samples, thresholds, unknown latency, paired inbound/outbound probes and recovery. Test NetDb cleanup under low build success separately. |
+| M04/M22/M34/M38 | TunnelPool.cpp:252,343,537,547 measures and filters latency. NetDb.cpp:660 reads limits.zombies. M57 now records authenticated build-RTT latency samples, filters outbound/inbound pools by configured min/max, preserves pending/unknown samples and rebuilds unusable paths; isolated per-destination pools and variance are active. | Covered offline/loopback for samples, thresholds, pending/unknown latency, variance and recovery; separate periodic paired inbound/outbound tunnel-test probes and live calibration remain follow-up. Test NetDb cleanup under low build success separately. |
 | M43/M46/M52 | libi2pd_client/SAM.cpp:424,903,1010 includes 3.3 branches; libi2pd_client/I2PTunnel.cpp:720 splits multiple targets; daemon/I2PControlHandlers.cpp:105 implements LocalDestinationInfo. | Pin SAM 3.3 commands, multi-target selection/reload cases and control method fixtures explicitly. |
 | M50 or dedicated desktop workstream | M50.md describes the Linux daemon plus Slint desktop client. | Define live redacted updates, start/stop, settings, lifecycle errors, responsiveness and supported builds. This is a Ghosts product goal, not a C++ file omission. |
 

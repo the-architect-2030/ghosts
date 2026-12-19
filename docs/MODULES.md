@@ -723,7 +723,7 @@ implementation can proceed; **unstarted** = no scoped implementation yet.
 | **M54 — Floodfill router service** | `floodfill=true` activation, `caps=f` RouterInfo, DHT store/serve/forward for RouterInfo/LeaseSet/encrypted/meta records, lookup forwarding and hints, storage/rate budgets, metrics and transit coexistence | unstarted | M21/M22/M23/M38 | 80–160 h |
 | **M55 — Router family policy** | Nonempty `family`/`trust.family`, family certificate create/sign/verify, membership checks in admission/selection/trust, config and negative tests | unstarted | M16/M17/M24 | 24–48 h |
 | **M56 — Advanced destination policy runtime** | Destination.h runtime completion: nicknames, encrypted LeaseSet authorization/private-key handling, fail-closed removal after implementation — complete, see [M56](M56.md) | complete | M04/M18/M38/M40 | 32–64 h |
-| **M57 — Per-service tunnel pools and idle rebuild** | Isolated per-service/destination tunnel pools, latency filters, hop/quantity variance, closeIdleTime/newDestOnResume rebuild semantics | partial | M04/M34/M38/M42/M48 | 64–128 h |
+| **M57 — Per-service tunnel pools and idle rebuild** | Isolated per-service/destination tunnel pools, latency filters, hop/quantity variance, closeIdleTime/newDestOnResume rebuild semantics — complete, see [M57](M57.md) | complete | M04/M34/M38/M42/M48 | 64–128 h |
 | **M58 — Live ratchet rotation and reply tunnels** | Live session rotation, ACK/status maintenance, reply-tunnel interoperability and termination integration beyond current offline core | partial | M36/M37/M38/M39 | 48–96 h |
 | **M59 — Live destination/transport hardening** | Automatic NS/NSR retry timer, `stats.i2p` fresh-NS interoperability, public SSU2/Java I2P validation harness, floodfill storage checks and streaming/lease edge hardening | partial | M23/M27–M30/M36–M39 | 64–128 h |
 | **M60 — Web console and i18n** | Full `http.*` console pages/client-tunnel/peer/log/config views and bounded translation framework/resources beyond the current English status console | partial | M08/M50/M52 | 64–128 h |
@@ -738,9 +738,9 @@ implementation can proceed; **unstarted** = no scoped implementation yet.
 | **M69 — Deferred Slint UI completion** | Deferred UI-03..UI-07 polish: service/destination editing, schema config editor, map/flags/virtualization, logs/accessibility, package/deploy validation | partial (deferred) | M50/M52/UI core | 80–160 h |
 
 **Expansion module counts (module-count percentages, not effort):**
-- Router/daemon full-parity modules M54–M68: **15 total — 1 complete, 7 partial, 2 blocked, 5 unstarted; remaining 14/15 = 93.3% (complete 1/15 = 6.7%; started 8/15 = 53.3% under the ledger convention).**
-- Including deferred UI module M69: **16 total — 1 complete, 8 partial, 2 blocked, 5 unstarted; remaining 15/16 = 93.8% (complete 1/16 = 6.3%; started 9/16 = 56.3%).**
-- Combined with the 49 complete modern-core modules: **65 total — 50 complete, 8 partial, 2 blocked, 5 unstarted; remaining = 15/65 = 23.1% by module count; started = 58/65 = 89.2%; complete = 50/65 = 76.9%.**
+- Router/daemon full-parity modules M54–M68: **15 total — 2 complete, 6 partial, 2 blocked, 5 unstarted; remaining 13/15 = 86.7% (complete 2/15 = 13.3%; started 8/15 = 53.3% under the ledger convention).**
+- Including deferred UI module M69: **16 total — 2 complete, 7 partial, 2 blocked, 5 unstarted; remaining 14/16 = 87.5% (complete 2/16 = 12.5%; started 9/16 = 56.3%).**
+- Combined with the 49 complete modern-core modules: **65 total — 51 complete, 7 partial, 2 blocked, 5 unstarted; remaining = 14/65 = 21.5% by module count; started = 58/65 = 89.2%; complete = 51/65 = 78.5%.**
 - Preliminary base engineering estimate for M54–M69: **1,064–2,128 hours** (M54–M68: 984–1,968 h; M69: 80–160 h), before the 35–50% system reserve. These are planning ranges, not commitments; provider availability and upstream feature scope may move them.
 
 **External validation/deployment gates (not counted as modules):** public Java

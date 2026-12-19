@@ -34,14 +34,25 @@ back to `tunnel_hops` when inbound hops is zero). `tunnel_tick`:
   builds and install active paths.
 
 Exploratory settings bound lengths/quantities; reload classification keeps
-tunnel config changes explicit.
+tunnel config changes explicit. Destination services/destinations configured
+through proxy/main or tunnel specs own isolated `DestinationTunnelPool` states
+alongside the exploratory pool: per-pool outbound/inbound hop count, quantity,
+variance (sampled per build in 1..=8), and latency min/max filters over
+authenticated build round-trip samples. Destination LeaseSets/publications,
+scoped lookups and destination sends use only their pool; reply correlation and
+inbound endpoint cell IDs are resolved across all pools. Idle destinations stop
+building/refreshing after `closeIdleTime` with no active streams/clients and
+resume on service activity; `newDestOnResume` rotates keys/sessions and migrates
+service bindings to the new destination hash.
 
 ### Sending and receiving data
 
-- `send_via_tunnel` packs an I2NP message into cells with
-  `Delivery::Router(target)` and sends `TunnelData` to the first hop.
-- `send_to_lease` uses `Delivery::Tunnel(gateway, lease_tunnel)` for
-  destination traffic.
+- `send_via_tunnel`/`send_via_destination_tunnel` pack an I2NP message into
+  cells with `Delivery::Router(target)` and send `TunnelData` to the first hop.
+- `send_to_lease`/destination-scoped lease sends use
+  `Delivery::Tunnel(gateway, lease_tunnel)` for destination traffic through the
+  owning destination pool when configured (exploratory pool fallback for
+  unconfigured legacy destinations).
 - Received `ShortTunnelBuild`/`TunnelData`/`TunnelGateway` messages route to:
   - local endpoint reassembly for inbound-own tunnels (delivering `Local` or
     forwarding `Router`/`Tunnel` instructions),
