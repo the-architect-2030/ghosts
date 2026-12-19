@@ -8,8 +8,8 @@ the raw catalog is tracked in `crates/ghosts-core/src/config/catalog.txt`.
 
 Main configuration uses INI-like sections and `key=value` entries. CLI options
 such as `--listen`, `--advertise`, `--config` and `--dial-peers` select startup
-behavior and override defaults for the live operation. All 190 catalog names
-are classified: **174 supported**, **0 deferred**, and **16 rejected legacy
+behavior and override defaults for the live operation. All 193 catalog names
+are classified: **177 supported**, **0 deferred**, and **16 rejected legacy
 aliases**. Unknown keys, rejected aliases, compatibility settings whose runtime
 is not activated, and invalid values fail closed with a diagnostic instead of
 being ignored. Secret values are not echoed in status/diagnostic responses.
@@ -22,7 +22,7 @@ Validate a config file before starting:
 
 ## Supported main options
 
-The current supported set (174 keys) is grouped by purpose:
+The current supported set (177 keys) is grouped by purpose:
 
 | Group | Keys |
 | --- | --- |
@@ -32,7 +32,7 @@ The current supported set (174 keys) is grouped by purpose:
 | Logging/process | `loglevel`, `log`, `logfile`, `logclftime`, `pidfile` |
 | NAT | `upnp.enabled`, `upnp.name` |
 | Address book | `addressbook.enabled`, `addressbook.defaulturl`, `addressbook.subscriptions`, `addressbook.hostsfile` |
-| Client listeners | `sam.enabled`, `sam.address`, `sam.port`, `sam.portudp`, `sam.singlethread`, `i2cp.enabled`, `i2cp.address`, `i2cp.port`, `i2cp.singlethread`, `i2cp.inboundlimit`, `i2cp.outboundlimit` |
+| Client listeners | `sam.enabled`, `sam.address`, `sam.port`, `sam.portudp`, `sam.singlethread`, `bob.enabled`, `bob.address`, `bob.port`, `i2cp.enabled`, `i2cp.address`, `i2cp.port`, `i2cp.singlethread`, `i2cp.inboundlimit`, `i2cp.outboundlimit` |
 | I2PControl | `i2pcontrol.enabled`, `i2pcontrol.address`, `i2pcontrol.port`, `i2pcontrol.password`, `i2pcontrol.cert`, `i2pcontrol.key` |
 | Proxy listeners | `httpproxy.enabled`, `httpproxy.address`, `httpproxy.port`, `socksproxy.enabled`, `socksproxy.address`, `socksproxy.port` |
 | Proxy destination policy | `httpproxy.keys`, `socksproxy.keys`, `httpproxy.outproxy`, `socksproxy.outproxy.enabled`/`outproxy`/`outproxyport`, `httpproxy.addresshelper`, `httpproxy.senduseragent`, `httpproxy.signaturetype`, `socksproxy.signaturetype`, proxy/shared `i2cp.leaseSetType`/`leaseSetEncType`/`leaseSetPrivKey`, `httpproxy.*`/`socksproxy.*` `inbound`/`outbound` length/quantity/variance, `latency.min`/`max`, `i2p.streaming.maxOutboundSpeed`/`maxInboundSpeed`/`profile`/`maxWindowSize`, `i2cp.closeIdleTime`/`newDestOnResume`, and `shareddest.inbound`/`outbound` length/quantity, `i2cp.leaseSetType`/`leaseSetEncType`, `i2p.streaming.profile` |

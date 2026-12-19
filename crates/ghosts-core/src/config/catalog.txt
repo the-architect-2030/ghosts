@@ -188,3 +188,6 @@ openbsd.pledge_file
 openbsd.unveil_file
 openbsd.unveil_enabled
 openbsd.pledge_enabled
+bob.enabled
+bob.address
+bob.port

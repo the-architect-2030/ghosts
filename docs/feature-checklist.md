@@ -12,18 +12,18 @@ and [full-parity roadmap](FULL-PARITY.md).
   validation/deployment gate.
 - **Modules:** **49 / 49** Linux modern-core modules implementation-complete
   within their documented scopes.
-- **Full-parity expansion (M54–M69):** 16 planning modules — 10 complete
-  (M54–M60, M64, M65, M68), 0 partial, 2 blocked, 4 unstarted/deferred; remaining
-  6/16 = 37.5% (complete 10/16 = 62.5%; started 10/16 = 62.5% under the ledger
-  convention). Combined with the modern core: 65 modules — 59 complete, 0
-  partial, 2 blocked, 4 unstarted/deferred; remaining 6/65 = 9.2% by module
-  count; started 59/65 = 90.8%; complete 59/65 = 90.8%. M54–M68 are
+- **Full-parity expansion (M54–M69):** 16 planning modules — 11 complete
+  (M54–M60, M62, M64, M65, M68), 0 partial, 2 blocked, 3 unstarted/deferred;
+  remaining 5/16 = 31.3% (complete 11/16 = 68.8%; started 11/16 = 68.8% under the
+  ledger convention). Combined with the modern core: 65 modules — 60 complete, 0
+  partial, 2 blocked, 3 unstarted/deferred; remaining 5/65 = 7.7% by module
+  count; started 60/65 = 92.3%; complete 60/65 = 92.3%. M54–M68 are
   router/daemon parity; M69 is deferred Slint UI work.
   See [MODULES.md](MODULES.md#full-parity-expansion-modules--planning-m54m69)
   and [FULL-PARITY.md](FULL-PARITY.md).
-- **Configuration catalog:** **190 names** classified as **174 supported /
+- **Configuration catalog:** **193 names** classified as **177 supported /
   0 deferred / 16 rejected legacy or deprecated aliases**.
-- **Tests:** **694 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
+- **Tests:** **699 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
   formatting, release build and `mdbook build .` pass.
 - **Not claimed:** production anonymity, full public-network interoperability,
   independent security review, real systemd/KDE installation or package signing.
@@ -35,7 +35,7 @@ and [full-parity roadmap](FULL-PARITY.md).
 | `[x]` | **M01** Bounded wire primitives | Checked cursors/writers, endian codecs, fixed hash/ID types, trailing/overflow checks | Independent review external |
 | `[x]` | **M02** I2P text encodings | Bounded Base64/Base32, canonical decoding, classic destination hostnames | Blinded/B33 names covered by later scope/follow-ups |
 | `[x]` | **M03** Clocks and network time | Timestamps, virtual/real clocks, bounded consensus, live SNTP and peer-time supervision | Public NTP/network validation external |
-| `[x]` | **M04** Configuration and compatibility | INI/CLI parser, redaction, restart/reload decisions, all 190 catalog keys and 34 Destination.h parameters classified, live apply including floodfill, destination policy and router family | Remaining compatibility-gated runtime (mesh, legacy) remains |
+| `[x]` | **M04** Configuration and compatibility | INI/CLI parser, redaction, restart/reload decisions, all 193 catalog keys and 34 Destination.h parameters classified, live apply including floodfill, destination policy and router family | Remaining compatibility-gated runtime (mesh, legacy) remains |
 | `[x]` | **M05** Filesystem, persistence and keys | Private Linux x86_64 store, locks, atomic versioned records, destination/profile/cache persistence | Other OS backends out of scope; power-loss testing external |
 | `[x]` | **M06** Logging, metrics and budgets | Bounded redacted logs, counters, scopes, rate/lease budgets, log sink selection | Independent review external |
 | `[x]` | **M07** Runtime and task supervision | Budgeted channels, cooperative/CPU work, `mio` reactor and event-loop driver | Non-Linux targets out of scope |
@@ -99,7 +99,7 @@ remain complete within their documented scopes.
 | `[x]` | **M59** | Live destination/transport hardening and NS retry | complete — [M59.md](M59.md) | Public stats.i2p/Java I2P/SSU2 probe remains external; opt-in harness added |
 | `[x]` | **M60** | Web console and i18n | complete — [M60.md](M60.md) | Six built-in languages; public console exposure remains operator responsibility |
 | `[ ]` | **M61** | Torrent service | unstarted | Implement bounded torrent support |
-| `[ ]` | **M62** | BOB service | unstarted | Implement BOB protocol/bridges |
+| `[x]` | **M62** | BOB service | complete — [M62.md](M62.md) | Cached LeaseSet lookup/ping only; public i2pd/Java BOB interop external |
 | `[ ]` | **M63** | Legacy identity/signature compatibility | blocked | Provider/dependency decision |
 | `[x]` | **M64** | Legacy encryption and ElGamal precomputation | complete — [M64.md](M64.md) | Not constant-time (documented legacy residual risk); legacy live routing awaits M63 |
 | `[x]` | **M65** | B33 offline keys and blinded naming runtime | complete — [M65.md](M65.md) | Public i2pd/Java B33 interop external |
@@ -113,7 +113,7 @@ remain complete within their documented scopes.
 ### Configuration and compatibility
 
 - [x] Bounded INI parser with CLI precedence, redaction and line/argument errors.
-- [x] Exact classification of all **190** main i2pd catalog names: **174 supported / 0 deferred / 16 rejected aliases**.
+- [x] Exact classification of all **193** main i2pd catalog names: **177 supported / 0 deferred / 16 rejected aliases**.
 - [x] Typed defaults, bounds and invalid-combination rejection for all supported keys.
 - [x] Restart-required versus live-reloadable classification (`ConfigGet`, `ConfigValidate`, `ConfigApply`, `RouterManager Reload`).
 - [x] Live reload of log level, bandwidth, share, transit limit/notransit, SNTP, persistence settings and related runtime controls.
@@ -146,6 +146,7 @@ remain complete within their documented scopes.
 - [x] Live ratchet maintenance (M58): automatic/explicit ACK requests and replies, generation-bound DeliveryStatus receipts, NextKey forward/reverse rotation with proactive tagset threshold, termination send/receive and restart, reply-tunnel/garlic clove forwarding, per-session status counters and expiry cleanup.
 - [x] Streaming connections over encrypted destination sessions: corrected stream-ID direction and SYN options, seqn-0 pure ACK, gap NACK/ACK, ordering/reassembly, 9 s RTO retransmit, window, close/reset.
 - [x] B33 offline keys and blinded naming (M65): B33OfflineKeys generation/parse/select with daily blinded RedDSA verification and zeroizing transient material, master/B33 offline LeaseSet2 builders, direct `.b33.i2p` AddressBook parsing, live SOCKS/HTTP/SAM blinded lookup/decrypt/admission and cached datagram/forward mapping.
+- [x] BOB service (M62): bounded `BOB 00.00.10` command engine and complete command matrix, `bob.enabled/address/port` configuration, live command listener with persistent named destinations, standard inbound/outbound I2P stream tunnels, SOCKS/HTTP proxy tunnel types, address-book/cached LeaseSet lookup and status/list/help/clear lifecycle.
 - [x] Client option matrices and I2PControl detail (M68): SAM SAM-3.3 gating, option validation, transient destinations, SILENT/ME, live process-wide master/subsession sharing; I2CP Mapping/Destination.h validation, message reliability/expires, HOST/DEST lookup and live option application; HTTP Host/target/Connection edge validation; SOCKS error-code edge matrix; control destination/service detail and expanded ConfigGet flags.
 - [x] Legacy encryption and precomputation (M64): ECIES-P256/AES-256-CBC blocks and legacy padded key layouts, bounded ElGamal fixed-base precomputation with `precomputation.elgamal=true`, built-in ElGamal/ECIES-P256 tagged-session bootstrap/receipt/continuation providers, and documented non-constant-time legacy residual review.
 - [x] Destination/transport hardening (M59): fresh-ephemeral NS retry and byte-identical NSR `ReplyFlight` retry with deadlines/bounds and payload deduplication; expired-lease filtering, cached LeaseSet re-adoption and withdrawal suppression/timestamp advance; `maxConcurrentStreams`, `maxConnsPerMinute`, configured `maxResends`, `answerPings` echo pongs, duplicate-SYN stream reuse, bounded inbound buffers/idle cleanup; opt-in public floodfill/`stats.i2p`/SSU2 probe harness.
@@ -225,7 +226,7 @@ runtime activation is partial or deliberately fails closed:
   limits, configured max resends and answerPings. Legacy `crypto.tagsToSend`/
   `crypto.ratchet.outboundTags` remain validated compatibility policy and
   `i2p.streaming.initialAckDelay` does not add a delayed-ACK timer. b33 hostname
-  resolution remains M65.
+  resolution is completed under M65.
 - [x] **Client option matrices** — M68 complete: SAM option/cross-connection
   matrix, transient destinations, SILENT/NAMING ME, I2CP Mapping/Destination.h
   options and lookup replies, HTTP/SOCKS edge matrices and control details;
@@ -237,7 +238,6 @@ runtime activation is partial or deliberately fails closed:
   status/client-tunnels/peers/logs/config pages, six built-in languages,
   validated `http.lang`, redacted config/log views and query validation.
 - [ ] Torrent support.
-- [ ] BOB support.
 - [ ] Provider-reviewed pure-Rust GOST algorithms.
 - [ ] Provider-reviewed pure-Rust post-quantum algorithms.
 - [ ] Legacy DSA/ECDSA/RSA identity signing and full compatibility identity

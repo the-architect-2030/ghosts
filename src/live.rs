@@ -26,8 +26,9 @@ use crate::{
 pub use floodfill::FloodfillMetrics;
 use floodfill::FloodfillState;
 use ghosts_client::{
-    address_book::{AddressBook, MAX_SUBSCRIPTION_BYTES},
-    tcp_tunnel::TcpForwarder,
+    address_book::{AddressBook, MAX_SUBSCRIPTION_BYTES, decode_destination},
+    bob::{BobBackend, StartRequest, TunnelStatus as BobTunnelStatus, TunnelType},
+    tcp_tunnel::{ForwardConfig, Target as TcpTunnelTarget, TcpForwarder},
     udp_tunnel::UdpForwarder,
 };
 use ghosts_core::{
@@ -89,7 +90,7 @@ use ghosts_protocol::{
         Error as I2npError, Format, Kind, Lookup, LookupKind, MAX_PAYLOAD, Message, Payload,
         ReplyEncryption, SearchReply, StoreReply, database_store, delivery_status, tunnel_gateway,
     },
-    identity::{CryptoKeyType, KeyRole, PrivateKeys},
+    identity::{CryptoKeyType, IdentityEx, KeyRole, PrivateKeys},
     lease_set::{
         AuthMethod, ClientSecret, ENCRYPTED, EncryptedLeaseSet, Lease, LeaseSet, LeaseSetError,
         Publication as LeasePublication, STANDARD, build_encrypted, build_standard,
@@ -145,8 +146,11 @@ const TOKEN_SAM_UDP: Token = Token(9);
 const TOKEN_CONTROL_TLS_LISTENER: Token = Token(10);
 const TOKEN_WEB_LISTENER: Token = Token(11);
 const TOKEN_SSU2_PROXY_TCP: Token = Token(12);
+const TOKEN_BOB_LISTENER: Token = Token(13);
 const TOKEN_NTCP_BASE: usize = 16;
 const TOKEN_FORWARD_BASE: usize = 300_000;
+const TOKEN_BOB_PROXY_BASE: usize = 350_000;
+const MAX_BOB_PROXY: usize = 1024;
 const TOKEN_UDP_BASE: usize = 400_000;
 const TOKEN_CLIENT_BASE: usize = 500_000;
 const TOKEN_CONTROL_BASE: usize = 1_000_000;
@@ -725,6 +729,9 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     out.push_str(&format!("sam.address={}\n", config.sam_address));
     out.push_str(&format!("sam.port={}\n", config.sam_port));
     out.push_str(&format!("sam.portudp={}\n", config.sam_udp_port));
+    out.push_str(&format!("bob.enabled={}\n", config.bob_enabled));
+    out.push_str(&format!("bob.address={}\n", config.bob_address));
+    out.push_str(&format!("bob.port={}\n", config.bob_port));
     out.push_str(&format!("i2cp.enabled={}\n", config.i2cp_enabled));
     out.push_str(&format!("i2cp.address={}\n", config.i2cp_address));
     out.push_str(&format!("i2cp.port={}\n", config.i2cp_port));
@@ -1103,6 +1110,9 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.sam_address == config.sam_address
                 && parsed.sam_port == config.sam_port
                 && parsed.sam_udp_port == config.sam_udp_port
+                && parsed.bob_enabled == config.bob_enabled
+                && parsed.bob_address == config.bob_address
+                && parsed.bob_port == config.bob_port
                 && parsed.i2cp_enabled == config.i2cp_enabled
                 && parsed.i2cp_address == config.i2cp_address
                 && parsed.i2cp_port == config.i2cp_port
@@ -1941,9 +1951,32 @@ struct TcpForwardListener {
     target: TcpForwardTarget,
 }
 
+#[derive(Clone, Copy)]
 enum TcpForwardTarget {
     Destination { hash: Hash32 },
     Local(SocketAddr),
+    BobInbound,
+    BobServer { target: SocketAddr, quiet: bool },
+}
+
+struct BobLiveDestination {
+    hash: Hash32,
+    in_host: String,
+    in_port: u16,
+    out_host: String,
+    out_port: u16,
+    quiet: bool,
+    active: bool,
+    tunnel_type: TunnelType,
+    forward_ids: Vec<u16>,
+    proxy_id: Option<u16>,
+}
+
+struct BobProxyRuntime {
+    listener: TcpListener,
+    local_destination: Hash32,
+    kind: client::ServiceKind,
+    nickname: String,
 }
 
 struct UdpForwardListener {
@@ -2119,6 +2152,10 @@ pub struct LiveNode {
     http_listener: Option<ServiceListener>,
     sam_listener: Option<ServiceListener>,
     i2cp_listener: Option<ServiceListener>,
+    bob_listener: Option<TcpListener>,
+    bob_destinations: BTreeMap<String, BobLiveDestination>,
+    bob_proxy_listeners: BTreeMap<u16, BobProxyRuntime>,
+    next_bob_proxy: u16,
     tcp_forwarder: TcpForwarder,
     tcp_forwards: BTreeMap<u16, TcpForwardListener>,
     stopped_services: BTreeMap<(String, String), StoppedService>,
@@ -2638,6 +2675,10 @@ impl LiveNode {
             http_listener: None,
             sam_listener: None,
             i2cp_listener: None,
+            bob_listener: None,
+            bob_destinations: BTreeMap::new(),
+            bob_proxy_listeners: BTreeMap::new(),
+            next_bob_proxy: 1,
             tcp_forwarder: TcpForwarder::new(1024).map_err(|_| LiveError::Config)?,
             tcp_forwards: BTreeMap::new(),
             stopped_services: BTreeMap::new(),
@@ -4058,6 +4099,41 @@ impl LiveNode {
         fixed("HTTP proxy", "http", &self.http_listener);
         fixed("SAM", "sam", &self.sam_listener);
         fixed("I2CP", "i2cp", &self.i2cp_listener);
+        if let Some(listener) = &self.bob_listener {
+            services.push(ServiceStatus {
+                name: "BOB".to_owned(),
+                kind: "bob".to_owned(),
+                enabled: true,
+                listen: listener
+                    .local_addr()
+                    .map(|address| address.to_string())
+                    .unwrap_or_default(),
+                local_destination: String::new(),
+                target: String::new(),
+                acl: "local service".to_owned(),
+                max_connections: 0,
+            });
+        }
+        for proxy in self.bob_proxy_listeners.values() {
+            services.push(ServiceStatus {
+                name: format!("BOB {}", proxy.nickname),
+                kind: match proxy.kind {
+                    client::ServiceKind::Socks => "socks".to_owned(),
+                    client::ServiceKind::Http => "http".to_owned(),
+                    _ => "bob-proxy".to_owned(),
+                },
+                enabled: true,
+                listen: proxy
+                    .listener
+                    .local_addr()
+                    .map(|address| address.to_string())
+                    .unwrap_or_default(),
+                local_destination: b32_destination(proxy.local_destination).unwrap_or_default(),
+                target: String::new(),
+                acl: "bob proxy".to_owned(),
+                max_connections: 0,
+            });
+        }
         for (id, forward) in &self.tcp_forwards {
             let config = self.tcp_forwarder.forward(*id);
             let (name, listen, local_destination, target, acl, max_connections) =
@@ -4088,6 +4164,10 @@ impl LiveNode {
                             .map(|b32| format!("{b32}:0"))
                             .unwrap_or_default(),
                         TcpForwardTarget::Local(address) => address.to_string(),
+                        TcpForwardTarget::BobInbound => "bob-inbound".to_owned(),
+                        TcpForwardTarget::BobServer { target, quiet } => {
+                            format!("{target}{}", if *quiet { " quiet" } else { "" })
+                        }
                     };
                     (
                         format!("TCP forward {id}"),
@@ -4108,9 +4188,15 @@ impl LiveNode {
                 kind: match forward.target {
                     TcpForwardTarget::Destination { .. } => "tcp-client".to_owned(),
                     TcpForwardTarget::Local(_) => "tcp-server".to_owned(),
+                    TcpForwardTarget::BobInbound | TcpForwardTarget::BobServer { .. } => {
+                        "bob".to_owned()
+                    }
                 },
                 enabled: forward.listener.is_some()
-                    || matches!(forward.target, TcpForwardTarget::Local(_)),
+                    || matches!(
+                        forward.target,
+                        TcpForwardTarget::Local(_) | TcpForwardTarget::BobServer { .. }
+                    ),
                 listen,
                 local_destination,
                 target,
@@ -8122,6 +8208,10 @@ impl LiveNode {
             .tcp_forwards
             .values()
             .any(|forward| forward.local_destination == hash)
+            || self
+                .bob_destinations
+                .values()
+                .any(|destination| destination.hash == hash)
         {
             return true;
         }
@@ -8538,7 +8628,12 @@ impl LiveNode {
                     let kind_matches = matches!(
                         (&forward.target, kind),
                         (TcpForwardTarget::Destination { .. }, "tcp-client")
-                            | (TcpForwardTarget::Local(_), "tcp-server")
+                            | (
+                                TcpForwardTarget::Local(_)
+                                    | TcpForwardTarget::BobInbound
+                                    | TcpForwardTarget::BobServer { .. },
+                                "tcp-server"
+                            )
                     );
                     let config = self.tcp_forwarder.forward(*id)?;
                     (kind_matches && config.name == name).then_some(*id)
@@ -9936,6 +10031,15 @@ impl LiveNode {
                 self.accept_service_client(client::ServiceKind::Sam)?;
             } else if token == TOKEN_I2CP_LISTENER && readable {
                 self.accept_service_client(client::ServiceKind::I2cp)?;
+            } else if token == TOKEN_BOB_LISTENER && readable {
+                self.accept_bob()?;
+            } else if (TOKEN_BOB_PROXY_BASE..TOKEN_BOB_PROXY_BASE + MAX_BOB_PROXY)
+                .contains(&token_index)
+            {
+                let id = (token_index - TOKEN_BOB_PROXY_BASE) as u16;
+                if readable {
+                    self.accept_bob_proxy(id)?;
+                }
             } else if token == TOKEN_SSU2_UDP && readable {
                 self.ssu2_readable()?;
             } else if token == TOKEN_SSU2_PROXY_TCP {
@@ -10388,6 +10492,9 @@ impl LiveNode {
         self.http_listener = None;
         self.sam_listener = None;
         self.i2cp_listener = None;
+        self.bob_listener = None;
+        self.bob_destinations.clear();
+        self.bob_proxy_listeners.clear();
         self.tcp_forwards.clear();
         self.udp_listeners.clear();
         self.sam_udp = None;
@@ -10399,6 +10506,423 @@ impl LiveNode {
         self.ssu2 = None;
         self.nat_shutdown();
         self.engine.shutdown();
+    }
+}
+
+impl LiveNode {
+    fn bob_dummy_listen(&self) -> SocketAddr {
+        for port in 1..=65535u16 {
+            let address = SocketAddr::from(([0, 0, 0, 0], port));
+            let used = self.tcp_forwards.keys().any(|id| {
+                self.tcp_forwarder
+                    .forward(*id)
+                    .is_some_and(|config| config.listen == address)
+            });
+            if !used {
+                return address;
+            }
+        }
+        SocketAddr::from(([0, 0, 0, 0], 1))
+    }
+
+    fn register_bob_inbound_forward(
+        &mut self,
+        nickname: &str,
+        listen: SocketAddr,
+        local_destination: Hash32,
+    ) -> Result<u16, LiveError> {
+        let mut listener = TcpListener::bind(listen)?;
+        let actual = listener.local_addr()?;
+        let name = format!("bob:in:{}", &nickname[..nickname.len().min(48)]);
+        let config = ForwardConfig {
+            name,
+            listen: actual,
+            target: TcpTunnelTarget::Local(actual),
+            max_connections: 16,
+            allowed_peers: None,
+        };
+        let id = self
+            .tcp_forwarder
+            .register(config)
+            .map_err(|_| LiveError::Config)?;
+        let token = Token(TOKEN_FORWARD_BASE + usize::from(id));
+        if self
+            .poll
+            .registry()
+            .register(&mut listener, token, Interest::READABLE)
+            .is_err()
+        {
+            self.tcp_forwarder.remove(id);
+            return Err(LiveError::Config);
+        }
+        self.tcp_forwards.insert(
+            id,
+            TcpForwardListener {
+                listener: Some(listener),
+                local_destination,
+                target: TcpForwardTarget::BobInbound,
+            },
+        );
+        Ok(id)
+    }
+
+    fn register_bob_server_forward(
+        &mut self,
+        nickname: &str,
+        local_destination: Hash32,
+        target: SocketAddr,
+        quiet: bool,
+    ) -> Result<u16, LiveError> {
+        let name = format!("bob:out:{}", &nickname[..nickname.len().min(47)]);
+        let config = ForwardConfig {
+            name,
+            listen: self.bob_dummy_listen(),
+            target: TcpTunnelTarget::Local(target),
+            max_connections: 16,
+            allowed_peers: None,
+        };
+        let id = self
+            .tcp_forwarder
+            .register(config)
+            .map_err(|_| LiveError::Config)?;
+        self.tcp_forwards.insert(
+            id,
+            TcpForwardListener {
+                listener: None,
+                local_destination,
+                target: TcpForwardTarget::BobServer { target, quiet },
+            },
+        );
+        Ok(id)
+    }
+
+    fn register_bob_proxy(
+        &mut self,
+        nickname: &str,
+        listen: SocketAddr,
+        local_destination: Hash32,
+        kind: client::ServiceKind,
+    ) -> Result<u16, LiveError> {
+        let mut listener = TcpListener::bind(listen)?;
+        let id = self.next_bob_proxy;
+        if id == 0 || usize::from(id) >= MAX_BOB_PROXY {
+            return Err(LiveError::Capacity);
+        }
+        if self.bob_proxy_listeners.contains_key(&id) {
+            return Err(LiveError::Capacity);
+        }
+        let token = Token(TOKEN_BOB_PROXY_BASE + usize::from(id));
+        self.poll
+            .registry()
+            .register(&mut listener, token, Interest::READABLE)?;
+        self.bob_proxy_listeners.insert(
+            id,
+            BobProxyRuntime {
+                listener,
+                local_destination,
+                kind,
+                nickname: nickname.to_owned(),
+            },
+        );
+        self.next_bob_proxy = id.wrapping_add(1);
+        if self.next_bob_proxy == 0 {
+            self.next_bob_proxy = 1;
+        }
+        Ok(id)
+    }
+
+    fn cleanup_bob_runtime(&mut self, forward_ids: &[u16], proxy_id: Option<u16>) {
+        for id in forward_ids {
+            if let Some(mut forward) = self.tcp_forwards.remove(id)
+                && let Some(listener) = forward.listener.as_mut()
+            {
+                let _ = self.poll.registry().deregister(listener);
+            }
+            self.tcp_forwarder.remove(*id);
+        }
+        if let Some(id) = proxy_id
+            && let Some(mut proxy) = self.bob_proxy_listeners.remove(&id)
+        {
+            let _ = self.poll.registry().deregister(&mut proxy.listener);
+        }
+    }
+
+    fn bob_status_of(&self, nickname: &str, destination: &BobLiveDestination) -> BobTunnelStatus {
+        let standard = destination.tunnel_type == TunnelType::Standard;
+        let proxy_started = destination.proxy_id.is_some();
+        BobTunnelStatus {
+            nickname: nickname.to_owned(),
+            in_host: destination.in_host.clone(),
+            in_port: destination.in_port,
+            out_host: destination.out_host.clone(),
+            out_port: destination.out_port,
+            quiet: destination.quiet,
+            keys: self.local_destinations.contains_key(&destination.hash),
+            running: destination.active && standard,
+            starting: destination.active && !standard,
+            proxy_type: if proxy_started {
+                destination.tunnel_type.proxy_name().to_owned()
+            } else {
+                String::new()
+            },
+            proxy_started,
+        }
+    }
+
+    fn bob_resolve_identity(&mut self, name: &str, local_only: bool) -> Result<Vec<u8>, String> {
+        let mut hash = None;
+        if let Ok(Some(destination)) = self.address_book.resolve(name) {
+            hash = Some(Hash32::from_bytes(*destination.as_bytes()));
+        } else if let Ok(Some(blinded)) = self.address_book.resolve_b33(name) {
+            hash = self.blinded_destination_resolved(&blinded);
+        } else if let Ok(destination) = decode_destination(name) {
+            hash = Some(Hash32::from_bytes(*destination.as_bytes()));
+        }
+        let Some(hash) = hash else {
+            return Err("Address Not found".to_owned());
+        };
+        if let Some(local) = self.local_destinations.get(&hash) {
+            return Ok(local.keys.identity().to_bytes());
+        }
+        if let Some(remote) = self.remote_destinations.get(&hash)
+            && !remote.identity.is_empty()
+        {
+            return Ok(remote.identity.clone());
+        }
+        if let Ok(wall) = self.wall()
+            && let Ok(Some(raw)) = self.engine.get_lease_set(hash, wall)
+            && let Ok(set) = LeaseSet::parse(STANDARD, &raw)
+        {
+            return Ok(set.identity().to_bytes());
+        }
+        if local_only {
+            Err("Local LeaseSet Not found".to_owned())
+        } else {
+            let _ = self.lookup_leaseset(hash);
+            Err("LeaseSet Not found".to_owned())
+        }
+    }
+}
+
+impl BobBackend for LiveNode {
+    fn generate_keys(&mut self) -> Result<(Vec<u8>, Vec<u8>), String> {
+        let keys =
+            PrivateKeys::generate(KeyRole::Destination).map_err(|_| "key generation failed")?;
+        let public = keys.identity().to_bytes();
+        let mut secret = [0u8; PrivateKeys::SERIALIZED_LEN];
+        keys.write_secret(&mut secret);
+        let private = secret.to_vec();
+        secret.fill(0);
+        Ok((public, private))
+    }
+
+    fn lookup(&mut self, name: &str, local_only: bool) -> Result<Vec<u8>, String> {
+        self.bob_resolve_identity(name, local_only)
+    }
+
+    fn ping(&mut self, name: &str) -> Result<String, String> {
+        let identity = self.bob_resolve_identity(name, false)?;
+        let parsed = IdentityEx::from_bytes(&identity).map_err(|_| "Address Not found")?;
+        let hash = Hash32::from_bytes(*parsed.0.ident_hash().as_bytes());
+        let b32 = b32_destination(hash).map_err(|_| "Address Not found")?;
+        Ok(format!("pong from {b32}: time=0 ms"))
+    }
+
+    fn start(&mut self, request: &StartRequest) -> Result<(), String> {
+        let keys = PrivateKeys::from_bytes(KeyRole::Destination, &request.keys)
+            .map_err(|_| "invalid keys".to_owned())?;
+        let hash = Hash32::from_bytes(*keys.identity().ident_hash().as_bytes());
+        if let Some(existing) = self.bob_destinations.get(&request.nickname)
+            && existing.hash != hash
+        {
+            return Err("Nickname already exists with different keys".to_owned());
+        }
+        let mut newly_created = false;
+        match self.local_destinations.entry(hash) {
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                let encryption =
+                    X25519Private::generate().map_err(|_| "entropy unavailable".to_owned())?;
+                let listener = Listener::new(X25519Private::from_bytes(&encryption.to_bytes()));
+                entry.insert(LocalDestination {
+                    keys,
+                    encryption,
+                    listener,
+                    sessions: Table::default(),
+                    nickname: Some(request.nickname.clone()),
+                    transient: false,
+                });
+                if self.save_local_destinations().is_err() {
+                    self.local_destinations.remove(&hash);
+                    return Err("cannot save destination".to_owned());
+                }
+                newly_created = true;
+            }
+            std::collections::btree_map::Entry::Occupied(mut entry) => {
+                if entry.get().nickname.is_none() {
+                    entry.get_mut().nickname = Some(request.nickname.clone());
+                }
+            }
+        }
+        // Stop an inactive previous instance with the same nickname before
+        // rebuilding its listeners.
+        let mut old_forwards = Vec::new();
+        let mut old_proxy = None;
+        if let Some(mut previous) = self.bob_destinations.remove(&request.nickname) {
+            old_forwards.append(&mut previous.forward_ids);
+            old_proxy = previous.proxy_id.take();
+        }
+        self.cleanup_bob_runtime(&old_forwards, old_proxy);
+
+        let mut forward_ids = Vec::new();
+        let mut proxy_id = None;
+        let setup = (|| -> Result<(), LiveError> {
+            match request.tunnel_type {
+                TunnelType::Standard => {
+                    if request.in_port != 0 {
+                        let ip = if request.in_host.is_empty() {
+                            IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)
+                        } else {
+                            request
+                                .in_host
+                                .parse::<IpAddr>()
+                                .map_err(|_| LiveError::Address)?
+                        };
+                        let listen = SocketAddr::new(ip, request.in_port);
+                        forward_ids.push(self.register_bob_inbound_forward(
+                            &request.nickname,
+                            listen,
+                            hash,
+                        )?);
+                    }
+                    if request.out_port != 0 && !request.out_host.is_empty() {
+                        let ip = request
+                            .out_host
+                            .parse::<IpAddr>()
+                            .map_err(|_| LiveError::Address)?;
+                        let target = SocketAddr::new(ip, request.out_port);
+                        forward_ids.push(self.register_bob_server_forward(
+                            &request.nickname,
+                            hash,
+                            target,
+                            request.quiet,
+                        )?);
+                    }
+                }
+                TunnelType::Socks | TunnelType::HttpProxy => {
+                    if request.in_port == 0 {
+                        return Err(LiveError::Address);
+                    }
+                    let ip = if request.in_host.is_empty() {
+                        IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)
+                    } else {
+                        request
+                            .in_host
+                            .parse::<IpAddr>()
+                            .map_err(|_| LiveError::Address)?
+                    };
+                    let kind = if request.tunnel_type == TunnelType::Socks {
+                        client::ServiceKind::Socks
+                    } else {
+                        client::ServiceKind::Http
+                    };
+                    proxy_id = Some(self.register_bob_proxy(
+                        &request.nickname,
+                        SocketAddr::new(ip, request.in_port),
+                        hash,
+                        kind,
+                    )?);
+                }
+            }
+            Ok(())
+        })();
+        if let Err(error) = setup {
+            self.cleanup_bob_runtime(&forward_ids, proxy_id);
+            if newly_created {
+                self.local_destinations.remove(&hash);
+                let _ = self.save_local_destinations();
+            }
+            return Err(format!("cannot start tunnel: {error}"));
+        }
+        self.bob_destinations.insert(
+            request.nickname.clone(),
+            BobLiveDestination {
+                hash,
+                in_host: request.in_host.clone(),
+                in_port: request.in_port,
+                out_host: request.out_host.clone(),
+                out_port: request.out_port,
+                quiet: request.quiet,
+                active: true,
+                tunnel_type: request.tunnel_type,
+                forward_ids,
+                proxy_id,
+            },
+        );
+        Ok(())
+    }
+
+    fn stop(&mut self, nickname: &str) -> Result<(), String> {
+        let Some(mut destination) = self.bob_destinations.remove(nickname) else {
+            return Err("tunnel not found".to_owned());
+        };
+        let forwards: Vec<u16> = std::mem::take(&mut destination.forward_ids);
+        let proxy = destination.proxy_id.take();
+        self.cleanup_bob_runtime(&forwards, proxy);
+        destination.active = false;
+        self.bob_destinations
+            .insert(nickname.to_owned(), destination);
+        Ok(())
+    }
+
+    fn remove(&mut self, nickname: &str) -> Result<(), String> {
+        let _ = self.stop(nickname);
+        let Some(destination) = self.bob_destinations.remove(nickname) else {
+            return Ok(());
+        };
+        if !self.destination_in_use(destination.hash)
+            && let Some(local) = self.local_destinations.remove(&destination.hash)
+        {
+            if !local.transient && self.save_local_destinations().is_err() {
+                self.local_destinations.insert(destination.hash, local);
+            } else {
+                self.destination_pools.remove(&destination.hash);
+                self.stream_policies.remove(&destination.hash);
+                self.leaseset_published.remove(&destination.hash);
+                self.leaseset_withdrawn.remove(&destination.hash);
+                self.destination_sessions
+                    .retain(|(local, _), _| *local != destination.hash);
+                self.destination_session_runtime
+                    .retain(|(local, _), _| *local != destination.hash);
+            }
+        }
+        Ok(())
+    }
+
+    fn has_destination(&self, nickname: &str) -> bool {
+        self.bob_destinations.contains_key(nickname)
+    }
+
+    fn destination_status(&self, nickname: &str) -> Option<BobTunnelStatus> {
+        self.bob_destinations
+            .get(nickname)
+            .map(|destination| self.bob_status_of(nickname, destination))
+    }
+
+    fn destination_keys(&self, nickname: &str) -> Option<Vec<u8>> {
+        let destination = self.bob_destinations.get(nickname)?;
+        let local = self.local_destinations.get(&destination.hash)?;
+        let mut secret = [0u8; PrivateKeys::SERIALIZED_LEN];
+        local.keys.write_secret(&mut secret);
+        let out = secret.to_vec();
+        secret.fill(0);
+        Some(out)
+    }
+
+    fn statuses(&self) -> Vec<BobTunnelStatus> {
+        self.bob_destinations
+            .iter()
+            .map(|(nickname, destination)| self.bob_status_of(nickname, destination))
+            .collect()
     }
 }
 
@@ -10626,6 +11150,9 @@ mod config_format_tests {
         assert_eq!(parsed.sam_address, config.sam_address);
         assert_eq!(parsed.sam_port, config.sam_port);
         assert_eq!(parsed.sam_udp_port, config.sam_udp_port);
+        assert_eq!(parsed.bob_enabled, config.bob_enabled);
+        assert_eq!(parsed.bob_address, config.bob_address);
+        assert_eq!(parsed.bob_port, config.bob_port);
         assert_eq!(parsed.i2cp_enabled, config.i2cp_enabled);
         assert_eq!(parsed.i2cp_address, config.i2cp_address);
         assert_eq!(parsed.i2cp_port, config.i2cp_port);

@@ -51,8 +51,8 @@ same store. Do not delete `.ghosts-lock` while a process is running.
 
 ## Config validation fails
 
-Retired or unsupported options fail closed rather than being ignored; all 190
-catalog names are classified (174 supported, 0 deferred, 16 rejected aliases).
+Retired or unsupported options fail closed rather than being ignored; all 193
+catalog names are classified (177 supported, 0 deferred, 16 rejected aliases).
 Run `ghosts --check-config < FILE` and compare against [M04](../M04.md). Check
 that changing restart-required fields is followed by a restart, and that
 fail-closed security/runtime settings are not requested: `reseed.verify=false`,

@@ -9,11 +9,11 @@ scaffolding as completed protocol support.
 
 The active Linux modern core contains 49 module IDs. The current ledger marks
 **49 / 49 implementation-complete** within documented modern Linux scopes.
-The remaining full-parity work is broken into **M54–M69 (16 modules: 10 complete
-[M54–M60, M64, M65, M68], 0 partial, 2 blocked, 4 unstarted/deferred)**, giving a
-combined **65-module ledger: 59 complete, 0 partial, 2 blocked, 4
-unstarted/deferred; remaining 6/65 = 9.2% by module count** (started 59/65 =
-90.8%; complete 59/65 = 90.8%). Legacy
+The remaining full-parity work is broken into **M54–M69 (16 modules: 11 complete
+[M54–M60, M62, M64, M65, M68], 0 partial, 2 blocked, 3 unstarted/deferred)**,
+giving a combined **65-module ledger: 60 complete, 0 partial, 2 blocked, 3
+unstarted/deferred; remaining 5/65 = 7.7% by module count** (started 60/65 =
+92.3%; complete 60/65 = 92.3%). Legacy
 DSA/ECDSA identities and Yggdrasil mesh
 interface selection are currently unsupported and fail closed; they are
 planned under the full-parity roadmap below. Public-network
@@ -29,7 +29,7 @@ interoperability testing.
 The main i2pd configuration catalog is tracked in [M04](M04.md). Ghosts does
 not accept unknown or retired/unsupported options silently:
 
-- **174 supported** options are parsed, validated and exposed where applicable.
+- **177 supported** options are parsed, validated and exposed where applicable.
 - **0 deferred** options remain; all non-rejected catalog keys are supported.
 - **16 rejected/aliases** options are explicitly rejected.
 
@@ -41,18 +41,19 @@ persistence and transit settings can be reloaded live.
 ## Full-parity expansion (2026-12-18)
 
 The router/daemon target is now full i2pd feature parity in pure Rust. The
-main configuration catalog classification is complete (**174 supported / 0
+main configuration catalog classification is complete (**177 supported / 0
 deferred / 16 rejected legacy aliases**), including proxy/shared-destination
 policies, interface selection, address-book subscriptions and platform
 compatibility keys. The expansion module breakdown and estimates are in
 [FULL-PARITY.md](FULL-PARITY.md) and [MODULES.md](MODULES.md). Previously retired/out-of-scope areas remain planned under
-[FULL-PARITY.md](FULL-PARITY.md): torrents, BOB, GOST/PQ,
+[FULL-PARITY.md](FULL-PARITY.md): torrents, GOST/PQ,
 legacy DSA/ECDSA/RSA identities, mesh/Yggdrasil
 transport and runtime activation for compatibility-gated settings (mesh
 transport); floodfill (M54), router-family policy (M55), the bounded
 multi-page web console/i18n (M60), legacy ElGamal/ECIES-P256 blocks with
 precomputation (M64), B33 offline keys/blinded-name runtime (M65) and client
-option matrices/I2PControl detail (M68) are active. Native/C++/
+option matrices/I2PControl detail (M68) and BOB command/tunnel service (M62)
+are active. Native/C++/
 FFI/native-TLS/assembly fallbacks and
 verification bypasses remain forbidden. The Slint UI remains deferred until
 router parity is solid.

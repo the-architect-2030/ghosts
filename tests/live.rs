@@ -9116,3 +9116,313 @@ fn live_i2cp_option_matrix_and_host_destination_lookup() {
     assert_eq!(dest_reply, identity_bytes);
     node.shutdown();
 }
+
+fn bob_command_exchange(
+    nodes: &mut [&mut LiveNode],
+    addr: SocketAddr,
+    commands: Vec<String>,
+) -> Result<Vec<String>, String> {
+    use std::{net::TcpStream as StdTcpStream, sync::mpsc, thread};
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let result = (|| -> Result<Vec<String>, String> {
+            let mut stream = StdTcpStream::connect(addr).map_err(|e| e.to_string())?;
+            stream
+                .set_read_timeout(Some(Duration::from_secs(15)))
+                .unwrap();
+            stream
+                .set_write_timeout(Some(Duration::from_secs(15)))
+                .unwrap();
+            let banner_version = sam_read_line(&mut stream)?;
+            let banner_ok = sam_read_line(&mut stream)?;
+            if banner_version != "BOB 00.00.10" || banner_ok != "OK" {
+                return Err(format!(
+                    "unexpected BOB banner {banner_version} / {banner_ok}"
+                ));
+            }
+            let mut replies = Vec::new();
+            for command in commands {
+                sam_send_line(&mut stream, &command)?;
+                replies.push(sam_read_line(&mut stream)?);
+            }
+            Ok(replies)
+        })();
+        let _ = tx.send(result);
+    });
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        for node in nodes.iter_mut() {
+            node.poll_once(Duration::from_millis(2)).unwrap();
+        }
+        if let Ok(result) = rx.try_recv() {
+            return result;
+        }
+        assert!(Instant::now() < deadline, "BOB command exchange timed out");
+    }
+}
+
+fn bob_hash_from_public(public_b64: &str) -> Hash32 {
+    use ghosts_core::encoding::{Limits, base64_decode};
+    let input = public_b64.as_bytes();
+    let mut bytes = vec![0u8; 1024];
+    let capacity = bytes.len();
+    let n = base64_decode(
+        input,
+        &mut bytes,
+        Limits {
+            input: input.len(),
+            output: capacity,
+        },
+    )
+    .unwrap();
+    let (identity, _) = ghosts_protocol::identity::IdentityEx::from_bytes(&bytes[..n]).unwrap();
+    Hash32::from_bytes(*identity.ident_hash().as_bytes())
+}
+
+#[test]
+fn live_bob_standard_tunnel_relays_through_i2p() {
+    use std::{
+        io::{Read, Write},
+        net::{TcpListener as StdTcpListener, TcpStream as StdTcpStream},
+        sync::mpsc,
+        thread,
+    };
+    let (_tmp, mut a, mut b, mut x, _da, _db) = setup_destination_pair("bob-std");
+    let x_id = x.identity();
+    let a_bob = a.enable_bob(SocketAddr::from(([127, 0, 0, 1], 0))).unwrap();
+    let b_bob = b.enable_bob(SocketAddr::from(([127, 0, 0, 1], 0))).unwrap();
+    let free_port = || {
+        let listener = StdTcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    let a_in_port = free_port();
+    let echo_listener = StdTcpListener::bind("127.0.0.1:0").unwrap();
+    let echo_addr = echo_listener.local_addr().unwrap();
+    let echo_thread = thread::spawn(move || {
+        let (mut stream, _) = echo_listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let mut data = [0u8; 10];
+        stream.read_exact(&mut data).unwrap();
+        stream.write_all(&data).unwrap();
+    });
+    let b_replies = bob_command_exchange(
+        &mut [&mut a, &mut b, &mut x],
+        b_bob,
+        vec![
+            "setnick btun".to_owned(),
+            "newkeys".to_owned(),
+            "outhost 127.0.0.1".to_owned(),
+            format!("outport {}", echo_addr.port()),
+            "quiet true".to_owned(),
+            "start".to_owned(),
+            "status btun".to_owned(),
+        ],
+    )
+    .unwrap();
+    assert_eq!(b_replies[0], "OK Nickname set to btun");
+    let public_b = b_replies[1].strip_prefix("OK ").unwrap().to_owned();
+    assert_eq!(b_replies[5], "OK Tunnel starting");
+    assert!(b_replies[6].contains("RUNNING: true"), "{b_replies:?}");
+    assert!(b_replies[6].contains("QUIET: true"), "{b_replies:?}");
+    let bob_b_hash = bob_hash_from_public(&public_b);
+    assert_eq!(b.publish_local_leaseset(bob_b_hash, &[x_id]).unwrap(), 1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if x.get_leaseset(bob_b_hash).unwrap().is_some() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "BOB B LeaseSet not stored");
+    }
+
+    let a_replies = bob_command_exchange(
+        &mut [&mut a, &mut b, &mut x],
+        a_bob,
+        vec![
+            "setnick atun".to_owned(),
+            "newkeys".to_owned(),
+            "inhost 127.0.0.1".to_owned(),
+            format!("inport {a_in_port}"),
+            "start".to_owned(),
+            "status atun".to_owned(),
+        ],
+    )
+    .unwrap();
+    let public_a = a_replies[1].strip_prefix("OK ").unwrap().to_owned();
+    assert_eq!(a_replies[4], "OK Tunnel starting");
+    assert!(a_replies[5].contains("RUNNING: true"), "{a_replies:?}");
+    let bob_a_hash = bob_hash_from_public(&public_a);
+    assert_eq!(a.publish_local_leaseset(bob_a_hash, &[x_id]).unwrap(), 1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if x.get_leaseset(bob_a_hash).unwrap().is_some() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "BOB A LeaseSet not stored");
+    }
+    b.lookup_leaseset(bob_a_hash).unwrap();
+    a.lookup_leaseset(bob_b_hash).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if a.get_leaseset(bob_b_hash).unwrap().is_some()
+            && b.get_leaseset(bob_a_hash).unwrap().is_some()
+            && !a.lookup_pending(ghosts_core::wire::RouterHash::from_bytes(
+                *bob_b_hash.as_bytes(),
+            ))
+            && !b.lookup_pending(ghosts_core::wire::RouterHash::from_bytes(
+                *bob_a_hash.as_bytes(),
+            ))
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "BOB LeaseSet lookup timed out");
+    }
+
+    a.address_book_mut()
+        .insert_local("bob.i2p", &public_b)
+        .unwrap();
+    let lookup = bob_command_exchange(
+        &mut [&mut a, &mut b, &mut x],
+        a_bob,
+        vec![
+            "lookup bob.i2p".to_owned(),
+            "lookuplocal bob.i2p".to_owned(),
+            "ping bob.i2p".to_owned(),
+        ],
+    )
+    .unwrap();
+    assert_eq!(lookup[0], format!("OK {}", public_b));
+    assert_eq!(lookup[1], format!("OK {}", public_b));
+    assert!(lookup[2].starts_with("OK pong from "), "{lookup:?}");
+    let (tx, rx) = mpsc::channel();
+    let target = public_b.clone();
+    thread::spawn(move || {
+        let result = (|| -> Result<Vec<u8>, String> {
+            let mut stream =
+                StdTcpStream::connect(("127.0.0.1", a_in_port)).map_err(|e| e.to_string())?;
+            stream
+                .set_read_timeout(Some(Duration::from_secs(15)))
+                .unwrap();
+            stream
+                .set_write_timeout(Some(Duration::from_secs(15)))
+                .unwrap();
+            stream
+                .write_all(format!("{target}\n").as_bytes())
+                .map_err(|e| e.to_string())?;
+            stream.write_all(b"bob stream").map_err(|e| e.to_string())?;
+            let mut echoed = [0u8; 10];
+            stream.read_exact(&mut echoed).map_err(|e| e.to_string())?;
+            Ok(echoed.to_vec())
+        })();
+        let _ = tx.send(result);
+    });
+    let deadline = Instant::now() + Duration::from_secs(25);
+    let answer = loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        x.poll_once(Duration::from_millis(2)).unwrap();
+        if let Ok(result) = rx.try_recv() {
+            break result;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "BOB standard tunnel relay timed out"
+        );
+    };
+    assert_eq!(answer.unwrap(), b"bob stream");
+    echo_thread.join().unwrap();
+    a.shutdown();
+    b.shutdown();
+    x.shutdown();
+}
+
+#[test]
+fn live_bob_proxy_tunnel_and_command_lifecycle() {
+    use std::{
+        io::{Read, Write},
+        net::{TcpListener as StdTcpListener, TcpStream as StdTcpStream},
+        sync::mpsc,
+        thread,
+    };
+    let tmp = Fixture::new();
+    let mut node = live_node(&tmp, "bob-proxy", 2);
+    let bob = node
+        .enable_bob(SocketAddr::from(([127, 0, 0, 1], 0)))
+        .unwrap();
+    let port = {
+        let listener = StdTcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    let replies = bob_command_exchange(
+        &mut [&mut node],
+        bob,
+        vec![
+            "setnick px".to_owned(),
+            "newkeys".to_owned(),
+            "settunneltype socks".to_owned(),
+            "inhost 127.0.0.1".to_owned(),
+            format!("inport {port}"),
+            "start".to_owned(),
+            "status px".to_owned(),
+        ],
+    )
+    .unwrap();
+    assert_eq!(replies[5], "OK Tunnel starting");
+    assert!(replies[6].contains("PROXYTYPE: SOCKS"), "{replies:?}");
+    assert!(replies[6].contains("PROXYSTART: true"), "{replies:?}");
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let result = (|| -> Result<[u8; 2], String> {
+            let mut stream =
+                StdTcpStream::connect(("127.0.0.1", port)).map_err(|e| e.to_string())?;
+            stream
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            stream.write_all(&[5, 1, 0]).map_err(|e| e.to_string())?;
+            let mut reply = [0u8; 2];
+            stream.read_exact(&mut reply).map_err(|e| e.to_string())?;
+            Ok(reply)
+        })();
+        let _ = tx.send(result);
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let greeting = loop {
+        node.poll_once(Duration::from_millis(2)).unwrap();
+        if let Ok(result) = rx.try_recv() {
+            break result;
+        }
+        assert!(Instant::now() < deadline, "BOB proxy greeting timed out");
+    };
+    assert_eq!(greeting.unwrap(), [5, 0]);
+    let replies = bob_command_exchange(
+        &mut [&mut node],
+        bob,
+        vec![
+            "getnick px".to_owned(),
+            "stop".to_owned(),
+            "status px".to_owned(),
+            "clear".to_owned(),
+            "list".to_owned(),
+        ],
+    )
+    .unwrap();
+    assert!(
+        replies[0].starts_with("OK Nickname set to px"),
+        "{replies:?}"
+    );
+    assert_eq!(replies[1], "OK Tunnel stopping");
+    assert!(replies[2].contains("PROXYSTART: false"), "{replies:?}");
+    assert_eq!(replies[3], "OK cleared");
+    assert_eq!(replies[4], "OK Listing done");
+    node.shutdown();
+}

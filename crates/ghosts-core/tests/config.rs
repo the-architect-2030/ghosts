@@ -1439,3 +1439,29 @@ fn stream_validation_bounds_reads_and_rejects_partial_input() {
         InputError::Read(ErrorKind::BrokenPipe)
     );
 }
+
+#[test]
+fn bob_config_defaults_bounds_and_restart_classification() {
+    let defaults = load("", &[]).unwrap();
+    assert!(!defaults.bob_enabled);
+    assert_eq!(
+        defaults.bob_address,
+        std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)
+    );
+    assert_eq!(defaults.bob_port, 2827);
+    let configured = load(
+        "bob.enabled=true\nbob.address=127.0.0.2\nbob.port=2828",
+        &[],
+    )
+    .unwrap();
+    assert!(configured.bob_enabled);
+    assert_eq!(
+        configured.bob_address,
+        std::net::IpAddr::V4(std::net::Ipv4Addr::new(127, 0, 0, 2))
+    );
+    assert_eq!(configured.bob_port, 2828);
+    assert!(defaults.reload_requires_restart(&configured));
+    assert!(load("bob.enabled=yes", &[]).is_err());
+    assert!(load("bob.address=not-an-ip", &[]).is_err());
+    assert!(load("bob.port=65536", &[]).is_err());
+}

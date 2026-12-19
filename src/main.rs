@@ -1693,6 +1693,16 @@ fn main() -> ExitCode {
                         return ExitCode::FAILURE;
                     }
                 }
+                if config.bob_enabled
+                    && let Err(error) = node.enable_bob(std::net::SocketAddr::new(
+                        config.bob_address,
+                        config.bob_port,
+                    ))
+                {
+                    node.shutdown();
+                    let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                    return ExitCode::FAILURE;
+                }
                 let hosts_path = hosts.or_else(|| {
                     config
                         .addressbook_enabled

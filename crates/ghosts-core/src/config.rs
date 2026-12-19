@@ -259,6 +259,9 @@ pub fn option_status(key: &str) -> OptionStatus {
             | "sam.address"
             | "sam.port"
             | "sam.portudp"
+            | "bob.enabled"
+            | "bob.address"
+            | "bob.port"
             | "i2cp.enabled"
             | "i2cp.address"
             | "i2cp.port"
@@ -474,6 +477,9 @@ pub struct RouterConfig {
     pub sam_address: IpAddr,
     pub sam_port: u16,
     pub sam_udp_port: u16,
+    pub bob_enabled: bool,
+    pub bob_address: IpAddr,
+    pub bob_port: u16,
     pub i2cp_enabled: bool,
     pub i2cp_address: IpAddr,
     pub i2cp_port: u16,
@@ -638,6 +644,9 @@ impl Default for RouterConfig {
             sam_address: IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
             sam_port: 7656,
             sam_udp_port: 0,
+            bob_enabled: false,
+            bob_address: IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+            bob_port: 2827,
             i2cp_enabled: false,
             i2cp_address: IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
             i2cp_port: 7654,
@@ -1291,6 +1300,13 @@ impl RouterConfig {
                 }
                 "sam.port" => config.sam_port = number(value)?,
                 "sam.portudp" => config.sam_udp_port = number(value)?,
+                "bob.enabled" => config.bob_enabled = boolean(value)?,
+                "bob.address" => {
+                    config.bob_address = value
+                        .parse::<IpAddr>()
+                        .map_err(|_| ConfigError::InvalidValue)?
+                }
+                "bob.port" => config.bob_port = number(value)?,
                 "i2cp.enabled" => config.i2cp_enabled = boolean(value)?,
                 "i2cp.address" => {
                     config.i2cp_address = value
@@ -1856,6 +1872,9 @@ impl RouterConfig {
             || self.sam_address != replacement.sam_address
             || self.sam_port != replacement.sam_port
             || self.sam_udp_port != replacement.sam_udp_port
+            || self.bob_enabled != replacement.bob_enabled
+            || self.bob_address != replacement.bob_address
+            || self.bob_port != replacement.bob_port
             || self.i2cp_enabled != replacement.i2cp_enabled
             || self.i2cp_address != replacement.i2cp_address
             || self.i2cp_port != replacement.i2cp_port

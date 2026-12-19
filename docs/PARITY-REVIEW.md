@@ -16,8 +16,8 @@
 > P-256 family certificates, signed RouterInfo family claims and verified
 > membership admission/trust/selection checks.
 >
-> **Configuration update 2026-12-18:** all 190 main-catalog keys now have an
-> explicit classification: 174 supported, 0 deferred and 16 rejected legacy
+> **Configuration update 2026-12-19:** all 193 main-catalog keys now have an
+> explicit classification: 177 supported, 0 deferred and 16 rejected legacy
 > aliases. Runtime activation for compatibility-gated settings remains
 > fail-closed and is tracked in [FULL-PARITY.md](FULL-PARITY.md) and
 > [M04.md](M04.md).

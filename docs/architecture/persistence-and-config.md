@@ -21,7 +21,7 @@ Router configuration and private state are both safety-critical:
 `RouterConfig` in `ghosts-core::config` parses INI-like sections and typed
 values with explicit bounds. The option inventory classifies every baseline key:
 
-- **174 supported keys** currently cover identity/network and public/bind host
+- **177 supported keys** currently cover identity/network and public/bind host
   settings, proxy listener and local web-console endpoints, process limits, tunnel config
   files/directories, NTCP2/SSU2 transport
   publication/listening/MTU/reachability settings, log/level/file/format, PID
@@ -104,7 +104,7 @@ silently resetting keys.
   automatically deleted because they may contain keys.
 - Invalid config reload returns a validation error and leaves live state
   unchanged.
-- All 174 supported catalog keys have explicit parsing/validation and runtime or
+- All 177 supported catalog keys have explicit parsing/validation and runtime or
   compatibility handling; `reservedrange=false` explicitly relaxes endpoint
   safety to allow loopback/private RouterInfo endpoints while still rejecting
   unspecified/broadcast/multicast IPs. Compatibility-gated settings whose

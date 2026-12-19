@@ -4,7 +4,7 @@
 
 - **Stage:** Linux modern-core implementation complete (49/49 within documented
   scopes); active development is full pure-Rust i2pd router parity. Current
-  configuration inventory: **174 supported / 0 deferred / 16 rejected**.
+  configuration inventory: **177 supported / 0 deferred / 16 rejected**.
 - **User preference:** **finish one module at a time**, persisted in `AGENTS.md`
   following the latest request. Never replace exit evidence with batch-size claims.
 - **Scope expansion 2026-12-18:** full pure-Rust i2pd router parity is planned
@@ -31,16 +31,16 @@
   ZIP safety, with signature trust in restored M25; M09 is the reviewed
   symmetric/Noise transcript foundation.
 - **Full-parity expansion modules (added 2026-12-19):** **M54–M69 — 16
-  modules: 10 complete (M54–M60, M64, M65, M68), 0 partial, 2 blocked, 4
+  modules: 11 complete (M54–M60, M62, M64, M65, M68), 0 partial, 2 blocked, 3
   unstarted/deferred.** M54–M68 are router/daemon full-parity work; M69 is the
-  deferred Slint UI track. Combined ledger: **65 modules — 59 complete, 0
-  partial, 2 blocked, 4 unstarted/deferred; remaining 6/65 = 9.2% by module
-  count; started 59/65 = 90.8%; complete 59/65 = 90.8%.** See `docs/MODULES.md`
+  deferred Slint UI track. Combined ledger: **65 modules — 60 complete, 0
+  partial, 2 blocked, 3 unstarted/deferred; remaining 5/65 = 7.7% by module
+  count; started 60/65 = 92.3%; complete 60/65 = 92.3%.** See `docs/MODULES.md`
   and `docs/FULL-PARITY.md`.
 - **Partial/blocked modules:** none in the documented modern Linux core scope;
   the full-parity expansion adds 2 provider-blocked modules (M63/M67).
   Remaining full-parity work is tracked in `docs/FULL-PARITY.md` (torrents,
-  BOB, GOST/PQ, legacy crypto, mesh/Yggdrasil and runtime depth
+  GOST/PQ, legacy crypto, mesh/Yggdrasil and runtime depth
   for fail-closed compatibility options). Public-network reseed/interoperability and live
   controlled-gateway validation remain external deployment gates. All active
   modern logic is implemented, including live SNTP, SAM datagram/raw,
@@ -55,7 +55,7 @@
 - **Task tracking:** D01–D14 implementation complete; D15 pure-Rust TLS
   provider/dependency investigation resolved for online reseed, with remaining
   provider gaps listed in `docs/DEPENDENCIES.md`. M03 covers offline D16–D20
-  work; M04 classifies all 190 catalog keys (174 supported / 0 deferred / 16
+  work; M04 classifies all 193 catalog keys (177 supported / 0 deferred / 16
   rejected aliases), with platform keys preserved as compatibility settings and
   pending runtime paths failing closed.
 - **Implemented:** bounded byte reader/writer, opaque range-scoped checkpoints,
@@ -111,11 +111,12 @@
   ElGamal precomputation and built-in legacy bootstrap providers; M65 adds B33
   offline keys/signing and direct blinded-name runtime resolution; M68 adds SAM
   option/cross-connection matrix, I2CP Mapping/Destination.h options and lookup
-  replies, HTTP/SOCKS edge matrices and expanded control detail (see the latest
-  ledger entry).
-- **Tests:** **694 passed, 3 ignored + 6 doctests**; three intentionally ignored
+  replies, HTTP/SOCKS edge matrices and expanded control detail; M62 restores
+  the BOB command service, configuration and live tunnel/proxy bridges (see the
+  latest ledger entry).
+- **Tests:** **699 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
-  test). The source audits cover 190 main options and 34 destination parameters.
+  test). The source audits cover 193 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
   Ed25519/ECDSA interop) return early unless `GHOSTS_RUN_REFERENCE_TESTS=1`.
   The opt-in public-network probe returns early unless
@@ -211,8 +212,8 @@ are implemented.
 
 ## Next two-module batch
 
-Next immediate task: **M61 — Torrent service** (unstarted). M54–M60, M64, M65
-and M68 are complete; M63/M67 remain provider-blocked; M69 UI work stays
+Next immediately ready task: **M61 — Torrent service** (unstarted). M54–M60,
+M62, M64, M65 and M68 are complete; M63/M67 remain provider-blocked; M69 UI work stays
 deferred until router parity is solid. Actual systemd/KDE user-session
 installation, public-network interop (including running the M59 probe against
 `stats.i2p`) and Java I2P comparison remain external gates pending explicit
@@ -233,7 +234,7 @@ environments/network authorization.
    advertised platform support has been established.
 4. Minimum Rust is now **1.89** for std file locks; that exact compiler remains
    untested (last checked with 1.100.1). No toolchain was downloaded.
-5. All 190 active main options and 34 destination parameters are audited/classified;
+5. All 193 active main options and 34 destination parameters are audited/classified;
    full global/proxy/UDP/auth/crypto schemas and runtime configuration
    remain incomplete. Source inventory is not a full semantic audit.
 6. M01 independent human review and actual non-host/32-bit execution are pending.
@@ -3922,6 +3923,40 @@ environments/network authorization.
   notes: SAM `STREAM FORWARD` explicit unsupported; I2CP address-book lookup
   snapshot per connection; public client interop external. Next task: **M61**
   (unstarted).
+
+## 2026-12-19 — M62 BOB service complete
+
+- Added `ghosts_client::bob`: bounded `BOB 00.00.10` command engine and
+  `BobBackend` with all parent commands (`zap`, `quit`, `setnick`, `getnick`,
+  `newkeys`, `setkeys`, `getkeys`, `getdest`, `outhost`, `outport`, `inhost`,
+  `inport`, `quiet`, `option`, `start`, `stop`, `clear`, `lookup`,
+  `lookuplocal`, `ping`, `status`, `list`, `settunneltype`, `help`), bounded
+  validation, zeroized private key sessions and offline `MemoryBobBackend`.
+- Restored `bob.enabled`, `bob.address` and `bob.port` in the config catalog
+  and `RouterConfig` with validation, restart classification and format
+  roundtrip; catalog now **193 names / 177 supported / 0 deferred / 16
+  rejected aliases**. The live daemon binds BOB when enabled.
+- Added live BOB listener, command sessions and `BobBackend` for `LiveNode`:
+  named persistent destinations from session keys, standard inbound local
+  listener (client sends destination address line then stream data) and
+  outbound local target bridge (optional remote destination preamble unless
+  quiet), per-destination SOCKS5/HTTP proxy tunnel types, lookup/lookuplocal
+  via address book/local LeaseSets, cached ping, status/list lifecycle,
+  service status reporting and removal protection.
+- Tests: offline BOB protocol/validation matrix; `bob.*` config bounds/
+  restart; live BOB standard tunnel relay through encrypted I2P streams with
+  LeaseSet exchange plus lookup/lookuplocal/ping; live BOB SOCKS proxy command
+  lifecycle. Workspace tests: **699 passed, 3 ignored + 6 doctests**; strict
+  Clippy, fmt, release build, mdBook build and `git diff --check` pass. No new
+  Cargo dependencies; packages not rebuilt.
+- Module rollup: expansion M54–M69 now **11 complete (M54–M60, M62, M64, M65,
+  M68), 0 partial, 2 blocked, 3 unstarted/deferred**; combined ledger **65
+  modules: 60 complete, 0 partial, 2 blocked, 3 unstarted/deferred; remaining
+  5/65 = 7.7% by module count; complete 60/65 = 92.3%; started 60/65 = 92.3%**.
+  Remaining notes: BOB lookup uses local/cached LeaseSets and starts normal
+  lookup on misses without per-session deferred reply; ping is cached
+  resolution timing; BOB options stored but not mapped to Destination.h;
+  public BOB interop external. Next task: **M61** (unstarted).
 
 ## Future session template
 

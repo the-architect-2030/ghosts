@@ -678,20 +678,39 @@ and serves bounded Unix control requests inside the poll loop.
   public-network deployment checks remain external gates. TLS 1.3/1.2 local
   interop covers RSA, Ed25519 and ECDSA chains; TLS 1.2 local interop covers
   RSA ChaCha20-Poly1305.
-- Full-parity features still open: torrents, BOB,
+- Full-parity features still open: torrents,
   provider-reviewed pure-Rust GOST/PQ, legacy DSA/ECDSA/RSA identities and
   offline signing, and Yggdrasil mesh transport (legacy ElGamal/ECIES-P256
   blocks/precomputation are restored under M64; B33 offline keys/blinded-name
-  runtime under M65; client option matrices/I2PControl detail under M68).
-- Configuration catalog classification is complete (174 supported / 0 deferred
+  runtime under M65; client option matrices/I2PControl detail under M68; BOB
+  command/tunnel service under M62).
+- Configuration catalog classification is complete (177 supported / 0 deferred
   / 16 rejected aliases); runtime activation remains intentionally fail-closed
   for Yggdrasil mesh transport. Floodfill (M54), router-family policy (M55),
   per-service tunnel pools (M57), live ratchet rotation/ACK/status/reply-tunnel
   lifecycle (M58), live destination/handshake/streaming/lease hardening (M59),
   web console/i18n (M60), legacy ElGamal precomputation/ECIES-P256 blocks (M64),
   B33 offline keys/blinded naming (M65), client option matrices/I2PControl
-  detail (M68), and Slint polish remain tracked per module.
+  detail (M68), BOB command/tunnel service (M62), and Slint polish remain
+  tracked per module.
 
+
+## M62 BOB command service and bridges
+
+- `LiveNode::enable_bob(listen)` exposes the `BOB 00.00.10` command listener
+  with bounded sessions backed by live destinations and the `BobBackend`
+  implementation. `bob.enabled`/`bob.address`/`bob.port` are restored in the
+  main config catalog (193 names / 177 supported) and daemon startup.
+- Standard BOB tunnels create persistent named local destinations and bridge
+  local TCP clients (destination address line then payload) through encrypted
+  destination streams to remote BOB outbound local targets (optional remote
+  destination preamble unless `quiet=true`). SOCKS/HTTP proxy tunnel types use
+  per-destination listeners over the existing bounded proxy engines. Lookup
+  resolves address-book/direct/cached LeaseSets and status/list/stop/clear
+  lifecycle is retained across command connections; service snapshots report
+  BOB and BOB proxy listeners.
+- Tests cover offline BOB command/option matrices, live standard tunnel relay
+  with LeaseSet exchange and live SOCKS proxy lifecycle. See [M62](M62.md).
 
 ## M68 client matrices and I2PControl detail
 

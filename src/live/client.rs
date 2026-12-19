@@ -3,6 +3,7 @@
 use super::*;
 use ghosts_client::{
     address_book::decode_destination,
+    bob::{BobSession, MAX_LINE as BOB_MAX_LINE},
     http_proxy::{self, parse_proxy_request_with_policy},
     i2cp::{
         CREATE_SESSION, DESTROY_SESSION, I2cpServer, I2cpSessionOptions, RECONFIGURE_SESSION,
@@ -32,6 +33,7 @@ const MAX_CLIENT_CONNECTIONS: usize = 256;
 const MAX_CLIENT_READ: usize = 128 * 1024;
 const CLIENT_OPEN_TIMEOUT: Duration = Duration::from_secs(30);
 
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ServiceKind {
     Socks,
     Http,
@@ -53,6 +55,7 @@ enum PendingProtocol {
     HttpRequest(Vec<u8>),
     Sam,
     TcpForward,
+    BobStream,
 }
 
 #[derive(Clone, Copy)]
@@ -105,6 +108,12 @@ enum ClientMode {
     SamAccept {
         local_destination: Hash32,
         silent: bool,
+    },
+    Bob {
+        session: Box<BobSession>,
+    },
+    BobInboundAddress {
+        local_destination: Hash32,
     },
     I2cp {
         server: I2cpServer,
@@ -396,6 +405,127 @@ impl LiveNode {
         local_destination: Hash32,
     ) -> Result<SocketAddr, LiveError> {
         self.enable_service(ServiceKind::I2cp, listen, local_destination)
+    }
+
+    pub fn enable_bob(&mut self, listen: SocketAddr) -> Result<SocketAddr, LiveError> {
+        if self.bob_listener.is_some() {
+            return Err(LiveError::Config);
+        }
+        let mut listener = TcpListener::bind(listen)?;
+        let addr = listener.local_addr()?;
+        self.poll.registry().register(
+            &mut listener,
+            super::TOKEN_BOB_LISTENER,
+            Interest::READABLE,
+        )?;
+        self.bob_listener = Some(listener);
+        Ok(addr)
+    }
+
+    pub fn bob_listener_addr(&self) -> Option<SocketAddr> {
+        self.bob_listener
+            .as_ref()
+            .and_then(|listener| listener.local_addr().ok())
+    }
+
+    pub(super) fn accept_bob(&mut self) -> Result<(), LiveError> {
+        let Some(listener) = self.bob_listener.take() else {
+            return Ok(());
+        };
+        let result = (|| -> Result<(), LiveError> {
+            loop {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        if self.client_conns.len() >= MAX_CLIENT_CONNECTIONS {
+                            drop(stream);
+                            continue;
+                        }
+                        stream.set_nodelay(true)?;
+                        let id = self.next_client_id;
+                        self.next_client_id = self.next_client_id.wrapping_add(1);
+                        if id == 0 || TOKEN_CLIENT_BASE + id >= TOKEN_CONTROL_BASE {
+                            self.next_client_id = 1;
+                            drop(stream);
+                            continue;
+                        }
+                        let token = Token(TOKEN_CLIENT_BASE + id);
+                        self.poll.registry().register(
+                            &mut stream,
+                            token,
+                            Interest::READABLE | Interest::WRITABLE,
+                        )?;
+                        let mut conn = ClientConn::new(
+                            id,
+                            stream,
+                            ClientMode::Bob {
+                                session: Box::new(BobSession::new()),
+                            },
+                        );
+                        for line in BobSession::banner() {
+                            conn.queue(format!("{line}\n").as_bytes())?;
+                        }
+                        self.client_conns.insert(id, conn);
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            Ok(())
+        })();
+        self.bob_listener = Some(listener);
+        result
+    }
+
+    pub(super) fn accept_bob_proxy(&mut self, id: u16) -> Result<(), LiveError> {
+        let Some(mut service) = self.bob_proxy_listeners.remove(&id) else {
+            return Ok(());
+        };
+        let result = (|| -> Result<(), LiveError> {
+            loop {
+                match service.listener.accept() {
+                    Ok((mut stream, _)) => {
+                        if self.client_conns.len() >= MAX_CLIENT_CONNECTIONS {
+                            drop(stream);
+                            continue;
+                        }
+                        stream.set_nodelay(true)?;
+                        let local_destination =
+                            self.note_destination_activity(service.local_destination);
+                        service.local_destination = local_destination;
+                        let client_id = self.next_client_id;
+                        self.next_client_id = self.next_client_id.wrapping_add(1);
+                        if client_id == 0 || TOKEN_CLIENT_BASE + client_id >= TOKEN_CONTROL_BASE {
+                            self.next_client_id = 1;
+                            drop(stream);
+                            continue;
+                        }
+                        let token = Token(TOKEN_CLIENT_BASE + client_id);
+                        self.poll.registry().register(
+                            &mut stream,
+                            token,
+                            Interest::READABLE | Interest::WRITABLE,
+                        )?;
+                        let mode = match service.kind {
+                            ServiceKind::Socks => ClientMode::Socks {
+                                stage: SocksStage::Greeting,
+                                local_destination,
+                            },
+                            ServiceKind::Http => ClientMode::Http { local_destination },
+                            _ => continue,
+                        };
+                        self.client_conns
+                            .insert(client_id, ClientConn::new(client_id, stream, mode));
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            Ok(())
+        })();
+        self.bob_proxy_listeners.insert(id, service);
+        result
     }
 
     /// Load a bounded hosts file (`name=base64destination`) into the live
@@ -1099,8 +1229,9 @@ impl LiveNode {
         };
         let result = (|| -> Result<(), LiveError> {
             let target = match service.target {
-                TcpForwardTarget::Destination { hash, .. } => hash,
-                TcpForwardTarget::Local(_) => return Ok(()),
+                TcpForwardTarget::Destination { hash, .. } => Some(hash),
+                TcpForwardTarget::BobInbound => None,
+                TcpForwardTarget::Local(_) | TcpForwardTarget::BobServer { .. } => return Ok(()),
             };
             let mut local_destination = service.local_destination;
             while let Some(listener) = service.listener.as_mut() {
@@ -1133,18 +1264,28 @@ impl LiveNode {
                             token,
                             Interest::READABLE | Interest::WRITABLE,
                         )?;
-                        let mode = ClientMode::Pending {
-                            open: PendingOpen {
-                                protocol: PendingProtocol::TcpForward,
-                                local_destination,
-                                target,
-                                blinded: None,
-                                stream_id: None,
-                                lookup_started: false,
-                                silent: false,
-                                preload: Vec::new(),
+                        let mode = match service.target {
+                            TcpForwardTarget::BobInbound => {
+                                ClientMode::BobInboundAddress { local_destination }
+                            }
+                            TcpForwardTarget::Destination { .. } => ClientMode::Pending {
+                                open: PendingOpen {
+                                    protocol: PendingProtocol::TcpForward,
+                                    local_destination,
+                                    target: target.expect("destination forward target"),
+                                    blinded: None,
+                                    stream_id: None,
+                                    lookup_started: false,
+                                    silent: false,
+                                    preload: Vec::new(),
+                                },
+                                deadline: Instant::now() + CLIENT_OPEN_TIMEOUT,
                             },
-                            deadline: Instant::now() + CLIENT_OPEN_TIMEOUT,
+                            TcpForwardTarget::Local(_) | TcpForwardTarget::BobServer { .. } => {
+                                self.tcp_forwarder.close(forward_conn);
+                                drop(stream);
+                                continue;
+                            }
                         };
                         let mut conn = ClientConn::new(id, stream, mode);
                         conn.forward_conn = Some((forward_id, forward_conn));
@@ -1168,6 +1309,7 @@ impl LiveNode {
         local_destination: Hash32,
         remote: Hash32,
         target: SocketAddr,
+        preamble: Option<&[u8]>,
     ) -> Result<(), LiveError> {
         let mono = self.mono()?;
         let peer = DestinationHash::from_bytes(*remote.as_bytes());
@@ -1175,7 +1317,10 @@ impl LiveNode {
             .tcp_forwarder
             .open(forward_id, Some(peer), mono)
             .map_err(|_| LiveError::Config)?;
-        let std_stream = std::net::TcpStream::connect_timeout(&target, Duration::from_secs(2))?;
+        let mut std_stream = std::net::TcpStream::connect_timeout(&target, Duration::from_secs(2))?;
+        if let Some(preamble) = preamble {
+            std::io::Write::write_all(&mut std_stream, preamble)?;
+        }
         std_stream.set_nonblocking(true)?;
         let mut stream = TcpStream::from_std(std_stream);
         if self.client_conns.len() >= MAX_CLIENT_CONNECTIONS {
@@ -1222,6 +1367,9 @@ impl LiveNode {
         for session in self.sam_sessions.values_mut() {
             rewrite(&mut session.destination);
         }
+        for destination in self.bob_destinations.values_mut() {
+            rewrite(&mut destination.hash);
+        }
         for conn in self.client_conns.values_mut() {
             match &mut conn.mode {
                 ClientMode::Socks {
@@ -1236,9 +1384,11 @@ impl LiveNode {
                 } => rewrite(local_destination),
                 ClientMode::Sam {
                     local_destination, ..
-                } => {
+                }
+                | ClientMode::BobInboundAddress { local_destination } => {
                     rewrite(local_destination);
                 }
+                ClientMode::Bob { .. } => {}
                 ClientMode::I2cp { sessions, .. } => {
                     for destination in sessions.values_mut() {
                         rewrite(destination);
@@ -1256,6 +1406,10 @@ impl LiveNode {
             .sam_sessions
             .values()
             .any(|session| uses(&session.destination))
+            || self
+                .bob_destinations
+                .values()
+                .any(|destination| uses(&destination.hash))
         {
             return true;
         }
@@ -1272,7 +1426,9 @@ impl LiveNode {
             } => uses(local_destination),
             ClientMode::Sam {
                 local_destination, ..
-            } => uses(local_destination),
+            }
+            | ClientMode::BobInboundAddress { local_destination } => uses(local_destination),
+            ClientMode::Bob { .. } => false,
             ClientMode::I2cp { sessions, .. } => sessions.values().any(uses),
             ClientMode::Pending { open, .. } => uses(&open.local_destination),
             ClientMode::Outproxy | ClientMode::Closing => false,
@@ -1487,7 +1643,7 @@ impl LiveNode {
             PendingProtocol::Sam => {
                 let _ = conn.queue(b"STREAM STATUS RESULT=CANT_CONNECT\n");
             }
-            PendingProtocol::TcpForward => {}
+            PendingProtocol::TcpForward | PendingProtocol::BobStream => {}
         }
         conn.close_after_write = true;
         conn.mode = ClientMode::Closing;
@@ -2198,6 +2354,84 @@ impl LiveNode {
                     return Ok(());
                 }
             },
+            ClientMode::Bob { mut session } => loop {
+                let Some(pos) = conn.read_buf.iter().position(|byte| *byte == b'\n') else {
+                    if conn.read_buf.len() > BOB_MAX_LINE * 2 {
+                        conn.close_after_write = true;
+                        conn.mode = ClientMode::Closing;
+                    } else {
+                        conn.mode = ClientMode::Bob { session };
+                    }
+                    return Ok(());
+                };
+                let mut line_bytes: Vec<u8> = conn.read_buf.drain(..=pos).collect();
+                line_bytes.pop();
+                if line_bytes.last() == Some(&b'\r') {
+                    line_bytes.pop();
+                }
+                if line_bytes.len() > BOB_MAX_LINE || !line_bytes.is_ascii() {
+                    conn.queue(b"ERROR invalid command\n")?;
+                    continue;
+                }
+                let line = String::from_utf8_lossy(&line_bytes).into_owned();
+                let reply = session.handle_line(self, &line);
+                for reply_line in reply.lines {
+                    conn.queue(reply_line.as_bytes())?;
+                    conn.queue(b"\n")?;
+                }
+                if reply.close {
+                    conn.close_after_write = true;
+                    conn.mode = ClientMode::Closing;
+                    return Ok(());
+                }
+            },
+            ClientMode::BobInboundAddress { local_destination } => {
+                let Some(pos) = conn.read_buf.iter().position(|byte| *byte == b'\n') else {
+                    if conn.read_buf.len() > BOB_MAX_LINE {
+                        conn.close_after_write = true;
+                        conn.mode = ClientMode::Closing;
+                    } else {
+                        conn.mode = ClientMode::BobInboundAddress { local_destination };
+                    }
+                    return Ok(());
+                };
+                let mut line_bytes: Vec<u8> = conn.read_buf.drain(..=pos).collect();
+                line_bytes.pop();
+                if line_bytes.last() == Some(&b'\r') {
+                    line_bytes.pop();
+                }
+                if line_bytes.is_empty()
+                    || line_bytes.len() > BOB_MAX_LINE
+                    || !line_bytes.is_ascii()
+                {
+                    conn.close_after_write = true;
+                    conn.mode = ClientMode::Closing;
+                    return Ok(());
+                }
+                let address = String::from_utf8_lossy(&line_bytes).into_owned();
+                let target = if let Ok(hash) = decode_destination(&address) {
+                    Some(I2pTarget::Destination(Hash32::from_bytes(*hash.as_bytes())))
+                } else if address.to_ascii_lowercase().ends_with(".i2p") {
+                    self.resolve_i2p_target(&address)
+                } else {
+                    None
+                };
+                let Some(target) = target else {
+                    conn.close_after_write = true;
+                    conn.mode = ClientMode::Closing;
+                    return Ok(());
+                };
+                let preload = std::mem::take(&mut conn.read_buf);
+                self.start_pending_target_silent(
+                    conn,
+                    PendingProtocol::BobStream,
+                    local_destination,
+                    target,
+                    preload,
+                    false,
+                );
+                Ok(())
+            }
             ClientMode::I2cp {
                 mut server,
                 mut sessions,
@@ -2699,17 +2933,40 @@ impl LiveNode {
                 continue;
             }
             let forward = self.tcp_forwards.iter().find_map(|(&fid, service)| {
-                if service.local_destination == local_destination
-                    && let TcpForwardTarget::Local(target) = service.target
-                {
-                    Some((fid, target))
-                } else {
-                    None
+                if service.local_destination != local_destination {
+                    return None;
+                }
+                match service.target {
+                    TcpForwardTarget::Local(target) => Some((fid, target, None)),
+                    TcpForwardTarget::BobServer { target, quiet } => {
+                        Some((fid, target, Some(quiet)))
+                    }
+                    TcpForwardTarget::Destination { .. } | TcpForwardTarget::BobInbound => None,
                 }
             });
-            if let Some((fid, target)) = forward {
+            if let Some((fid, target, quiet)) = forward {
+                let preamble = match quiet {
+                    None | Some(true) => None,
+                    Some(false) => {
+                        let identity = self
+                            .remote_destinations
+                            .get(&remote)
+                            .map(|info| info.identity.clone())
+                            .unwrap_or_else(|| remote.as_bytes().to_vec());
+                        encode_b64(&identity)
+                            .ok()
+                            .map(|text| format!("{text}\n").into_bytes())
+                    }
+                };
                 if self
-                    .open_server_forward(fid, stream_id, local_destination, remote, target)
+                    .open_server_forward(
+                        fid,
+                        stream_id,
+                        local_destination,
+                        remote,
+                        target,
+                        preamble.as_deref(),
+                    )
                     .is_ok()
                 {
                     continue;
@@ -2816,7 +3073,7 @@ impl LiveNode {
                                     conn.queue(b"STREAM STATUS RESULT=OK\n")?;
                                 }
                             }
-                            PendingProtocol::TcpForward => {}
+                            PendingProtocol::TcpForward | PendingProtocol::BobStream => {}
                         }
                         if !open.preload.is_empty()
                             && self.stream_write(sid, &open.preload).is_err()
