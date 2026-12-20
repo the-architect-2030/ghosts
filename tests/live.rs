@@ -264,7 +264,7 @@ fn torrent_tunnel_serves_live_rpc_and_web_with_directory_activation() {
     let port = probe.local_addr().unwrap().port();
     drop(probe);
     let text = format!(
-        "[Torrents]\ntype=torrents\ntorrentsdir={}\ntrackers=http://tracker.i2p/announce\nrpcport={port}\nrpcpath=torrents\nrpcaddress=127.0.0.1\nrpcauth=true\nrpcuser=alice\nrpcpass=secret\n",
+        "[Torrents]\ntype=torrents\ntorrentsdir={}\ntrackers=http://tracker.i2p/announce,udp://tracker.i2p:6969/announce\nrpcport={port}\nrpcpath=torrents\nrpcaddress=127.0.0.1\nrpcauth=true\nrpcuser=alice\nrpcpass=secret\n",
         torrents_dir.display()
     );
     let mut specs = parse_torrent_tunnels(&text, ParseLimits::default()).unwrap();
@@ -273,7 +273,7 @@ fn torrent_tunnel_serves_live_rpc_and_web_with_directory_activation() {
     assert_eq!(node.enable_torrent_specs(&specs).unwrap(), 1);
     assert_eq!(node.torrent_tunnel_count(), 1);
     node.poll_once(Duration::from_millis(1)).unwrap();
-    assert_eq!(node.torrent_tracker_task_count(), 2);
+    assert_eq!(node.torrent_tracker_task_count(), 4);
     assert_eq!(node.torrent_peer_task_count(), 0);
     assert_eq!(node.torrent_magnet_task_count(), 0);
     let addrs = node.torrent_rpc_server_addrs();

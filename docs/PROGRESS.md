@@ -4241,6 +4241,20 @@ environments/network authorization.
   live datagram tracker/DHT transport and DHT loop integration, detailed
   control actions and public interoperability remain.
 
+## 2026-12-20 — M61 live torrent UDP tracker transport slice
+
+- Added bounded live torrent datagram queueing for raw/datagram1/2/3 traffic
+  while preserving SAM delivery, and live UDP tracker tasks using the datagram
+  tracker codec: URL/port parsing, source-port derivation, destination/
+  LeaseSet resolution, connect/announce sends over signed datagram3 transport,
+  transaction matching, connection expiry, response application to full/pending
+  torrents, interval scheduling and retry/timeout cleanup. Extended the live
+  torrent test with a UDP tracker and updated expected task scheduling.
+- Workspace tests: **739 passed, 3 ignored + 6 doctests**; strict Clippy, fmt,
+  release build, mdBook build and `git diff --check` pass. M61 remains partial;
+  live DHT loop integration, detailed control actions and public
+  interoperability remain.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

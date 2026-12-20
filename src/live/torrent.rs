@@ -4,6 +4,10 @@
 use super::*;
 use ghosts_client::torrent::{AnnounceEvent, TrackerRequest};
 use ghosts_client::torrent::{MAX_TRACKER_PEERS, PeerMessage, encode_peer_message};
+use ghosts_client::torrent_datagram::{
+    DatagramTrackerResponse, encode_datagram_announce_request, encode_datagram_connect_request,
+    parse_datagram_tracker_response,
+};
 use ghosts_client::torrent_http::{TorrentHttpResponse, TorrentHttpRouter};
 use ghosts_client::torrent_magnet::{MetadataPeer, MetadataPeerEvent};
 use ghosts_client::torrent_peer::{PeerEvent, PeerTransfer};
@@ -27,6 +31,9 @@ const MAX_TORRENT_HEADER: usize = 16 * 1024;
 const TORRENT_TRACKER_TIMEOUT: Duration = Duration::from_secs(30);
 const TORRENT_TRACKER_RETRY: Duration = Duration::from_secs(30);
 const MAX_TORRENT_TRACKER_TASKS: usize = 1024;
+pub(super) const MAX_TORRENT_DATAGRAMS: usize = 1024;
+const TORRENT_TRACKER_TRANSPORT_TIMEOUT: Duration = Duration::from_secs(10);
+const DEFAULT_UDP_TRACKER_PORT: u16 = 6969;
 const MAX_TORRENT_PEER_TASKS: usize = 256;
 const MAX_TORRENT_INBOUND_TASKS: usize = 64;
 const MAX_TORRENT_MAGNET_TASKS: usize = 128;
@@ -61,6 +68,41 @@ impl TorrentServer {
     }
 }
 
+fn parse_udp_tracker_url(url: &str) -> Option<(String, u16)> {
+    let rest = url.strip_prefix("udp://")?;
+    let rest = rest.split('#').next().unwrap_or("");
+    let authority = rest.split(['/', '?']).next().unwrap_or("");
+    if authority.is_empty() || authority.len() > 512 {
+        return None;
+    }
+    let host_port = authority
+        .rsplit_once('@')
+        .map(|(_, host)| host)
+        .unwrap_or(authority);
+    if host_port.is_empty() {
+        return None;
+    }
+    let (host, port) = if let Some((host, port)) = host_port.rsplit_once(':') {
+        if host.is_empty() || port.is_empty() {
+            return None;
+        }
+        let port = port.parse::<u16>().ok()?;
+        (host, port)
+    } else {
+        (host_port, DEFAULT_UDP_TRACKER_PORT)
+    };
+    if port == 0
+        || host.is_empty()
+        || host.len() > 255
+        || !host
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
+    {
+        return None;
+    }
+    Some((host.to_owned(), port))
+}
+
 pub(super) struct TorrentConn {
     pub(super) server_index: usize,
     pub(super) stream: TcpStream,
@@ -81,6 +123,15 @@ pub(super) struct PeerTask {
     initial_sent: bool,
     deadline: Instant,
     next_attempt: Instant,
+}
+
+pub(super) struct TorrentDatagram {
+    pub(super) local: Hash32,
+    pub(super) remote: Hash32,
+    pub(super) from_port: u16,
+    pub(super) to_port: u16,
+    pub(super) payload: Vec<u8>,
+    pub(super) received: Instant,
 }
 
 pub(super) struct MagnetPeerTask {
@@ -128,6 +179,10 @@ pub(super) struct TrackerTask {
     deadline: Instant,
     next_attempt: Instant,
     started_sent: bool,
+    udp_port: u16,
+    udp_from_port: u16,
+    udp_connection: Option<(u64, Instant)>,
+    udp_pending: Option<(u32, bool)>,
 }
 
 impl LiveNode {
@@ -627,6 +682,10 @@ impl LiveNode {
                 deadline: now,
                 next_attempt: now,
                 started_sent: false,
+                udp_port: 0,
+                udp_from_port: 0,
+                udp_connection: None,
+                udp_pending: None,
             });
         }
     }
@@ -641,9 +700,208 @@ impl LiveNode {
         task.request_sent = false;
         task.buffer.clear();
         task.pending_request = None;
+        task.udp_pending = None;
         task.target = None;
         task.deadline = Instant::now();
         task.next_attempt = Instant::now() + retry;
+    }
+
+    fn next_tracker_transaction(&mut self) -> u32 {
+        if self.next_torrent_tracker_tx == 0 || self.next_torrent_tracker_tx == u32::MAX {
+            self.next_torrent_tracker_tx = 1;
+        } else {
+            self.next_torrent_tracker_tx += 1;
+        }
+        self.next_torrent_tracker_tx
+    }
+
+    fn apply_tracker_response(
+        &mut self,
+        tunnel_index: usize,
+        info_hash: [u8; 20],
+        response: &ghosts_client::torrent::TrackerResponse,
+    ) {
+        if let Some(handler) = self.torrent_handler_mut(tunnel_index)
+            && let Some(id) = handler.registry().find_id(&info_hash)
+        {
+            if let Some(state) = handler.registry_mut().get_mut(id) {
+                state.apply_tracker(response);
+            } else if let Some(pending) = handler.registry_mut().get_pending_mut(id) {
+                pending.apply_tracker(response);
+            }
+        }
+    }
+
+    fn advance_udp_tracker_task(
+        &mut self,
+        task: &mut TrackerTask,
+        now: Instant,
+        local_destination: Hash32,
+        uploaded: u64,
+        downloaded: u64,
+        left: u64,
+        done: bool,
+    ) -> bool {
+        if task.host.is_none() {
+            let Some((host, port)) = parse_udp_tracker_url(&task.tracker_url) else {
+                task.next_attempt = now + TORRENT_TRACKER_RETRY;
+                return true;
+            };
+            task.host = Some(host);
+            task.udp_port = port;
+            let bytes = local_destination.as_bytes();
+            task.udp_from_port = 6000
+                + ((u16::from(bytes[0] ^ task.info_hash[0]) * 7 + u16::from(task.info_hash[1]))
+                    % 1000);
+        }
+        if task.udp_pending.is_some() {
+            if now >= task.deadline {
+                task.udp_pending = None;
+                task.target = None;
+                task.deadline = now;
+                task.next_attempt = now + TORRENT_TRACKER_RETRY;
+            }
+            return true;
+        }
+        if now < task.next_attempt {
+            return true;
+        }
+        if task.target.is_none() {
+            let host = task.host.clone().unwrap_or_default();
+            task.target = self.resolve_endpoint_destination(&host);
+            if task.target.is_none() {
+                task.next_attempt = now + TORRENT_TRACKER_RETRY;
+                return true;
+            }
+            task.deadline = now + TORRENT_TRACKER_TIMEOUT;
+        }
+        let target = task.target.expect("tracker target");
+        if !self.remote_destinations.contains_key(&target) {
+            let _ = self.lookup_leaseset_for(local_destination, target);
+            if now >= task.deadline {
+                self.cleanup_tracker_task(task, TORRENT_TRACKER_RETRY);
+            }
+            return true;
+        }
+        let transaction = self.next_tracker_transaction();
+        let connection = task
+            .udp_connection
+            .and_then(|(id, expires)| (expires > now).then_some(id));
+        let (packet, is_connect) = if let Some(connection_id) = connection {
+            let event = if task.started_sent {
+                AnnounceEvent::None
+            } else {
+                AnnounceEvent::Started
+            };
+            let peer_id = Self::torrent_peer_id_bytes(local_destination);
+            (
+                encode_datagram_announce_request(
+                    connection_id,
+                    transaction,
+                    task.info_hash,
+                    peer_id,
+                    downloaded,
+                    left,
+                    uploaded,
+                    event,
+                    if done { 0 } else { 25 },
+                    task.udp_from_port,
+                )
+                .to_vec(),
+                false,
+            )
+        } else {
+            (encode_datagram_connect_request(transaction).to_vec(), true)
+        };
+        if self
+            .send_sam_datagram(
+                local_destination,
+                target,
+                ghosts_client::sam::Style::Datagram(3),
+                &packet,
+                task.udp_from_port,
+                task.udp_port,
+            )
+            .is_err()
+        {
+            task.next_attempt = now + TORRENT_TRACKER_RETRY;
+            return true;
+        }
+        task.udp_pending = Some((transaction, is_connect));
+        task.deadline = now + TORRENT_TRACKER_TRANSPORT_TIMEOUT;
+        task.next_attempt = task.deadline;
+        true
+    }
+
+    fn process_torrent_datagrams(&mut self) {
+        let datagrams = std::mem::take(&mut self.torrent_datagrams);
+        for datagram in datagrams {
+            if datagram.received.elapsed() > Duration::from_secs(30) {
+                continue;
+            }
+            let _ = (datagram.from_port, datagram.to_port);
+            let Some(tunnel_index) = self
+                .torrent_tunnels
+                .iter()
+                .position(|tunnel| tunnel.local_destination == datagram.local)
+            else {
+                continue;
+            };
+            let Ok(response) = parse_datagram_tracker_response(&datagram.payload) else {
+                continue;
+            };
+            let transaction = response.transaction_id();
+            let Some(task_index) = self.torrent_tracker_tasks.iter().position(|task| {
+                task.tunnel_index == tunnel_index
+                    && task.target == Some(datagram.remote)
+                    && task
+                        .udp_pending
+                        .is_some_and(|(pending, _)| pending == transaction)
+            }) else {
+                continue;
+            };
+            let is_connect = self.torrent_tracker_tasks[task_index]
+                .udp_pending
+                .is_some_and(|(_, connect)| connect);
+            let now = Instant::now();
+            match (is_connect, response) {
+                (
+                    true,
+                    DatagramTrackerResponse::Connect {
+                        connection_id,
+                        lifetime_seconds,
+                        ..
+                    },
+                ) => {
+                    let seconds = u64::from(lifetime_seconds.unwrap_or(60).max(60));
+                    let task = &mut self.torrent_tracker_tasks[task_index];
+                    task.udp_connection = Some((connection_id, now + Duration::from_secs(seconds)));
+                    task.udp_pending = None;
+                    task.target = Some(datagram.remote);
+                    task.deadline = now + TORRENT_TRACKER_TIMEOUT;
+                    task.next_attempt = now;
+                }
+                (false, DatagramTrackerResponse::Announce { response, .. }) => {
+                    let info_hash = self.torrent_tracker_tasks[task_index].info_hash;
+                    let interval = Duration::from_millis(response.interval_ms.max(15_000));
+                    let task = &mut self.torrent_tracker_tasks[task_index];
+                    task.udp_pending = None;
+                    task.started_sent = true;
+                    task.target = Some(datagram.remote);
+                    task.next_attempt = now + interval;
+                    task.deadline = now;
+                    self.apply_tracker_response(tunnel_index, info_hash, &response);
+                }
+                (_, DatagramTrackerResponse::Error { .. }) => {
+                    let task = &mut self.torrent_tracker_tasks[task_index];
+                    task.udp_pending = None;
+                    task.target = None;
+                    task.deadline = now;
+                    task.next_attempt = now + TORRENT_TRACKER_RETRY;
+                }
+                _ => {}
+            }
+        }
     }
 
     fn finish_tracker_stream(&mut self, stream_id: u32) {
@@ -685,6 +943,17 @@ impl LiveNode {
             } else {
                 return false;
             };
+        if task.tracker_url.starts_with("udp://") {
+            return self.advance_udp_tracker_task(
+                task,
+                now,
+                local_destination,
+                uploaded,
+                downloaded,
+                left,
+                done,
+            );
+        }
         if task.stream_id.is_none() {
             if now < task.next_attempt {
                 return true;
@@ -1338,6 +1607,7 @@ impl LiveNode {
         if self.torrent_tunnels.is_empty() {
             return;
         }
+        self.process_torrent_datagrams();
         self.sync_tracker_tasks();
         let tasks = std::mem::take(&mut self.torrent_tracker_tasks);
         for mut task in tasks {

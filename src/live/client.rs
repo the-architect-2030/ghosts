@@ -1061,6 +1061,25 @@ impl LiveNode {
         payload: &[u8],
         style: Style,
     ) -> Result<bool, LiveError> {
+        let mut torrent_delivered = false;
+        if self
+            .torrent_tunnels
+            .iter()
+            .any(|tunnel| tunnel.local_destination == local_destination)
+        {
+            if self.torrent_datagrams.len() < super::torrent::MAX_TORRENT_DATAGRAMS {
+                self.torrent_datagrams
+                    .push(super::torrent::TorrentDatagram {
+                        local: local_destination,
+                        remote,
+                        from_port,
+                        to_port,
+                        payload: payload.to_vec(),
+                        received: Instant::now(),
+                    });
+            }
+            torrent_delivered = true;
+        }
         let identity = self
             .remote_destinations
             .get(&remote)
@@ -1132,10 +1151,10 @@ impl LiveNode {
                 let _ = udp.socket.send_to(&packet, target);
             }
         }
-        Ok(delivered)
+        Ok(delivered || torrent_delivered)
     }
 
-    fn send_sam_datagram(
+    pub(super) fn send_sam_datagram(
         &mut self,
         local_destination: Hash32,
         target: Hash32,
