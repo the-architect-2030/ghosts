@@ -130,7 +130,7 @@ fn daemon_client_parses_config_snapshot_and_reload() {
             if input.contains("ConfigGet") {
                 stream
                     .write_all(
-                        br#"{"id":5,"result":{"BandwidthKbps":128,"LogLevel":"warn","Share":50,"NtpEnabled":true,"NtpIntervalHours":24,"NtpServers":["127.0.0.2:123"],"ConfigPathConfigured":true,"PersistProfiles":false,"PersistAddressbook":true,"PersistNetdbIntervalSeconds":45,"TrustEnabled":true,"TrustHidden":false,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"Family":"myfamily","TrustFamily":"family-a, family-b","Notransit":true,"MaxTransitTunnels":64,"ReloadRequested":false,"LastReload":{"ok":true,"message":"configuration applied"}},"error":null}"#,
+                        br#"{"id":5,"result":{"BandwidthKbps":128,"LogLevel":"warn","Share":50,"NtpEnabled":true,"NtpIntervalHours":24,"NtpServers":["127.0.0.2:123"],"ConfigPathConfigured":true,"Port":4567,"Ipv4":true,"Ipv6":false,"PersistProfiles":false,"PersistAddressbook":true,"PersistNetdbIntervalSeconds":45,"TrustEnabled":true,"TrustHidden":false,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"Family":"myfamily","TrustFamily":"family-a, family-b","Notransit":true,"MaxTransitTunnels":64,"NtpFromPeers":true,"AddressbookEnabled":true,"HttpProxyEnabled":true,"SocksProxyEnabled":false,"HttpEnabled":false,"SamEnabled":true,"I2cpEnabled":false,"I2pControlEnabled":false,"PrecomputationElgamal":false,"Floodfill":false,"ReloadRequested":false,"LastReload":{"ok":true,"message":"configuration applied"}},"error":null}"#,
                     )
                     .unwrap();
             } else {
@@ -150,7 +150,7 @@ fn daemon_client_parses_config_snapshot_and_reload() {
     assert!(config.ntp_enabled);
     assert_eq!(config.ntp_interval_hours, 24);
     assert!(config.config_path_configured);
-    assert_eq!(config.port, 0);
+    assert_eq!(config.port, 4567);
     assert!(config.ipv4);
     assert!(!config.ipv6);
     assert!(!config.persist_profiles);
@@ -166,6 +166,16 @@ fn daemon_client_parses_config_snapshot_and_reload() {
     assert_eq!(config.trust_family, "family-a, family-b");
     assert!(config.notransit);
     assert_eq!(config.max_transit_tunnels, 64);
+    assert!(config.ntp_from_peers);
+    assert!(config.addressbook_enabled);
+    assert!(config.httpproxy_enabled);
+    assert!(!config.socksproxy_enabled);
+    assert!(!config.http_enabled);
+    assert!(config.sam_enabled);
+    assert!(!config.i2cp_enabled);
+    assert!(!config.i2pcontrol_enabled);
+    assert!(!config.precomputation_elgamal);
+    assert!(!config.floodfill);
     assert_eq!(config.last_reload_ok, Some(true));
     assert_eq!(config.last_reload_message, "configuration applied");
     client.reload_config().unwrap();

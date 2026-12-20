@@ -292,6 +292,7 @@ export component Dashboard inherits Window {
     in property <string> config-network: "—";
     in property <string> config-note: "";
     in property <string> config-apply-note: "";
+    in property <string> runtime-policy-text: "No daemon snapshot loaded.";
     in property <string> config-editor-note: "Edit supported settings; Port/IPv4/IPv6/Trust/Family require restart. Validate before Apply.";
     in property <string> config-diff-text: "Modify fields and choose Preview changes.";
     in property <string> control-note: "";
@@ -670,7 +671,7 @@ export component Dashboard inherits Window {
         settings-flick := Flickable {
             x: 0px; y: 0px; width: parent.width; height: parent.height;
             content-width: settings-flick.width;
-            content-height: max(settings-flick.height, 952px);
+            content-height: max(settings-flick.height, 1100px);
             Card {
                 x: 0px; y: 0px; width: settings-flick.width - 8px; height: 358px; heading: "Configuration editor"; tip: "Edit daemon-owned main configuration; live fields apply with rollback, network/trust fields persist for restart.";
                 hint: "Daemon-owned config: live fields apply with rollback; port/address families/trust/family require restart";
@@ -731,7 +732,16 @@ export component Dashboard inherits Window {
                 FieldInput { x: 20px; y: 118px; width: parent.width - 40px; label: "Config trusted routers"; placeholder: "44-character Base64 RouterHash"; text <=> root.cfg-trust-routers-input; }
             }
             Card {
-                x: 0px; y: 720px; width: settings-flick.width - 8px; height: 220px; heading: "Daemon controls"; tip: "Quick bandwidth update, signed SU3 reseed import, and explicit restart/shutdown controls.";
+                x: 0px; y: 720px; width: settings-flick.width - 8px; height: 136px; heading: "Runtime listeners & policy"; tip: "Read-only daemon listener flags, policy switches, offline GeoIP status and config path state from the current snapshot.";
+                hint: "Configured listener/policy flags and GeoIP availability from the daemon snapshot";
+                Text {
+                    x: 20px; y: 58px; width: parent.width - 40px; height: parent.height - 72px;
+                    text: root.runtime-policy-text; color: Theme.muted; font-size: 11px;
+                    wrap: word-wrap; vertical-alignment: top;
+                }
+            }
+            Card {
+                x: 0px; y: 868px; width: settings-flick.width - 8px; height: 220px; heading: "Daemon controls"; tip: "Quick bandwidth update, signed SU3 reseed import, and explicit restart/shutdown controls.";
                 hint: "Commands run in a worker thread; reseed requires daemon --certs DIR";
                 Text { x: 20px; y: 60px; text: "Quick bandwidth limit (KiB/s)"; color: Theme.muted; font-size: 12px; }
                 FieldInput { x: 210px; y: 54px; width: 84px; label: "Quick bandwidth limit KiB/s"; text <=> root.bandwidth-input; }
@@ -763,6 +773,13 @@ export component Dashboard inherits Window {
                     root.confirm-show = true;
                 } }
             }
+        }
+        if settings-flick.content-height > settings-flick.height: Rectangle {
+            x: parent.width - 5px;
+            y: clamp(0px, (-settings-flick.content-y / max(1px, settings-flick.content-height - settings-flick.height)) * (settings-flick.height - clamp(18px, (settings-flick.height / settings-flick.content-height) * settings-flick.height, settings-flick.height)), max(0px, settings-flick.height - clamp(18px, (settings-flick.height / settings-flick.content-height) * settings-flick.height, settings-flick.height)));
+            width: 4px;
+            height: clamp(18px, (settings-flick.height / settings-flick.content-height) * settings-flick.height, settings-flick.height);
+            background: #3b4660; border-radius: 2px;
         }
     }
 

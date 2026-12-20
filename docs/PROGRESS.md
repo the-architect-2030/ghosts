@@ -4511,6 +4511,27 @@ environments/network authorization.
   tunnel/client schema editing, UI-05 map/virtualization, final UI-06 polish
   and UI-07 benchmarks/deployment validation.
 
+## 2026-12-20 — M69 UI-04 runtime policy and diagnostics polish slice
+
+- Extended `ConfigSnapshot`/`ConfigGet` parsing with the existing read-only
+  listener and policy flags (`NtpFromPeers`, `AddressbookEnabled`,
+  `HttpProxyEnabled`, `SocksProxyEnabled`, `HttpEnabled`, `SamEnabled`,
+  `I2cpEnabled`, `I2pControlEnabled`, `PrecomputationElgamal`, `Floodfill`),
+  added a pure `runtime_policy_text` summary with GeoIP/config-path state, and
+  surfaced it in a read-only Settings "Runtime listeners & policy" card. Added
+  a visible Settings scrollbar and enriched diagnostics reports with the flags.
+- Extended existing daemon-client/model tests for parsing, policy text,
+  diagnostics output and snapshot fixtures; verified Settings at 1080×760 and
+  full-height 1080×1220 screenshots. Updated UI architecture docs; no new
+  dependencies or test counts.
+- Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
+  ui/dashboard.slint`; workspace all-targets tests (761 passed, 3 ignored);
+  workspace doctests (14); strict Clippy; release workspace build;
+  `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
+  `git diff --check` all pass. M69 remains partial; next ready work is UI-04
+  tunnel/client schema editing, UI-05 map/virtualization, final UI-06 polish
+  and UI-07 benchmarks/deployment validation.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

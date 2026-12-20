@@ -102,6 +102,7 @@ struct ViewData {
     config_network: String,
     config_note: String,
     config_apply_note: String,
+    runtime_policy: String,
     editor_log_level: String,
     editor_bandwidth: String,
     editor_share: String,
@@ -168,6 +169,7 @@ impl ViewData {
             config_network: "—".into(),
             config_note: String::new(),
             config_apply_note: String::new(),
+            runtime_policy: "No daemon snapshot loaded.".into(),
             editor_log_level: "info".into(),
             editor_bandwidth: "32".into(),
             editor_share: "100".into(),
@@ -262,6 +264,7 @@ impl ViewData {
             ),
             config_note: model.config_reload_note(),
             config_apply_note: model.config_apply_note(),
+            runtime_policy: model.runtime_policy_text(),
             editor_log_level: config.log_level.clone(),
             editor_bandwidth: config.bandwidth_kbps.to_string(),
             editor_share: config.share.to_string(),
@@ -343,6 +346,7 @@ fn publish(dashboard: &Dashboard, view: ViewData, init_editor: bool) {
     dashboard.set_config_network(view.config_network.into());
     dashboard.set_config_note(view.config_note.into());
     dashboard.set_config_apply_note(view.config_apply_note.into());
+    dashboard.set_runtime_policy_text(view.runtime_policy.into());
     if init_editor {
         dashboard.set_cfg_log_level_input(view.editor_log_level.into());
         dashboard.set_cfg_bandwidth_input(view.editor_bandwidth.into());

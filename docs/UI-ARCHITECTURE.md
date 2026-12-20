@@ -313,6 +313,17 @@ totals/request fields, diff text and restart classification, and diagnostics
 include the expanded config values. Remaining UI-04 work is the schema-driven
 editor for tunnel/client files and richer config UI polish.
 
+**UI-04 runtime policy and diagnostics polish (2026-12-20):** `DaemonClient`
+now parses the daemon snapshot's read-only listener/policy flags
+(`NtpFromPeers`, `AddressbookEnabled`, `HttpProxyEnabled`,
+`SocksProxyEnabled`, `HttpEnabled`, `SamEnabled`, `I2cpEnabled`,
+`I2pControlEnabled`, `PrecomputationElgamal`, `Floodfill`), the Settings page
+shows a read-only Runtime listeners & policy card with GeoIP/config-path state
+and a visible scrollbar for the scrollable editor, and diagnostics reports
+include the read-only flags. Tests cover parsing and model formatting;
+the Settings page was checked at 1080×760 (scrolled) and 1080×1220 (all cards).
+Remaining UI-04 work is the schema-driven editor for tunnel/client files.
+
 **UI-06 log source filter progress (2026-12-20):** the Logs page adds a
 separate Source filter beside level and message search, with Clear resetting all
 three fields; the pure model filters level/source/message independently,

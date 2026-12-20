@@ -833,6 +833,28 @@ impl DashboardModel {
             "max_transit_tunnels={}\n",
             config.max_transit_tunnels
         ));
+        out.push_str(&format!("ntp_from_peers={}\n", config.ntp_from_peers));
+        out.push_str(&format!(
+            "addressbook_enabled={}\n",
+            config.addressbook_enabled
+        ));
+        out.push_str(&format!("httpproxy_enabled={}\n", config.httpproxy_enabled));
+        out.push_str(&format!(
+            "socksproxy_enabled={}\n",
+            config.socksproxy_enabled
+        ));
+        out.push_str(&format!("http_enabled={}\n", config.http_enabled));
+        out.push_str(&format!("sam_enabled={}\n", config.sam_enabled));
+        out.push_str(&format!("i2cp_enabled={}\n", config.i2cp_enabled));
+        out.push_str(&format!(
+            "i2pcontrol_enabled={}\n",
+            config.i2pcontrol_enabled
+        ));
+        out.push_str(&format!(
+            "precomputation_elgamal={}\n",
+            config.precomputation_elgamal
+        ));
+        out.push_str(&format!("floodfill={}\n", config.floodfill));
         out.push_str("\n[services]\n");
         out.push_str(&self.services_list_text());
         out.push_str("\n\n[destinations]\n");
@@ -873,6 +895,33 @@ impl DashboardModel {
             Some(false) => format!("Apply rejected · {}", config.last_apply_message),
             None => "No apply requested yet".to_owned(),
         }
+    }
+
+    pub fn runtime_policy_text(&self) -> String {
+        let Some(snapshot) = &self.snapshot else {
+            return "No daemon snapshot loaded.".to_owned();
+        };
+        let config = &snapshot.config;
+        let on_off = |enabled: bool| if enabled { "enabled" } else { "disabled" };
+        format!(
+            "Listeners: HTTP proxy {} · SOCKS proxy {} · Web console {} · SAM {} · I2CP {} · I2PControl {}\nPolicy: address book {} · NTP from peers {} · ElGamal precompute {} · floodfill {}\nGeoIP: {}\nConfig file: {}",
+            on_off(config.httpproxy_enabled),
+            on_off(config.socksproxy_enabled),
+            on_off(config.http_enabled),
+            on_off(config.sam_enabled),
+            on_off(config.i2cp_enabled),
+            on_off(config.i2pcontrol_enabled),
+            on_off(config.addressbook_enabled),
+            on_off(config.ntp_from_peers),
+            on_off(config.precomputation_elgamal),
+            on_off(config.floodfill),
+            self.geoip_status_text(),
+            if config.config_path_configured {
+                "configured"
+            } else {
+                "not configured"
+            }
+        )
     }
 }
 
@@ -931,6 +980,16 @@ fn benchmark_snapshot(peers: u64) -> StateSnapshot {
             trust_family: String::new(),
             notransit: false,
             max_transit_tunnels: 25_000,
+            ntp_from_peers: true,
+            addressbook_enabled: true,
+            httpproxy_enabled: true,
+            socksproxy_enabled: true,
+            http_enabled: false,
+            sam_enabled: true,
+            i2cp_enabled: false,
+            i2pcontrol_enabled: false,
+            precomputation_elgamal: false,
+            floodfill: false,
             last_reload_ok: Some(true),
             last_reload_message: "configuration applied".into(),
             last_apply_ok: Some(true),
@@ -1147,6 +1206,16 @@ mod tests {
                 trust_family: String::new(),
                 notransit: false,
                 max_transit_tunnels: 25_000,
+                ntp_from_peers: true,
+                addressbook_enabled: true,
+                httpproxy_enabled: true,
+                socksproxy_enabled: true,
+                http_enabled: false,
+                sam_enabled: true,
+                i2cp_enabled: false,
+                i2pcontrol_enabled: false,
+                precomputation_elgamal: false,
+                floodfill: false,
                 last_reload_ok: Some(true),
                 last_reload_message: "configuration applied".into(),
                 last_apply_ok: Some(true),
@@ -1269,6 +1338,15 @@ mod tests {
             model.config_apply_note(),
             "Apply OK · configuration applied and saved"
         );
+        let policy = model.runtime_policy_text();
+        assert!(policy.contains("HTTP proxy enabled"), "{policy}");
+        assert!(policy.contains("SOCKS proxy enabled"), "{policy}");
+        assert!(policy.contains("Web console disabled"), "{policy}");
+        assert!(policy.contains("SAM enabled"), "{policy}");
+        assert!(policy.contains("address book enabled"), "{policy}");
+        assert!(policy.contains("NTP from peers enabled"), "{policy}");
+        assert!(policy.contains("GeoIP: loaded"), "{policy}");
+        assert!(policy.contains("Config file: configured"), "{policy}");
         assert_eq!(model.country_badge_text(), "US");
         let tunnels = model.tunnels_list_text();
         assert!(tunnels.contains("OUTBOUND"), "{tunnels}");
@@ -1424,6 +1502,8 @@ mod tests {
             "[logs]",
             "generated_unix=1234",
             "daemon_version=0.1.0-dev",
+            "httpproxy_enabled=true",
+            "addressbook_enabled=true",
             "site.i2p",
             "live runtime started",
             "redacted: private keys, passwords and raw key material are never present",
