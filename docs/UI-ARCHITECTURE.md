@@ -338,6 +338,26 @@ persistence/restart isolation, model diff text and diagnostics; the expanded
 Settings layout was verified with 1080×760 and full-height screenshots.
 Remaining UI-04 work is the schema-driven editor for tunnel/client files.
 
+**UI-04 tunnel/client file section editor progress (2026-12-20):** `TunnelConfig`
+control actions `list`/`add`/`update`/`remove` now manage client/server sections
+in the daemon-owned `tunconf` file (validated with the existing bounded tunnel
+schema and saved atomically with restart-required feedback; `tunnelsdir` files
+remain separate). Add/update accept typed schema fields for kind, listen
+address/port, destination/host and endpoint port, keys (blank preserves on
+update, transient default for clients, required for servers), server accesslist,
+inbound/outbound hops/quantity, streaming profile, max window, close-idle and
+new-dest-on-resume, plus optional advanced `key=value` destination options.
+Existing file content (comments, other sections and torrents sections) is
+preserved; kind changes are rejected and torrents sections are listed
+read-only. `StateSnapshot` exposes redacted section summaries and last result,
+the Slint Settings page adds a **Tunnel & client file sections** form with
+list/remove confirmation and validated feedback, and `DaemonClient` encodes
+multiline advanced options. Tests cover control validation/queueing, client
+encoding/parsing, live file add/update/remove/kind-change/error isolation and
+model formatting; Settings was verified at 1080×760 and full-height 1080×2120
+screenshots. Remaining UI-04 work is GeoIP/control-listener/certificate settings
+and richer advanced-option presets.
+
 **UI-06 log source filter progress (2026-12-20):** the Logs page adds a
 separate Source filter beside level and message search, with Clear resetting all
 three fields; the pure model filters level/source/message independently,
@@ -391,7 +411,7 @@ Tests cover control validation/queueing, request encoding and live add/update
 binding snapshots; the Services layout was verified with a fresh screenshot.
 
 Remaining UI slices: remaining service/destination polish (UI-03), remaining
-schema config editor for tunnel/client sections (UI-04), remaining
+GeoIP/control-listener/certificate config polish (UI-04), remaining
 peer/tunnel/GeoIP UI-05 (vector map and true virtualization), and
 perf/packaging/GUI benchmarks plus external real-display/screen-reader/tray
 validation (UI-07).

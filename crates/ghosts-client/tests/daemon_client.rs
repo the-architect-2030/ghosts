@@ -227,7 +227,7 @@ fn daemon_client_parses_revisioned_state_snapshot() {
                 assert!(input.contains("StateSnapshot"));
                 stream
                     .write_all(
-                        br#"{"id":8,"result":{"Revision":7,"Router":{"Version":"1.2.3","Status":"live","Uptime":42,"Network":2,"DescriptorBytes":300},"Stats":{"Peers":3,"NtcpConnections":2,"OutboundTunnels":1,"OutboundTunnelPending":1,"InboundTunnels":2,"InboundTunnelPending":0,"NetDbRouters":9,"Streams":1,"ClientConnections":4,"ClientListeners":2,"Socks":true,"HttpProxy":false,"Sam":true,"I2cp":false,"TcpClientForwards":1,"TcpServerForwards":0,"UdpForwarders":1,"AddressBookEntries":5,"Ssu2":true,"BandwidthKbps":128},"Config":{"BandwidthKbps":128,"LogLevel":"warn","Share":50,"NtpEnabled":true,"NtpIntervalHours":24,"NtpServers":[],"ConfigPathConfigured":true,"ReloadRequested":false,"LastReload":null},"DestinationList":[],"PeerList":[],"ServiceList":[],"TunnelList":{"Outbound":1,"OutboundPending":1,"Inbound":2,"InboundPending":0},"Logs":[],"LogsDropped":0},"error":null}"#,
+                        br#"{"id":8,"result":{"Revision":7,"Router":{"Version":"1.2.3","Status":"live","Uptime":42,"Network":2,"DescriptorBytes":300},"Stats":{"Peers":3,"NtcpConnections":2,"OutboundTunnels":1,"OutboundTunnelPending":1,"InboundTunnels":2,"InboundTunnelPending":0,"NetDbRouters":9,"Streams":1,"ClientConnections":4,"ClientListeners":2,"Socks":true,"HttpProxy":false,"Sam":true,"I2cp":false,"TcpClientForwards":1,"TcpServerForwards":0,"UdpForwarders":1,"AddressBookEntries":5,"Ssu2":true,"BandwidthKbps":128},"Config":{"BandwidthKbps":128,"LogLevel":"warn","Share":50,"NtpEnabled":true,"NtpIntervalHours":24,"NtpServers":[],"ConfigPathConfigured":true,"ReloadRequested":false,"LastReload":null},"TunnelConfig":{"Configured":true,"Sections":[{"name":"web","kind":"client","summary":"client 127.0.0.1:16668 -> example.i2p:80 keys=transient"}],"LastOk":true,"LastMessage":"tunnel section web added; restart required"},"DestinationList":[],"PeerList":[],"ServiceList":[],"TunnelList":{"Outbound":1,"OutboundPending":1,"Inbound":2,"InboundPending":0},"Logs":[],"LogsDropped":0},"error":null}"#,
                     )
                     .unwrap();
             }
@@ -243,6 +243,15 @@ fn daemon_client_parses_revisioned_state_snapshot() {
     assert_eq!(snapshot.runtime.bandwidth_kbps, 128);
     assert_eq!(snapshot.config.log_level, "warn");
     assert!(snapshot.config.ntp_enabled);
+    assert!(snapshot.tunnel_config.configured);
+    assert_eq!(snapshot.tunnel_config.sections.len(), 1);
+    assert_eq!(snapshot.tunnel_config.sections[0].name, "web");
+    assert_eq!(snapshot.tunnel_config.sections[0].kind, "client");
+    assert_eq!(snapshot.tunnel_config.last_ok, Some(true));
+    assert_eq!(
+        snapshot.tunnel_config.last_message,
+        "tunnel section web added; restart required"
+    );
     assert!(client.state_snapshot(Some(7)).unwrap().is_none());
     server.join().unwrap();
     let _ = std::fs::remove_file(&path);
@@ -666,6 +675,84 @@ fn daemon_client_sends_service_lifecycle_actions() {
     );
     assert!(
         requests[2].contains(r#""LocalDestination":"site.i2p""#),
+        "{}",
+        requests[2]
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn daemon_client_sends_tunnel_config_actions() {
+    use ghosts_client::daemon_client::TunnelConfigUpdate;
+    let dir = std::env::temp_dir();
+    let path = dir.join(format!("ghosts-ui-tcfg-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).unwrap();
+    let server = std::thread::spawn(move || {
+        let mut requests = Vec::new();
+        for _ in 0..3 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut input = String::new();
+            stream.read_to_string(&mut input).unwrap();
+            requests.push(input);
+            stream
+                .write_all(br#"{"id":21,"result":{"Accepted":true},"error":null}"#)
+                .unwrap();
+        }
+        requests
+    });
+    let client = DaemonClient::new(&path);
+    let peer = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=".to_owned();
+    let update = TunnelConfigUpdate {
+        name: "srv".into(),
+        kind: "server".into(),
+        address: "127.0.0.1".into(),
+        listen_port: 9001,
+        endpoint: "127.0.0.1".into(),
+        endpoint_port: 8080,
+        keys: "server.keys".into(),
+        accesslist: vec![peer],
+        inbound_length: 2,
+        outbound_length: 4,
+        inbound_quantity: 3,
+        outbound_quantity: 6,
+        profile: 2,
+        max_window: 256,
+        close_idle_ms: 0,
+        new_dest_on_resume: false,
+        extra: "latency.min=10\nlatency.max=500".into(),
+    };
+    client.tunnel_config_add(&update).unwrap();
+    client.tunnel_config_update(&update).unwrap();
+    client.tunnel_config_remove("srv").unwrap();
+    let requests = server.join().unwrap();
+    assert!(requests[0].contains(r#""Action":"add""#), "{}", requests[0]);
+    for expected in [
+        r#""Name":"srv""#,
+        r#""Kind":"server""#,
+        r#""ListenPort":9001"#,
+        r#""EndpointPort":8080"#,
+        r#""Keys":"server.keys""#,
+        r#""AccessList":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="]"#,
+        r#""InboundLength":2"#,
+        r#""OutboundQuantity":6"#,
+        r#""Profile":2"#,
+        r#""MaxWindow":256"#,
+        r#""Extra":"latency.min=10\nlatency.max=500""#,
+    ] {
+        assert!(
+            requests[0].contains(expected),
+            "missing {expected}: {}",
+            requests[0]
+        );
+    }
+    assert!(
+        requests[1].contains(r#""Action":"update""#) && requests[1].contains(r#""Name":"srv""#),
+        "{}",
+        requests[1]
+    );
+    assert!(
+        requests[2].contains(r#""Action":"remove""#) && requests[2].contains(r#""Name":"srv""#),
         "{}",
         requests[2]
     );

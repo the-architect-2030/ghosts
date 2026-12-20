@@ -450,6 +450,49 @@ pub struct ServiceStatus {
     pub allowed_peers: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TunnelSectionInput {
+    pub name: String,
+    pub kind: String,
+    pub address: String,
+    pub listen_port: u16,
+    pub endpoint: String,
+    pub endpoint_port: u16,
+    pub keys: String,
+    pub accesslist: Vec<String>,
+    pub inbound_length: u8,
+    pub outbound_length: u8,
+    pub inbound_quantity: u8,
+    pub outbound_quantity: u8,
+    pub profile: u8,
+    pub max_window: u16,
+    pub close_idle_ms: u64,
+    pub new_dest_on_resume: bool,
+    pub extra: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TunnelConfigAction {
+    Add(TunnelSectionInput),
+    Update(TunnelSectionInput),
+    Remove { name: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TunnelConfigSectionStatus {
+    pub name: String,
+    pub kind: String,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TunnelConfigView {
+    pub configured: bool,
+    pub sections: Vec<TunnelConfigSectionStatus>,
+    pub last_ok: Option<bool>,
+    pub last_message: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct TunnelStatus {
     pub outbound: usize,
@@ -608,6 +651,8 @@ pub struct Control {
     destination_actions: VecDeque<DestinationAction>,
     tunnel_details: Vec<TunnelDetail>,
     tunnel_actions: VecDeque<TunnelAction>,
+    tunnel_config: TunnelConfigView,
+    tunnel_config_actions: VecDeque<TunnelConfigAction>,
     peer_actions: VecDeque<PeerAction>,
     lookup_actions: VecDeque<LookupAction>,
     reseed_actions: VecDeque<ReseedAction>,
@@ -647,6 +692,8 @@ impl Control {
             destination_actions: VecDeque::new(),
             tunnel_details: Vec::new(),
             tunnel_actions: VecDeque::new(),
+            tunnel_config: TunnelConfigView::default(),
+            tunnel_config_actions: VecDeque::new(),
             peer_actions: VecDeque::new(),
             lookup_actions: VecDeque::new(),
             reseed_actions: VecDeque::new(),
@@ -824,6 +871,68 @@ impl Control {
     }
     pub fn take_tunnel_actions(&mut self) -> Vec<TunnelAction> {
         self.tunnel_actions.drain(..).collect()
+    }
+    pub fn set_tunnel_config(&mut self, mut config: TunnelConfigView) {
+        if config.sections.len() > 64 {
+            config.sections.truncate(64);
+        }
+        if self.tunnel_config.configured != config.configured
+            || self.tunnel_config.sections != config.sections
+        {
+            self.tunnel_config.configured = config.configured;
+            self.tunnel_config.sections = config.sections;
+            self.touch();
+        }
+    }
+    pub fn take_tunnel_config_actions(&mut self) -> Vec<TunnelConfigAction> {
+        self.tunnel_config_actions.drain(..).collect()
+    }
+    pub fn set_tunnel_config_result_at(
+        &mut self,
+        result: Result<(TunnelConfigView, String), String>,
+        now: u64,
+    ) {
+        match result {
+            Ok((view, message)) => {
+                self.tunnel_config.configured = view.configured;
+                self.tunnel_config.sections = view.sections;
+                self.tunnel_config.last_ok = Some(true);
+                self.tunnel_config.last_message = message.clone();
+                self.touch();
+                self.push_log(now, "info", "tunnels", message);
+            }
+            Err(message) => {
+                self.tunnel_config.last_ok = Some(false);
+                self.tunnel_config.last_message = message.clone();
+                self.touch();
+                self.push_log(now, "warn", "tunnels", message);
+            }
+        }
+    }
+    fn tunnel_config_json(&self) -> String {
+        let mut sections = String::from("[");
+        for (index, section) in self.tunnel_config.sections.iter().enumerate() {
+            if index > 0 {
+                sections.push(',');
+            }
+            sections.push_str(&format!(
+                "{{\"name\":{},\"kind\":{},\"summary\":{}}}",
+                string_json(&section.name),
+                string_json(&section.kind),
+                string_json(&section.summary)
+            ));
+        }
+        sections.push(']');
+        let last_ok = match self.tunnel_config.last_ok {
+            Some(true) => "true",
+            Some(false) => "false",
+            None => "null",
+        };
+        format!(
+            "{{\"Configured\":{},\"Sections\":{sections},\"LastOk\":{last_ok},\"LastMessage\":{}}}",
+            self.tunnel_config.configured,
+            string_json(&self.tunnel_config.last_message)
+        )
     }
     pub fn take_peer_actions(&mut self) -> Vec<PeerAction> {
         self.peer_actions.drain(..).collect()
@@ -1108,6 +1217,219 @@ impl Control {
             }
             _ => Err("Invalid AllowedPeers".to_owned()),
         }
+    }
+    fn parse_tunnel_section_name(params: &BTreeMap<String, Value>) -> Result<String, String> {
+        match params.get("Name") {
+            Some(Value::String(name))
+                if !name.is_empty()
+                    && name.len() <= 128
+                    && name
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte)) =>
+            {
+                Ok(name.clone())
+            }
+            _ => Err("Invalid tunnel section name".to_owned()),
+        }
+    }
+    fn parse_tunnel_optional_u8(
+        params: &BTreeMap<String, Value>,
+        key: &str,
+        default: u8,
+        min: u8,
+        max: u8,
+    ) -> Result<u8, String> {
+        match params.get(key) {
+            None | Some(Value::Null) => Ok(default),
+            Some(Value::Number(value)) if (i64::from(min)..=i64::from(max)).contains(value) => {
+                Ok(*value as u8)
+            }
+            _ => Err(format!("Invalid {key}")),
+        }
+    }
+    fn parse_tunnel_optional_u16(
+        params: &BTreeMap<String, Value>,
+        key: &str,
+        default: u16,
+        min: u16,
+        max: u16,
+    ) -> Result<u16, String> {
+        match params.get(key) {
+            None | Some(Value::Null) => Ok(default),
+            Some(Value::Number(value)) if (i64::from(min)..=i64::from(max)).contains(value) => {
+                Ok(*value as u16)
+            }
+            _ => Err(format!("Invalid {key}")),
+        }
+    }
+    fn parse_tunnel_optional_u64(
+        params: &BTreeMap<String, Value>,
+        key: &str,
+        default: u64,
+        max: u64,
+    ) -> Result<u64, String> {
+        match params.get(key) {
+            None | Some(Value::Null) => Ok(default),
+            Some(Value::Number(value)) if *value >= 0 && (*value as u64) <= max => {
+                Ok(*value as u64)
+            }
+            _ => Err(format!("Invalid {key}")),
+        }
+    }
+    fn parse_tunnel_section_input(
+        params: &BTreeMap<String, Value>,
+        add: bool,
+    ) -> Result<TunnelSectionInput, String> {
+        let name = Self::parse_tunnel_section_name(params)?;
+        let kind = match params.get("Kind") {
+            Some(Value::String(value)) if matches!(value.as_str(), "client" | "server") => {
+                value.clone()
+            }
+            _ => return Err("Invalid tunnel section kind".to_owned()),
+        };
+        let address = match params.get("Address") {
+            None | Some(Value::Null) => "127.0.0.1".to_owned(),
+            Some(Value::String(value)) => {
+                value
+                    .parse::<std::net::IpAddr>()
+                    .map_err(|_| "Invalid tunnel listen address".to_owned())?;
+                value.clone()
+            }
+            _ => return Err("Invalid tunnel listen address".to_owned()),
+        };
+        let listen_port = Self::parse_tunnel_optional_u16(params, "ListenPort", 0, 1, 65_535)?;
+        let endpoint = match params.get("Endpoint") {
+            Some(Value::String(value))
+                if !value.is_empty()
+                    && value.len() <= 1024
+                    && !value
+                        .bytes()
+                        .any(|byte| byte.is_ascii_control() || byte.is_ascii_whitespace()) =>
+            {
+                value.clone()
+            }
+            _ => return Err("Invalid tunnel endpoint".to_owned()),
+        };
+        let endpoint_port = Self::parse_tunnel_optional_u16(params, "EndpointPort", 0, 1, 65_535)?;
+        let keys = match params.get("Keys") {
+            None | Some(Value::Null) => String::new(),
+            Some(Value::String(value))
+                if value.len() <= 4096
+                    && !value
+                        .bytes()
+                        .any(|byte| byte.is_ascii_control() || byte.is_ascii_whitespace()) =>
+            {
+                value.clone()
+            }
+            _ => return Err("Invalid tunnel keys".to_owned()),
+        };
+        let accesslist = match params.get("AccessList") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(values)) => {
+                if values.len() > 64 {
+                    return Err("Too many AccessList entries".to_owned());
+                }
+                let mut peers = Vec::with_capacity(values.len());
+                for value in values {
+                    let Value::String(text) = value else {
+                        return Err("Invalid AccessList".to_owned());
+                    };
+                    if text.len() != 44 || peers.contains(text) {
+                        return Err("Invalid AccessList".to_owned());
+                    }
+                    let mut bytes = [0u8; 32];
+                    let size = base64_decode(
+                        text.as_bytes(),
+                        &mut bytes,
+                        Limits {
+                            input: 44,
+                            output: 32,
+                        },
+                    )
+                    .map_err(|_| "Invalid AccessList".to_owned())?;
+                    if size != 32 || bytes.iter().all(|byte| *byte == 0) {
+                        return Err("Invalid AccessList".to_owned());
+                    }
+                    peers.push(text.clone());
+                }
+                peers
+            }
+            _ => return Err("Invalid AccessList".to_owned()),
+        };
+        if kind != "server" && !accesslist.is_empty() {
+            return Err("AccessList requires a server section".to_owned());
+        }
+        let inbound_length = Self::parse_tunnel_optional_u8(params, "InboundLength", 3, 1, 7)?;
+        let outbound_length = Self::parse_tunnel_optional_u8(params, "OutboundLength", 3, 1, 7)?;
+        let inbound_quantity = Self::parse_tunnel_optional_u8(params, "InboundQuantity", 5, 1, 16)?;
+        let outbound_quantity =
+            Self::parse_tunnel_optional_u8(params, "OutboundQuantity", 5, 1, 16)?;
+        let profile = Self::parse_tunnel_optional_u8(params, "Profile", 1, 1, 2)?;
+        let max_window = Self::parse_tunnel_optional_u16(params, "MaxWindow", 512, 1, 512)?;
+        let close_idle_ms = Self::parse_tunnel_optional_u64(params, "CloseIdleMs", 0, 86_400_000)?;
+        let new_dest_on_resume = match params.get("NewDestOnResume") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(value)) => *value,
+            _ => return Err("Invalid NewDestOnResume flag".to_owned()),
+        };
+        if kind == "server" && new_dest_on_resume {
+            return Err("NewDestOnResume requires a client section".to_owned());
+        }
+        if new_dest_on_resume && close_idle_ms == 0 {
+            return Err("NewDestOnResume requires nonzero CloseIdleMs".to_owned());
+        }
+        let extra = match params.get("Extra") {
+            None | Some(Value::Null) => String::new(),
+            Some(Value::String(value))
+                if value.len() <= 4096
+                    && value
+                        .bytes()
+                        .all(|byte| byte == b'\n' || (0x20..=0x7e).contains(&byte)) =>
+            {
+                for line in value.lines() {
+                    let line = line.trim();
+                    if line.is_empty() {
+                        continue;
+                    }
+                    let Some((key, _)) = line.split_once('=') else {
+                        return Err("Invalid Extra tunnel option line".to_owned());
+                    };
+                    let key = key.trim();
+                    if key.is_empty()
+                        || key.len() > 128
+                        || !key
+                            .bytes()
+                            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+                    {
+                        return Err("Invalid Extra tunnel option line".to_owned());
+                    }
+                }
+                value.clone()
+            }
+            _ => return Err("Invalid Extra tunnel options".to_owned()),
+        };
+        if add && kind == "server" && keys.is_empty() {
+            return Err("Keys is required for a server section".to_owned());
+        }
+        Ok(TunnelSectionInput {
+            name,
+            kind,
+            address,
+            listen_port,
+            endpoint,
+            endpoint_port,
+            keys,
+            accesslist,
+            inbound_length,
+            outbound_length,
+            inbound_quantity,
+            outbound_quantity,
+            profile,
+            max_window,
+            close_idle_ms,
+            new_dest_on_resume,
+            extra,
+        })
     }
     fn parse_service_local_destination(
         params: &BTreeMap<String, Value>,
@@ -1685,7 +2007,7 @@ impl Control {
             None => ("null".to_owned(), "\"\"".to_owned()),
         };
         format!(
-            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"PersistProfiles\":{},\"PersistAddressbook\":{},\"PersistNetdbIntervalSeconds\":{},\"TrustEnabled\":{},\"TrustHidden\":{},\"TrustRouters\":[{trust_routers}],\"Family\":{},\"TrustFamily\":{},\"Notransit\":{},\"MaxTransitTunnels\":{},\"ExploratoryOutboundLength\":{},\"ExploratoryOutboundQuantity\":{},\"ExploratoryInboundLength\":{},\"ExploratoryInboundQuantity\":{},\"HttpProxyInboundLength\":{},\"HttpProxyOutboundLength\":{},\"HttpProxyInboundQuantity\":{},\"HttpProxyOutboundQuantity\":{},\"HttpProxyProfile\":{},\"HttpProxyMaxWindow\":{},\"HttpProxyCloseIdleMs\":{},\"HttpProxyNewDestOnResume\":{},\"SocksProxyInboundLength\":{},\"SocksProxyOutboundLength\":{},\"SocksProxyInboundQuantity\":{},\"SocksProxyOutboundQuantity\":{},\"SocksProxyProfile\":{},\"SocksProxyMaxWindow\":{},\"SocksProxyCloseIdleMs\":{},\"SocksProxyNewDestOnResume\":{},\"SharedDestInboundLength\":{},\"SharedDestOutboundLength\":{},\"SharedDestInboundQuantity\":{},\"SharedDestOutboundQuantity\":{},\"SharedDestProfile\":{}\"ConfigPathConfigured\":{},\"Port\":{},\"Ipv4\":{},\"Ipv6\":{},\"NtpFromPeers\":{},\"AddressbookEnabled\":{},\"HttpProxyEnabled\":{},\"SocksProxyEnabled\":{},\"HttpEnabled\":{},\"SamEnabled\":{},\"I2cpEnabled\":{},\"I2pControlEnabled\":{},\"PrecomputationElgamal\":{},\"Floodfill\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
+            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"PersistProfiles\":{},\"PersistAddressbook\":{},\"PersistNetdbIntervalSeconds\":{},\"TrustEnabled\":{},\"TrustHidden\":{},\"TrustRouters\":[{trust_routers}],\"Family\":{},\"TrustFamily\":{},\"Notransit\":{},\"MaxTransitTunnels\":{},\"ExploratoryOutboundLength\":{},\"ExploratoryOutboundQuantity\":{},\"ExploratoryInboundLength\":{},\"ExploratoryInboundQuantity\":{},\"HttpProxyInboundLength\":{},\"HttpProxyOutboundLength\":{},\"HttpProxyInboundQuantity\":{},\"HttpProxyOutboundQuantity\":{},\"HttpProxyProfile\":{},\"HttpProxyMaxWindow\":{},\"HttpProxyCloseIdleMs\":{},\"HttpProxyNewDestOnResume\":{},\"SocksProxyInboundLength\":{},\"SocksProxyOutboundLength\":{},\"SocksProxyInboundQuantity\":{},\"SocksProxyOutboundQuantity\":{},\"SocksProxyProfile\":{},\"SocksProxyMaxWindow\":{},\"SocksProxyCloseIdleMs\":{},\"SocksProxyNewDestOnResume\":{},\"SharedDestInboundLength\":{},\"SharedDestOutboundLength\":{},\"SharedDestInboundQuantity\":{},\"SharedDestOutboundQuantity\":{},\"SharedDestProfile\":{},\"ConfigPathConfigured\":{},\"Port\":{},\"Ipv4\":{},\"Ipv6\":{},\"NtpFromPeers\":{},\"AddressbookEnabled\":{},\"HttpProxyEnabled\":{},\"SocksProxyEnabled\":{},\"HttpEnabled\":{},\"SamEnabled\":{},\"I2cpEnabled\":{},\"I2pControlEnabled\":{},\"PrecomputationElgamal\":{},\"Floodfill\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
             self.config_snapshot.bandwidth_kbps,
             string_json(&self.config_snapshot.log_level),
             self.config_snapshot.share,
@@ -1902,7 +2224,7 @@ impl Control {
     }
     fn snapshot_json(&self) -> String {
         format!(
-            "{{\"Revision\":{},\"Router\":{{\"Version\":{},\"Status\":{},\"Uptime\":{},\"Network\":{},\"DescriptorBytes\":{}}},\"Stats\":{{\"Peers\":{},\"NtcpConnections\":{},\"OutboundTunnels\":{},\"OutboundTunnelPending\":{},\"InboundTunnels\":{},\"InboundTunnelPending\":{},\"NetDbRouters\":{},\"Streams\":{},\"ClientConnections\":{},\"ClientListeners\":{},\"Socks\":{},\"HttpProxy\":{},\"Sam\":{},\"I2cp\":{},\"TcpClientForwards\":{},\"TcpServerForwards\":{},\"UdpForwarders\":{},\"AddressBookEntries\":{},\"Ssu2\":{},\"BandwidthKbps\":{}}},\"Config\":{},\"DestinationList\":{},\"PeerList\":{},\"ServiceList\":{},\"TunnelList\":{{\"Outbound\":{},\"OutboundPending\":{},\"Inbound\":{},\"InboundPending\":{}}},\"TunnelEntries\":{},\"GeoIP\":{},\"Logs\":{},\"LogsDropped\":{}}}",
+            "{{\"Revision\":{},\"Router\":{{\"Version\":{},\"Status\":{},\"Uptime\":{},\"Network\":{},\"DescriptorBytes\":{}}},\"Stats\":{{\"Peers\":{},\"NtcpConnections\":{},\"OutboundTunnels\":{},\"OutboundTunnelPending\":{},\"InboundTunnels\":{},\"InboundTunnelPending\":{},\"NetDbRouters\":{},\"Streams\":{},\"ClientConnections\":{},\"ClientListeners\":{},\"Socks\":{},\"HttpProxy\":{},\"Sam\":{},\"I2cp\":{},\"TcpClientForwards\":{},\"TcpServerForwards\":{},\"UdpForwarders\":{},\"AddressBookEntries\":{},\"Ssu2\":{},\"BandwidthKbps\":{}}},\"Config\":{},\"TunnelConfig\":{},\"DestinationList\":{},\"PeerList\":{},\"ServiceList\":{},\"TunnelList\":{{\"Outbound\":{},\"OutboundPending\":{},\"Inbound\":{},\"InboundPending\":{}}},\"TunnelEntries\":{},\"GeoIP\":{},\"Logs\":{},\"LogsDropped\":{}}}",
             self.revision,
             string_json(&self.version),
             string_json(&self.status),
@@ -1930,6 +2252,7 @@ impl Control {
             self.stats.ssu2_enabled,
             self.bandwidth_kbps,
             self.config_json(),
+            self.tunnel_config_json(),
             self.destinations_json(),
             self.peers_json(),
             self.services_json(),
@@ -2969,6 +3292,65 @@ impl Control {
                 }
                 Err(message) => error_response(id, -32602, &message),
             },
+            "TunnelConfig" => {
+                let action = match params.get("Action") {
+                    None | Some(Value::Null) => "list",
+                    Some(Value::String(action)) => action.as_str(),
+                    _ => return error_response(id, -32602, "Invalid tunnel config action"),
+                };
+                match action {
+                    "list" => result_response(
+                        id,
+                        &format!(
+                            "{{\"TunnelConfig\":{},\"Revision\":{}}}",
+                            self.tunnel_config_json(),
+                            self.revision
+                        ),
+                    ),
+                    "add" | "update" => {
+                        let input = match Self::parse_tunnel_section_input(params, action == "add")
+                        {
+                            Ok(input) => input,
+                            Err(message) => return error_response(id, -32602, &message),
+                        };
+                        if self.tunnel_config_actions.len() >= 4 {
+                            return error_response(
+                                id,
+                                -32000,
+                                "Tunnel config action queue is full",
+                            );
+                        }
+                        if action == "add" {
+                            self.tunnel_config_actions
+                                .push_back(TunnelConfigAction::Add(input));
+                        } else {
+                            self.tunnel_config_actions
+                                .push_back(TunnelConfigAction::Update(input));
+                        }
+                        result_response(
+                            id,
+                            &format!("{{\"Accepted\":true,\"Action\":{}}}", string_json(action)),
+                        )
+                    }
+                    "remove" => {
+                        let name = match Self::parse_tunnel_section_name(params) {
+                            Ok(name) => name,
+                            Err(message) => return error_response(id, -32602, &message),
+                        };
+                        if self.tunnel_config_actions.len() >= 4 {
+                            return error_response(
+                                id,
+                                -32000,
+                                "Tunnel config action queue is full",
+                            );
+                        }
+                        self.tunnel_config_actions
+                            .push_back(TunnelConfigAction::Remove { name });
+                        result_response(id, "{\"Accepted\":true,\"Action\":\"remove\"}")
+                    }
+                    _ => error_response(id, -32601, "Unsupported tunnel config action"),
+                }
+            }
             "GeoIPStatus" => result_response(id, &self.geoip_json()),
             "StateSnapshot" => {
                 let since = match params.get("Since") {

@@ -368,6 +368,7 @@ fn control_config_snapshot_and_reload_request_are_bounded() {
     assert!(out.contains(r#""TrustFamily":"""#), "{out}");
     assert!(out.contains(r#""LastReload":null"#), "{out}");
     for expected in [
+        r#""SharedDestProfile":2,"ConfigPathConfigured":true"#,
         r#""NtpFromPeers":true"#,
         r#""AddressbookEnabled":true"#,
         r#""HttpProxyEnabled":false"#,
@@ -1887,4 +1888,143 @@ fn control_torrents_list_status_and_actions() {
             "{response}"
         );
     }
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn control_tunnel_config_actions_validate_and_queue() {
+    use ghosts::control::{
+        Control, TunnelConfigAction, TunnelConfigSectionStatus, TunnelConfigView,
+    };
+    let mut control = Control::local();
+    let list = String::from_utf8(control.handle(
+        br#"{"id":1,"method":"TunnelConfig","params":{"Action":"list"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        list.contains(r#""TunnelConfig":{"Configured":false,"Sections":[],"LastOk":null"#),
+        "{list}"
+    );
+    let add = String::from_utf8(control.handle(
+        br#"{"id":2,"method":"TunnelConfig","params":{"Action":"add","Name":"web","Kind":"client","Address":"127.0.0.1","ListenPort":16668,"Endpoint":"example.i2p","EndpointPort":80,"Keys":"","AccessList":[],"InboundLength":2,"OutboundLength":4,"InboundQuantity":3,"OutboundQuantity":6,"Profile":2,"MaxWindow":256,"CloseIdleMs":5000,"NewDestOnResume":true,"Extra":"latency.max=500\ni2p.streaming.profile=2"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(add.contains(r#""Accepted":true"#), "{add}");
+    let actions = control.take_tunnel_config_actions();
+    assert_eq!(actions.len(), 1);
+    match &actions[0] {
+        TunnelConfigAction::Add(input) => {
+            assert_eq!(input.name, "web");
+            assert_eq!(input.kind, "client");
+            assert_eq!(input.listen_port, 16668);
+            assert_eq!(input.endpoint, "example.i2p");
+            assert_eq!(input.endpoint_port, 80);
+            assert_eq!(input.profile, 2);
+            assert_eq!(input.max_window, 256);
+            assert_eq!(input.close_idle_ms, 5000);
+            assert!(input.new_dest_on_resume);
+            assert_eq!(input.extra, "latency.max=500\ni2p.streaming.profile=2");
+        }
+        other => panic!("unexpected action {other:?}"),
+    }
+    let peer = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+    let server = format!(
+        r#"{{"id":3,"method":"TunnelConfig","params":{{"Action":"update","Name":"srv","Kind":"server","ListenPort":9001,"Endpoint":"127.0.0.1","EndpointPort":8080,"Keys":"server.keys","AccessList":["{peer}"]}}}}"#
+    );
+    let update = String::from_utf8(control.handle(server.as_bytes(), 10)).unwrap();
+    assert!(update.contains(r#""Accepted":true"#), "{update}");
+    assert!(matches!(
+        control.take_tunnel_config_actions().as_slice(),
+        [TunnelConfigAction::Update(_)]
+    ));
+    let remove = String::from_utf8(control.handle(
+        br#"{"id":4,"method":"TunnelConfig","params":{"Action":"remove","Name":"web"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(remove.contains(r#""Accepted":true"#), "{remove}");
+    assert_eq!(
+        control.take_tunnel_config_actions(),
+        vec![TunnelConfigAction::Remove { name: "web".into() }]
+    );
+    let server_no_keys = String::from_utf8(control.handle(
+        br#"{"id":5,"method":"TunnelConfig","params":{"Action":"add","Name":"srv","Kind":"server","ListenPort":9001,"Endpoint":"127.0.0.1","EndpointPort":8080}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        server_no_keys.contains("Keys is required for a server section"),
+        "{server_no_keys}"
+    );
+    let client_acl = format!(
+        r#"{{"id":6,"method":"TunnelConfig","params":{{"Action":"add","Name":"web","Kind":"client","ListenPort":16668,"Endpoint":"example.i2p","EndpointPort":80,"AccessList":["{peer}"]}}}}"#
+    );
+    let client_acl = String::from_utf8(control.handle(client_acl.as_bytes(), 10)).unwrap();
+    assert!(
+        client_acl.contains("AccessList requires a server section"),
+        "{client_acl}"
+    );
+    let server_resume = String::from_utf8(control.handle(
+        br#"{"id":7,"method":"TunnelConfig","params":{"Action":"add","Name":"srv","Kind":"server","ListenPort":9001,"Endpoint":"127.0.0.1","EndpointPort":8080,"Keys":"server.keys","NewDestOnResume":true}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        server_resume.contains("NewDestOnResume requires a client section"),
+        "{server_resume}"
+    );
+    let client_resume = String::from_utf8(control.handle(
+        br#"{"id":8,"method":"TunnelConfig","params":{"Action":"add","Name":"web","Kind":"client","ListenPort":16668,"Endpoint":"example.i2p","EndpointPort":80,"NewDestOnResume":true}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        client_resume.contains("NewDestOnResume requires nonzero CloseIdleMs"),
+        "{client_resume}"
+    );
+    let bad_name = String::from_utf8(control.handle(
+        br#"{"id":9,"method":"TunnelConfig","params":{"Action":"remove","Name":"bad name"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        bad_name.contains("Invalid tunnel section name"),
+        "{bad_name}"
+    );
+    let bad_extra = String::from_utf8(control.handle(
+        br#"{"id":10,"method":"TunnelConfig","params":{"Action":"add","Name":"web","Kind":"client","ListenPort":16668,"Endpoint":"example.i2p","EndpointPort":80,"Extra":"not-an-option"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        bad_extra.contains("Invalid Extra tunnel option line"),
+        "{bad_extra}"
+    );
+    let bad_profile = String::from_utf8(control.handle(
+        br#"{"id":11,"method":"TunnelConfig","params":{"Action":"add","Name":"web","Kind":"client","ListenPort":16668,"Endpoint":"example.i2p","EndpointPort":80,"Profile":3}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(bad_profile.contains("Invalid Profile"), "{bad_profile}");
+    control.set_tunnel_config(TunnelConfigView {
+        configured: true,
+        sections: vec![TunnelConfigSectionStatus {
+            name: "web".into(),
+            kind: "client".into(),
+            summary: "client 127.0.0.1:16668 -> example.i2p:80".into(),
+        }],
+        last_ok: None,
+        last_message: String::new(),
+    });
+    let snapshot =
+        String::from_utf8(control.handle(br#"{"id":12,"method":"StateSnapshot","params":{}}"#, 10))
+            .unwrap();
+    assert!(
+        snapshot.contains(
+            r#""TunnelConfig":{"Configured":true,"Sections":[{"name":"web","kind":"client","summary":"client 127.0.0.1:16668 -> example.i2p:80"}],"LastOk":null"#
+        ),
+        "{snapshot}"
+    );
 }

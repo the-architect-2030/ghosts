@@ -9787,3 +9787,226 @@ fn live_post_quantum_ntcp2_and_ssu2_loopback_handshakes() {
     assert_eq!(message.id, MessageId::new(403));
     assert_eq!(&message.payload[4..], b"pq ssu2 data");
 }
+
+#[test]
+fn live_node_edits_tunconf_sections_and_preserves_existing_content() {
+    use std::{
+        io::{Read, Write},
+        os::unix::net::{UnixListener, UnixStream},
+    };
+    fn call(node: &mut LiveNode, socket: &std::path::Path, request: &str) -> String {
+        let mut stream = UnixStream::connect(socket).unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        stream.write_all(b"\n").unwrap();
+        stream.shutdown(std::net::Shutdown::Write).unwrap();
+        stream.set_nonblocking(true).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut out = Vec::new();
+        loop {
+            node.poll_once(Duration::from_millis(5)).unwrap();
+            let mut chunk = [0u8; 4096];
+            match stream.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => out.extend_from_slice(&chunk[..n]),
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(error) => panic!("tunnel config control read failed: {error}"),
+            }
+            assert!(Instant::now() < deadline, "tunnel config control timed out");
+        }
+        String::from_utf8(out).unwrap()
+    }
+    let tmp = Fixture::new();
+    let tun_path = tmp.path().join("tunnels.conf");
+    std::fs::write(
+        &tun_path,
+        "# keep this comment\n[existing]\ntype=client\nport=16668\ndestination=example.i2p\ndestinationport=80\nlatency.min=50\n\n[Torrents]\ntype=torrents\ntorrentsdir=/srv/torrents\n",
+    )
+    .unwrap();
+    let config = RouterConfig {
+        network_id: 2,
+        tun_conf: Some(tun_path.clone()),
+        ..RouterConfig::default()
+    };
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), "tunconf-edit").unwrap(),
+        &config,
+        SystemClock::default().wall().unwrap(),
+    )
+    .unwrap();
+    let mut node = LiveNode::new(
+        router,
+        &config,
+        LiveSettings {
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+            ..LiveSettings::default()
+        },
+        None,
+    )
+    .unwrap();
+    let socket = tmp.path().join("tunconf-edit.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    node.attach_control_socket(listener).unwrap();
+    let snapshot = call(
+        &mut node,
+        &socket,
+        r#"{"id":1,"method":"StateSnapshot","params":{}}"#,
+    );
+    assert!(
+        snapshot.contains(r#""TunnelConfig":{"Configured":true"#),
+        "{snapshot}"
+    );
+    assert!(
+        snapshot.contains(r#""name":"existing","kind":"client""#),
+        "{snapshot}"
+    );
+    assert!(
+        snapshot.contains(r#""name":"Torrents","kind":"torrents""#),
+        "{snapshot}"
+    );
+    assert!(
+        snapshot.contains(r#""summary":"torrents section (managed separately)""#),
+        "{snapshot}"
+    );
+
+    let add = call(
+        &mut node,
+        &socket,
+        r#"{"id":2,"method":"TunnelConfig","params":{"Action":"add","Name":"web","Kind":"client","Address":"127.0.0.1","ListenPort":16669,"Endpoint":"web.i2p","EndpointPort":8080,"Keys":"","InboundLength":2,"OutboundLength":4,"InboundQuantity":3,"OutboundQuantity":6,"Profile":2,"MaxWindow":256,"CloseIdleMs":5000,"NewDestOnResume":true,"Extra":"latency.max=500"}}"#,
+    );
+    assert!(add.contains(r#""Accepted":true"#), "{add}");
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    let text = std::fs::read_to_string(&tun_path).unwrap();
+    for expected in [
+        "# keep this comment",
+        "[existing]",
+        "latency.min=50",
+        "[Torrents]",
+        "torrentsdir=/srv/torrents",
+        "[web]",
+        "type=client",
+        "destination=web.i2p",
+        "port=16669",
+        "destinationport=8080",
+        "keys=transient",
+        "i2cp.closeIdleTime=5000",
+        "i2cp.newDestOnResume=true",
+        "inbound.length=2",
+        "outbound.length=4",
+        "inbound.quantity=3",
+        "outbound.quantity=6",
+        "i2p.streaming.profile=2",
+        "i2p.streaming.maxWindowSize=256",
+        "latency.max=500",
+    ] {
+        assert!(text.contains(expected), "missing {expected} in {text}");
+    }
+    let snapshot = call(
+        &mut node,
+        &socket,
+        r#"{"id":3,"method":"StateSnapshot","params":{}}"#,
+    );
+    assert!(
+        snapshot.contains(
+            r#""name":"web","kind":"client","summary":"client 127.0.0.1:16669 -> web.i2p:8080 keys=transient hops=2/4 qty=3/6 profile=2 window=256 idle=5000ms newDest=true""#
+        ),
+        "{snapshot}"
+    );
+    assert!(snapshot.contains(r#""LastOk":true"#), "{snapshot}");
+    assert!(
+        snapshot.contains(r#""LastMessage":"tunnel section web added; restart required""#),
+        "{snapshot}"
+    );
+
+    let peer = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+    let add_server = format!(
+        r#"{{"id":4,"method":"TunnelConfig","params":{{"Action":"add","Name":"srv","Kind":"server","Address":"127.0.0.1","ListenPort":9001,"Endpoint":"127.0.0.1","EndpointPort":8080,"Keys":"server.keys","AccessList":["{peer}"]}}}}"#
+    );
+    let add_server = call(&mut node, &socket, &add_server);
+    assert!(add_server.contains(r#""Accepted":true"#), "{add_server}");
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    let text = std::fs::read_to_string(&tun_path).unwrap();
+    for expected in [
+        "[srv]",
+        "type=server",
+        "host=127.0.0.1",
+        "port=8080",
+        "inport=9001",
+        "keys=server.keys",
+        "accesslist=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+    ] {
+        assert!(text.contains(expected), "missing {expected} in {text}");
+    }
+
+    let update_server = call(
+        &mut node,
+        &socket,
+        r#"{"id":5,"method":"TunnelConfig","params":{"Action":"update","Name":"srv","Kind":"server","Address":"127.0.0.1","ListenPort":9002,"Endpoint":"127.0.0.1","EndpointPort":8081,"Keys":"","AccessList":[]}}"#,
+    );
+    assert!(
+        update_server.contains(r#""Accepted":true"#),
+        "{update_server}"
+    );
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    let text = std::fs::read_to_string(&tun_path).unwrap();
+    assert!(text.contains("inport=9002"), "{text}");
+    assert!(text.contains("port=8081"), "{text}");
+    assert!(text.contains("keys=server.keys"), "{text}");
+    assert!(!text.contains("accesslist="), "{text}");
+    let snapshot = call(
+        &mut node,
+        &socket,
+        r#"{"id":6,"method":"StateSnapshot","params":{}}"#,
+    );
+    assert!(snapshot.contains(r#""LastOk":true"#), "{snapshot}");
+    assert!(
+        snapshot.contains(r#""LastMessage":"tunnel section srv updated; restart required""#),
+        "{snapshot}"
+    );
+
+    let kind_change = call(
+        &mut node,
+        &socket,
+        r#"{"id":7,"method":"TunnelConfig","params":{"Action":"update","Name":"web","Kind":"server","ListenPort":9003,"Endpoint":"127.0.0.1","EndpointPort":9004,"Keys":"server.keys"}}"#,
+    );
+    assert!(kind_change.contains(r#""Accepted":true"#), "{kind_change}");
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    let snapshot = call(
+        &mut node,
+        &socket,
+        r#"{"id":8,"method":"StateSnapshot","params":{}}"#,
+    );
+    assert!(snapshot.contains(r#""LastOk":false"#), "{snapshot}");
+    assert!(
+        snapshot.contains("cannot change tunnel section kind; remove and add"),
+        "{snapshot}"
+    );
+    let text = std::fs::read_to_string(&tun_path).unwrap();
+    assert!(text.contains("destination=web.i2p"), "{text}");
+
+    let remove = call(
+        &mut node,
+        &socket,
+        r#"{"id":9,"method":"TunnelConfig","params":{"Action":"remove","Name":"web"}}"#,
+    );
+    assert!(remove.contains(r#""Accepted":true"#), "{remove}");
+    node.poll_once(Duration::from_millis(5)).unwrap();
+    let text = std::fs::read_to_string(&tun_path).unwrap();
+    assert!(!text.contains("[web]"), "{text}");
+    assert!(text.contains("# keep this comment"), "{text}");
+    assert!(text.contains("[existing]"), "{text}");
+    assert!(text.contains("[Torrents]"), "{text}");
+    assert!(text.contains("[srv]"), "{text}");
+    let snapshot = call(
+        &mut node,
+        &socket,
+        r#"{"id":10,"method":"StateSnapshot","params":{}}"#,
+    );
+    assert!(snapshot.contains(r#""LastOk":true"#), "{snapshot}");
+    assert!(
+        snapshot.contains(r#""LastMessage":"tunnel section web removed; restart required""#),
+        "{snapshot}"
+    );
+    assert!(!snapshot.contains(r#""name":"web""#), "{snapshot}");
+    node.shutdown();
+}

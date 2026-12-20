@@ -4578,6 +4578,34 @@ environments/network authorization.
   tunnel/client file section editing, UI-05 vector-map polish, remaining UI-03
   polish and UI-07 benchmarks/deployment validation.
 
+## 2026-12-20 — M69 UI-04 tunnel/client file section editor slice
+
+- Added `TunnelConfig` control actions `list`/`add`/`update`/`remove` with
+  typed validated client/server section input (kind, listen address/port,
+  endpoint and port, keys, server accesslist, hops/quantity, profile, max
+  window, close-idle, new-dest-on-resume and optional advanced `key=value`
+  destination options). Live actions splice only the target section in the
+  daemon-owned `tunconf` file, preserve comments/other/torrents sections,
+  validate the combined schema, write atomically with 0600, require restart,
+  reject kind changes and set redacted section summaries/last result in
+  `StateSnapshot`.
+- Extended `DaemonClient` snapshot parsing, multiline advanced-option
+  encoding, and add/update/remove requests; added the Settings **Tunnel &
+  client file sections** form with list/remove confirmation and client-side
+  validation, plus pure model formatting test. Extended control/client/live
+  tests for validation/queueing, request encoding, file add/update/remove,
+  key preservation, restart isolation, kind-change rejection and preservation
+  of existing file content; fixed a missing JSON comma before
+  `ConfigPathConfigured` and initialized tunnel-config views when a control
+  listener is attached. Verified Settings at 1080×760 and 1080×2120.
+- Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
+  ui/dashboard.slint`; workspace all-targets tests (766 passed, 3 ignored);
+  workspace doctests (14); strict Clippy; release workspace build;
+  `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
+  `git diff --check` all pass. M69 remains partial; remaining work is UI-04
+  GeoIP/control-listener/certificate config polish, UI-05 vector-map polish,
+  remaining UI-03 polish and UI-07 benchmarks/deployment validation.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

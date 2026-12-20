@@ -13,8 +13,8 @@ use crate::{
     control::{
         ConfigProposal, ConfigView, Control, DestinationAction, GeoIpView, LeaseSetStatus,
         LocalDestinationStatus, LookupAction, MAX_REQUEST, PeerAction, PeerStatus, ReseedAction,
-        RuntimeStats, ServiceAction, ServiceStatus, StreamStatus, TunnelAction, TunnelDetail,
-        TunnelStatus,
+        RuntimeStats, ServiceAction, ServiceStatus, StreamStatus, TunnelAction, TunnelConfigAction,
+        TunnelConfigSectionStatus, TunnelConfigView, TunnelDetail, TunnelStatus,
     },
     engine::{Error as EngineError, RouterEngine},
     nat::{
@@ -34,7 +34,7 @@ use ghosts_client::{
 };
 use ghosts_core::{
     compression::gunzip,
-    config::{DestinationOptions, RouterConfig},
+    config::{DestinationOptions, ParseLimits, RouterConfig, parse_tunnels_config},
     encoding::{Limits, base64_decode, base64_encode, base64_encoded_len, format_destination},
     family as family_names,
     http::{BodyFraming, HttpError, HttpLimits, Response, Url, merge_chunked},
@@ -1224,6 +1224,219 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.meshnets_yggaddress == config.meshnets_yggaddress
         })
         .map(|_| out)
+}
+
+fn tunnel_section_statuses(
+    parsed: &ghosts_core::config::ParsedTunnels,
+) -> Vec<TunnelConfigSectionStatus> {
+    let key_label = |keys: &str| {
+        if keys == "shareddest" || keys.starts_with("transient") {
+            keys.to_owned()
+        } else {
+            "keyfile".to_owned()
+        }
+    };
+    let mut sections = Vec::new();
+    for spec in &parsed.tcp {
+        let keys = key_label(&spec.keys);
+        let options = &spec.destination_options;
+        let summary = if spec.server {
+            let acl = match &spec.access {
+                ghosts_core::config::AccessPolicy::Unrestricted => "open".to_owned(),
+                ghosts_core::config::AccessPolicy::AllowList(peers) => {
+                    format!("allowlist:{}", peers.len())
+                }
+            };
+            format!(
+                "server {}:{} <- {}:{} keys={keys} hops={}/{} qty={}/{} profile={} window={} acl={acl}",
+                spec.address,
+                spec.inbound_port,
+                spec.endpoint,
+                spec.port,
+                options.inbound.length,
+                options.outbound.length,
+                options.inbound.quantity,
+                options.outbound.quantity,
+                options.profile,
+                options.max_window
+            )
+        } else {
+            format!(
+                "client {}:{} -> {}:{} keys={keys} hops={}/{} qty={}/{} profile={} window={} idle={}ms newDest={}",
+                spec.address,
+                spec.port,
+                spec.endpoint,
+                spec.destination_port,
+                options.inbound.length,
+                options.outbound.length,
+                options.inbound.quantity,
+                options.outbound.quantity,
+                options.profile,
+                options.max_window,
+                spec.close_idle_ms,
+                spec.new_destination_on_resume
+            )
+        };
+        sections.push(TunnelConfigSectionStatus {
+            name: spec.name.clone(),
+            kind: if spec.server { "server" } else { "client" }.to_owned(),
+            summary,
+        });
+    }
+    for spec in &parsed.torrents {
+        sections.push(TunnelConfigSectionStatus {
+            name: spec.name.clone(),
+            kind: "torrents".to_owned(),
+            summary: "torrents section (managed separately)".to_owned(),
+        });
+    }
+    sections.sort_by(|a, b| (&a.kind, &a.name).cmp(&(&b.kind, &b.name)));
+    if sections.len() > 64 {
+        sections.truncate(64);
+    }
+    sections
+}
+
+fn tunnel_config_view_from_parsed(
+    parsed: &ghosts_core::config::ParsedTunnels,
+    configured: bool,
+) -> TunnelConfigView {
+    TunnelConfigView {
+        configured,
+        sections: tunnel_section_statuses(parsed),
+        last_ok: None,
+        last_message: String::new(),
+    }
+}
+
+fn read_tunnel_config_text(path: &std::path::Path) -> Result<String, String> {
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) => {
+            if !metadata.file_type().is_file() || metadata.len() > 512 * 1024 {
+                return Err("invalid tunnel config file".to_owned());
+            }
+            std::fs::read_to_string(path).map_err(|_| "cannot read tunnel config file".to_owned())
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(_) => Err("cannot read tunnel config file".to_owned()),
+    }
+}
+
+fn tunnel_config_view_from_path(path: Option<&std::path::Path>) -> TunnelConfigView {
+    let Some(path) = path else {
+        return TunnelConfigView::default();
+    };
+    match read_tunnel_config_text(path).and_then(|text| {
+        parse_tunnels_config(&text, ParseLimits::default())
+            .map_err(|_| "tunnel config parse failed".to_owned())
+    }) {
+        Ok(parsed) => tunnel_config_view_from_parsed(&parsed, true),
+        Err(message) => TunnelConfigView {
+            configured: true,
+            sections: Vec::new(),
+            last_ok: Some(false),
+            last_message: message,
+        },
+    }
+}
+
+fn splice_tunnel_section(
+    text: &str,
+    name: &str,
+    block: Option<&str>,
+    allow_append: bool,
+) -> Result<String, String> {
+    let mut out = String::new();
+    let mut found = false;
+    let mut skip = false;
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            let section = &trimmed[1..trimmed.len() - 1];
+            if section == name {
+                found = true;
+                skip = true;
+                if let Some(block) = block {
+                    out.push_str(block);
+                    if !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                }
+                continue;
+            }
+            skip = false;
+        }
+        if !skip {
+            out.push_str(line);
+        }
+    }
+    if !found {
+        if !allow_append {
+            return Err("tunnel section not found".to_owned());
+        }
+        if let Some(block) = block {
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push('\n');
+            }
+            out.push_str(block);
+            if !out.ends_with('\n') {
+                out.push('\n');
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn format_tunnel_section(
+    input: &crate::control::TunnelSectionInput,
+    existing_keys: Option<&str>,
+) -> Result<String, String> {
+    let keys = if input.keys.is_empty() {
+        match existing_keys {
+            Some(keys) if !keys.is_empty() => keys.to_owned(),
+            _ if input.kind == "client" => "transient".to_owned(),
+            _ => return Err("Keys is required for a server section".to_owned()),
+        }
+    } else {
+        input.keys.clone()
+    };
+    let mut out = format!("[{}]\n", input.name);
+    if input.kind == "client" {
+        out.push_str(&format!(
+            "type=client\ndestination={}\nport={}\ndestinationport={}\nkeys={keys}\naddress={}\ni2cp.closeIdleTime={}\ni2cp.newDestOnResume={}\n",
+            input.endpoint,
+            input.listen_port,
+            input.endpoint_port,
+            input.address,
+            input.close_idle_ms,
+            input.new_dest_on_resume
+        ));
+    } else {
+        out.push_str(&format!(
+            "type=server\nhost={}\nport={}\ninport={}\nkeys={keys}\naddress={}\n",
+            input.endpoint, input.endpoint_port, input.listen_port, input.address
+        ));
+        if !input.accesslist.is_empty() {
+            out.push_str(&format!("accesslist={}\n", input.accesslist.join(",")));
+        }
+    }
+    out.push_str(&format!(
+        "inbound.length={}\noutbound.length={}\ninbound.quantity={}\noutbound.quantity={}\ni2p.streaming.profile={}\ni2p.streaming.maxWindowSize={}\n",
+        input.inbound_length,
+        input.outbound_length,
+        input.inbound_quantity,
+        input.outbound_quantity,
+        input.profile,
+        input.max_window
+    ));
+    for line in input.extra.lines() {
+        let line = line.trim();
+        if !line.is_empty() {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    Ok(out)
 }
 
 fn write_config_file(path: &std::path::Path, text: &str) -> Result<(), String> {
@@ -2621,6 +2834,9 @@ impl LiveNode {
         if let Some(control) = control.as_mut() {
             control.set_router_info(env!("CARGO_PKG_VERSION"), "live", 0);
             control.set_config_snapshot(config_view(&config_state, config_path.is_some())?);
+            control.set_tunnel_config(tunnel_config_view_from_path(
+                config_state.tun_conf.as_deref(),
+            ));
             control.set_geoip_status(geoip_view.clone());
             control.push_log(wall.seconds(), "info", "router", "live runtime started");
             if geoip_view.configured {
@@ -3014,6 +3230,9 @@ impl LiveNode {
         let had_control = self.control.is_some();
         let control = self.control.get_or_insert_with(Control::local);
         control.set_router_info(env!("CARGO_PKG_VERSION"), "live", 0);
+        control.set_tunnel_config(tunnel_config_view_from_path(
+            self.config.tun_conf.as_deref(),
+        ));
         control.set_geoip_status(geoip_view);
         if !had_control {
             control.push_log(now, "info", "router", "live runtime started");
@@ -9318,6 +9537,63 @@ impl LiveNode {
         Ok(next)
     }
 
+    fn apply_tunnel_config_action(
+        &mut self,
+        action: TunnelConfigAction,
+    ) -> Result<(TunnelConfigView, String), String> {
+        let path = self
+            .config
+            .tun_conf
+            .clone()
+            .ok_or_else(|| "tunconf is not configured in main config".to_owned())?;
+        let current = read_tunnel_config_text(&path)?;
+        let parsed = parse_tunnels_config(&current, ParseLimits::default())
+            .map_err(|_| "tunnel config is invalid".to_owned())?;
+        let (candidate, message) = match action {
+            TunnelConfigAction::Add(input) => {
+                if parsed.tcp.iter().any(|section| section.name == input.name)
+                    || parsed
+                        .torrents
+                        .iter()
+                        .any(|section| section.name == input.name)
+                {
+                    return Err("tunnel section already exists".to_owned());
+                }
+                let block = format_tunnel_section(&input, None)?;
+                let candidate = splice_tunnel_section(&current, &input.name, Some(&block), true)?;
+                let message = format!("tunnel section {} added; restart required", input.name);
+                (candidate, message)
+            }
+            TunnelConfigAction::Update(input) => {
+                let existing = parsed
+                    .tcp
+                    .iter()
+                    .find(|section| section.name == input.name)
+                    .ok_or_else(|| "tunnel section not found".to_owned())?;
+                let existing_kind = if existing.server { "server" } else { "client" };
+                if input.kind != existing_kind {
+                    return Err("cannot change tunnel section kind; remove and add".to_owned());
+                }
+                let block = format_tunnel_section(&input, Some(&existing.keys))?;
+                let candidate = splice_tunnel_section(&current, &input.name, Some(&block), false)?;
+                let message = format!("tunnel section {} updated; restart required", input.name);
+                (candidate, message)
+            }
+            TunnelConfigAction::Remove { name } => {
+                if !parsed.tcp.iter().any(|section| section.name == name) {
+                    return Err("tunnel section not found".to_owned());
+                }
+                let candidate = splice_tunnel_section(&current, &name, None, false)?;
+                let message = format!("tunnel section {name} removed; restart required");
+                (candidate, message)
+            }
+        };
+        let reparsed = parse_tunnels_config(&candidate, ParseLimits::default())
+            .map_err(|_| "invalid tunnel section".to_owned())?;
+        write_config_file(&path, &candidate)?;
+        Ok((tunnel_config_view_from_parsed(&reparsed, true), message))
+    }
+
     fn apply_config_proposal(&mut self, proposal: ConfigProposal) -> Result<String, String> {
         let next = self.config_proposal_to_config(proposal)?;
         if next.reload_requires_restart(&self.config) {
@@ -10533,6 +10809,18 @@ impl LiveNode {
             let now = self.wall().map(|wall| wall.seconds()).unwrap_or(0);
             if let Some(control) = self.control.as_mut() {
                 control.set_apply_result_at(result, now);
+            }
+        }
+        let tunnel_config_actions = self
+            .control
+            .as_mut()
+            .map(|control| control.take_tunnel_config_actions())
+            .unwrap_or_default();
+        for action in tunnel_config_actions {
+            let result = self.apply_tunnel_config_action(action);
+            let now = self.wall().map(|wall| wall.seconds()).unwrap_or(0);
+            if let Some(control) = self.control.as_mut() {
+                control.set_tunnel_config_result_at(result, now);
             }
         }
         let service_actions = self

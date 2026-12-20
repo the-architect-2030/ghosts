@@ -139,10 +139,47 @@ pub struct GeoIpSnapshot {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TunnelConfigSectionSnapshot {
+    pub name: String,
+    pub kind: String,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TunnelConfigSnapshot {
+    pub configured: bool,
+    pub sections: Vec<TunnelConfigSectionSnapshot>,
+    pub last_ok: Option<bool>,
+    pub last_message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TunnelConfigUpdate {
+    pub name: String,
+    pub kind: String,
+    pub address: String,
+    pub listen_port: u16,
+    pub endpoint: String,
+    pub endpoint_port: u16,
+    pub keys: String,
+    pub accesslist: Vec<String>,
+    pub inbound_length: u8,
+    pub outbound_length: u8,
+    pub inbound_quantity: u8,
+    pub outbound_quantity: u8,
+    pub profile: u8,
+    pub max_window: u16,
+    pub close_idle_ms: u64,
+    pub new_dest_on_resume: bool,
+    pub extra: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StateSnapshot {
     pub revision: u64,
     pub runtime: RuntimeStatus,
     pub config: ConfigSnapshot,
+    pub tunnel_config: TunnelConfigSnapshot,
     pub services: Vec<ServiceSnapshot>,
     pub peers: Vec<PeerSnapshot>,
     pub destinations: Vec<DestinationSnapshot>,
@@ -349,6 +386,7 @@ impl DaemonClient {
             revision: extract_number(&response, "\"Revision\":").ok_or(Error::Malformed)?,
             runtime: parse_runtime_status(&response)?,
             config: parse_config_snapshot(&response)?,
+            tunnel_config: parse_tunnel_config(&response),
             services: parse_services(&response)?,
             peers: parse_peers(&response)?,
             destinations: parse_destinations(&response)?,
@@ -604,6 +642,62 @@ impl DaemonClient {
             Err(Error::Malformed)
         }
     }
+    pub fn tunnel_config_add(&self, update: &TunnelConfigUpdate) -> Result<(), Error> {
+        self.tunnel_config_section_request("add", 21, update)
+    }
+    pub fn tunnel_config_update(&self, update: &TunnelConfigUpdate) -> Result<(), Error> {
+        self.tunnel_config_section_request("update", 22, update)
+    }
+    fn tunnel_config_section_request(
+        &self,
+        action: &str,
+        id: u64,
+        update: &TunnelConfigUpdate,
+    ) -> Result<(), Error> {
+        let accesslist = update
+            .accesslist
+            .iter()
+            .map(|peer| json_string(peer))
+            .collect::<Result<Vec<_>, _>>()?
+            .join(",");
+        let request = format!(
+            "{{\"id\":{id},\"method\":\"TunnelConfig\",\"params\":{{\"Action\":\"{action}\",\"Name\":{},\"Kind\":{},\"Address\":{},\"ListenPort\":{},\"Endpoint\":{},\"EndpointPort\":{},\"Keys\":{},\"AccessList\":[{accesslist}],\"InboundLength\":{},\"OutboundLength\":{},\"InboundQuantity\":{},\"OutboundQuantity\":{},\"Profile\":{},\"MaxWindow\":{},\"CloseIdleMs\":{},\"NewDestOnResume\":{},\"Extra\":{}}}}}",
+            json_string(&update.name)?,
+            json_string(&update.kind)?,
+            json_string(&update.address)?,
+            update.listen_port,
+            json_string(&update.endpoint)?,
+            update.endpoint_port,
+            json_string(&update.keys)?,
+            update.inbound_length,
+            update.outbound_length,
+            update.inbound_quantity,
+            update.outbound_quantity,
+            update.profile,
+            update.max_window,
+            update.close_idle_ms,
+            update.new_dest_on_resume,
+            json_string_extra(&update.extra)?,
+        );
+        let response = self.call(&request)?;
+        if response.contains("\"error\":null") && response.contains("\"Accepted\":true") {
+            Ok(())
+        } else {
+            Err(Error::Malformed)
+        }
+    }
+    pub fn tunnel_config_remove(&self, name: &str) -> Result<(), Error> {
+        let request = format!(
+            "{{\"id\":23,\"method\":\"TunnelConfig\",\"params\":{{\"Action\":\"remove\",\"Name\":{}}}}}",
+            json_string(name)?
+        );
+        let response = self.call(&request)?;
+        if response.contains("\"error\":null") && response.contains("\"Accepted\":true") {
+            Ok(())
+        } else {
+            Err(Error::Malformed)
+        }
+    }
     pub fn logs_tail(&self, limit: u64, level: Option<&str>) -> Result<Vec<LogEntry>, Error> {
         if !(1..=256).contains(&limit) {
             return Err(Error::Malformed);
@@ -755,6 +849,27 @@ impl DaemonClient {
     }
 }
 
+fn json_string_extra(text: &str) -> Result<String, Error> {
+    if text.len() > 4096
+        || text
+            .bytes()
+            .any(|byte| byte != b'\n' && !(0x20..0x7f).contains(&byte))
+    {
+        return Err(Error::Malformed);
+    }
+    let mut out = String::from("\"");
+    for character in text.chars() {
+        match character {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    Ok(out)
+}
+
 fn json_string(text: &str) -> Result<String, Error> {
     if text.len() > 1024 || text.bytes().any(|byte| byte.is_ascii_control()) {
         return Err(Error::Malformed);
@@ -831,6 +946,35 @@ fn parse_geoip(response: &str) -> GeoIpSnapshot {
         prefixes: extract_number(object, "\"Prefixes\":").unwrap_or(0),
         countries: extract_number(object, "\"Countries\":").unwrap_or(0),
         message: extract_string(object, "\"Message\":").unwrap_or_default(),
+    }
+}
+
+fn parse_tunnel_config(response: &str) -> TunnelConfigSnapshot {
+    let Some((_, rest)) = response.split_once("\"TunnelConfig\":") else {
+        return TunnelConfigSnapshot::default();
+    };
+    let rest = rest.trim_start();
+    if !rest.starts_with('{') {
+        return TunnelConfigSnapshot::default();
+    }
+    let last_ok = if !rest.contains("\"LastOk\":") || rest.contains("\"LastOk\":null") {
+        None
+    } else {
+        Some(extract_bool(rest, "\"LastOk\":"))
+    };
+    let mut sections = Vec::new();
+    for object in array_objects(rest, "\"Sections\":") {
+        sections.push(TunnelConfigSectionSnapshot {
+            name: extract_string(&object, "\"name\":").unwrap_or_default(),
+            kind: extract_string(&object, "\"kind\":").unwrap_or_default(),
+            summary: extract_string(&object, "\"summary\":").unwrap_or_default(),
+        });
+    }
+    TunnelConfigSnapshot {
+        configured: extract_bool(rest, "\"Configured\":"),
+        sections,
+        last_ok,
+        last_message: extract_string(rest, "\"LastMessage\":").unwrap_or_default(),
     }
 }
 

@@ -2,7 +2,7 @@
 //! Slint event loop so formatting and sparkline generation are unit-testable.
 use ghosts_client::daemon_client::{
     ConfigSnapshot, LogEntry, PeerSnapshot, RouterInfo, RuntimeStatus, ServiceSnapshot,
-    StateSnapshot,
+    StateSnapshot, TunnelConfigSectionSnapshot,
 };
 use std::collections::VecDeque;
 
@@ -1191,6 +1191,36 @@ impl DashboardModel {
         }
     }
 
+    pub fn tunnel_config_text(&self) -> String {
+        let Some(snapshot) = &self.snapshot else {
+            return "No daemon snapshot loaded.".to_owned();
+        };
+        let config = &snapshot.tunnel_config;
+        if !config.configured {
+            return "No tunconf file configured in main config.\nSet tunconf=/path/to/tunnels.conf and restart the daemon to manage client/server sections here."
+                .to_owned();
+        }
+        let mut out = String::from("Managed tunconf sections (writes require daemon restart):\n");
+        if config.sections.is_empty() {
+            out.push_str("  (no client or server sections)\n");
+        } else {
+            for section in config.sections.iter().take(64) {
+                out.push_str(&format!(
+                    "  {} [{}]: {}\n",
+                    section.name, section.kind, section.summary
+                ));
+            }
+        }
+        if let Some(ok) = config.last_ok {
+            out.push_str(&format!(
+                "Last file change: {} · {}\n",
+                if ok { "saved" } else { "rejected" },
+                config.last_message
+            ));
+        }
+        out.trim_end().to_owned()
+    }
+
     pub fn runtime_policy_text(&self) -> String {
         let Some(snapshot) = &self.snapshot else {
             return "No daemon snapshot loaded.".to_owned();
@@ -1313,6 +1343,16 @@ fn benchmark_snapshot(peers: u64) -> StateSnapshot {
             last_reload_message: "configuration applied".into(),
             last_apply_ok: Some(true),
             last_apply_message: "configuration applied and saved".into(),
+        },
+        tunnel_config: ghosts_client::daemon_client::TunnelConfigSnapshot {
+            configured: true,
+            sections: vec![TunnelConfigSectionSnapshot {
+                name: "web".into(),
+                kind: "client".into(),
+                summary: "client 127.0.0.1:16668 -> example.i2p:80 keys=transient".into(),
+            }],
+            last_ok: Some(true),
+            last_message: "tunnel section web updated; restart required".into(),
         },
         services: (0..4)
             .map(|index| ServiceSnapshot {
@@ -1565,6 +1605,16 @@ mod tests {
                 last_apply_ok: Some(true),
                 last_apply_message: "configuration applied and saved".into(),
             },
+            tunnel_config: ghosts_client::daemon_client::TunnelConfigSnapshot {
+                configured: true,
+                sections: vec![TunnelConfigSectionSnapshot {
+                    name: "web".into(),
+                    kind: "client".into(),
+                    summary: "client 127.0.0.1:16668 -> example.i2p:80 keys=transient".into(),
+                }],
+                last_ok: Some(true),
+                last_message: "tunnel section web updated; restart required".into(),
+            },
             services: vec![ServiceSnapshot {
                 name: "SOCKS".into(),
                 kind: "socks".into(),
@@ -1691,6 +1741,12 @@ mod tests {
         assert!(policy.contains("NTP from peers enabled"), "{policy}");
         assert!(policy.contains("GeoIP: loaded"), "{policy}");
         assert!(policy.contains("Config file: configured"), "{policy}");
+        let tunnel_config = model.tunnel_config_text();
+        assert!(tunnel_config.contains("web [client]"), "{tunnel_config}");
+        assert!(
+            tunnel_config.contains("restart required"),
+            "{tunnel_config}"
+        );
         assert_eq!(model.country_badge_text(), "US");
         let tunnels = model.tunnels_list_text();
         assert!(tunnels.contains("OUTBOUND"), "{tunnels}");

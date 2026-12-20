@@ -5,7 +5,9 @@ slint::include_modules!();
 
 mod model;
 
-use ghosts_client::daemon_client::{ConfigSnapshot, ConfigUpdate, DaemonClient};
+use ghosts_client::daemon_client::{
+    ConfigSnapshot, ConfigUpdate, DaemonClient, TunnelConfigUpdate,
+};
 use model::{
     ConfigEditorValues, DashboardModel, Series, clamp_dashboard_page, next_reconnect_backoff,
     worker_poll_interval_ms, write_diagnostics_file,
@@ -104,6 +106,7 @@ struct ViewData {
     config_note: String,
     config_apply_note: String,
     runtime_policy: String,
+    tunnel_config: String,
     editor_log_level: String,
     editor_bandwidth: String,
     editor_share: String,
@@ -196,6 +199,7 @@ impl ViewData {
             config_note: String::new(),
             config_apply_note: String::new(),
             runtime_policy: "No daemon snapshot loaded.".into(),
+            tunnel_config: "No daemon snapshot loaded.".into(),
             editor_log_level: "info".into(),
             editor_bandwidth: "32".into(),
             editor_share: "100".into(),
@@ -316,6 +320,7 @@ impl ViewData {
             config_note: model.config_reload_note(),
             config_apply_note: model.config_apply_note(),
             runtime_policy: model.runtime_policy_text(),
+            tunnel_config: model.tunnel_config_text(),
             editor_log_level: config.log_level.clone(),
             editor_bandwidth: config.bandwidth_kbps.to_string(),
             editor_share: config.share.to_string(),
@@ -433,6 +438,7 @@ fn publish(dashboard: &Dashboard, view: ViewData, init_editor: bool) {
     dashboard.set_config_note(view.config_note.into());
     dashboard.set_config_apply_note(view.config_apply_note.into());
     dashboard.set_runtime_policy_text(view.runtime_policy.into());
+    dashboard.set_tf_list_text(view.tunnel_config.into());
     if init_editor {
         dashboard.set_cfg_log_level_input(view.editor_log_level.into());
         dashboard.set_cfg_bandwidth_input(view.editor_bandwidth.into());
@@ -991,6 +997,179 @@ fn parse_service_allowed_peers(text: &str) -> Result<Vec<String>, String> {
     Ok(peers)
 }
 
+fn parse_tunnel_config_update(dashboard: &Dashboard) -> Result<TunnelConfigUpdate, String> {
+    let name = dashboard.get_tf_name_input().trim().to_owned();
+    if name.is_empty()
+        || name.len() > 128
+        || !name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+    {
+        return Err("Section name must be 1..128 characters of letters, digits, . _ -".to_owned());
+    }
+    let kind = dashboard.get_tf_kind_input().trim().to_ascii_lowercase();
+    if !matches!(kind.as_str(), "client" | "server") {
+        return Err("Kind must be client or server".to_owned());
+    }
+    let address = dashboard.get_tf_address_input().trim().to_owned();
+    if address.parse::<std::net::IpAddr>().is_err() {
+        return Err("Listen address must be an IP address".to_owned());
+    }
+    let parse_u16 = |text: String, label: &str| -> Result<u16, String> {
+        text.trim()
+            .parse::<u16>()
+            .map_err(|_| format!("{label} must be 1..65535"))
+            .and_then(|value| {
+                (value != 0)
+                    .then_some(value)
+                    .ok_or_else(|| format!("{label} must be 1..65535"))
+            })
+    };
+    let parse_u8 = |text: String, min: u8, max: u8, label: &str| -> Result<u8, String> {
+        let value = text
+            .trim()
+            .parse::<u8>()
+            .map_err(|_| format!("{label} must be {min}..{max}"))?;
+        if !(min..=max).contains(&value) {
+            return Err(format!("{label} must be {min}..{max}"));
+        }
+        Ok(value)
+    };
+    let listen_port = parse_u16(
+        dashboard.get_tf_listen_port_input().to_string(),
+        "Listen port",
+    )?;
+    let endpoint = dashboard.get_tf_endpoint_input().trim().to_owned();
+    if endpoint.is_empty()
+        || endpoint.len() > 1024
+        || endpoint
+            .bytes()
+            .any(|byte| byte.is_ascii_control() || byte.is_ascii_whitespace())
+    {
+        return Err("Endpoint must be a bounded destination or host".to_owned());
+    }
+    let endpoint_port = parse_u16(
+        dashboard.get_tf_endpoint_port_input().to_string(),
+        "Endpoint port",
+    )?;
+    let keys = dashboard.get_tf_keys_input().trim().to_owned();
+    if keys.len() > 4096
+        || keys
+            .bytes()
+            .any(|byte| byte.is_ascii_control() || byte.is_ascii_whitespace())
+    {
+        return Err("Keys must be a bounded path/name without whitespace".to_owned());
+    }
+    let accesslist = parse_service_allowed_peers(&dashboard.get_tf_accesslist_input())?;
+    if kind != "server" && !accesslist.is_empty() {
+        return Err("Allowed peers are only valid for server sections".to_owned());
+    }
+    let inbound_length = parse_u8(
+        dashboard.get_tf_inbound_length_input().to_string(),
+        1,
+        7,
+        "Inbound hops",
+    )?;
+    let outbound_length = parse_u8(
+        dashboard.get_tf_outbound_length_input().to_string(),
+        1,
+        7,
+        "Outbound hops",
+    )?;
+    let inbound_quantity = parse_u8(
+        dashboard.get_tf_inbound_quantity_input().to_string(),
+        1,
+        16,
+        "Inbound quantity",
+    )?;
+    let outbound_quantity = parse_u8(
+        dashboard.get_tf_outbound_quantity_input().to_string(),
+        1,
+        16,
+        "Outbound quantity",
+    )?;
+    let profile = parse_u8(
+        dashboard.get_tf_profile_input().to_string(),
+        1,
+        2,
+        "Streaming profile",
+    )?;
+    let max_window_text = dashboard.get_tf_max_window_input().trim().to_owned();
+    let max_window = max_window_text
+        .parse::<u16>()
+        .map_err(|_| "Max window must be 1..512".to_owned())?;
+    if !(1..=512).contains(&max_window) {
+        return Err("Max window must be 1..512".to_owned());
+    }
+    let close_idle_ms = dashboard
+        .get_tf_close_idle_input()
+        .trim()
+        .parse::<u64>()
+        .map_err(|_| "Close idle ms must be 0..86400000".to_owned())?;
+    if close_idle_ms > 86_400_000 {
+        return Err("Close idle ms must be 0..86400000".to_owned());
+    }
+    let new_dest_on_resume = match dashboard
+        .get_tf_new_dest_input()
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "true" => true,
+        "false" => false,
+        _ => return Err("New dest on resume must be true or false".to_owned()),
+    };
+    if kind == "server" && new_dest_on_resume {
+        return Err("New dest on resume only applies to client sections".to_owned());
+    }
+    if new_dest_on_resume && close_idle_ms == 0 {
+        return Err("New dest on resume requires nonzero close idle ms".to_owned());
+    }
+    let mut extra_lines = Vec::new();
+    for item in dashboard.get_tf_extra_input().split(';') {
+        let item = item.trim();
+        if item.is_empty() {
+            continue;
+        }
+        let Some((key, _)) = item.split_once('=') else {
+            return Err("Advanced options must be key=value pairs".to_owned());
+        };
+        let key = key.trim();
+        if key.is_empty()
+            || key.len() > 128
+            || !key
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+        {
+            return Err("Advanced option key is invalid".to_owned());
+        }
+        extra_lines.push(item.to_owned());
+    }
+    let extra = extra_lines.join("\n");
+    if extra.len() > 4096 {
+        return Err("Advanced options exceed 4096 bytes".to_owned());
+    }
+    Ok(TunnelConfigUpdate {
+        name,
+        kind,
+        address,
+        listen_port,
+        endpoint,
+        endpoint_port,
+        keys,
+        accesslist,
+        inbound_length,
+        outbound_length,
+        inbound_quantity,
+        outbound_quantity,
+        profile,
+        max_window,
+        close_idle_ms,
+        new_dest_on_resume,
+        extra,
+    })
+}
+
 fn toast_tone(note: &str) -> i32 {
     let lower = note.to_ascii_lowercase();
     if lower.is_empty() {
@@ -1429,6 +1608,125 @@ fn main() {
                 }
             });
         });
+    });
+
+    let spawn_tunnel_config_action =
+        |socket: Option<PathBuf>,
+         weak: slint::Weak<Dashboard>,
+         action: &'static str,
+         update: TunnelConfigUpdate| {
+            thread::spawn(move || {
+                let (note, footer) = match socket {
+                    Some(path) => {
+                        let client = DaemonClient::new(path);
+                        let result = match action {
+                            "add" => client.tunnel_config_add(&update),
+                            "update" => client.tunnel_config_update(&update),
+                            _ => client.tunnel_config_remove(&update.name),
+                        };
+                        match result {
+                            Ok(()) => (
+                                format!("{action} requested: {}", update.name),
+                                format!("Tunnel config {action} requested: {}", update.name),
+                            ),
+                            Err(error) => (
+                                format!("{action} failed: {error}"),
+                                format!("Tunnel config {action} failed: {error}"),
+                            ),
+                        }
+                    }
+                    None => (
+                        "No runtime socket".to_owned(),
+                        "No runtime socket".to_owned(),
+                    ),
+                };
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(dashboard) = weak.upgrade() {
+                        dashboard.set_tf_note(note.into());
+                        dashboard.set_control_note(footer.into());
+                    }
+                });
+            });
+        };
+    let tunnel_add_weak = dashboard.as_weak();
+    let tunnel_add_socket = socket.clone();
+    dashboard.on_tunnel_config_add(move || {
+        let Some(dashboard) = tunnel_add_weak.upgrade() else {
+            return;
+        };
+        match parse_tunnel_config_update(&dashboard) {
+            Ok(update) => {
+                spawn_tunnel_config_action(
+                    tunnel_add_socket.clone(),
+                    tunnel_add_weak.clone(),
+                    "add",
+                    update,
+                );
+            }
+            Err(note) => dashboard.set_tf_note(note.into()),
+        }
+    });
+    let tunnel_update_weak = dashboard.as_weak();
+    let tunnel_update_socket = socket.clone();
+    dashboard.on_tunnel_config_update(move || {
+        let Some(dashboard) = tunnel_update_weak.upgrade() else {
+            return;
+        };
+        match parse_tunnel_config_update(&dashboard) {
+            Ok(update) => {
+                spawn_tunnel_config_action(
+                    tunnel_update_socket.clone(),
+                    tunnel_update_weak.clone(),
+                    "update",
+                    update,
+                );
+            }
+            Err(note) => dashboard.set_tf_note(note.into()),
+        }
+    });
+    let tunnel_remove_weak = dashboard.as_weak();
+    let tunnel_remove_socket = socket.clone();
+    dashboard.on_tunnel_config_remove(move || {
+        let Some(dashboard) = tunnel_remove_weak.upgrade() else {
+            return;
+        };
+        let name = dashboard.get_tf_name_input().trim().to_owned();
+        if name.is_empty()
+            || name.len() > 128
+            || !name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+        {
+            dashboard.set_tf_note(
+                "Section name must be 1..128 characters of letters, digits, . _ -".into(),
+            );
+            return;
+        }
+        let placeholder = TunnelConfigUpdate {
+            name,
+            kind: "client".into(),
+            address: String::new(),
+            listen_port: 0,
+            endpoint: String::new(),
+            endpoint_port: 0,
+            keys: String::new(),
+            accesslist: Vec::new(),
+            inbound_length: 0,
+            outbound_length: 0,
+            inbound_quantity: 0,
+            outbound_quantity: 0,
+            profile: 0,
+            max_window: 0,
+            close_idle_ms: 0,
+            new_dest_on_resume: false,
+            extra: String::new(),
+        };
+        spawn_tunnel_config_action(
+            tunnel_remove_socket.clone(),
+            tunnel_remove_weak.clone(),
+            "remove",
+            placeholder,
+        );
     });
 
     let apply_peer_filter_weak = dashboard.as_weak();
