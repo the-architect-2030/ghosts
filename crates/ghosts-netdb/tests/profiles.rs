@@ -168,11 +168,11 @@ fn tunnel_selection_never_shortens_or_accepts_ambiguous_bindings() {
     assert_eq!(pick(&[c(2), c(3)]).unwrap().len(), 2);
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[path = "../../ghosts-core/tests/support/storage_fixture.rs"]
 mod fixture;
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn profiles_round_trip_ages_and_family_claims_are_not_trusted() {
     use ghosts_core::storage::{DataDir, RecordKey};

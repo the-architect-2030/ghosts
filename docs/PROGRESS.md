@@ -113,7 +113,7 @@
   the BOB command service, configuration and live tunnel/proxy bridges; M66
   activates Yggdrasil mesh address publication and bounded mesh reseed (see
   the latest ledger entry).
-- **Tests:** **761 passed, 3 ignored + 14 doctests**; three intentionally ignored
+- **Tests:** **776 passed, 3 ignored + 14 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 193 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -128,7 +128,7 @@
   NSR to `stats.i2p` before M59's retry/harness work; the public probe has not
   been rerun and full SSU2/Java I2P and public PQ peer coverage remain open),
   actual systemd/KDE user-session installation and cross-distro package
-  validation, remaining M69 Slint UI-03..UI-07 polish, non-Linux-x86_64
+  validation, remaining M69 Slint UI-03..UI-07 polish, non-Linux
   filesystem backends, actual power-loss testing, and anonymity protection.
   Router/daemon full-parity modules M54–M68 (including web console/i18n,
   torrents, BOB, GOST/PQ, legacy DSA/ECDSA/RSA, mesh/Yggdrasil, floodfill and
@@ -4986,6 +4986,70 @@ environments/network authorization.
   workspace doctests (14); strict Clippy; release workspace build;
   `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
   `git diff --check` all pass. Package artifacts rebuilt with `package-all`.
+
+## 2026-12-20 — Multi-architecture Linux packaging, Alpine APK and portable runtime
+
+- Generalized Linux runtime/packaging support from x86_64 to all packaged Linux
+  architectures: relaxed `target_arch = "x86_64"` cfg gates to Linux across
+  daemon, control, storage, netdb/client services, tests and xtask; replaced
+  hard-coded x86_64 storage/pidfile/control `O_*` constants with reviewed
+  `nix::fcntl::OFlag::bits()`; added 32-bit-safe `rlim_t` conversion helpers
+  for `limits.coresize`/`limits.openfiles`; updated user-visible platform
+  messages from “Linux x86_64” to “Linux”.
+- Enabled Slint `fontconfig-dlopen` via the already-locked `i-slint-common`
+  feature graph, removing the direct native `libfontconfig` link so the UI
+  links portably across architectures; host `ldd` for `target/release/ghosts-ui`
+  and the x86_64 target binary now lists only `libgcc_s`, `libm` and `libc`.
+  Package metadata still declares common desktop runtime libraries for runtime
+  loading by Slint/winit.
+- Extended `xtask` to accept repeatable `--target TRIPLE` for `package-all`
+  (single target for single formats), with distribution architecture mappings
+  for 11 triples:
+  - 8 glibc targets: x86_64, aarch64, riscv64, armv7, i686, powerpc64le, s390x,
+    loong64 -> Arch, Debian, RPM and generic tarballs.
+  - 3 musl targets: x86_64, aarch64, riscv64 -> Alpine `.apk` and static
+    generic tarballs.
+  Implemented `package-apk` in pure Rust using an in-process deterministic
+  PAX/ustar writer, per-file SHA-1 xattrs, compressed-data SHA-256 `datahash`,
+  gzip members for control/data, APK-compatible version mapping
+  (`0.1.0-dev` -> `0.1.0_pre-r1`), and `.PKGINFO` metadata. RPM dependency
+  sonames now carry `(64bit)` only for 64-bit targets; glibc detection scans
+  the target binaries; tarball/APK names include the `-musl` suffix for musl.
+- Dependency/lockfile review: no new package or version; `Cargo.lock` adds only
+  direct edges `ghosts-core -> nix`, `ghosts-ui -> i-slint-common`, and
+  `xtask -> sha1`/`sha2` (already-locked RustCrypto crates used only for APK
+  checksums). `nix` gained the existing `fs` feature on root/core; `sha2`/`sha1`
+  assembly features and `aes_armv8` remain disabled. Updated `DEPENDENCIES.md`
+  and `PURE_RUST.md`.
+- Updated README, CONTRIBUTING, introduction, feature checklist, module/M05
+  notes, packaging/installation/build/troubleshooting guides and
+  `docs/PACKAGING.md` for the target matrix, cross-build commands, musl
+  self-contained linking, APK behavior and validation limits.
+- Build/toolchain matrix: Rust 1.100.1 release workspace built for native host
+  and all 11 cross targets using target std libraries + external cross GCC
+  drivers only as linkers/sysroots (distro cross GCC for aarch64/riscv64/
+  loongarch64 glibc; Bootlin stable 2026.08-1 for armv7/i686/powerpc64le/s390x
+  glibc; Rust self-contained musl CRT/libc for musl, with
+  `-C link-self-contained=yes -C target-feature=+crt-static` needed for
+  riscv64 musl). `package-all --skip-build` with
+  `SOURCE_DATE_EPOCH=1700000000` produced 38 packages under `target/package/`:
+  32 glibc packages (8 targets x Arch/Deb/RPM/tar) and 6 musl packages
+  (3 targets x APK/tar). Structural verification checked every payload:
+  extracted ELF architecture and dynamic/static linkage, Arch/Debian/tarball
+  metadata, 19 reseed certificates in every package, Debian libc requirements,
+  APK `.PKGINFO` pkgver/arch and SHA-256 datahash, and RPM format/self-parse.
+  Extracted apk-tools 3.0.13 installed the x86_64 APK with `--usermode
+  --allow-untrusted`; installed static-pie `ghosts`/`ghosts-ui` report
+  `0.1.0-dev` and contain 19 certificates. Repeating fixed-epoch packaging for
+  x86_64 glibc + musl produced identical SHA-256 hashes for all six outputs
+  (including APK). Foreign-architecture binaries were not executed here;
+  target-distro installs/runtime validation remain external.
+- Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
+  ui/dashboard.slint`; workspace all-targets tests (**776 passed, 3 ignored**);
+  workspace doctests (**14 passed**); strict Clippy; release workspace build;
+  `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
+  `git diff --check` all pass. Package artifacts were not committed (under
+  ignored `target/package/`).
 
 ## Future session template
 

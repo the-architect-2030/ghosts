@@ -10,6 +10,9 @@ publish = false
 [dependencies]
 ghosts-client = { path = "../ghosts-client" }
 slint = "1.19.1"
+# Enables fontconfig dlopen in the already-required Slint/fontique graph so the
+# UI links portably across Linux architectures without a native fontconfig link.
+i-slint-common = { version = "=1.19.1", default-features = false, features = ["fontconfig-dlopen"] }
 
 [build-dependencies]
 slint-build = "1.19.1"

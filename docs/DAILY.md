@@ -47,7 +47,7 @@ review remains pending.** D15 dependency/provider investigation is still open.
 M03 has offline time engines (D16–D20 scope) but lacks its live adapter; M04 has
 typed core parsing/precedence/diagnostics but not all D21/D22 compatibility work.
 M04 now has expanded destination/TCP/ACL schemas and stored snapshot validation.
-M05's initial Linux x86_64 backend covers D26–D28 and its remaining failure tests;
+M05's initial Linux backend covers D26–D28 and its remaining failure tests;
 cross-platform and independent review remain open. M06 and M08 are now implemented;
 M07 has an offline cooperative kernel (bounded async send, sendable CPU submitter)
 but no I/O reactor/driver. Next batch: M07 and M09, with dependency/provider review

@@ -1,8 +1,10 @@
 # Installation
 
-Ghosts targets Linux x86_64 with Rust 1.89 or newer (edition 2024). It can be
-built and run directly from the workspace or installed per-user from the built
-binary. Native packages are generated on demand by `xtask`.
+Ghosts targets Linux across x86_64, aarch64, riscv64, armv7, i686, powerpc64le,
+s390x and loong64 with Rust 1.89 or newer (edition 2024). It can be built and run
+directly from the workspace or installed per-user from the built binary.
+Arch, Debian, RPM, Alpine APK and generic tarball packages are generated on
+demand by `xtask`, including cross-compiled targets.
 
 ## Build and package quick reference
 
@@ -44,9 +46,9 @@ without enabling the user service.
 ## Native packages
 
 See [Building and packaging](build-and-package.md) for individual `package-arch`,
-`package-deb`, `package-rpm` and `package-tar` commands, `--skip-build`,
-`--pkgrel`, `--out`, `SOURCE_DATE_EPOCH` reproducibility and package validation
-notes.
+`package-deb`, `package-rpm`, `package-apk` and `package-tar` commands,
+`--target TRIPLE`, `--skip-build`, `--pkgrel`, `--out`, `SOURCE_DATE_EPOCH`
+reproducibility and package validation notes.
 
 Package generation is provided by the Rust `xtask`:
 
@@ -56,15 +58,21 @@ cargo run --locked --offline -p xtask -- package-all
 
 Outputs under `target/package/`:
 
-- Arch/CachyOS `.pkg.tar.zst`
-- Debian/Ubuntu `.deb`
-- Fedora/RHEL/openSUSE `.rpm`
-- Generic glibc x86_64 `.tar.gz`
+- Arch/CachyOS `.pkg.tar.zst` for glibc targets.
+- Debian/Ubuntu `.deb` for glibc targets.
+- Fedora/RHEL/openSUSE `.rpm` for glibc targets.
+- Alpine `.apk` for musl targets.
+- Generic `.tar.gz` for both glibc and musl targets.
 
-Install formats as appropriate for your distribution (for example
-`sudo pacman -U FILE`, `sudo apt install ./FILE`, or `sudo dnf install FILE`).
-Packages are built against the host glibc, so build on the oldest supported
-glibc for portable packages. Package builds are not part of normal test runs
+glibc targets include x86_64, aarch64, riscv64, armv7, i686, powerpc64le, s390x
+and loong64; musl targets produce APK packages and static tarballs. Install
+formats as appropriate for your distribution (for example `sudo pacman -U
+FILE`, `sudo apt install ./FILE`, `sudo dnf install FILE` or `apk add
+--allow-untrusted ./FILE`). glibc packages are linked against the target
+toolchain sysroot, so build with the oldest supported glibc for portable
+packages. Cross-package with `--target TRIPLE` after installing the matching
+Rust target std library and cross linker; see
+[PACKAGING.md](../PACKAGING.md). Package builds are not part of normal test runs
 and may need to be run explicitly before release.
 
 ## Systemd user service

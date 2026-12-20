@@ -1,4 +1,4 @@
-#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#![cfg(target_os = "linux")]
 #[path = "support/storage_fixture.rs"]
 mod support;
 use ghosts_core::config::*;

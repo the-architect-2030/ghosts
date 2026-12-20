@@ -44,7 +44,7 @@ Selected direct dependencies (exact versions resolved in `Cargo.lock`):
 | `x25519-dalek` | 2.0.1 | BSD-3-Clause | X25519 agreement (M10) | `static_secrets` (defaults on) |
 | `ed25519-dalek` | 2.2.0 | BSD-3-Clause | Ed25519/Ed25519ph sign/verify (M10) | default (`fast`,`std`,`zeroize`) plus `digest` for RFC 8032 prehashed signatures; `sha2`/`digest` already in the reviewed graph |
 
-`ghosts-destination` plaintext and key buffers, `ghosts-tunnel` key material, `ghosts-transport` frame buffers, `ghosts-protocol`, the root router context and Linux x86_64 core storage use the same locked `zeroize` 1.9.1 with
+`ghosts-destination` plaintext and key buffers, `ghosts-tunnel` key material, `ghosts-transport` frame buffers, `ghosts-protocol`, the root router context and Linux core storage use the same locked `zeroize` 1.9.1 with
 unchanged features for M16 export, M20 snapshots and M05 temporary record buffers. No new backend or package.
 
 Deliberately **not** enabled: `mio/log` and `mio/os-ext` (the reactor needs only
@@ -151,10 +151,13 @@ returns an error and is **never** silently replaced with fallback entropy.
 
 - Independent human review of the graph, features, licenses and the adapters is
   **pending**. Compiled source review here is self-audit, not approval.
-- Only the linux x86_64 target has been built. Other targets, the `fiat`/`soft`
-  backend overrides, and the exact Rust 1.89 minimum are **untested**.
-- `curve25519-dalek`'s build script selects a backend by arch; a future target
-  matrix must re-audit `aes`/`sha2`/`curve25519-dalek` backend selection there.
+- At the original M09/M10 adoption, only the Linux x86_64 target had been built;
+  later cross-architecture builds cover the glibc and musl targets recorded in
+  the 2026-12-20 portability section below. The `fiat`/`soft` overrides and the
+  exact Rust 1.89 minimum remain untested.
+- `curve25519-dalek`'s build script selects a backend by arch; the later
+  architecture matrix keeps its default Rust-only selection and must be
+  re-audited whenever a target/backend feature changes.
 - Ed25519ph (protocol-required for some I2P signature types) is **not** provided by
   `ed25519-dalek` and has no approved provider yet; see M10 status.
 - No live-network, interop or performance claim is made from this record.
@@ -426,3 +429,43 @@ and `rpm` source contains no `unsafe` or subprocess execution. Existing locked
 crates (`flate2`, `zlib-rs`, `digest`, `sha1`, `sha2`, `zeroize`, proc-macro
 helpers) are reused unchanged. Packaging output is validated by reopening it
 with the same pure-Rust parser and by independent `bsdtar -tf` listing.
+
+
+## Multi-architecture packaging portability — 2026-12-20
+
+This change adds no new package or version to `Cargo.lock`; it adds only direct
+edges between already-locked crates and enables one existing feature:
+
+- `nix` 0.31.4 (MIT, already reviewed above) gains the `fs` feature on the root
+  crate and `ghosts-core` so Linux storage, pidfile and control-log opens use
+  `nix::fcntl::OFlag::bits()` instead of hard-coded x86_64 `O_*` constants.
+  `nix` uses reviewed Rust `libc` syscall bindings at the OS boundary and still
+  has no `links` key, native archive, or foreign crypto/compression backend.
+- `ghosts-ui` directly depends on already-locked `i-slint-common = "=1.19.1"`
+  with `default-features = false, features = ["fontconfig-dlopen"]`. This
+  unifies Slint/fontique's fontconfig feature onto dynamic loading so
+  `ghosts-ui` does not hard-link `libfontconfig` across architectures. It adds
+  no package version; host `ldd` now shows only `libgcc_s`, `libm` and `libc`
+  for the UI binary. Desktop runtime libraries remain declared in package
+  metadata because Slint/winit load display/font modules at runtime.
+- `xtask` directly depends on already-locked `sha1` 0.10.7 and `sha2` 0.10.9
+  for APK per-file SHA-1 checksums and compressed-data SHA-256 `datahash`.
+  These are the same reviewed RustCrypto packages used by production crates
+  (no `asm` feature enabled), used only by the packaging tool; no native
+  library or shell script is added.
+- `Cargo.lock` changes are limited to the `ghosts-core -> nix`,
+  `ghosts-ui -> i-slint-common`, and `xtask -> sha1`/`sha2` edges. Workspace
+  application code remains `unsafe_code = "forbid"`; the daemon/UI dependency
+  graph adds no `links` crate, `cc`, bindgen, native TLS, `ring` or `aws-lc`.
+- Target-specific backend check for the packaged Linux architectures:
+  `sha2` default features = `["std"]` (no `asm`, `asm-aarch64` or
+  `loongarch64_asm`), `sha1` default = `["std"]` (no `asm`/`loongarch64_asm`),
+  `aes` is built without the opt-in `aes_armv8` cfg (portable soft backend on
+  aarch64), and `curve25519-dalek` keeps its default Rust selection. These
+  settings are the same across all cross-compiled targets.
+- Cross builds used Rust 1.100.1 std targets plus external cross GCC drivers
+  only as linkers/sysroots: distro cross GCC packages for aarch64/riscv64/
+  loongarch64 glibc and Bootlin stable glibc toolchains for armv7/i686/
+  powerpc64le/s390x, with Rust's self-contained musl CRT/libc for musl targets.
+  Foreign-architecture binaries were not executed in this environment; full
+  target-distribution runtime/security validation remains an external gate.

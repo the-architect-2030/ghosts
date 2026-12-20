@@ -1,8 +1,8 @@
 # Contributing to Ghosts
 
 Thanks for helping improve Ghosts! This is an experimental pure-Rust I2P router
-for Linux x86_64. Please read the project boundaries before opening a pull
-request.
+for Linux across multiple architectures. Please read the project boundaries
+before opening a pull request.
 
 ## Ground rules
 
@@ -11,7 +11,8 @@ request.
   protocol backends. New external crates require a review record in
   [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) and must follow
   [docs/PURE_RUST.md](docs/PURE_RUST.md).
-- **Linux x86_64 scope.** Do not add Windows/macOS/Haiku/BSD targets.
+- **Linux scope.** Support Linux architectures and package formats; do not add
+  Windows/macOS/Haiku/BSD targets.
 - **Offline by default.** Ordinary tests must not contact the public network or
   use real identities/secrets. Reference tests are loopback-only and gated by
   `GHOSTS_RUN_REFERENCE_TESTS=1`.
@@ -39,8 +40,9 @@ mdbook build .
 
 If crates are available in the local registry cache, `--offline` can be added.
 Packages are not built by tests or ordinary builds; package generation is
-explicit through `cargo run --locked -p xtask -- package-all` (maintainers
-usually do this separately before a release).
+explicit through `cargo run --locked -p xtask -- package-all`; cross-architecture
+packages use `--target TRIPLE` with installed Rust target std libraries and
+cross linkers (maintainers usually do this separately before a release).
 
 Optional local reference tests (never public network):
 

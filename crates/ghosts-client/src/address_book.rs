@@ -222,7 +222,7 @@ impl AddressBook {
     }
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 mod disk {
     use super::*;
     use ghosts_core::{

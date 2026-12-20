@@ -88,10 +88,10 @@ fn address_book_decodes_direct_b33_blinded_names() {
     assert_eq!(book.resolve_b33("not a host"), Err(BookError::InvalidName));
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[path = "../../ghosts-core/tests/support/storage_fixture.rs"]
 mod fixture;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn address_book_persistence_and_corruption() {
     use ghosts_core::storage::{DataDir, RecordKey};

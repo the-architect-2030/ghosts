@@ -1,4 +1,4 @@
-#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#![cfg(target_os = "linux")]
 //! Opt-in authorized public-network interoperability probe.
 //!
 //! Never contacts the public network unless `GHOSTS_RUN_PUBLIC_TESTS=1`.

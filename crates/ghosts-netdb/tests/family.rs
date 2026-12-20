@@ -203,11 +203,11 @@ fn real_contrib_family_certificate_parses() {
     assert!(bad.add_pem_certificate("not a certificate").is_err());
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[path = "../../ghosts-core/tests/support/storage_fixture.rs"]
 mod fixture;
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn family_certificate_directory_loading_is_bounded_and_fail_closed() {
     use std::fs::DirBuilder;

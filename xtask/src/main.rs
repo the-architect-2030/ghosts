@@ -3,11 +3,16 @@
 //! - `package-deb`  — Debian/Ubuntu `.deb`
 //! - `package-rpm`  — Fedora/RHEL/openSUSE `.rpm`
 //! - `package-tar`  — distribution-neutral `.tar.gz`
-//! - `package-all`  — build all of the above after one release build
+//! - `package-apk`  — Alpine/musl `.apk` (for musl targets)
+//! - `package-all`  — build all applicable formats for one or more targets
 //!
 //! No shell scripts are used. Arch uses `bsdtar`/`gzip`/`zstd`; Debian uses
 //! GNU `tar`/`gzip`/`xz`/`md5sum` plus an in-process ar writer; RPM uses the
-//! pure-Rust `rpm` builder; the generic tarball uses GNU `tar`/`gzip`.
+//! pure-Rust `rpm` builder; the generic tarball uses GNU `tar`/`gzip`; APK uses
+//! an in-process deterministic PAX tar writer plus `gzip`. Every command accepts
+//! repeatable `--target TRIPLE` for cross-built Linux targets.
+use sha1::{Digest, Sha1};
+use sha2::Sha256;
 use std::{
     fs,
     io::Write,
@@ -44,28 +49,153 @@ const ARCH_DEPENDS: &[&str] = &[
 ];
 const DEB_DEPENDS_AFTER_LIBC: &str = "libgcc-s1, libfontconfig1, libfreetype6, libpng16-16t64 | libpng16-16, zlib1g, libbz2-1.0, libbrotli1, libexpat1, libx11-6, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libxcursor1, libxi6, libxrender1, libwayland-client0, libwayland-egl1, libegl1, libgl1, libglx0";
 const RPM_REQUIRES: &[&str] = &[
-    "libc.so.6()(64bit)",
-    "libm.so.6()(64bit)",
-    "libgcc_s.so.1()(64bit)",
-    "libfontconfig.so.1()(64bit)",
-    "libfreetype.so.6()(64bit)",
-    "libexpat.so.1()(64bit)",
-    "libpng16.so.16()(64bit)",
-    "libz.so.1()(64bit)",
-    "libbz2.so.1.0()(64bit)",
-    "libbrotlidec.so.1()(64bit)",
-    "libX11.so.6()(64bit)",
-    "libxcb.so.1()(64bit)",
-    "libxkbcommon.so.0()(64bit)",
-    "libxkbcommon-x11.so.0()(64bit)",
-    "libXcursor.so.1()(64bit)",
-    "libXi.so.6()(64bit)",
-    "libXrender.so.1()(64bit)",
-    "libwayland-client.so.0()(64bit)",
-    "libwayland-egl.so.1()(64bit)",
-    "libEGL.so.1()(64bit)",
-    "libGL.so.1()(64bit)",
-    "libGLX.so.0()(64bit)",
+    "libc.so.6()",
+    "libm.so.6()",
+    "libgcc_s.so.1()",
+    "libfontconfig.so.1()",
+    "libfreetype.so.6()",
+    "libexpat.so.1()",
+    "libpng16.so.16()",
+    "libz.so.1()",
+    "libbz2.so.1.0()",
+    "libbrotlidec.so.1()",
+    "libX11.so.6()",
+    "libxcb.so.1()",
+    "libxkbcommon.so.0()",
+    "libxkbcommon-x11.so.0()",
+    "libXcursor.so.1()",
+    "libXi.so.6()",
+    "libXrender.so.1()",
+    "libwayland-client.so.0()",
+    "libwayland-egl.so.1()",
+    "libEGL.so.1()",
+    "libGL.so.1()",
+    "libGLX.so.0()",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct TargetInfo {
+    triple: &'static str,
+    arch_pkg: &'static str,
+    deb_arch: Option<&'static str>,
+    rpm_arch: Option<&'static str>,
+    apk_arch: Option<&'static str>,
+    tar_arch: &'static str,
+    musl: bool,
+    is_64bit: bool,
+}
+
+const TARGETS: &[TargetInfo] = &[
+    TargetInfo {
+        triple: "x86_64-unknown-linux-gnu",
+        arch_pkg: "x86_64",
+        deb_arch: Some("amd64"),
+        rpm_arch: Some("x86_64"),
+        apk_arch: None,
+        tar_arch: "x86_64",
+        musl: false,
+        is_64bit: true,
+    },
+    TargetInfo {
+        triple: "x86_64-unknown-linux-musl",
+        arch_pkg: "x86_64",
+        deb_arch: None,
+        rpm_arch: None,
+        apk_arch: Some("x86_64"),
+        tar_arch: "x86_64",
+        musl: true,
+        is_64bit: true,
+    },
+    TargetInfo {
+        triple: "aarch64-unknown-linux-gnu",
+        arch_pkg: "aarch64",
+        deb_arch: Some("arm64"),
+        rpm_arch: Some("aarch64"),
+        apk_arch: None,
+        tar_arch: "aarch64",
+        musl: false,
+        is_64bit: true,
+    },
+    TargetInfo {
+        triple: "aarch64-unknown-linux-musl",
+        arch_pkg: "aarch64",
+        deb_arch: None,
+        rpm_arch: None,
+        apk_arch: Some("aarch64"),
+        tar_arch: "aarch64",
+        musl: true,
+        is_64bit: true,
+    },
+    TargetInfo {
+        triple: "riscv64gc-unknown-linux-gnu",
+        arch_pkg: "riscv64",
+        deb_arch: Some("riscv64"),
+        rpm_arch: Some("riscv64"),
+        apk_arch: None,
+        tar_arch: "riscv64",
+        musl: false,
+        is_64bit: true,
+    },
+    TargetInfo {
+        triple: "riscv64gc-unknown-linux-musl",
+        arch_pkg: "riscv64",
+        deb_arch: None,
+        rpm_arch: None,
+        apk_arch: Some("riscv64"),
+        tar_arch: "riscv64",
+        musl: true,
+        is_64bit: true,
+    },
+    TargetInfo {
+        triple: "armv7-unknown-linux-gnueabihf",
+        arch_pkg: "armv7h",
+        deb_arch: Some("armhf"),
+        rpm_arch: Some("armv7hl"),
+        apk_arch: None,
+        tar_arch: "armv7",
+        musl: false,
+        is_64bit: false,
+    },
+    TargetInfo {
+        triple: "i686-unknown-linux-gnu",
+        arch_pkg: "i686",
+        deb_arch: Some("i386"),
+        rpm_arch: Some("i686"),
+        apk_arch: None,
+        tar_arch: "i686",
+        musl: false,
+        is_64bit: false,
+    },
+    TargetInfo {
+        triple: "powerpc64le-unknown-linux-gnu",
+        arch_pkg: "ppc64le",
+        deb_arch: Some("ppc64el"),
+        rpm_arch: Some("ppc64le"),
+        apk_arch: None,
+        tar_arch: "ppc64le",
+        musl: false,
+        is_64bit: true,
+    },
+    TargetInfo {
+        triple: "s390x-unknown-linux-gnu",
+        arch_pkg: "s390x",
+        deb_arch: Some("s390x"),
+        rpm_arch: Some("s390x"),
+        apk_arch: None,
+        tar_arch: "s390x",
+        musl: false,
+        is_64bit: true,
+    },
+    TargetInfo {
+        triple: "loongarch64-unknown-linux-gnu",
+        arch_pkg: "loong64",
+        deb_arch: Some("loong64"),
+        rpm_arch: Some("loongarch64"),
+        apk_arch: None,
+        tar_arch: "loong64",
+        musl: false,
+        is_64bit: true,
+    },
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +204,7 @@ enum PackageCommand {
     Deb,
     Rpm,
     Tar,
+    Apk,
     All,
 }
 
@@ -83,10 +214,11 @@ struct Options {
     skip_build: bool,
     pkgrel: u32,
     output_dir: PathBuf,
+    targets: Vec<String>,
 }
 
 fn usage() -> &'static str {
-    "usage: cargo run --release -p xtask -- <package-arch|package-deb|package-rpm|package-tar|package-all> [--skip-build] [--pkgrel N] [--out DIR]\n"
+    "usage: cargo run --release -p xtask -- <package-arch|package-deb|package-rpm|package-tar|package-apk|package-all> [--target TRIPLE]... [--skip-build] [--pkgrel N] [--out DIR]\n"
 }
 
 fn parse_options(args: &[String], root: &Path) -> Result<Options, String> {
@@ -95,6 +227,7 @@ fn parse_options(args: &[String], root: &Path) -> Result<Options, String> {
         skip_build: false,
         pkgrel: 1,
         output_dir: root.join("target/package"),
+        targets: Vec::new(),
     };
     let Some((command, rest)) = args.split_first() else {
         return Err(usage().trim().to_owned());
@@ -104,6 +237,7 @@ fn parse_options(args: &[String], root: &Path) -> Result<Options, String> {
         "package-deb" => PackageCommand::Deb,
         "package-rpm" => PackageCommand::Rpm,
         "package-tar" => PackageCommand::Tar,
+        "package-apk" => PackageCommand::Apk,
         "package-all" => PackageCommand::All,
         _ => return Err(format!("unknown xtask command: {command}\n{}", usage())),
     };
@@ -125,9 +259,18 @@ fn parse_options(args: &[String], root: &Path) -> Result<Options, String> {
                 let value = rest.get(index).ok_or("--out requires a directory")?;
                 options.output_dir = PathBuf::from(value);
             }
+            "--target" => {
+                index += 1;
+                let value = rest.get(index).ok_or("--target requires a target triple")?;
+                target_info(value)?;
+                options.targets.push(value.clone());
+            }
             other => return Err(format!("unknown package option: {other}")),
         }
         index += 1;
+    }
+    if options.command != PackageCommand::All && options.targets.len() > 1 {
+        return Err("multiple --target values require package-all".to_owned());
     }
     Ok(options)
 }
@@ -181,12 +324,9 @@ fn max_glibc_symbol(data: &[u8]) -> Option<String> {
     best.map(|(_, text)| text)
 }
 
-fn detect_glibc_requirement(root: &Path) -> Result<Option<String>, String> {
+fn detect_glibc_requirement(bin_dir: &Path) -> Result<Option<String>, String> {
     let mut best: Option<(Vec<u32>, String)> = None;
-    for binary in [
-        root.join("target/release/ghosts"),
-        root.join("target/release/ghosts-ui"),
-    ] {
+    for binary in [bin_dir.join("ghosts"), bin_dir.join("ghosts-ui")] {
         let bytes = fs::read(&binary).map_err(|error| error.to_string())?;
         if let Some(version) = max_glibc_symbol(&bytes)
             && let Some(parts) = version_parts(&version)
@@ -215,17 +355,59 @@ fn package_version(root: &Path) -> Result<String, String> {
     Ok(normalize_version(&raw_version(root)?))
 }
 
-fn supported_arch() -> Result<&'static str, String> {
-    match std::env::consts::ARCH {
-        "x86_64" => Ok("x86_64"),
-        other => Err(format!("unsupported package architecture: {other}")),
+fn target_info(triple: &str) -> Result<TargetInfo, String> {
+    TARGETS
+        .iter()
+        .copied()
+        .find(|info| info.triple == triple)
+        .ok_or_else(|| {
+            format!(
+                "unsupported target {triple}; supported: {}",
+                TARGETS
+                    .iter()
+                    .map(|info| info.triple)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })
+}
+
+fn native_target_name() -> Result<&'static str, String> {
+    let arch = std::env::consts::ARCH;
+    let musl = cfg!(target_env = "musl");
+    match (arch, musl) {
+        ("x86_64", false) => Ok("x86_64-unknown-linux-gnu"),
+        ("x86_64", true) => Ok("x86_64-unknown-linux-musl"),
+        ("aarch64", false) => Ok("aarch64-unknown-linux-gnu"),
+        ("aarch64", true) => Ok("aarch64-unknown-linux-musl"),
+        ("riscv64", false) => Ok("riscv64gc-unknown-linux-gnu"),
+        ("riscv64", true) => Ok("riscv64gc-unknown-linux-musl"),
+        ("arm", false) => Ok("armv7-unknown-linux-gnueabihf"),
+        ("x86", false) => Ok("i686-unknown-linux-gnu"),
+        ("powerpc64", false) => Ok("powerpc64le-unknown-linux-gnu"),
+        ("s390x", false) => Ok("s390x-unknown-linux-gnu"),
+        ("loongarch64", false) => Ok("loongarch64-unknown-linux-gnu"),
+        _ => Err(format!("unsupported native package architecture: {arch}")),
     }
 }
 
-fn deb_arch() -> Result<&'static str, String> {
-    match std::env::consts::ARCH {
-        "x86_64" => Ok("amd64"),
-        other => Err(format!("unsupported Debian architecture: {other}")),
+fn selected_targets(options: &Options) -> Result<Vec<(Option<&str>, TargetInfo)>, String> {
+    if options.targets.is_empty() {
+        let native = native_target_name()?;
+        Ok(vec![(None, target_info(native)?)])
+    } else {
+        options
+            .targets
+            .iter()
+            .map(|target| Ok((Some(target.as_str()), target_info(target)?)))
+            .collect()
+    }
+}
+
+fn binary_dir(root: &Path, target: Option<&str>) -> PathBuf {
+    match target {
+        Some(triple) => root.join("target").join(triple).join("release"),
+        None => root.join("target/release"),
     }
 }
 
@@ -335,10 +517,14 @@ fn write_list(paths: &[String]) -> Vec<u8> {
     bytes
 }
 
-fn build_release(root: &Path, skip_build: bool) -> Result<(), String> {
+fn build_release(root: &Path, skip_build: bool, target: Option<&str>) -> Result<(), String> {
     if !skip_build {
-        let status = Command::new("cargo")
-            .args(["build", "--locked", "--offline", "--release", "--workspace"])
+        let mut command = Command::new("cargo");
+        command.args(["build", "--locked", "--offline", "--release", "--workspace"]);
+        if let Some(target) = target {
+            command.args(["--target", target]);
+        }
+        let status = command
             .current_dir(root)
             .status()
             .map_err(|error| format!("cannot run cargo: {error}"))?;
@@ -346,10 +532,8 @@ fn build_release(root: &Path, skip_build: bool) -> Result<(), String> {
             return Err("cargo build failed".to_owned());
         }
     }
-    for binary in [
-        root.join("target/release/ghosts"),
-        root.join("target/release/ghosts-ui"),
-    ] {
+    let bin_dir = binary_dir(root, target);
+    for binary in [bin_dir.join("ghosts"), bin_dir.join("ghosts-ui")] {
         if !binary.is_file() {
             return Err(format!("missing release binary {}", binary.display()));
         }
@@ -358,15 +542,11 @@ fn build_release(root: &Path, skip_build: bool) -> Result<(), String> {
 }
 
 /// Stage the common package payload under `staging/usr/...`.
-fn stage_payload(root: &Path, staging: &Path) -> Result<(), String> {
+fn stage_payload(root: &Path, staging: &Path, bin_dir: &Path) -> Result<(), String> {
     reset_dir(staging)?;
     for (relative, source, mode) in [
-        ("usr/bin/ghosts", root.join("target/release/ghosts"), 0o755),
-        (
-            "usr/bin/ghosts-ui",
-            root.join("target/release/ghosts-ui"),
-            0o755,
-        ),
+        ("usr/bin/ghosts", bin_dir.join("ghosts"), 0o755),
+        ("usr/bin/ghosts-ui", bin_dir.join("ghosts-ui"), 0o755),
         (
             "usr/share/applications/ghosts-ui.desktop",
             root.join("contrib/ghosts-ui.desktop"),
@@ -444,16 +624,25 @@ fn stage_payload(root: &Path, staging: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn package_arch(root: &Path, options: &Options) -> Result<PathBuf, String> {
-    build_release(root, options.skip_build)?;
-    let arch = supported_arch()?;
+fn package_arch(
+    root: &Path,
+    options: &Options,
+    target: Option<&str>,
+    info: TargetInfo,
+) -> Result<PathBuf, String> {
+    if info.musl {
+        return Err("Arch packages require a glibc target".to_owned());
+    }
+    build_release(root, options.skip_build, target)?;
+    let arch = info.arch_pkg;
+    let bin_dir = binary_dir(root, target);
     let version = package_version(root)?;
     let full_version = format!("{version}-{}", options.pkgrel);
     fs::create_dir_all(&options.output_dir).map_err(|error| error.to_string())?;
     let package_dir = root.join("target/package");
     fs::create_dir_all(&package_dir).map_err(|error| error.to_string())?;
     let staging = package_dir.join("ghosts-root-arch");
-    stage_payload(root, &staging)?;
+    stage_payload(root, &staging, &bin_dir)?;
 
     let mut size = 0u64;
     let mut all_paths = Vec::new();
@@ -597,16 +786,27 @@ fn deb_md5sum(path: &Path, root: &Path, relative: &str) -> Result<String, String
     Ok(hash.to_ascii_lowercase())
 }
 
-fn package_deb(root: &Path, options: &Options) -> Result<PathBuf, String> {
-    build_release(root, options.skip_build)?;
+fn package_deb(
+    root: &Path,
+    options: &Options,
+    target: Option<&str>,
+    info: TargetInfo,
+) -> Result<PathBuf, String> {
+    if info.musl {
+        return Err("Debian packages require a glibc target".to_owned());
+    }
+    build_release(root, options.skip_build, target)?;
     let raw = raw_version(root)?;
     let version = format!("{raw}-{}", options.pkgrel);
-    let arch = deb_arch()?;
+    let arch = info
+        .deb_arch
+        .ok_or("target has no Debian architecture mapping")?;
+    let bin_dir = binary_dir(root, target);
     fs::create_dir_all(&options.output_dir).map_err(|error| error.to_string())?;
     let package_dir = root.join("target/package");
     fs::create_dir_all(&package_dir).map_err(|error| error.to_string())?;
     let staging = package_dir.join("ghosts-root-deb");
-    stage_payload(root, &staging)?;
+    stage_payload(root, &staging, &bin_dir)?;
     let build_date = build_epoch()?;
     let build_time = UNIX_EPOCH + Duration::from_secs(build_date);
     let mut paths = Vec::new();
@@ -628,7 +828,7 @@ fn package_deb(root: &Path, options: &Options) -> Result<PathBuf, String> {
     let installed_kib = installed_bytes.div_ceil(1024);
     let control_dir = package_dir.join("ghosts-deb-control");
     reset_dir(&control_dir)?;
-    let libc_dep = match detect_glibc_requirement(root)? {
+    let libc_dep = match detect_glibc_requirement(&bin_dir)? {
         Some(version) => format!("libc6 (>= {version})"),
         None => "libc6".to_owned(),
     };
@@ -685,9 +885,20 @@ fn package_deb(root: &Path, options: &Options) -> Result<PathBuf, String> {
     Ok(output)
 }
 
-fn package_rpm(root: &Path, options: &Options) -> Result<PathBuf, String> {
-    build_release(root, options.skip_build)?;
-    let arch = supported_arch()?;
+fn package_rpm(
+    root: &Path,
+    options: &Options,
+    target: Option<&str>,
+    info: TargetInfo,
+) -> Result<PathBuf, String> {
+    if info.musl {
+        return Err("RPM packages require a glibc target".to_owned());
+    }
+    build_release(root, options.skip_build, target)?;
+    let arch = info
+        .rpm_arch
+        .ok_or("target has no RPM architecture mapping")?;
+    let bin_dir = binary_dir(root, target);
     let version = package_version(root)?;
     let release = options.pkgrel.to_string();
     let build_date = build_epoch()?;
@@ -697,7 +908,7 @@ fn package_rpm(root: &Path, options: &Options) -> Result<PathBuf, String> {
     let package_dir = root.join("target/package");
     fs::create_dir_all(&package_dir).map_err(|error| error.to_string())?;
     let staging = package_dir.join("ghosts-root-rpm");
-    stage_payload(root, &staging)?;
+    stage_payload(root, &staging, &bin_dir)?;
     let mut paths = Vec::new();
     collect_paths(&staging, Path::new("usr"), &mut paths)?;
 
@@ -713,10 +924,12 @@ fn package_rpm(root: &Path, options: &Options) -> Result<PathBuf, String> {
         .build_host("ghosts.local")
         .default_file_attrs(Some(0o644), Some("root".into()), Some("root".into()))
         .default_dir_attrs(Some(0o755), Some("root".into()), Some("root".into()));
+    let bit_suffix = if info.is_64bit { "(64bit)" } else { "" };
     for require in RPM_REQUIRES {
-        builder = builder.requires(rpm::Dependency::any(*require));
+        let requirement = format!("{require}{bit_suffix}");
+        builder = builder.requires(rpm::Dependency::any(requirement));
     }
-    if let Some(glibc) = detect_glibc_requirement(root)? {
+    if let Some(glibc) = detect_glibc_requirement(&bin_dir)? {
         builder = builder.requires(rpm::Dependency::greater_eq("glibc", glibc));
     }
     builder = builder
@@ -788,19 +1001,26 @@ fn validate_generated_rpm(
     Ok(())
 }
 
-fn package_tar(root: &Path, options: &Options) -> Result<PathBuf, String> {
-    build_release(root, options.skip_build)?;
+fn package_tar(
+    root: &Path,
+    options: &Options,
+    target: Option<&str>,
+    info: TargetInfo,
+) -> Result<PathBuf, String> {
+    build_release(root, options.skip_build, target)?;
     let raw = raw_version(root)?;
-    let arch = supported_arch()?;
+    let arch = info.tar_arch;
+    let bin_dir = binary_dir(root, target);
     let build_date = build_epoch()?;
     fs::create_dir_all(&options.output_dir).map_err(|error| error.to_string())?;
     let package_dir = root.join("target/package");
     fs::create_dir_all(&package_dir).map_err(|error| error.to_string())?;
     let bundle = package_dir.join("ghosts-tar");
     reset_dir(&bundle)?;
-    let top_name = format!("{PKGNAME}-{raw}-linux-{arch}");
+    let libc_suffix = if info.musl { "-musl" } else { "" };
+    let top_name = format!("{PKGNAME}-{raw}-linux-{arch}{libc_suffix}");
     let top = bundle.join(&top_name);
-    stage_payload(root, &top)?;
+    stage_payload(root, &top, &bin_dir)?;
     // Make the extracted tarball friendlier: bin/, share/ at the top level.
     fs::rename(top.join("usr/bin"), top.join("bin")).map_err(|error| error.to_string())?;
     fs::rename(top.join("usr/share"), top.join("share")).map_err(|error| error.to_string())?;
@@ -838,28 +1058,298 @@ fn package_tar(root: &Path, options: &Options) -> Result<PathBuf, String> {
     let compressed = run_with_input("gzip", &["-c", "-n"], &bundle, &tar)?;
     let output = options
         .output_dir
-        .join(format!("{PKGNAME}-{raw}-linux-{arch}.tar.gz"));
+        .join(format!("{PKGNAME}-{raw}-linux-{arch}{libc_suffix}.tar.gz"));
     fs::write(&output, compressed).map_err(|error| error.to_string())?;
     Ok(output)
 }
 
-fn dispatch(root: &Path, options: &Options) -> Result<Vec<PathBuf>, String> {
-    if options.command == PackageCommand::All {
-        build_release(root, options.skip_build)?;
-        let mut inner = options.clone();
-        inner.skip_build = true;
-        return Ok(vec![
-            package_arch(root, &inner)?,
-            package_deb(root, &inner)?,
-            package_rpm(root, &inner)?,
-            package_tar(root, &inner)?,
-        ]);
+fn apk_version(raw: &str, pkgrel: u32) -> String {
+    let mut base: String = raw
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || character == '.' {
+                character
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if let Some(prefix) = base.strip_suffix("_dev") {
+        base = format!("{prefix}_pre");
     }
+    format!("{base}-r{pkgrel}")
+}
+
+fn apk_pax_record(key: &str, value: &str) -> Vec<u8> {
+    let body = format!(" {key}={value}\n");
+    let mut length = body.len() + 1;
+    loop {
+        let digits = length.to_string().len();
+        if digits + body.len() == length {
+            break;
+        }
+        length = digits + body.len();
+    }
+    format!("{length}{body}").into_bytes()
+}
+
+fn apk_tar_header(
+    name: &str,
+    size: usize,
+    mode: u32,
+    mtime: u64,
+    typeflag: u8,
+    linkname: &str,
+) -> Result<[u8; 512], String> {
+    if name.is_empty()
+        || name.len() > 100
+        || !name.is_ascii()
+        || linkname.len() > 100
+        || !linkname.is_ascii()
+        || u64::try_from(size).map_or(true, |size| size > 0o77777777777)
+    {
+        return Err("APK tar field out of range".to_owned());
+    }
+    fn field(
+        header: &mut [u8; 512],
+        offset: usize,
+        length: usize,
+        value: &[u8],
+    ) -> Result<(), String> {
+        if value.len() > length {
+            return Err("APK tar field overflow".to_owned());
+        }
+        header[offset..offset + value.len()].copy_from_slice(value);
+        Ok(())
+    }
+    let mut header = [0u8; 512];
+    field(&mut header, 0, 100, name.as_bytes())?;
+    field(&mut header, 100, 8, format!("{mode:07o}\0").as_bytes())?;
+    field(&mut header, 108, 8, b"0000000\0")?;
+    field(&mut header, 116, 8, b"0000000\0")?;
+    field(&mut header, 124, 12, format!("{size:011o}\0").as_bytes())?;
+    field(&mut header, 136, 12, format!("{mtime:011o}\0").as_bytes())?;
+    field(&mut header, 148, 8, b"        ")?;
+    field(&mut header, 156, 1, &[typeflag])?;
+    field(&mut header, 157, 100, linkname.as_bytes())?;
+    field(&mut header, 257, 6, b"ustar\0")?;
+    field(&mut header, 263, 2, b"00")?;
+    field(&mut header, 265, 32, b"root")?;
+    field(&mut header, 297, 32, b"root")?;
+    field(&mut header, 329, 8, b"0000000\0")?;
+    field(&mut header, 337, 8, b"0000000\0")?;
+    let checksum: u32 = header.iter().map(|byte| u32::from(*byte)).sum();
+    let checksum = format!("{checksum:06o}\0 ");
+    field(&mut header, 148, 8, checksum.as_bytes())?;
+    Ok(header)
+}
+
+fn apk_tar_pad(out: &mut Vec<u8>) {
+    let padding = (512 - (out.len() % 512)) % 512;
+    out.resize(out.len() + padding, 0);
+}
+
+struct ApkMember<'a> {
+    mode: u32,
+    mtime: u64,
+    typeflag: u8,
+    linkname: &'a str,
+    checksum: Option<&'a str>,
+}
+
+fn apk_tar_member(
+    out: &mut Vec<u8>,
+    name: &str,
+    data: &[u8],
+    member: ApkMember<'_>,
+) -> Result<(), String> {
+    let mut pax = apk_pax_record("ctime", "0");
+    pax.extend_from_slice(&apk_pax_record("atime", "0"));
+    if let Some(checksum) = member.checksum {
+        pax.extend_from_slice(&apk_pax_record("APK-TOOLS.checksum.SHA1", checksum));
+    }
+    let pax_name = format!("./PaxHeaders/{name}");
+    out.extend_from_slice(&apk_tar_header(&pax_name, pax.len(), 0o644, 0, b'x', "")?);
+    out.extend_from_slice(&pax);
+    apk_tar_pad(out);
+    out.extend_from_slice(&apk_tar_header(
+        name,
+        data.len(),
+        member.mode,
+        member.mtime,
+        member.typeflag,
+        member.linkname,
+    )?);
+    out.extend_from_slice(data);
+    apk_tar_pad(out);
+    Ok(())
+}
+
+fn apk_file_checksum(data: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let digest = Sha1::digest(data);
+    let mut out = String::with_capacity(40);
+    for byte in digest {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+fn sha256_hex(data: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let digest = Sha256::digest(data);
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+fn apk_gzip(staging: &Path, tar: &[u8]) -> Result<Vec<u8>, String> {
+    run_with_input("gzip", &["-c", "-n", "-f"], staging, tar)
+}
+
+fn package_apk(
+    root: &Path,
+    options: &Options,
+    target: Option<&str>,
+    info: TargetInfo,
+) -> Result<PathBuf, String> {
+    if !info.musl {
+        return Err(
+            "APK packages require a musl target (for example x86_64-unknown-linux-musl)".to_owned(),
+        );
+    }
+    let arch = info
+        .apk_arch
+        .ok_or("target has no Alpine/APK architecture mapping")?;
+    build_release(root, options.skip_build, target)?;
+    let raw = raw_version(root)?;
+    let pkgver = apk_version(&raw, options.pkgrel);
+    let build_date = build_epoch()?;
+    fs::create_dir_all(&options.output_dir).map_err(|error| error.to_string())?;
+    let package_dir = root.join("target/package");
+    fs::create_dir_all(&package_dir).map_err(|error| error.to_string())?;
+    let staging = package_dir.join("ghosts-root-apk");
+    let bin_dir = binary_dir(root, target);
+    stage_payload(root, &staging, &bin_dir)?;
+    let mut paths = Vec::new();
+    collect_paths(&staging, Path::new("usr"), &mut paths)?;
+
+    let mut data_tar = Vec::new();
+    let mut installed_size = 0u64;
+    for relative in &paths {
+        let path = staging.join(relative);
+        let metadata = fs::symlink_metadata(&path).map_err(|error| error.to_string())?;
+        let mode = if metadata.is_dir() {
+            (metadata.permissions().mode() & 0o777).max(0o755)
+        } else if metadata.permissions().mode() & 0o111 != 0 {
+            0o755
+        } else {
+            0o644
+        };
+        if metadata.is_dir() {
+            apk_tar_member(
+                &mut data_tar,
+                relative,
+                &[],
+                ApkMember {
+                    mode,
+                    mtime: build_date,
+                    typeflag: b'5',
+                    linkname: "",
+                    checksum: None,
+                },
+            )?;
+        } else if metadata.file_type().is_symlink() {
+            let target = fs::read_link(&path).map_err(|error| error.to_string())?;
+            let target = target.to_str().ok_or("non-UTF8 symlink target")?;
+            apk_tar_member(
+                &mut data_tar,
+                relative,
+                &[],
+                ApkMember {
+                    mode,
+                    mtime: build_date,
+                    typeflag: b'2',
+                    linkname: target,
+                    checksum: None,
+                },
+            )?;
+        } else if metadata.is_file() {
+            let data = fs::read(&path).map_err(|error| error.to_string())?;
+            installed_size = installed_size.saturating_add(data.len() as u64);
+            apk_tar_member(
+                &mut data_tar,
+                relative,
+                &data,
+                ApkMember {
+                    mode,
+                    mtime: build_date,
+                    typeflag: b'0',
+                    linkname: "",
+                    checksum: Some(&apk_file_checksum(&data)),
+                },
+            )?;
+        } else {
+            return Err(format!("unsupported payload entry {relative}"));
+        }
+    }
+    let data_gz = apk_gzip(&staging, &data_tar)?;
+    let datahash = sha256_hex(&data_gz);
+    let pkginfo = format!(
+        "# Generated by Ghosts xtask\npkgname = {PKGNAME}\npkgver = {pkgver}\npkgdesc = {PKGDESC}\nurl = https://github.com/the-architect-2030/ghosts\nbuilddate = {build_date}\npackager = {PACKAGER}\nsize = {installed_size}\narch = {arch}\norigin = ghosts\nmaintainer = Ghosts Developer <ghosts@localhost>\nlicense = MIT\ndatahash = {datahash}\n"
+    );
+    let mut control_tar = Vec::new();
+    apk_tar_member(
+        &mut control_tar,
+        ".PKGINFO",
+        pkginfo.as_bytes(),
+        ApkMember {
+            mode: 0o644,
+            mtime: build_date,
+            typeflag: b'0',
+            linkname: "",
+            checksum: None,
+        },
+    )?;
+    let control_gz = apk_gzip(&staging, &control_tar)?;
+    let output = options
+        .output_dir
+        .join(format!("{PKGNAME}-{pkgver}.{arch}.apk"));
+    let mut package = control_gz;
+    package.extend_from_slice(&data_gz);
+    fs::write(&output, package).map_err(|error| error.to_string())?;
+    Ok(output)
+}
+
+fn dispatch(root: &Path, options: &Options) -> Result<Vec<PathBuf>, String> {
+    let targets = selected_targets(options)?;
+    if options.command == PackageCommand::All {
+        let mut outputs = Vec::new();
+        for &(target, info) in &targets {
+            build_release(root, options.skip_build, target)?;
+            let mut inner = options.clone();
+            inner.skip_build = true;
+            if info.musl {
+                outputs.push(package_apk(root, &inner, target, info)?);
+                outputs.push(package_tar(root, &inner, target, info)?);
+            } else {
+                outputs.push(package_arch(root, &inner, target, info)?);
+                outputs.push(package_deb(root, &inner, target, info)?);
+                outputs.push(package_rpm(root, &inner, target, info)?);
+                outputs.push(package_tar(root, &inner, target, info)?);
+            }
+        }
+        return Ok(outputs);
+    }
+    let (target, info) = targets[0];
     let path = match options.command {
-        PackageCommand::Arch => package_arch(root, options)?,
-        PackageCommand::Deb => package_deb(root, options)?,
-        PackageCommand::Rpm => package_rpm(root, options)?,
-        PackageCommand::Tar => package_tar(root, options)?,
+        PackageCommand::Arch => package_arch(root, options, target, info)?,
+        PackageCommand::Deb => package_deb(root, options, target, info)?,
+        PackageCommand::Rpm => package_rpm(root, options, target, info)?,
+        PackageCommand::Tar => package_tar(root, options, target, info)?,
+        PackageCommand::Apk => package_apk(root, options, target, info)?,
         PackageCommand::All => unreachable!("handled above"),
     };
     Ok(vec![path])
@@ -913,6 +1403,7 @@ mod tests {
             ("package-arch", PackageCommand::Arch),
             ("package-rpm", PackageCommand::Rpm),
             ("package-tar", PackageCommand::Tar),
+            ("package-apk", PackageCommand::Apk),
             ("package-all", PackageCommand::All),
         ] {
             assert_eq!(
@@ -921,6 +1412,89 @@ mod tests {
             );
         }
         assert!(parse_options(&["unknown".into()], root).is_err());
+        let cross = parse_options(
+            &[
+                "package-all".into(),
+                "--target".into(),
+                "aarch64-unknown-linux-gnu".into(),
+                "--target".into(),
+                "x86_64-unknown-linux-musl".into(),
+            ],
+            root,
+        )
+        .unwrap();
+        assert_eq!(
+            cross.targets,
+            vec![
+                "aarch64-unknown-linux-gnu".to_owned(),
+                "x86_64-unknown-linux-musl".to_owned()
+            ]
+        );
+        assert!(
+            parse_options(
+                &[
+                    "package-deb".into(),
+                    "--target".into(),
+                    "aarch64-unknown-linux-gnu".into(),
+                    "--target".into(),
+                    "riscv64gc-unknown-linux-gnu".into(),
+                ],
+                root,
+            )
+            .is_err()
+        );
+        assert!(
+            parse_options(
+                &[
+                    "package-tar".into(),
+                    "--target".into(),
+                    "not-a-target".into()
+                ],
+                root
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn packaging_targets_and_apk_metadata_are_valid() {
+        let gnu = target_info("aarch64-unknown-linux-gnu").unwrap();
+        assert_eq!(gnu.arch_pkg, "aarch64");
+        assert_eq!(gnu.deb_arch, Some("arm64"));
+        assert_eq!(gnu.rpm_arch, Some("aarch64"));
+        assert!(gnu.is_64bit && !gnu.musl);
+        let musl = target_info("riscv64gc-unknown-linux-musl").unwrap();
+        assert_eq!(musl.apk_arch, Some("riscv64"));
+        assert_eq!(musl.tar_arch, "riscv64");
+        assert!(musl.musl && musl.is_64bit);
+        let arm = target_info("armv7-unknown-linux-gnueabihf").unwrap();
+        assert_eq!(arm.arch_pkg, "armv7h");
+        assert_eq!(arm.deb_arch, Some("armhf"));
+        assert_eq!(arm.rpm_arch, Some("armv7hl"));
+        assert!(!arm.is_64bit);
+        assert_eq!(apk_version("0.1.0-dev", 1), "0.1.0_pre-r1");
+        assert_eq!(apk_version("1.2.3", 4), "1.2.3-r4");
+        assert_eq!(apk_version("1.2+git", 2), "1.2_git-r2");
+        let record = apk_pax_record("ctime", "0");
+        assert_eq!(record, b"11 ctime=0\n");
+        let checksum = apk_file_checksum(b"abc");
+        assert_eq!(checksum.len(), 40);
+        assert_eq!(sha256_hex(b"abc").len(), 64);
+        let header = apk_tar_header("file", 3, 0o644, 0, b'0', "").unwrap();
+        assert_eq!(&header[257..263], b"ustar\0");
+        let sum: u32 = header
+            .iter()
+            .enumerate()
+            .map(|(index, byte)| {
+                if (148..156).contains(&index) {
+                    u32::from(b' ')
+                } else {
+                    u32::from(*byte)
+                }
+            })
+            .sum();
+        let expected = format!("{sum:06o}\0 ");
+        assert_eq!(&header[148..156], expected.as_bytes());
     }
 
     #[test]

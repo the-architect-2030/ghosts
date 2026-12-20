@@ -274,10 +274,10 @@ fn requests_complete_only_with_a_live_admitted_key() {
     assert!(requests.complete(ticket, &mut store, ts(1), now).is_err());
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[path = "../../ghosts-core/tests/support/storage_fixture.rs"]
 mod fixture;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn cache_reload_rechecks_signatures_and_excludes_expired() {
     use ghosts_core::storage::{DataDir, RecordKey};

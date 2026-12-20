@@ -44,11 +44,11 @@ fn invalid_argument_is_an_error() {
     );
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[path = "../crates/ghosts-core/tests/support/storage_fixture.rs"]
 mod support;
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn explicit_identity_lifecycle_and_closed_failure_paths() {
     use ghosts_core::storage::DataDir;
@@ -149,7 +149,7 @@ fn main_config_uses_stdin_and_redacts_errors() {
     }
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn stop_command_requests_daemon_shutdown_over_local_socket() {
     use std::{

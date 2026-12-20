@@ -7,7 +7,7 @@ and [full-parity roadmap](FULL-PARITY.md).
 
 ## Legend and current snapshot
 
-- `[x]` — implemented and verified within the documented Linux x86_64 scope.
+- `[x]` — implemented and verified within the documented Linux scope.
 - `[ ]` — not implemented, compatibility-gated at runtime, or an external
   validation/deployment gate.
 - **Modules:** **49 / 49** Linux modern-core modules implementation-complete
@@ -23,7 +23,7 @@ and [full-parity roadmap](FULL-PARITY.md).
   and [FULL-PARITY.md](FULL-PARITY.md).
 - **Configuration catalog:** **193 names** classified as **177 supported /
   0 deferred / 16 rejected legacy or deprecated aliases**.
-- **Tests:** **761 passed, 3 ignored**, plus **14 doctests**; strict Clippy,
+- **Tests:** **776 passed, 3 ignored**, plus **14 doctests**; strict Clippy,
   formatting, release build and `mdbook build .` pass.
 - **Not claimed:** production anonymity, full public-network interoperability,
   independent security review, real systemd/KDE installation or package signing.
@@ -36,7 +36,7 @@ and [full-parity roadmap](FULL-PARITY.md).
 | `[x]` | **M02** I2P text encodings | Bounded Base64/Base32, canonical decoding, classic destination hostnames | Blinded/B33 names covered by later scope/follow-ups |
 | `[x]` | **M03** Clocks and network time | Timestamps, virtual/real clocks, bounded consensus, live SNTP and peer-time supervision | Public NTP/network validation external |
 | `[x]` | **M04** Configuration and compatibility | INI/CLI parser, redaction, restart/reload decisions, all 193 catalog keys and 34 Destination.h parameters classified, live apply including floodfill, destination policy and router family | Remaining compatibility-gated runtime (mesh, legacy) remains |
-| `[x]` | **M05** Filesystem, persistence and keys | Private Linux x86_64 store, locks, atomic versioned records, destination/profile/cache persistence | Other OS backends out of scope; power-loss testing external |
+| `[x]` | **M05** Filesystem, persistence and keys | Private Linux store, locks, atomic versioned records, destination/profile/cache persistence using portable `nix::fcntl::OFlag` flags | Other OS backends out of scope; power-loss testing external |
 | `[x]` | **M06** Logging, metrics and budgets | Bounded redacted logs, counters, scopes, rate/lease budgets, log sink selection | Independent review external |
 | `[x]` | **M07** Runtime and task supervision | Budgeted channels, cooperative/CPU work, `mio` reactor and event-loop driver | Non-Linux targets out of scope |
 | `[x]` | **M08** Compression, HTTP and archives | Bounded DEFLATE/gzip, HTTP/URL/chunked parsing, safe ZIP extraction | M25 owns signature trust; full HTTP edge-case matrix remains follow-up |
@@ -186,7 +186,7 @@ remain complete within their documented scopes.
 
 ### Packaging and repository readiness
 
-- [x] `xtask` package generation for Arch/CachyOS, Debian, RPM and tarball formats (not automatically run by tests).
+- [x] `xtask` package generation for Arch/CachyOS, Debian, RPM, Alpine/musl APK and tarball formats with `--target TRIPLE` cross-packaging across glibc and musl Linux architectures (not automatically run by tests).
 - [x] Reproducible-build metadata hooks and package layout/validation notes.
 - [x] MIT project license, upstream BSD-3-Clause attribution/notices, CREDITS and DeepSeek 4.1 Flash 1214 credit.
 - [x] GitHub CI, monthly Dependabot, issue/security/contributing templates and GitHub Pages mdBook workflow.
@@ -271,7 +271,8 @@ unverified without explicit environments/approval:
 - [ ] Real controlled UPnP/NAT-PMP gateway behavior and live firewall/NAT
   integration.
 - [ ] Actual systemd/KDE user-session installation, autostart behavior and
-  cross-distro package installation.
+  cross-distro package installation on target machines/VMs (package artifacts
+  are built and structurally validated for the documented architectures).
 - [ ] Package signing, repository publication and release distribution.
 - [ ] Power-loss durability testing and independent security review.
 - [ ] Production anonymity assessment; Ghosts claims no anonymity protection.

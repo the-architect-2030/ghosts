@@ -1,4 +1,4 @@
-#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#![cfg(target_os = "linux")]
 use ghosts_client::daemon_client::{ConfigUpdate, DaemonClient};
 use std::{
     io::{Read, Write},

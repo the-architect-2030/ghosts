@@ -7,7 +7,7 @@ use std::process::ExitCode;
 const STATUS: &str = "ghosts is an experimental pure-Rust I2P router.\nLive NTCP2 TCP and optional SSU2 UDP operation are available with --daemon-live,\nalong with NetDb, tunnel pools, destinations, streaming and local client listeners.\nNo anonymity protection is active. Use --help for commands.\n";
 const RESTART_EXIT_CODE: u8 = 75;
 const HELP: &str = "ghosts — pure-Rust I2P router rewrite\n\nUsage: ghosts [--help | --version | --status | --stop | --restart]\n       ghosts --install-user [--listen ADDR] [--advertise ADDR] [--geoip DIR] [--no-enable]
-       ghosts --prepare-live DIR [--config FILE]\n       ghosts --check-config < FILE (validate main INI on stdin)\n       ghosts --init-offline DIR\n       ghosts --snapshot-offline DIR (redacted viewer JSON)\n       ghosts --check-offline DIR\n       ghosts --refresh-offline DIR\n       ghosts --daemon-offline DIR\n       ghosts --daemon-init-offline DIR\n       ghosts --daemon-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] [--certs DIR] [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n       ghosts --daemon-init-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] [--certs DIR] [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n\nWith no arguments, show status. Offline commands require Linux x86_64,\nan absolute path and the default network (2). Live commands run the mio router\nloop with a Unix control socket and nonblocking NTCP2 TCP / optional SSU2 UDP\nlisteners; --listen defaults to 0.0.0.0:4567 (or config port), and --advertise\nor host= publishes a public NTCP2 address (UPnP can discover one when enabled).\nBuilt-in i2pd-compatible reseed URLs and bundled SU3 signer certificates are\nused by default; --certs DIR overrides the trust directory for local SU3 files\nor HTTPS URLs. HTTPS chains use pure-Rust rustls with webpki roots. Stored peers\nare dialed (up to --dial-peers). No anonymity protection is active.\n";
+       ghosts --prepare-live DIR [--config FILE]\n       ghosts --check-config < FILE (validate main INI on stdin)\n       ghosts --init-offline DIR\n       ghosts --snapshot-offline DIR (redacted viewer JSON)\n       ghosts --check-offline DIR\n       ghosts --refresh-offline DIR\n       ghosts --daemon-offline DIR\n       ghosts --daemon-init-offline DIR\n       ghosts --daemon-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] [--certs DIR] [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n       ghosts --daemon-init-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] [--certs DIR] [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n\nWith no arguments, show status. Offline commands require Linux,\nan absolute path and the default network (2). Live commands run the mio router\nloop with a Unix control socket and nonblocking NTCP2 TCP / optional SSU2 UDP\nlisteners; --listen defaults to 0.0.0.0:4567 (or config port), and --advertise\nor host= publishes a public NTCP2 address (UPnP can discover one when enabled).\nBuilt-in i2pd-compatible reseed URLs and bundled SU3 signer certificates are\nused by default; --certs DIR overrides the trust directory for local SU3 files\nor HTTPS URLs. HTTPS chains use pure-Rust rustls with webpki roots. Stored peers\nare dialed (up to --dial-peers). No anonymity protection is active.\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Action {
@@ -565,7 +565,7 @@ fn parse_command(mut args: impl Iterator<Item = OsString>) -> Result<Command, &'
     Ok(command)
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 fn offline(action: Action, path: &std::path::Path) -> Result<String, &'static str> {
     use ghosts::router::{Error, Router};
     use ghosts_core::{
@@ -643,9 +643,9 @@ fn offline(action: Action, path: &std::path::Path) -> Result<String, &'static st
     router.shutdown();
     Ok(result.to_owned())
 }
-#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+#[cfg(not(target_os = "linux"))]
 fn offline(_: Action, _: &std::path::Path) -> Result<String, &'static str> {
-    Err("offline storage requires Linux x86_64")
+    Err("offline storage requires Linux")
 }
 
 struct PidFile {
@@ -668,7 +668,7 @@ impl PidFile {
             .truncate(true)
             .write(true)
             .mode(0o600)
-            .custom_flags(0x20000)
+            .custom_flags(nix::fcntl::OFlag::O_NOFOLLOW.bits())
             .open(path)
             .map_err(|_| "cannot write pidfile")?;
         file.write_all(format!("{}\n", std::process::id()).as_bytes())
@@ -700,6 +700,26 @@ fn bounded_process_limit(requested: u64, hard: u64) -> Result<u64, &'static str>
     }
 }
 
+#[cfg(target_pointer_width = "32")]
+fn process_limit_from_rlimit(value: u32) -> u64 {
+    u64::from(value)
+}
+
+#[cfg(target_pointer_width = "64")]
+fn process_limit_from_rlimit(value: u64) -> u64 {
+    value
+}
+
+#[cfg(target_pointer_width = "32")]
+fn process_limit_to_rlimit(value: u64) -> Result<u32, &'static str> {
+    value.try_into().map_err(|_| "process limit out of range")
+}
+
+#[cfg(target_pointer_width = "64")]
+fn process_limit_to_rlimit(value: u64) -> Result<u64, &'static str> {
+    Ok(value)
+}
+
 fn apply_process_limits(config: &ghosts_core::config::RouterConfig) -> Result<(), &'static str> {
     use nix::sys::resource::{Resource, getrlimit, setrlimit};
     if config.limits_coresize != 0 {
@@ -707,18 +727,36 @@ fn apply_process_limits(config: &ghosts_core::config::RouterConfig) -> Result<()
             .checked_mul(1024)
             .ok_or("invalid coresize limit")?;
         let (soft, hard) = getrlimit(Resource::RLIMIT_CORE).map_err(|_| "cannot read coresize")?;
+        let (soft, hard) = (
+            process_limit_from_rlimit(soft),
+            process_limit_from_rlimit(hard),
+        );
         let target = bounded_process_limit(requested, hard)?;
         if target != soft {
-            setrlimit(Resource::RLIMIT_CORE, target, hard).map_err(|_| "cannot set coresize")?;
+            setrlimit(
+                Resource::RLIMIT_CORE,
+                process_limit_to_rlimit(target)?,
+                process_limit_to_rlimit(hard)?,
+            )
+            .map_err(|_| "cannot set coresize")?;
         }
     }
     if config.limits_openfiles != 0 {
         let requested = u64::from(config.limits_openfiles);
         let (soft, hard) =
             getrlimit(Resource::RLIMIT_NOFILE).map_err(|_| "cannot read openfiles")?;
+        let (soft, hard) = (
+            process_limit_from_rlimit(soft),
+            process_limit_from_rlimit(hard),
+        );
         let target = bounded_process_limit(requested, hard)?;
         if target != soft {
-            setrlimit(Resource::RLIMIT_NOFILE, target, hard).map_err(|_| "cannot set openfiles")?;
+            setrlimit(
+                Resource::RLIMIT_NOFILE,
+                process_limit_to_rlimit(target)?,
+                process_limit_to_rlimit(hard)?,
+            )
+            .map_err(|_| "cannot set openfiles")?;
         }
     }
     Ok(())
@@ -829,7 +867,7 @@ fn configured_service_destination(
     Ok(destination)
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 fn register_sigtstp_handlers()
 -> Result<std::sync::Arc<std::sync::atomic::AtomicUsize>, &'static str> {
     use signal_hook::consts::{SIGCONT, SIGTSTP};
@@ -914,7 +952,7 @@ fn main() -> ExitCode {
         Command::Version => format!("ghosts {}\n", env!("CARGO_PKG_VERSION")),
         Command::Status => STATUS.to_owned(),
         Command::Stop => {
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(target_os = "linux")]
             {
                 let result = ghosts_client::daemon_client::DaemonClient::default_socket()
                     .and_then(|client| client.shutdown());
@@ -924,14 +962,14 @@ fn main() -> ExitCode {
                 }
                 "Shutdown requested.\n".to_owned()
             }
-            #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+            #[cfg(not(target_os = "linux"))]
             {
                 let _ = writeln!(io::stderr().lock(), "ghosts: unsupported platform");
                 return ExitCode::FAILURE;
             }
         }
         Command::Restart => {
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(target_os = "linux")]
             {
                 let result = ghosts_client::daemon_client::DaemonClient::default_socket()
                     .and_then(|client| client.restart());
@@ -941,7 +979,7 @@ fn main() -> ExitCode {
                 }
                 "Restart requested.\n".to_owned()
             }
-            #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+            #[cfg(not(target_os = "linux"))]
             {
                 let _ = writeln!(io::stderr().lock(), "ghosts: unsupported platform");
                 return ExitCode::FAILURE;
@@ -953,7 +991,7 @@ fn main() -> ExitCode {
             geoip,
             enable,
         } => {
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(target_os = "linux")]
             {
                 let config_home = std::env::var_os("XDG_CONFIG_HOME")
                     .map(std::path::PathBuf::from)
@@ -1041,18 +1079,15 @@ fn main() -> ExitCode {
                     }
                 }
             }
-            #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+            #[cfg(not(target_os = "linux"))]
             {
                 let _ = (listen, advertise, geoip, enable);
-                let _ = writeln!(
-                    io::stderr().lock(),
-                    "ghosts: install-user requires Linux x86_64"
-                );
+                let _ = writeln!(io::stderr().lock(), "ghosts: install-user requires Linux");
                 return ExitCode::FAILURE;
             }
         }
         Command::PrepareLive { path, config } => {
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(target_os = "linux")]
             {
                 let config_path = match config {
                     Some(path) => path,
@@ -1097,13 +1132,10 @@ fn main() -> ExitCode {
                     }
                 }
             }
-            #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+            #[cfg(not(target_os = "linux"))]
             {
                 let _ = (path, config);
-                let _ = writeln!(
-                    io::stderr().lock(),
-                    "ghosts: prepare-live requires Linux x86_64"
-                );
+                let _ = writeln!(io::stderr().lock(), "ghosts: prepare-live requires Linux");
                 return ExitCode::FAILURE;
             }
         }
@@ -1116,7 +1148,7 @@ fn main() -> ExitCode {
             "Main configuration validated offline.\n".to_owned()
         }
         Command::Offline(Action::Daemon { init }, path) => {
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(target_os = "linux")]
             {
                 use ghosts::daemon::{Daemon, bind_control_socket, remove_control_socket};
                 use ghosts_core::{config::RouterConfig, storage::DataDir};
@@ -1206,10 +1238,10 @@ fn main() -> ExitCode {
                     }
                 }
             }
-            #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+            #[cfg(not(target_os = "linux"))]
             {
                 let _ = (init, path);
-                let _ = writeln!(io::stderr().lock(), "ghosts: daemon requires Linux x86_64");
+                let _ = writeln!(io::stderr().lock(), "ghosts: daemon requires Linux");
                 return ExitCode::FAILURE;
             }
         }
@@ -1225,7 +1257,7 @@ fn main() -> ExitCode {
             nat_pmp,
             services,
         } => {
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(target_os = "linux")]
             {
                 let LiveServices {
                     geoip,
@@ -2099,15 +2131,12 @@ fn main() -> ExitCode {
                     }
                 }
             }
-            #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+            #[cfg(not(target_os = "linux"))]
             {
                 let _ = (
                     init, path, listen, advertise, config, socks, http, sam, i2cp,
                 );
-                let _ = writeln!(
-                    io::stderr().lock(),
-                    "ghosts: live daemon requires Linux x86_64"
-                );
+                let _ = writeln!(io::stderr().lock(), "ghosts: live daemon requires Linux");
                 return ExitCode::FAILURE;
             }
         }

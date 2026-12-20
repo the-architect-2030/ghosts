@@ -86,8 +86,8 @@ are included in the mapping even when not repeated here.
 
 ### M05 — Filesystem, persistence and key-safe storage — 32–56 h
 
-- **Status:** implementation complete for initial Linux x86_64/local filesystems;
-  independent review/other backends remain open. Private marked roots, std locks,
+- **Status:** implementation complete for Linux local filesystems across
+  supported architectures; independent review/other OS backends remain open. Private marked roots, std locks,
   strict paths, bounded versioned records, atomic replace, sync/error handling,
   listing/removal, read-only record copy and failure/recovery tests. Rust 1.89
   minimum required. [Threat model, contracts and evidence](M05.md).

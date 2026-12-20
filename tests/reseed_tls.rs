@@ -1,4 +1,4 @@
-#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#![cfg(target_os = "linux")]
 use ghosts::reseed_tls::{TlsReseedTransport, server_config_from_pem};
 use ghosts_netdb::reseed::{ReseedTransport, pem_certificate_der};
 use rustls::pki_types::CertificateDer;

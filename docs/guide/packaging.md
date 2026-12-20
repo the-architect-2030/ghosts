@@ -22,15 +22,22 @@ Individual formats:
 
 | Command | Output |
 | --- | --- |
-| `package-arch` | Arch/CachyOS `.pkg.tar.zst` |
-| `package-deb` | Debian/Ubuntu `.deb` |
-| `package-rpm` | Fedora/RHEL/openSUSE `.rpm` |
-| `package-tar` | Generic glibc x86_64 `.tar.gz` |
-| `package-all` | All formats |
+| `package-arch` | Arch/CachyOS `.pkg.tar.zst` (glibc target) |
+| `package-deb` | Debian/Ubuntu `.deb` (glibc target) |
+| `package-rpm` | Fedora/RHEL/openSUSE `.rpm` (glibc target) |
+| `package-apk` | Alpine `.apk` (musl target) |
+| `package-tar` | Generic glibc or musl `.tar.gz` |
+| `package-all` | Every applicable format for each selected target |
 
-Outputs are written under `target/package/`. The Arch package is installed with
+Outputs are written under `target/package/`. Every command accepts repeatable
+`--target TRIPLE` for `package-all` (one target for single-format commands), so
+a cross-compiled target with installed Rust std libraries and linker can be
+packaged the same way as the native host. Current mappings cover x86_64,
+aarch64, riscv64, armv7, i686, powerpc64le, s390x and loong64 for glibc, plus
+x86_64, aarch64 and riscv64 for musl/APK. The Arch package is installed with
 `sudo pacman -U FILE`; Debian with `sudo apt install ./FILE`; RPM with
-`sudo dnf install FILE` or `sudo zypper install FILE`.
+`sudo dnf install FILE` or `sudo zypper install FILE`; APK with `apk add
+--allow-untrusted FILE` (unsigned local artifact).
 
 ## Included integration
 
@@ -47,10 +54,18 @@ service override when needed.
 
 ## Portability notes
 
-Packages link the host glibc, so build on the oldest supported distribution to
-maximize portability. The workspace enforces pure Rust application code; the
-`xtask` tool may use Rust package-format crates such as the reviewed RPM writer,
-but there is no native runtime fallback or C/C++ backend. Package signing and
-repository publication are separate release operations and are not performed
-by the test suite. See [PACKAGING.md](../PACKAGING.md) for the detailed
-installation layout and release notes.
+glibc packages link the target toolchain's sysroot, so build with the oldest
+supported glibc to maximize portability; `xtask` scans `GLIBC_*` symbol versions
+in both binaries and writes matching Debian/RPM requirements. musl targets link
+static binaries from Rust's self-contained musl libc/CRT (`-C
+link-self-contained=yes -C target-feature=+crt-static` when cross-linking with
+an external GCC driver) and produce Alpine `.apk` packages plus static tarballs.
+The Slint UI enables `fontconfig-dlopen` through the existing `i-slint-common`
+graph, so it does not hard-link libfontconfig; packages still declare common
+desktop runtime libraries for runtime loading. The workspace enforces pure Rust
+application code; the `xtask` tool uses reviewed Rust crates including the RPM
+writer and SHA-1/SHA-256 for APK metadata, with no native runtime fallback or
+C/C++ backend. Package signing and repository publication are separate release
+operations and are not performed by the test suite. See
+[PACKAGING.md](../PACKAGING.md) for the detailed installation layout, target
+matrix and release notes.

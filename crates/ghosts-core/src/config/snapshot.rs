@@ -146,7 +146,7 @@ impl ConfigurationSnapshot {
     /// Loads only named ghosts-format configuration records from a held private
     /// store. No automatic imports, directory scans or writes. Read/UTF8/syntax
     /// errors leave the caller's previous snapshot and on-disk records untouched.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(target_os = "linux")]
     pub fn load_from_store(
         store: &crate::storage::DataDir,
         main: &crate::storage::RecordKey,

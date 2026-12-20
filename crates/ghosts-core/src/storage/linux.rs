@@ -2,6 +2,7 @@ use super::{
     HEADER_LEN, MAX_PAYLOAD, RecordKey, StorageError, decode_record, encode_record,
     encoded_record_len,
 };
+use nix::fcntl::OFlag;
 use std::fmt;
 use std::fs::{self, DirBuilder, File, Metadata, OpenOptions, TryLockError};
 use std::io::{Read, Write};
@@ -10,11 +11,6 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use zeroize::Zeroizing;
 
-// Linux x86_64 UAPI flags, not foreign implementations. The backend is explicitly
-// target-gated: some other Linux architectures use different flag values.
-const O_NOFOLLOW: i32 = 0x20000;
-const O_DIRECTORY: i32 = 0x10000;
-const O_NONBLOCK: i32 = 0x800;
 const MARKER: &[u8] = b"GHOSTS-DATA\0\x01";
 const LOCK: &str = ".ghosts-lock";
 const FORMAT: &str = ".ghosts-format";
@@ -58,7 +54,7 @@ fn open_read(path: &Path, owner: u32) -> Result<File, StorageError> {
     regular(&fs::symlink_metadata(path)?, owner)?;
     let file = OpenOptions::new()
         .read(true)
-        .custom_flags(O_NOFOLLOW | O_NONBLOCK)
+        .custom_flags((OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK).bits())
         .open(path)?;
     regular(&file.metadata()?, owner)?;
     Ok(file)
@@ -69,7 +65,7 @@ fn create_file(path: &Path, owner: u32) -> Result<File, StorageError> {
         .write(true)
         .create_new(true)
         .mode(0o600)
-        .custom_flags(O_NOFOLLOW)
+        .custom_flags(OFlag::O_NOFOLLOW.bits())
         .open(path)?;
     if let Err(error) = file
         .metadata()
@@ -106,7 +102,7 @@ fn read_bounded(mut file: File, limit: usize) -> Result<Zeroizing<Vec<u8>>, Stor
     Ok(bytes)
 }
 
-/// Linux x86_64 private, locked flat record store. Requires a trusted parent and excludes
+/// Linux private, locked flat record store. Requires a trusted parent and excludes
 /// hostile same-UID/root directory mutation. See M05.md before operational use.
 /// The persistent lock file is never unlinked on drop (which would break locking).
 pub struct DataDir {
@@ -159,7 +155,7 @@ impl DataDir {
         marker.sync_all()?;
         let directory = OpenOptions::new()
             .read(true)
-            .custom_flags(O_NOFOLLOW | O_DIRECTORY)
+            .custom_flags((OFlag::O_NOFOLLOW | OFlag::O_DIRECTORY).bits())
             .open(&root)?;
         directory.sync_all()?;
         File::open(parent)?.sync_all()?;
@@ -191,7 +187,7 @@ impl DataDir {
         let lock = OpenOptions::new()
             .read(true)
             .write(true)
-            .custom_flags(O_NOFOLLOW | O_NONBLOCK)
+            .custom_flags((OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK).bits())
             .open(root.join(LOCK))?;
         regular(&lock.metadata()?, owner)?;
         if lock.metadata()?.len() != 0 {
@@ -200,7 +196,7 @@ impl DataDir {
         let lock = StoreLock::acquire(lock)?;
         let directory = OpenOptions::new()
             .read(true)
-            .custom_flags(O_NOFOLLOW | O_DIRECTORY)
+            .custom_flags((OFlag::O_NOFOLLOW | OFlag::O_DIRECTORY).bits())
             .open(root)?;
         Ok(Self {
             root: root.to_owned(),

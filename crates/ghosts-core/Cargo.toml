@@ -10,8 +10,7 @@ publish = false
 [dependencies]
 # Reviewed in docs/DEPENDENCIES.md. OS selector only: no async runtime, no `log`.
 mio = { version = "1.2", default-features = false, features = ["net", "os-poll"] }
-
-[target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dependencies]
+nix = { version = "0.31.4", default-features = false, features = ["fs"] }
 zeroize = "1"
 
 [lints]

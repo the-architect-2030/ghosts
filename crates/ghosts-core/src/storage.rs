@@ -1,14 +1,14 @@
 //! Private, versioned storage primitives. The initial filesystem backend is
-//! Linux x86_64-only, under a trusted single-user parent; see docs/M05.md for threat
+//! Linux-only, under a trusted single-user parent; see docs/M05.md for threat
 //! model and durability limitations. No implicit i2pd directory discovery.
 
 use std::fmt;
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 mod linux;
 mod path;
 mod record;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 pub use linux::DataDir;
 pub use path::{RecordKey, RelativePath};
 pub use record::{

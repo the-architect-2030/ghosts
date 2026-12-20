@@ -128,7 +128,13 @@ under the default `reservedrange=true` policy unless auto-mapped.
 ## Package or UI issues
 
 Packages are generated explicitly with `xtask`; normal workspace builds do not
-touch `target/package/`. If a UI package fails to start, check that its shared
-Slint/desktop runtime dependencies are present for your distribution and run
-`ghosts-ui --help` or `ghosts-ui --version` from a terminal. The UI benchmark
-mode (`ghosts-ui --benchmark`) works without a display for model-path checks.
+touch `target/package/`. glibc packages (Arch/Debian/RPM/tarball) carry a
+detected `libc6`/`glibc` minimum requirement, so a package built against a newer
+glibc can refuse to install on older systems; rebuild with an older sysroot if
+needed. musl/Alpine packages are self-contained static binaries (tar/APK) but
+still declare desktop runtime libraries for the Slint UI's runtime loading;
+unsigned local APKs require `apk add --allow-untrusted FILE`. If a UI package
+fails to start, check that the common desktop runtime libraries (fontconfig,
+X11/Wayland, GL) are present for your distribution and run `ghosts-ui --help`
+or `ghosts-ui --version` from a terminal. The UI benchmark mode
+(`ghosts-ui --benchmark`) works without a display for model-path checks.

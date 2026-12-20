@@ -840,7 +840,7 @@ impl Control {
             .create(true)
             .append(true)
             .mode(0o600)
-            .custom_flags(0x20000)
+            .custom_flags(nix::fcntl::OFlag::O_NOFOLLOW.bits())
             .open(path)
             .map_err(|_| "cannot open logfile")?;
         let metadata = file.metadata().map_err(|_| "cannot open logfile")?;

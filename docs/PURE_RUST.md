@@ -176,12 +176,32 @@ Before adding each dependency, record in a decision/audit document:
 
 **Adoption records:** `docs/DEPENDENCIES.md` covers the M07 `mio` selector, the
 M09/M10 RustCrypto, dalek and `getrandom` set, the M25 pure-Rust TLS/X.509
-provider chain, the M63 self-authored legacy signature implementation and the
-M67 GOST/ML-KEM plus direct `sha3` edge. Per the user's test-based acceptance
-decision (2026-12-20), no external organization approval is required;
-implemented algorithms must be pure Rust, validated with independent
-vectors/tests and document residual risk. Keep the record in sync with every
-lockfile/feature/target change.
+provider chain, the M63 self-authored legacy signature implementation, the M67
+GOST/ML-KEM plus direct `sha3` edge, and the 2026-12-20 Linux architecture/APK
+portability edges. Per the user's test-based acceptance decision (2026-12-20),
+no external organization approval is required; implemented algorithms must be
+pure Rust, validated with independent vectors/tests and document residual risk.
+Keep the record in sync with every lockfile/feature/target change.
+
+## Linux architecture portability (2026-12-20)
+
+The Linux cfg gates are no longer restricted to x86_64: storage, daemon,
+control, client-service and UI paths compile on all packaged Linux
+architectures (x86_64, aarch64, riscv64, armv7, i686, powerpc64le, s390x and
+loong64). Architecture-specific constants were removed: storage and control
+file opens use reviewed `nix::fcntl::OFlag` flag bits, process limits convert
+through `rlim_t` for 32-bit targets, and `xtask` APK metadata handles 32-bit
+`usize` sizes. The Slint UI enables `fontconfig-dlopen` through the already
+locked `i-slint-common` graph so no target libfontconfig development link is
+needed. Default dependency features remain free of assembly backends: `sha2`
+`asm`/`asm-aarch64`/`loongarch64_asm` and `sha1` `asm`/`loongarch64_asm` are
+not enabled, `aes_armv8` is not set (portable soft AES on aarch64), and
+`curve25519-dalek` uses its Rust backend selection. `xtask` uses the already
+reviewed `sha1`/`sha2` crates for APK checksums; no new package, `links` key,
+native library, compiler subprocess, C/C++ or FFI backend was added for
+multi-architecture packaging. Only x86_64 host runtime tests are executed
+locally; foreign binaries are cross-built and structurally checked, not run
+here.
 
 Useful Rust/Cargo evidence (in addition to inspecting sources and build logs):
 

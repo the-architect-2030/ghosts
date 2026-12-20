@@ -1,4 +1,4 @@
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn control_auth_echo_tokens_limits_and_shutdown() {
     use ghosts::control::Control;
@@ -93,7 +93,7 @@ fn control_auth_echo_tokens_limits_and_shutdown() {
     assert!(c.shutdown_requested());
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn local_control_requests_bypass_configured_network_password() {
     use ghosts::control::Control;
@@ -114,7 +114,7 @@ fn local_control_requests_bypass_configured_network_password() {
     );
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn control_runtime_status_reports_live_metrics() {
     use ghosts::control::{Control, RuntimeStats};
@@ -190,7 +190,7 @@ fn control_runtime_status_reports_live_metrics() {
     assert!(out.contains(r#""error":null"#));
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn control_reference_method_matrix_and_live_bandwidth_update() {
     use ghosts::control::{Control, RuntimeStats};
@@ -297,7 +297,7 @@ fn control_reference_method_matrix_and_live_bandwidth_update() {
     assert!(bad.contains("Invalid bandwidth limit"));
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn control_config_snapshot_and_reload_request_are_bounded() {
     use ghosts::control::{ConfigView, Control};
@@ -488,7 +488,7 @@ fn control_config_snapshot_and_reload_request_are_bounded() {
     );
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn control_log_threshold_suppresses_lower_levels() {
     use ghosts::control::{ConfigView, Control};
@@ -509,7 +509,7 @@ fn control_log_threshold_suppresses_lower_levels() {
     assert!(out.contains("visible error"), "{out}");
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn control_state_snapshot_revision_sections_and_bounds() {
     use ghosts::control::{
@@ -757,7 +757,7 @@ fn control_state_snapshot_revision_sections_and_bounds() {
     assert!(bad_level.contains("Invalid log level"), "{bad_level}");
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn control_client_services_actions_validate_and_queue() {
     use ghosts::control::{Control, ServiceAction};
@@ -914,7 +914,7 @@ fn control_client_services_actions_validate_and_queue() {
     );
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn control_config_validate_and_apply_queue() {
     use ghosts::control::{ConfigProposal, ConfigView, Control};
@@ -1203,7 +1203,7 @@ fn control_config_validate_and_apply_queue() {
     );
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn control_config_restart_required_fields_preview_and_queue_save() {
     use ghosts::control::{ConfigView, Control};
@@ -1603,8 +1603,8 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
     assert!(!debug.contains("control-secret"), "{debug}");
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
+#[cfg(target_os = "linux")]
 #[test]
 fn control_config_validate_network_transport_and_listener_fields() {
     use ghosts::control::{ConfigView, Control};
@@ -1816,7 +1816,7 @@ fn control_destination_actions_validate_and_queue() {
     );
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn control_client_services_lifecycle_actions_validate_and_queue() {
     use ghosts::control::{Control, ServiceAction};
@@ -1873,7 +1873,7 @@ fn control_client_services_lifecycle_actions_validate_and_queue() {
     );
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn control_tunnel_entries_and_rebuild_action() {
     use ghosts::control::{Control, TunnelAction, TunnelDetail, TunnelStatus};
@@ -1920,7 +1920,7 @@ fn control_tunnel_entries_and_rebuild_action() {
     );
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn control_peer_actions_validate_and_queue() {
     use ghosts::control::{Control, PeerAction};
@@ -1973,7 +1973,7 @@ fn control_peer_actions_validate_and_queue() {
     assert!(control.take_peer_actions().is_empty());
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn control_lookup_actions_validate_and_queue() {
     use ghosts::control::{Control, LookupAction};
@@ -2019,7 +2019,7 @@ fn control_lookup_actions_validate_and_queue() {
     assert!(control.take_lookup_actions().is_empty());
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn control_reseed_actions_validate_and_queue() {
     use ghosts::control::{Control, ReseedAction};
@@ -2058,7 +2058,7 @@ fn control_reseed_actions_validate_and_queue() {
     assert_eq!(control.take_reseed_actions().len(), 4);
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn control_logfile_writes_private_plain_and_clf_lines() {
     use ghosts::control::Control;
@@ -2091,7 +2091,7 @@ fn control_logfile_writes_private_plain_and_clf_lines() {
     let _ = fs::remove_dir_all(&base);
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn control_destination_and_service_info_details() {
     use ghosts::control::{
@@ -2233,7 +2233,7 @@ fn control_destination_and_service_info_details() {
     assert!(bad_kind.contains("Unsupported service kind"), "{bad_kind}");
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn control_torrents_list_status_and_actions() {
     use ghosts::control::{Control, TorrentAction, TorrentStatus};
@@ -2374,7 +2374,7 @@ fn control_torrents_list_status_and_actions() {
     }
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn control_tunnel_config_actions_validate_and_queue() {
     use ghosts::control::{
@@ -2513,7 +2513,7 @@ fn control_tunnel_config_actions_validate_and_queue() {
     );
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 #[test]
 fn control_geoip_actions_validate_and_queue() {
     use ghosts::control::{Control, GeoIpAction};

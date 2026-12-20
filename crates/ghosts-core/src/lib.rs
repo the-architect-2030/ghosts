@@ -6,7 +6,7 @@
 //! bounded byte cursors and endian codecs ([`wire`]), I2P Base64/Base32 text
 //! encodings ([`encoding`]), injectable wall/monotonic clocks and timestamp
 //! checks ([`time`]), fail-closed INI/CLI configuration ([`config`]), private
-//! Linux x86_64 record storage ([`storage`]), bounded logging/metrics/budgets
+//! Linux record storage ([`storage`]), bounded logging/metrics/budgets
 //! ([`telemetry`], [`limits`]), a cooperative task kernel with a `mio`-backed
 //! reactor ([`runtime`]), and dependency-free compression/HTTP/ZIP safety
 //! ([`compression`], [`http`]). Small support modules cover family claims,

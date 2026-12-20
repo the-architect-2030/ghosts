@@ -3,7 +3,7 @@
 **A pure-Rust I2P router and desktop client for Linux, independently aligned with i2pd.**
 
 ![Rust](https://img.shields.io/badge/Rust-1.89%2B-orange?logo=rust)
-![Platform](https://img.shields.io/badge/platform-Linux%20x86__64-blue)
+![Platform](https://img.shields.io/badge/platform-Linux%20multi--arch-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Status](https://img.shields.io/badge/status-experimental-red)
 [![I2P](https://img.shields.io/badge/I2P-pure--Rust%20router-6F42C1)](docs/i2p/overview.md)
@@ -25,7 +25,7 @@ full architecture, configuration, operation and security notes.
 
 ## Current state
 
-- Linux x86_64, Rust 1.89+ (edition 2024).
+- Linux on x86_64, aarch64, riscv64, armv7, i686, powerpc64le, s390x and loong64, Rust 1.89+ (edition 2024). Native glibc builds and musl/Alpine packages are produced by the Rust `xtask` for available targets.
 - Live NTCP2 TCP and SSU2 UDP transports, NetDb, tunnel pools, destinations,
   streaming, ratchet sessions, local SOCKS/HTTP/SAM/I2CP listeners, TCP/UDP
   forwarders, NTCP2/SSU2 outbound proxies, proxy destination policies, bounded
@@ -43,7 +43,7 @@ full architecture, configuration, operation and security notes.
   **16 rejected/aliases** out of the i2pd option inventory. Retired or
   unsupported settings fail explicitly instead of being silently ignored. See
   [docs/M04.md](docs/M04.md) for the live inventory.
-- Workspace tests currently record **775 passed, 3 ignored**, plus **14
+- Workspace tests currently record **776 passed, 3 ignored**, plus **14
   doctests**; CI and local checks also cover strict Clippy, formatting and
   release builds.
 - Pure-Rust i2pd router/daemon full-parity modules M54–M68 are complete,
@@ -116,17 +116,22 @@ with `./target/release/ghosts --status` and `--stop`. See
 
 ### Packages and per-user install
 
-Build Arch/CachyOS, Debian/Ubuntu, RPM or generic tarballs with the Rust
-`xtask` (packaging artifacts are never generated automatically by builds or
-tests):
+Build Arch/CachyOS, Debian/Ubuntu, Fedora/RHEL/openSUSE, Alpine/musl or generic
+Linux tarballs with the Rust `xtask` (packaging artifacts are never generated
+automatically by builds or tests). Repeat `--target TRIPLE` with `package-all`
+to build cross-compiled targets with installed Rust std targets and linkers:
 
 ```bash
 cargo run --locked -p xtask -- package-all
-# single formats: package-arch | package-deb | package-rpm | package-tar
+cargo run --locked -p xtask -- package-all --target aarch64-unknown-linux-gnu
+cargo run --locked -p xtask -- package-all --target x86_64-unknown-linux-musl
+# single formats: package-arch | package-deb | package-rpm | package-apk | package-tar
 ```
 
-Outputs land under `target/package/`. The release binary can also install
-per-user XDG files directly:
+glibc targets produce Arch, Debian, RPM and generic tarball packages; musl
+targets produce Alpine `.apk` and static generic tarballs. Outputs land under
+`target/package/`. The release binary can also install per-user XDG files
+directly:
 
 ```bash
 ./target/release/ghosts --install-user \
@@ -147,8 +152,9 @@ ghosts-ui
 ```
 
 See [docs/guide/build-and-package.md](docs/guide/build-and-package.md) and
-[docs/PACKAGING.md](docs/PACKAGING.md) for formats, reproducibility, host glibc
-notes, signing and deployment validation.
+[docs/PACKAGING.md](docs/PACKAGING.md) for the distribution/architecture
+matrix, cross-build commands, reproducibility, glibc portability, signing and
+deployment validation.
 
 ## Configuration
 
@@ -208,8 +214,10 @@ Ghosts was made with the help of **DeepSeek 4.1 Flash 1214**. See
   native TLS, `ring`, `aws-lc`, or assembly protocol backends. Dependencies that
   cross the OS boundary or provide reviewed primitives are documented in
   [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md).
-- Linux x86_64 only. Public-network testing requires explicit operator
-  authorization; ordinary tests are offline and loopback-only.
+- Linux only (multi-architecture support is documented in
+  [docs/PACKAGING.md](docs/PACKAGING.md)); Windows, macOS, BSD and Haiku are out
+  of scope. Public-network testing requires explicit operator authorization;
+  ordinary tests are offline and loopback-only.
 - The i2pd checkout is a behavioral reference only. Ghosts does not modify,
   link or wrap i2pd, and is not an official PurpleI2P release. See
   [NOTICE.md](NOTICE.md), [LICENSE](LICENSE) (MIT) and

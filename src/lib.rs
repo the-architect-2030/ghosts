@@ -6,16 +6,16 @@
 //! `install` and `main` compose them into the headless daemon. Nothing starts
 //! automatically: callers must opt into live networking or daemon startup
 //! through explicit CLI/API actions. See `docs/architecture/overview.md`.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 pub mod control;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 pub mod daemon;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 pub mod engine;
 pub mod geoip;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 pub mod install;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(target_os = "linux")]
 pub mod live;
 pub mod nat;
 pub mod reseed_tls;

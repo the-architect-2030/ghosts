@@ -1,4 +1,4 @@
-#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#![cfg(target_os = "linux")]
 //! Opt-in local-loopback reference interoperability test against /usr/bin/i2pd.
 //! Run inside an isolated network namespace with 8.8.8.8 assigned to loopback:
 //! `unshare -rn sh -c 'ip link set lo up; ip addr add 8.8.8.8/32 dev lo; GHOSTS_RUN_REFERENCE_TESTS=1 cargo test --offline --test reference_i2pd -- --nocapture'`

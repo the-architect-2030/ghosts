@@ -54,7 +54,7 @@ As recorded in the [progress ledger](PROGRESS.md):
 - The configuration inventory currently supports **177** schema keys, defers
   **0**, and explicitly rejects **16** retired/deprecated keys rather than
   silently ignoring them.
-- Offline workspace tests: **761 passed, 3 ignored**, plus **14 doctests**.
+- Offline workspace tests: **776 passed, 3 ignored**, plus **14 doctests**.
   Strict Clippy, formatting and release workspace builds pass. The progress
   ledger is the canonical snapshot if these counts change.
 
@@ -66,13 +66,18 @@ These numbers are a snapshot. `docs/PROGRESS.md` is the canonical ledger.
 # Build both release binaries
 cargo build --locked --release --workspace
 
-# Build all Linux package formats under target/package/
+# Build all packages for the native target under target/package/
 cargo run --locked -p xtask -- package-all
+
+# Cross-package one or more installed Rust targets (glibc or musl)
+cargo run --locked -p xtask -- package-all \
+  --target aarch64-unknown-linux-gnu --target x86_64-unknown-linux-musl
 
 # Or build a single format
 cargo run --locked -p xtask -- package-arch
 cargo run --locked -p xtask -- package-deb
 cargo run --locked -p xtask -- package-rpm
+cargo run --locked -p xtask -- package-apk
 cargo run --locked -p xtask -- package-tar
 ```
 
@@ -88,8 +93,9 @@ repository `CREDITS.md` and `NOTICE.md` files for details.
 
 ## Important warnings
 
-- Linux x86_64 is the active platform. Windows, macOS, BSD and Haiku targets
-  are out of scope.
+- Linux is the active platform across x86_64, aarch64, riscv64, armv7, i686,
+  powerpc64le, s390x and loong64 package targets. Windows, macOS, BSD and Haiku
+  targets are out of scope.
 - The project forbids project-authored `unsafe`, C/C++/FFI implementations,
   native TLS and assembly protocol backends.
 - Legacy DSA/ECDSA/RSA identities, key records and offline delegation are
