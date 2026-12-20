@@ -292,7 +292,7 @@ export component Dashboard inherits Window {
     in property <string> config-network: "—";
     in property <string> config-note: "";
     in property <string> config-apply-note: "";
-    in property <string> config-editor-note: "Edit supported settings; Port/IPv4/IPv6 require restart. Validate before Apply.";
+    in property <string> config-editor-note: "Edit supported settings; Port/IPv4/IPv6/Trust/Family require restart. Validate before Apply.";
     in property <string> config-diff-text: "Modify fields and choose Preview changes.";
     in property <string> control-note: "";
     in property <bool> toast-show: false;
@@ -307,6 +307,16 @@ export component Dashboard inherits Window {
     in-out property <string> cfg-port-input: "0";
     in-out property <string> cfg-ipv4-input: "true";
     in-out property <string> cfg-ipv6-input: "false";
+    in-out property <string> cfg-persist-profiles-input: "true";
+    in-out property <string> cfg-persist-addressbook-input: "true";
+    in-out property <string> cfg-persist-netdb-interval-input: "60";
+    in-out property <string> cfg-notransit-input: "false";
+    in-out property <string> cfg-max-transit-tunnels-input: "25000";
+    in-out property <string> cfg-trust-enabled-input: "false";
+    in-out property <string> cfg-trust-hidden-input: "false";
+    in-out property <string> cfg-family-input: "";
+    in-out property <string> cfg-trust-family-input: "";
+    in-out property <string> cfg-trust-routers-input: "";
     in-out property <string> bandwidth-input: "32";
     in property <string> bandwidth-note: "Enter 1..1000000 KiB/s";
     in-out property <string> reseed-path-input: "";
@@ -645,69 +655,102 @@ export component Dashboard inherits Window {
 
     if root.page == 6: Rectangle {
         x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
-        Card {
-            width: 100%; height: 358px; heading: "Configuration editor"; tip: "Edit daemon-owned main configuration; live fields apply with rollback, network fields persist for restart.";
-            hint: "Daemon-owned config: live fields apply with rollback; port/address families require restart";
-            Text { x: 20px; y: 54px; text: "Log level"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 20px; y: 68px; width: 86px; label: "Config log level"; text <=> root.cfg-log-level-input; }
-            Text { x: 112px; y: 54px; text: "Bandwidth KiB/s"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 112px; y: 68px; width: 78px; label: "Config bandwidth KiB/s"; text <=> root.cfg-bandwidth-input; }
-            Text { x: 196px; y: 54px; text: "Share %"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 196px; y: 68px; width: 58px; label: "Config transit share percent"; text <=> root.cfg-share-input; }
-            Text { x: 260px; y: 54px; text: "Port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 260px; y: 68px; width: 58px; label: "Config listener port"; text <=> root.cfg-port-input; }
-            Text { x: 324px; y: 54px; text: "IPv4"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 324px; y: 68px; width: 58px; label: "Config IPv4 enabled"; placeholder: "true/false"; text <=> root.cfg-ipv4-input; }
-            Text { x: 388px; y: 54px; text: "IPv6"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 388px; y: 68px; width: 58px; label: "Config IPv6 enabled"; placeholder: "true/false"; text <=> root.cfg-ipv6-input; }
-            Text { x: 20px; y: 100px; text: "NTP enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 20px; y: 114px; width: 72px; label: "Config NTP enabled"; text <=> root.cfg-ntp-enabled-input; }
-            Text { x: 100px; y: 100px; text: "NTP hours"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 100px; y: 114px; width: 68px; label: "Config NTP interval hours"; text <=> root.cfg-ntp-interval-input; }
-            Text { x: 176px; y: 100px; text: "NTP servers (comma separated)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 176px; y: 114px; width: 306px; label: "Config NTP servers"; placeholder: "pool.ntp.org, time.example"; text <=> root.cfg-ntp-servers-input; }
-            Text { x: 20px; y: 158px; text: "Config file: \{root.config-path} · \{root.config-ntp} · \{root.config-network}"; color: Theme.muted; font-size: 11px; }
-            ActionButton { x: 20px; y: 184px; width: 92px; label: "Preview changes"; secondary: true; activate => { root.preview-config(); } }
-            ActionButton { x: 120px; y: 184px; width: 84px; label: "Validate"; secondary: true; activate => { root.validate-config(); } }
-            ActionButton { x: 212px; y: 184px; width: 82px; label: "Apply"; activate => { root.apply-config(); } }
-            ActionButton { x: 302px; y: 184px; width: 140px; label: "Reload config file"; secondary: true; activate => { root.reload-config(); } }
-            Text { x: 20px; y: 226px; width: parent.width - 40px; text: root.config-diff-text; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
-            Text { x: 20px; y: 252px; width: parent.width - 40px; text: root.config-editor-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
-            Text { x: 20px; y: 278px; width: parent.width - 40px; text: root.config-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
-            Text { x: 20px; y: 302px; width: parent.width - 40px; text: root.config-apply-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
-        }
-        Card {
-            y: 370px; width: 100%; height: parent.height - 370px; heading: "Daemon controls"; tip: "Quick bandwidth update, signed SU3 reseed import, and explicit restart/shutdown controls.";
-            hint: "Commands run in a worker thread; reseed requires daemon --certs DIR";
-            Text { x: 20px; y: 60px; text: "Quick bandwidth limit (KiB/s)"; color: Theme.muted; font-size: 12px; }
-            FieldInput { x: 210px; y: 54px; width: 84px; label: "Quick bandwidth limit KiB/s"; text <=> root.bandwidth-input; }
-            ActionButton { x: 302px; y: 56px; width: 64px; label: "Apply"; activate => { root.apply-bandwidth(); } }
-            Text { x: 374px; y: 62px; text: "\{root.bandwidth-current} · \{root.bandwidth-note}"; color: Theme.muted; font-size: 11px; }
-            Rectangle { x: 20px; y: 94px; width: parent.width - 40px; height: 1px; background: Theme.border; }
-            Text { x: 20px; y: 102px; text: "Reseed SU3 file (daemon-local path, signed, requires --certs)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 20px; y: 116px; width: 300px; label: "Reseed SU3 file path"; placeholder: "/path/to/signed.su3"; text <=> root.reseed-path-input; }
-            ActionButton { x: 328px; y: 114px; width: 118px; label: "Import SU3"; tip: "Confirm and import a signed SU3 reseed archive using daemon --certs"; secondary: true; activate => {
-                root.confirm-title = "Import signed SU3 reseed?";
-                root.confirm-message = "Verifies the daemon-local SU3 archive against the daemon's trusted --certs directory and admits validated RouterInfos into NetDb.";
-                root.confirm-action-label = "Import";
-                root.confirm-kind = 5;
-                root.confirm-show = true;
-            } }
-            Rectangle { x: 20px; y: 154px; width: parent.width - 40px; height: 1px; background: Theme.border; }
-            ActionButton { x: 20px; y: 168px; width: 150px; label: "Restart daemon"; tip: "Request a managed daemon relaunch (requires confirmation)"; secondary: true; activate => {
-                root.confirm-title = "Restart daemon?";
-                root.confirm-message = "The daemon requests a managed relaunch. Active peer sessions, tunnels and client streams will drop and reconnect automatically.";
-                root.confirm-action-label = "Restart";
-                root.confirm-kind = 1;
-                root.confirm-show = true;
-            } }
-            ActionButton { x: 182px; y: 168px; width: 154px; label: "Shut down router"; tip: "Stop the daemon explicitly and disconnect sessions (requires confirmation)"; danger: true; activate => {
-                root.confirm-title = "Shut down router?";
-                root.confirm-message = "The daemon stops explicitly and disconnects all peers, tunnels, destinations and client services. This UI remains open in offline mode.";
-                root.confirm-action-label = "Shut down";
-                root.confirm-kind = 2;
-                root.confirm-show = true;
-            } }
+        settings-flick := Flickable {
+            x: 0px; y: 0px; width: parent.width; height: parent.height;
+            content-width: settings-flick.width;
+            content-height: max(settings-flick.height, 952px);
+            Card {
+                x: 0px; y: 0px; width: settings-flick.width - 8px; height: 358px; heading: "Configuration editor"; tip: "Edit daemon-owned main configuration; live fields apply with rollback, network/trust fields persist for restart.";
+                hint: "Daemon-owned config: live fields apply with rollback; port/address families/trust/family require restart";
+                Text { x: 20px; y: 54px; text: "Log level"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 20px; y: 68px; width: 86px; label: "Config log level"; text <=> root.cfg-log-level-input; }
+                Text { x: 112px; y: 54px; text: "Bandwidth KiB/s"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 112px; y: 68px; width: 78px; label: "Config bandwidth KiB/s"; text <=> root.cfg-bandwidth-input; }
+                Text { x: 196px; y: 54px; text: "Share %"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 196px; y: 68px; width: 58px; label: "Config transit share percent"; text <=> root.cfg-share-input; }
+                Text { x: 260px; y: 54px; text: "Port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 260px; y: 68px; width: 58px; label: "Config listener port"; text <=> root.cfg-port-input; }
+                Text { x: 324px; y: 54px; text: "IPv4"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 324px; y: 68px; width: 58px; label: "Config IPv4 enabled"; placeholder: "true/false"; text <=> root.cfg-ipv4-input; }
+                Text { x: 388px; y: 54px; text: "IPv6"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 388px; y: 68px; width: 58px; label: "Config IPv6 enabled"; placeholder: "true/false"; text <=> root.cfg-ipv6-input; }
+                Text { x: 20px; y: 100px; text: "NTP enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 20px; y: 114px; width: 72px; label: "Config NTP enabled"; text <=> root.cfg-ntp-enabled-input; }
+                Text { x: 100px; y: 100px; text: "NTP hours"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 100px; y: 114px; width: 68px; label: "Config NTP interval hours"; text <=> root.cfg-ntp-interval-input; }
+                Text { x: 176px; y: 100px; text: "NTP servers (comma separated)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 176px; y: 114px; width: 306px; label: "Config NTP servers"; placeholder: "pool.ntp.org, time.example"; text <=> root.cfg-ntp-servers-input; }
+                Text { x: 20px; y: 158px; text: "Config file: \{root.config-path} · \{root.config-ntp} · \{root.config-network}"; color: Theme.muted; font-size: 11px; }
+                ActionButton { x: 20px; y: 184px; width: 92px; label: "Preview changes"; secondary: true; activate => { root.preview-config(); } }
+                ActionButton { x: 120px; y: 184px; width: 84px; label: "Validate"; secondary: true; activate => { root.validate-config(); } }
+                ActionButton { x: 212px; y: 184px; width: 82px; label: "Apply"; activate => { root.apply-config(); } }
+                ActionButton { x: 302px; y: 184px; width: 140px; label: "Reload config file"; secondary: true; activate => { root.reload-config(); } }
+                Text { x: 20px; y: 226px; width: parent.width - 40px; text: root.config-diff-text; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+                Text { x: 20px; y: 252px; width: parent.width - 40px; text: root.config-editor-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+                Text { x: 20px; y: 278px; width: parent.width - 40px; text: root.config-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+                Text { x: 20px; y: 302px; width: parent.width - 40px; text: root.config-apply-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+            }
+            Card {
+                x: 0px; y: 370px; width: settings-flick.width - 8px; height: 150px; heading: "Persistence & transit"; tip: "Checkpoint persistence and transit participation settings; live-applied with daemon validation and rollback.";
+                hint: "Live-applied: persistence checkpoints, transit participation and transit tunnel limit";
+                Text { x: 20px; y: 54px; text: "Save profiles"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 20px; y: 68px; width: 68px; label: "Config persist profiles"; placeholder: "true/false"; text <=> root.cfg-persist-profiles-input; }
+                Text { x: 96px; y: 54px; text: "Address book"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 96px; y: 68px; width: 68px; label: "Config persist address book"; placeholder: "true/false"; text <=> root.cfg-persist-addressbook-input; }
+                Text { x: 172px; y: 54px; text: "NetDB secs"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 172px; y: 68px; width: 76px; label: "Config NetDb persist interval seconds"; placeholder: "15..1800"; text <=> root.cfg-persist-netdb-interval-input; }
+                Text { x: 256px; y: 54px; text: "Notransit"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 256px; y: 68px; width: 64px; label: "Config notransit"; placeholder: "true/false"; text <=> root.cfg-notransit-input; }
+                Text { x: 328px; y: 54px; text: "Transit cap"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 328px; y: 68px; width: 82px; label: "Config max transit tunnels"; placeholder: "2..25000"; text <=> root.cfg-max-transit-tunnels-input; }
+            }
+            Card {
+                x: 0px; y: 532px; width: settings-flick.width - 8px; height: 176px; heading: "Trust & family"; tip: "Restart-required trust policy, trusted routers, local family and trusted families; values are validated by the daemon before save.";
+                hint: "Restart-required trust controls: trusted routers are canonical Base64 hashes separated by commas or spaces";
+                Text { x: 20px; y: 54px; text: "Trust enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 20px; y: 68px; width: 68px; label: "Config trust enabled"; placeholder: "true/false"; text <=> root.cfg-trust-enabled-input; }
+                Text { x: 96px; y: 54px; text: "Trust hidden"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 96px; y: 68px; width: 68px; label: "Config trust hidden"; placeholder: "true/false"; text <=> root.cfg-trust-hidden-input; }
+                Text { x: 172px; y: 54px; text: "Local family"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 172px; y: 68px; width: 140px; label: "Config local family"; placeholder: "family name"; text <=> root.cfg-family-input; }
+                Text { x: 320px; y: 54px; text: "Trusted families"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 320px; y: 68px; width: parent.width - 340px; label: "Config trusted families"; placeholder: "family-a, family-b"; text <=> root.cfg-trust-family-input; }
+                Text { x: 20px; y: 104px; text: "Trusted routers (Base64 RouterHashes, comma or space separated)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 20px; y: 118px; width: parent.width - 40px; label: "Config trusted routers"; placeholder: "44-character Base64 RouterHash"; text <=> root.cfg-trust-routers-input; }
+            }
+            Card {
+                x: 0px; y: 720px; width: settings-flick.width - 8px; height: 220px; heading: "Daemon controls"; tip: "Quick bandwidth update, signed SU3 reseed import, and explicit restart/shutdown controls.";
+                hint: "Commands run in a worker thread; reseed requires daemon --certs DIR";
+                Text { x: 20px; y: 60px; text: "Quick bandwidth limit (KiB/s)"; color: Theme.muted; font-size: 12px; }
+                FieldInput { x: 210px; y: 54px; width: 84px; label: "Quick bandwidth limit KiB/s"; text <=> root.bandwidth-input; }
+                ActionButton { x: 302px; y: 56px; width: 64px; label: "Apply"; activate => { root.apply-bandwidth(); } }
+                Text { x: 374px; y: 62px; text: "\{root.bandwidth-current} · \{root.bandwidth-note}"; color: Theme.muted; font-size: 11px; }
+                Rectangle { x: 20px; y: 94px; width: parent.width - 40px; height: 1px; background: Theme.border; }
+                Text { x: 20px; y: 102px; text: "Reseed SU3 file (daemon-local path, signed, requires --certs)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 20px; y: 116px; width: 300px; label: "Reseed SU3 file path"; placeholder: "/path/to/signed.su3"; text <=> root.reseed-path-input; }
+                ActionButton { x: 328px; y: 114px; width: 118px; label: "Import SU3"; tip: "Confirm and import a signed SU3 reseed archive using daemon --certs"; secondary: true; activate => {
+                    root.confirm-title = "Import signed SU3 reseed?";
+                    root.confirm-message = "Verifies the daemon-local SU3 archive against the daemon's trusted --certs directory and admits validated RouterInfos into NetDb.";
+                    root.confirm-action-label = "Import";
+                    root.confirm-kind = 5;
+                    root.confirm-show = true;
+                } }
+                Rectangle { x: 20px; y: 154px; width: parent.width - 40px; height: 1px; background: Theme.border; }
+                ActionButton { x: 20px; y: 168px; width: 150px; label: "Restart daemon"; tip: "Request a managed daemon relaunch (requires confirmation)"; secondary: true; activate => {
+                    root.confirm-title = "Restart daemon?";
+                    root.confirm-message = "The daemon requests a managed relaunch. Active peer sessions, tunnels and client streams will drop and reconnect automatically.";
+                    root.confirm-action-label = "Restart";
+                    root.confirm-kind = 1;
+                    root.confirm-show = true;
+                } }
+                ActionButton { x: 182px; y: 168px; width: 154px; label: "Shut down router"; tip: "Stop the daemon explicitly and disconnect sessions (requires confirmation)"; danger: true; activate => {
+                    root.confirm-title = "Shut down router?";
+                    root.confirm-message = "The daemon stops explicitly and disconnects all peers, tunnels, destinations and client services. This UI remains open in offline mode.";
+                    root.confirm-action-label = "Shut down";
+                    root.confirm-kind = 2;
+                    root.confirm-show = true;
+                } }
+            }
         }
     }
 

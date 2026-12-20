@@ -161,10 +161,48 @@ pub struct ConfigSnapshot {
     pub port: u16,
     pub ipv4: bool,
     pub ipv6: bool,
+    pub persist_profiles: bool,
+    pub persist_addressbook: bool,
+    pub persist_netdb_interval_seconds: u32,
+    pub trust_enabled: bool,
+    pub trust_hidden: bool,
+    pub trust_routers: Vec<String>,
+    pub family: String,
+    pub trust_family: String,
+    pub notransit: bool,
+    pub max_transit_tunnels: u32,
     pub last_reload_ok: Option<bool>,
     pub last_reload_message: String,
     pub last_apply_ok: Option<bool>,
     pub last_apply_message: String,
+}
+
+/// Proposed main-configuration update sent to `ConfigValidate`/`ConfigApply`.
+///
+/// Mirrors the daemon's supported proposal schema; the daemon performs
+/// authoritative range, trust/family and restart-required validation. The
+/// daemon client only enforces JSON encoding and bounded string lengths.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigUpdate {
+    pub bandwidth_kbps: u64,
+    pub log_level: String,
+    pub share: u64,
+    pub ntp_enabled: bool,
+    pub ntp_interval_hours: u64,
+    pub ntp_servers: Vec<String>,
+    pub port: u16,
+    pub ipv4: bool,
+    pub ipv6: bool,
+    pub persist_profiles: bool,
+    pub persist_addressbook: bool,
+    pub persist_netdb_interval_seconds: u32,
+    pub trust_enabled: bool,
+    pub trust_hidden: bool,
+    pub trust_routers: Vec<String>,
+    pub family: String,
+    pub trust_family: String,
+    pub notransit: bool,
+    pub max_transit_tunnels: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -505,58 +543,49 @@ impl DaemonClient {
         }
         parse_logs(&response)
     }
-    #[allow(clippy::too_many_arguments)]
     fn config_request(
         &self,
         method: &str,
         id: u64,
-        bandwidth_kbps: u64,
-        log_level: &str,
-        share: u64,
-        ntp_enabled: bool,
-        ntp_interval_hours: u64,
-        ntp_servers: &[&str],
-        port: u16,
-        ipv4: bool,
-        ipv6: bool,
+        update: &ConfigUpdate,
     ) -> Result<String, Error> {
-        let servers = ntp_servers
+        let servers = update
+            .ntp_servers
             .iter()
             .map(|server| json_string(server))
             .collect::<Result<Vec<_>, _>>()?
             .join(",");
+        let routers = update
+            .trust_routers
+            .iter()
+            .map(|router| json_string(router))
+            .collect::<Result<Vec<_>, _>>()?
+            .join(",");
+        let log_level = json_string(&update.log_level)?;
+        let family = json_string(&update.family)?;
+        let trust_family = json_string(&update.trust_family)?;
+        let bandwidth_kbps = update.bandwidth_kbps;
+        let share = update.share;
+        let ntp_enabled = update.ntp_enabled;
+        let ntp_interval_hours = update.ntp_interval_hours;
+        let port = update.port;
+        let ipv4 = update.ipv4;
+        let ipv6 = update.ipv6;
+        let persist_profiles = update.persist_profiles;
+        let persist_addressbook = update.persist_addressbook;
+        let persist_netdb_interval_seconds = update.persist_netdb_interval_seconds;
+        let trust_enabled = update.trust_enabled;
+        let trust_hidden = update.trust_hidden;
+        let notransit = update.notransit;
+        let max_transit_tunnels = update.max_transit_tunnels;
         let request = format!(
-            "{{\"id\":{id},\"method\":\"{method}\",\"params\":{{\"BandwidthKbps\":{bandwidth_kbps},\"LogLevel\":{},\"Share\":{share},\"NtpEnabled\":{ntp_enabled},\"NtpIntervalHours\":{ntp_interval_hours},\"NtpServers\":[{servers}],\"Port\":{port},\"Ipv4\":{ipv4},\"Ipv6\":{ipv6}}}}}",
-            json_string(log_level)?,
+            "{{\"id\":{id},\"method\":\"{method}\",\"params\":{{\"BandwidthKbps\":{bandwidth_kbps},\"LogLevel\":{log_level},\"Share\":{share},\"NtpEnabled\":{ntp_enabled},\"NtpIntervalHours\":{ntp_interval_hours},\"NtpServers\":[{servers}],\"Port\":{port},\"Ipv4\":{ipv4},\"Ipv6\":{ipv6},\"PersistProfiles\":{persist_profiles},\"PersistAddressbook\":{persist_addressbook},\"PersistNetdbIntervalSeconds\":{persist_netdb_interval_seconds},\"TrustEnabled\":{trust_enabled},\"TrustHidden\":{trust_hidden},\"TrustRouters\":[{routers}],\"Family\":{family},\"TrustFamily\":{trust_family},\"Notransit\":{notransit},\"MaxTransitTunnels\":{max_transit_tunnels}}}}}",
         );
         self.call(&request)
     }
-    #[allow(clippy::too_many_arguments)]
-    pub fn config_validate(
-        &self,
-        bandwidth_kbps: u64,
-        log_level: &str,
-        share: u64,
-        ntp_enabled: bool,
-        ntp_interval_hours: u64,
-        ntp_servers: &[&str],
-        port: u16,
-        ipv4: bool,
-        ipv6: bool,
-    ) -> Result<ConfigValidation, Error> {
-        let response = self.config_request(
-            "ConfigValidate",
-            13,
-            bandwidth_kbps,
-            log_level,
-            share,
-            ntp_enabled,
-            ntp_interval_hours,
-            ntp_servers,
-            port,
-            ipv4,
-            ipv6,
-        )?;
+    /// Validate a proposed main-configuration update without mutating state.
+    pub fn config_validate(&self, update: &ConfigUpdate) -> Result<ConfigValidation, Error> {
+        let response = self.config_request("ConfigValidate", 13, update)?;
         if !response.contains("\"error\":null") {
             return Err(Error::Malformed);
         }
@@ -567,32 +596,9 @@ impl DaemonClient {
             message: extract_string(&response, "\"Message\":").unwrap_or_default(),
         })
     }
-    #[allow(clippy::too_many_arguments)]
-    pub fn config_apply(
-        &self,
-        bandwidth_kbps: u64,
-        log_level: &str,
-        share: u64,
-        ntp_enabled: bool,
-        ntp_interval_hours: u64,
-        ntp_servers: &[&str],
-        port: u16,
-        ipv4: bool,
-        ipv6: bool,
-    ) -> Result<(), Error> {
-        let response = self.config_request(
-            "ConfigApply",
-            14,
-            bandwidth_kbps,
-            log_level,
-            share,
-            ntp_enabled,
-            ntp_interval_hours,
-            ntp_servers,
-            port,
-            ipv4,
-            ipv6,
-        )?;
+    /// Queue a proposed main-configuration update for daemon-side apply/save.
+    pub fn config_apply(&self, update: &ConfigUpdate) -> Result<(), Error> {
+        let response = self.config_request("ConfigApply", 14, update)?;
         if response.contains("\"error\":null") && response.contains("\"Accepted\":true") {
             Ok(())
         } else {
@@ -944,6 +950,40 @@ fn parse_config_snapshot(response: &str) -> Result<ConfigSnapshot, Error> {
             true
         },
         ipv6: extract_bool(response, "\"Ipv6\":"),
+        persist_profiles: if response.contains("\"PersistProfiles\":") {
+            extract_bool(response, "\"PersistProfiles\":")
+        } else {
+            true
+        },
+        persist_addressbook: if response.contains("\"PersistAddressbook\":") {
+            extract_bool(response, "\"PersistAddressbook\":")
+        } else {
+            true
+        },
+        persist_netdb_interval_seconds: extract_number(response, "\"PersistNetdbIntervalSeconds\":")
+            .unwrap_or(60)
+            .min(1800) as u32,
+        trust_enabled: extract_bool(response, "\"TrustEnabled\":"),
+        trust_hidden: extract_bool(response, "\"TrustHidden\":"),
+        trust_routers: if response.contains("\"TrustRouters\":") {
+            parse_string_array(response, "\"TrustRouters\":")?
+        } else {
+            Vec::new()
+        },
+        family: if response.contains("\"Family\":") {
+            extract_string(response, "\"Family\":").unwrap_or_default()
+        } else {
+            String::new()
+        },
+        trust_family: if response.contains("\"TrustFamily\":") {
+            extract_string(response, "\"TrustFamily\":").unwrap_or_default()
+        } else {
+            String::new()
+        },
+        notransit: extract_bool(response, "\"Notransit\":"),
+        max_transit_tunnels: extract_number(response, "\"MaxTransitTunnels\":")
+            .map(|value| value.min(u64::from(u32::MAX)) as u32)
+            .unwrap_or(25_000),
         last_reload_ok,
         last_reload_message: extract_string(response, "\"message\":").unwrap_or_default(),
         last_apply_ok,

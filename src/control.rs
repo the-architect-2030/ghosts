@@ -2444,6 +2444,8 @@ impl Control {
                                 | "trust_enabled"
                                 | "trust_routers"
                                 | "trust_hidden"
+                                | "family"
+                                | "trust_family"
                         )
                     });
                     let changed_json = changed

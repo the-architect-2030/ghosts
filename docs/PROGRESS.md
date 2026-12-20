@@ -4406,6 +4406,27 @@ environments/network authorization.
   workspace all-targets tests; doctests; strict Clippy; release workspace
   build; `mdbook build .`; and `git diff --check` all pass.
 
+## 2026-12-20 — M69 UI-04 persistence, transit and trust editor slice
+
+- Extended `ghosts_client::daemon_client::ConfigSnapshot` and added a typed
+  `ConfigUpdate` request model carrying the daemon's full configuration
+  proposal schema. Extended `ConfigValidate`/`ConfigApply` requests with
+  persistence, transit, trust/family and trusted-router fields, with
+  backward-compatible defaults when older snapshot JSON omits the new fields.
+- Expanded the Slint Settings page into a vertically scrollable stack of
+  cards: added Persistence & transit and Trust & family controls, updated the
+  config diff preview with live/restart markers, and expanded diagnostics
+  output with the new config values. Corrected `ConfigValidate` so `family`
+  and `trust_family` changes are reported as restart-required. Extended
+  existing daemon-client, UI model and control tests for request fields, diff
+  output and family-only restart classification.
+- Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
+  ui/dashboard.slint`; workspace all-targets tests (761 passed, 3 ignored);
+  workspace doctests (14); strict Clippy; release workspace build;
+  `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
+  `git diff --check` all pass. M69 remains partial; next UI-04 work is
+  schema-driven tunnel/client section editing and config UI polish.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

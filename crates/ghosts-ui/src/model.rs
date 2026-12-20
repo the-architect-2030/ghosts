@@ -50,6 +50,16 @@ pub struct ConfigEditorValues {
     pub port: u16,
     pub ipv4: bool,
     pub ipv6: bool,
+    pub persist_profiles: bool,
+    pub persist_addressbook: bool,
+    pub persist_netdb_interval_seconds: u32,
+    pub trust_enabled: bool,
+    pub trust_hidden: bool,
+    pub trust_routers: Vec<String>,
+    pub family: String,
+    pub trust_family: String,
+    pub notransit: bool,
+    pub max_transit_tunnels: u32,
 }
 
 /// Human-readable client-side diff preview between the loaded configuration
@@ -104,6 +114,67 @@ pub fn config_diff_text(snapshot: &ConfigSnapshot, draft: &ConfigEditorValues) -
         changes.push(format!(
             "ipv6: {} -> {} (restart)",
             snapshot.ipv6, draft.ipv6
+        ));
+    }
+    if snapshot.persist_profiles != draft.persist_profiles {
+        changes.push(format!(
+            "persistProfiles: {} -> {}",
+            snapshot.persist_profiles, draft.persist_profiles
+        ));
+    }
+    if snapshot.persist_addressbook != draft.persist_addressbook {
+        changes.push(format!(
+            "persistAddressbook: {} -> {}",
+            snapshot.persist_addressbook, draft.persist_addressbook
+        ));
+    }
+    if snapshot.persist_netdb_interval_seconds != draft.persist_netdb_interval_seconds {
+        changes.push(format!(
+            "persistNetdbInterval: {} -> {}",
+            snapshot.persist_netdb_interval_seconds, draft.persist_netdb_interval_seconds
+        ));
+    }
+    if snapshot.trust_enabled != draft.trust_enabled {
+        changes.push(format!(
+            "trustEnabled: {} -> {} (restart)",
+            snapshot.trust_enabled, draft.trust_enabled
+        ));
+    }
+    if snapshot.trust_hidden != draft.trust_hidden {
+        changes.push(format!(
+            "trustHidden: {} -> {} (restart)",
+            snapshot.trust_hidden, draft.trust_hidden
+        ));
+    }
+    let old_routers = snapshot.trust_routers.join(", ");
+    let new_routers = draft.trust_routers.join(", ");
+    if old_routers != new_routers {
+        changes.push(format!(
+            "trustRouters: {old_routers} -> {new_routers} (restart)"
+        ));
+    }
+    if snapshot.family != draft.family {
+        changes.push(format!(
+            "family: {} -> {} (restart)",
+            snapshot.family, draft.family
+        ));
+    }
+    if snapshot.trust_family != draft.trust_family {
+        changes.push(format!(
+            "trustFamily: {} -> {} (restart)",
+            snapshot.trust_family, draft.trust_family
+        ));
+    }
+    if snapshot.notransit != draft.notransit {
+        changes.push(format!(
+            "notransit: {} -> {}",
+            snapshot.notransit, draft.notransit
+        ));
+    }
+    if snapshot.max_transit_tunnels != draft.max_transit_tunnels {
+        changes.push(format!(
+            "maxTransitTunnels: {} -> {}",
+            snapshot.max_transit_tunnels, draft.max_transit_tunnels
         ));
     }
     if changes.is_empty() {
@@ -738,6 +809,28 @@ impl DashboardModel {
         out.push_str(&format!("port={}\n", config.port));
         out.push_str(&format!("ipv4={}\n", config.ipv4));
         out.push_str(&format!("ipv6={}\n", config.ipv6));
+        out.push_str(&format!("persist_profiles={}\n", config.persist_profiles));
+        out.push_str(&format!(
+            "persist_addressbook={}\n",
+            config.persist_addressbook
+        ));
+        out.push_str(&format!(
+            "persist_netdb_interval_seconds={}\n",
+            config.persist_netdb_interval_seconds
+        ));
+        out.push_str(&format!("trust_enabled={}\n", config.trust_enabled));
+        out.push_str(&format!("trust_hidden={}\n", config.trust_hidden));
+        out.push_str(&format!(
+            "trusted_router_count={}\n",
+            config.trust_routers.len()
+        ));
+        out.push_str(&format!("family={}\n", config.family));
+        out.push_str(&format!("trust_family={}\n", config.trust_family));
+        out.push_str(&format!("notransit={}\n", config.notransit));
+        out.push_str(&format!(
+            "max_transit_tunnels={}\n",
+            config.max_transit_tunnels
+        ));
         out.push_str("\n[services]\n");
         out.push_str(&self.services_list_text());
         out.push_str("\n\n[destinations]\n");
@@ -826,6 +919,16 @@ fn benchmark_snapshot(peers: u64) -> StateSnapshot {
             port: 4567,
             ipv4: true,
             ipv6: false,
+            persist_profiles: true,
+            persist_addressbook: true,
+            persist_netdb_interval_seconds: 60,
+            trust_enabled: false,
+            trust_hidden: false,
+            trust_routers: Vec::new(),
+            family: String::new(),
+            trust_family: String::new(),
+            notransit: false,
+            max_transit_tunnels: 25_000,
             last_reload_ok: Some(true),
             last_reload_message: "configuration applied".into(),
             last_apply_ok: Some(true),
@@ -1030,6 +1133,16 @@ mod tests {
                 port: 4567,
                 ipv4: true,
                 ipv6: false,
+                persist_profiles: true,
+                persist_addressbook: true,
+                persist_netdb_interval_seconds: 60,
+                trust_enabled: false,
+                trust_hidden: false,
+                trust_routers: Vec::new(),
+                family: String::new(),
+                trust_family: String::new(),
+                notransit: false,
+                max_transit_tunnels: 25_000,
                 last_reload_ok: Some(true),
                 last_reload_message: "configuration applied".into(),
                 last_apply_ok: Some(true),
@@ -1340,6 +1453,16 @@ mod ui_polish_tests {
             port: 4567,
             ipv4: true,
             ipv6: false,
+            persist_profiles: true,
+            persist_addressbook: true,
+            persist_netdb_interval_seconds: 60,
+            trust_enabled: false,
+            trust_hidden: false,
+            trust_routers: Vec::new(),
+            family: String::new(),
+            trust_family: String::new(),
+            notransit: false,
+            max_transit_tunnels: 25_000,
         }
     }
 
@@ -1386,6 +1509,16 @@ mod ui_polish_tests {
         changed.port = 0;
         changed.ipv4 = false;
         changed.ipv6 = true;
+        changed.persist_profiles = false;
+        changed.persist_addressbook = false;
+        changed.persist_netdb_interval_seconds = 30;
+        changed.trust_enabled = true;
+        changed.trust_hidden = true;
+        changed.trust_routers = vec!["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=".into()];
+        changed.family = "myfamily".into();
+        changed.trust_family = "family-a".into();
+        changed.notransit = true;
+        changed.max_transit_tunnels = 64;
         let text = config_diff_text(&unchanged, &changed);
         assert!(text.starts_with("Pending changes: "), "{text}");
         for expected in [
@@ -1398,6 +1531,16 @@ mod ui_polish_tests {
             "port: 4567 -> 0 (restart)",
             "ipv4: true -> false (restart)",
             "ipv6: false -> true (restart)",
+            "persistProfiles: true -> false",
+            "persistAddressbook: true -> false",
+            "persistNetdbInterval: 60 -> 30",
+            "trustEnabled: false -> true (restart)",
+            "trustHidden: false -> true (restart)",
+            "trustRouters:  -> AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE= (restart)",
+            "family:  -> myfamily (restart)",
+            "trustFamily:  -> family-a (restart)",
+            "notransit: false -> true",
+            "maxTransitTunnels: 25000 -> 64",
         ] {
             assert!(text.contains(expected), "missing {expected}: {text}");
         }

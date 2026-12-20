@@ -299,10 +299,24 @@ tray/window icon, and packages/per-user installs place it at
 (`ui/tray-icon.png`) is also installed under `hicolor/128x128/apps/ghosts.png`
 for raster-only icon loaders. It stays legible when scaled to tray sizes.
 
-Remaining UI slices: full service/destination actions (UI-03), schema config
-editor (UI-04), remaining peer/tunnel/GeoIP UI-05 (vector map and true
-virtualization), logs/accessibility polish (UI-06), and perf/packaging/GUI
-benchmarks (UI-07).
+**UI-04 persistence/transit/trust editor progress (2026-12-20):** the Slint
+Settings page is now vertically scrollable and exposes the daemon's remaining
+proposal fields: persistence (`PersistProfiles`, `PersistAddressbook`,
+`PersistNetdbIntervalSeconds`), transit (`Notransit`, `MaxTransitTunnels`), and
+restart-required trust/family controls (`TrustEnabled`, `TrustHidden`,
+trusted Base64 `TrustRouters`, `Family`, `TrustFamily`). `DaemonClient` gained a
+typed `ConfigUpdate` request model used by validate/apply, parsed the expanded
+snapshot fields with backward-compatible defaults, and the client-side diff
+preview marks live versus restart-required changes; control validation now
+also classifies `family`/`trust_family` changes as restart-required. Tests cover
+totals/request fields, diff text and restart classification, and diagnostics
+include the expanded config values. Remaining UI-04 work is the schema-driven
+editor for tunnel/client files and richer config UI polish.
+
+Remaining UI slices: full service/destination actions (UI-03), remaining
+schema config editor for tunnel/client sections (UI-04), remaining
+peer/tunnel/GeoIP UI-05 (vector map and true virtualization),
+logs/accessibility polish (UI-06), and perf/packaging/GUI benchmarks (UI-07).
 See `docs/PACKAGING.md` for the CachyOS/Arch packaging plan.
 
 ## Full-control desktop product workstream (user decision, 2026-12-17)

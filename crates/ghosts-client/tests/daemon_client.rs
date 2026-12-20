@@ -1,5 +1,5 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use ghosts_client::daemon_client::DaemonClient;
+use ghosts_client::daemon_client::{ConfigUpdate, DaemonClient};
 use std::{
     io::{Read, Write},
     os::unix::net::UnixListener,
@@ -130,7 +130,7 @@ fn daemon_client_parses_config_snapshot_and_reload() {
             if input.contains("ConfigGet") {
                 stream
                     .write_all(
-                        br#"{"id":5,"result":{"BandwidthKbps":128,"LogLevel":"warn","Share":50,"NtpEnabled":true,"NtpIntervalHours":24,"NtpServers":["127.0.0.2:123"],"ConfigPathConfigured":true,"ReloadRequested":false,"LastReload":{"ok":true,"message":"configuration applied"}},"error":null}"#,
+                        br#"{"id":5,"result":{"BandwidthKbps":128,"LogLevel":"warn","Share":50,"NtpEnabled":true,"NtpIntervalHours":24,"NtpServers":["127.0.0.2:123"],"ConfigPathConfigured":true,"PersistProfiles":false,"PersistAddressbook":true,"PersistNetdbIntervalSeconds":45,"TrustEnabled":true,"TrustHidden":false,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"Family":"myfamily","TrustFamily":"family-a, family-b","Notransit":true,"MaxTransitTunnels":64,"ReloadRequested":false,"LastReload":{"ok":true,"message":"configuration applied"}},"error":null}"#,
                     )
                     .unwrap();
             } else {
@@ -153,6 +153,19 @@ fn daemon_client_parses_config_snapshot_and_reload() {
     assert_eq!(config.port, 0);
     assert!(config.ipv4);
     assert!(!config.ipv6);
+    assert!(!config.persist_profiles);
+    assert!(config.persist_addressbook);
+    assert_eq!(config.persist_netdb_interval_seconds, 45);
+    assert!(config.trust_enabled);
+    assert!(!config.trust_hidden);
+    assert_eq!(
+        config.trust_routers,
+        vec!["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="]
+    );
+    assert_eq!(config.family, "myfamily");
+    assert_eq!(config.trust_family, "family-a, family-b");
+    assert!(config.notransit);
+    assert_eq!(config.max_transit_tunnels, 64);
     assert_eq!(config.last_reload_ok, Some(true));
     assert_eq!(config.last_reload_message, "configuration applied");
     client.reload_config().unwrap();
@@ -357,36 +370,37 @@ fn daemon_client_validates_and_applies_config_changes() {
         requests
     });
     let client = DaemonClient::new(&path);
-    let validation = client
-        .config_validate(
-            256,
-            "debug",
-            50,
-            true,
-            24,
-            &["127.0.0.2:123", "127.0.0.3:123", "127.0.0.4:123"],
-            4567,
-            true,
-            false,
-        )
-        .unwrap();
+    let update = ConfigUpdate {
+        bandwidth_kbps: 256,
+        log_level: "debug".into(),
+        share: 50,
+        ntp_enabled: true,
+        ntp_interval_hours: 24,
+        ntp_servers: vec![
+            "127.0.0.2:123".into(),
+            "127.0.0.3:123".into(),
+            "127.0.0.4:123".into(),
+        ],
+        port: 4567,
+        ipv4: true,
+        ipv6: false,
+        persist_profiles: false,
+        persist_addressbook: true,
+        persist_netdb_interval_seconds: 30,
+        trust_enabled: true,
+        trust_hidden: false,
+        trust_routers: vec!["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=".into()],
+        family: "myfamily".into(),
+        trust_family: "family-a, family-b".into(),
+        notransit: true,
+        max_transit_tunnels: 64,
+    };
+    let validation = client.config_validate(&update).unwrap();
     assert!(validation.valid);
     assert!(!validation.restart_required);
     assert_eq!(validation.changed, vec!["bandwidth", "log_level"]);
     assert_eq!(validation.message, "valid configuration");
-    client
-        .config_apply(
-            256,
-            "debug",
-            50,
-            true,
-            24,
-            &["127.0.0.2:123", "127.0.0.3:123", "127.0.0.4:123"],
-            4567,
-            true,
-            false,
-        )
-        .unwrap();
+    client.config_apply(&update).unwrap();
     let requests = server.join().unwrap();
     assert!(requests[0].contains("ConfigValidate"), "{}", requests[0]);
     assert!(
@@ -402,6 +416,24 @@ fn daemon_client_validates_and_applies_config_changes() {
     assert!(requests[0].contains(r#""Port":4567"#), "{}", requests[0]);
     assert!(requests[0].contains(r#""Ipv4":true"#), "{}", requests[0]);
     assert!(requests[0].contains(r#""Ipv6":false"#), "{}", requests[0]);
+    for expected in [
+        r#""PersistProfiles":false"#,
+        r#""PersistAddressbook":true"#,
+        r#""PersistNetdbIntervalSeconds":30"#,
+        r#""TrustEnabled":true"#,
+        r#""TrustHidden":false"#,
+        r#""TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="]"#,
+        r#""Family":"myfamily""#,
+        r#""TrustFamily":"family-a, family-b""#,
+        r#""Notransit":true"#,
+        r#""MaxTransitTunnels":64"#,
+    ] {
+        assert!(
+            requests[0].contains(expected),
+            "missing {expected}: {}",
+            requests[0]
+        );
+    }
     assert!(requests[1].contains("ConfigApply"), "{}", requests[1]);
     let _ = std::fs::remove_file(&path);
 }

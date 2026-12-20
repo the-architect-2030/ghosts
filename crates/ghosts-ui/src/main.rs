@@ -5,7 +5,7 @@ slint::include_modules!();
 
 mod model;
 
-use ghosts_client::daemon_client::{ConfigSnapshot, DaemonClient};
+use ghosts_client::daemon_client::{ConfigSnapshot, ConfigUpdate, DaemonClient};
 use model::{
     ConfigEditorValues, DashboardModel, Series, next_reconnect_backoff, write_diagnostics_file,
 };
@@ -104,6 +104,16 @@ struct ViewData {
     editor_port: String,
     editor_ipv4: String,
     editor_ipv6: String,
+    editor_persist_profiles: String,
+    editor_persist_addressbook: String,
+    editor_persist_netdb_interval: String,
+    editor_notransit: String,
+    editor_max_transit_tunnels: String,
+    editor_trust_enabled: String,
+    editor_trust_hidden: String,
+    editor_family: String,
+    editor_trust_family: String,
+    editor_trust_routers: String,
 }
 
 impl ViewData {
@@ -160,6 +170,16 @@ impl ViewData {
             editor_port: "0".into(),
             editor_ipv4: "true".into(),
             editor_ipv6: "false".into(),
+            editor_persist_profiles: "true".into(),
+            editor_persist_addressbook: "true".into(),
+            editor_persist_netdb_interval: "60".into(),
+            editor_notransit: "false".into(),
+            editor_max_transit_tunnels: "25000".into(),
+            editor_trust_enabled: "false".into(),
+            editor_trust_hidden: "false".into(),
+            editor_family: String::new(),
+            editor_trust_family: String::new(),
+            editor_trust_routers: String::new(),
         }
     }
 
@@ -244,6 +264,31 @@ impl ViewData {
             editor_port: config.port.to_string(),
             editor_ipv4: if config.ipv4 { "true" } else { "false" }.into(),
             editor_ipv6: if config.ipv6 { "true" } else { "false" }.into(),
+            editor_persist_profiles: if config.persist_profiles {
+                "true"
+            } else {
+                "false"
+            }
+            .into(),
+            editor_persist_addressbook: if config.persist_addressbook {
+                "true"
+            } else {
+                "false"
+            }
+            .into(),
+            editor_persist_netdb_interval: config.persist_netdb_interval_seconds.to_string(),
+            editor_notransit: if config.notransit { "true" } else { "false" }.into(),
+            editor_max_transit_tunnels: config.max_transit_tunnels.to_string(),
+            editor_trust_enabled: if config.trust_enabled {
+                "true"
+            } else {
+                "false"
+            }
+            .into(),
+            editor_trust_hidden: if config.trust_hidden { "true" } else { "false" }.into(),
+            editor_family: config.family.clone(),
+            editor_trust_family: config.trust_family.clone(),
+            editor_trust_routers: config.trust_routers.join(", "),
         })
     }
 }
@@ -301,6 +346,16 @@ fn publish(dashboard: &Dashboard, view: ViewData, init_editor: bool) {
         dashboard.set_cfg_port_input(view.editor_port.into());
         dashboard.set_cfg_ipv4_input(view.editor_ipv4.into());
         dashboard.set_cfg_ipv6_input(view.editor_ipv6.into());
+        dashboard.set_cfg_persist_profiles_input(view.editor_persist_profiles.into());
+        dashboard.set_cfg_persist_addressbook_input(view.editor_persist_addressbook.into());
+        dashboard.set_cfg_persist_netdb_interval_input(view.editor_persist_netdb_interval.into());
+        dashboard.set_cfg_notransit_input(view.editor_notransit.into());
+        dashboard.set_cfg_max_transit_tunnels_input(view.editor_max_transit_tunnels.into());
+        dashboard.set_cfg_trust_enabled_input(view.editor_trust_enabled.into());
+        dashboard.set_cfg_trust_hidden_input(view.editor_trust_hidden.into());
+        dashboard.set_cfg_family_input(view.editor_family.into());
+        dashboard.set_cfg_trust_family_input(view.editor_trust_family.into());
+        dashboard.set_cfg_trust_routers_input(view.editor_trust_routers.into());
     }
 }
 
@@ -359,6 +414,53 @@ fn read_config_editor(dashboard: &Dashboard) -> Result<ConfigEditorValues, Strin
     if !ipv4 && !ipv6 {
         return Err("At least one of IPv4/IPv6 must be true".to_owned());
     }
+    let persist_profiles = bool_input(
+        dashboard.get_cfg_persist_profiles_input().to_string(),
+        "Persist profiles",
+    )?;
+    let persist_addressbook = bool_input(
+        dashboard.get_cfg_persist_addressbook_input().to_string(),
+        "Persist address book",
+    )?;
+    let persist_netdb_interval_seconds = dashboard
+        .get_cfg_persist_netdb_interval_input()
+        .trim()
+        .parse::<u32>()
+        .map_err(|_| "NetDb persist interval must be 15..1800 seconds".to_owned())?;
+    if !(15..=1800).contains(&persist_netdb_interval_seconds) {
+        return Err("NetDb persist interval must be 15..1800 seconds".to_owned());
+    }
+    let notransit = bool_input(dashboard.get_cfg_notransit_input().to_string(), "Notransit")?;
+    let max_transit_tunnels = dashboard
+        .get_cfg_max_transit_tunnels_input()
+        .trim()
+        .parse::<u32>()
+        .map_err(|_| "Max transit tunnels must be 2..25000".to_owned())?;
+    if !(2..=25_000).contains(&max_transit_tunnels) {
+        return Err("Max transit tunnels must be 2..25000".to_owned());
+    }
+    let trust_enabled = bool_input(
+        dashboard.get_cfg_trust_enabled_input().to_string(),
+        "Trust enabled",
+    )?;
+    let trust_hidden = bool_input(
+        dashboard.get_cfg_trust_hidden_input().to_string(),
+        "Trust hidden",
+    )?;
+    if trust_hidden && !trust_enabled {
+        return Err("Hidden mode requires trust enabled".to_owned());
+    }
+    let family = dashboard.get_cfg_family_input().trim().to_owned();
+    let trust_family = dashboard.get_cfg_trust_family_input().trim().to_owned();
+    let trust_routers = dashboard
+        .get_cfg_trust_routers_input()
+        .split(|character: char| character == ',' || character.is_whitespace())
+        .filter(|router| !router.is_empty())
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    if trust_routers.len() > 64 {
+        return Err("At most 64 trusted routers are supported".to_owned());
+    }
     Ok(ConfigEditorValues {
         log_level,
         bandwidth,
@@ -369,7 +471,41 @@ fn read_config_editor(dashboard: &Dashboard) -> Result<ConfigEditorValues, Strin
         port,
         ipv4,
         ipv6,
+        persist_profiles,
+        persist_addressbook,
+        persist_netdb_interval_seconds,
+        trust_enabled,
+        trust_hidden,
+        trust_routers,
+        family,
+        trust_family,
+        notransit,
+        max_transit_tunnels,
     })
+}
+
+fn config_update(values: &ConfigEditorValues) -> ConfigUpdate {
+    ConfigUpdate {
+        bandwidth_kbps: values.bandwidth,
+        log_level: values.log_level.clone(),
+        share: values.share,
+        ntp_enabled: values.ntp_enabled,
+        ntp_interval_hours: values.ntp_interval,
+        ntp_servers: values.servers.clone(),
+        port: values.port,
+        ipv4: values.ipv4,
+        ipv6: values.ipv6,
+        persist_profiles: values.persist_profiles,
+        persist_addressbook: values.persist_addressbook,
+        persist_netdb_interval_seconds: values.persist_netdb_interval_seconds,
+        trust_enabled: values.trust_enabled,
+        trust_hidden: values.trust_hidden,
+        trust_routers: values.trust_routers.clone(),
+        family: values.family.clone(),
+        trust_family: values.trust_family.clone(),
+        notransit: values.notransit,
+        max_transit_tunnels: values.max_transit_tunnels,
+    }
 }
 
 fn diagnostics_state_home() -> Result<PathBuf, String> {
@@ -757,19 +893,7 @@ fn main() {
         thread::spawn(move || {
             let (note, footer) = match path {
                 Some(path) => {
-                    let server_refs: Vec<&str> =
-                        values.servers.iter().map(String::as_str).collect();
-                    match DaemonClient::new(path).config_validate(
-                        values.bandwidth,
-                        &values.log_level,
-                        values.share,
-                        values.ntp_enabled,
-                        values.ntp_interval,
-                        &server_refs,
-                        values.port,
-                        values.ipv4,
-                        values.ipv6,
-                    ) {
+                    match DaemonClient::new(path).config_validate(&config_update(&values)) {
                         Ok(result) => (
                             format!(
                                 "{}: {} · {}{}",
@@ -825,31 +949,17 @@ fn main() {
         let path = apply_socket.clone();
         thread::spawn(move || {
             let (note, footer) = match path {
-                Some(path) => {
-                    let server_refs: Vec<&str> =
-                        values.servers.iter().map(String::as_str).collect();
-                    match DaemonClient::new(path).config_apply(
-                        values.bandwidth,
-                        &values.log_level,
-                        values.share,
-                        values.ntp_enabled,
-                        values.ntp_interval,
-                        &server_refs,
-                        values.port,
-                        values.ipv4,
-                        values.ipv6,
-                    ) {
-                        Ok(()) => (
-                            "Apply requested; daemon validates and applies or saves for restart."
-                                .to_owned(),
-                            "Configuration apply requested.".to_owned(),
-                        ),
-                        Err(error) => (
-                            format!("Apply failed: {error}"),
-                            format!("Configuration apply failed: {error}"),
-                        ),
-                    }
-                }
+                Some(path) => match DaemonClient::new(path).config_apply(&config_update(&values)) {
+                    Ok(()) => (
+                        "Apply requested; daemon validates and applies or saves for restart."
+                            .to_owned(),
+                        "Configuration apply requested.".to_owned(),
+                    ),
+                    Err(error) => (
+                        format!("Apply failed: {error}"),
+                        format!("Configuration apply failed: {error}"),
+                    ),
+                },
                 None => (
                     "No runtime socket".to_owned(),
                     "No runtime socket".to_owned(),

@@ -922,6 +922,17 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
     assert!(family.contains(r#""RestartRequired":true"#), "{family}");
     assert!(family.contains(r#""family""#), "{family}");
     assert!(family.contains(r#""trust_family""#), "{family}");
+    let family_only = String::from_utf8(control.handle(
+        br#"{"id":15,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Family":"myfamily"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(family_only.contains(r#""Valid":true"#), "{family_only}");
+    assert!(
+        family_only.contains(r#""RestartRequired":true"#),
+        "{family_only}"
+    );
+    assert!(family_only.contains(r#""family""#), "{family_only}");
     let family_bad = String::from_utf8(control.handle(
         br#"{"id":13,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Family":"bad name"}}"#,
         10,
