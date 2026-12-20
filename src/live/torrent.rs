@@ -8,6 +8,11 @@ use ghosts_client::torrent_datagram::{
     DatagramTrackerResponse, encode_datagram_announce_request, encode_datagram_connect_request,
     parse_datagram_tracker_response,
 };
+use ghosts_client::torrent_dht::{
+    DhtNodeInfo, DhtStore, DhtTorrentPeers, KrpcMessage, KrpcQuery, KrpcResponse,
+    MAX_DHT_NODES_IN_PACKET, NodeId, RoutingTable, derive_node_id, load_dht_store, save_dht_store,
+    verify_node_id,
+};
 use ghosts_client::torrent_http::{TorrentHttpResponse, TorrentHttpRouter};
 use ghosts_client::torrent_magnet::{MetadataPeer, MetadataPeerEvent};
 use ghosts_client::torrent_peer::{PeerEvent, PeerTransfer};
@@ -134,6 +139,20 @@ pub(super) struct TorrentDatagram {
     pub(super) received: Instant,
 }
 
+pub(super) struct DhtRuntime {
+    node_id: NodeId,
+    port: u16,
+    table: RoutingTable,
+    torrents: BTreeMap<[u8; 20], DhtTorrentPeers>,
+    tokens: BTreeMap<u64, (Hash32, u16, Instant)>,
+    pending: BTreeMap<u64, (Hash32, u16, Instant)>,
+    next_tx: u64,
+    next_token: u64,
+    store_path: Option<std::path::PathBuf>,
+    last_save: Instant,
+    last_tick: Instant,
+}
+
 pub(super) struct MagnetPeerTask {
     tunnel_index: usize,
     info_hash: [u8; 20],
@@ -162,6 +181,7 @@ pub(super) struct TorrentTunnelInfo {
     pub(super) rpc_address: IpAddr,
     pub(super) rpc_port: u16,
     pub(super) dht: bool,
+    pub(super) dht_store: Option<std::path::PathBuf>,
     pub(super) server_index: usize,
     pub(super) handler_index: usize,
 }
@@ -232,6 +252,34 @@ impl LiveNode {
                     let _ = initialize_torrent_files(dir, state);
                 }
             }
+            let data_root = self.engine.data_dir().root().to_path_buf();
+            let dht_store = if spec.dht {
+                if !spec.dht_file.is_empty() {
+                    let path = std::path::PathBuf::from(&spec.dht_file);
+                    if path
+                        .components()
+                        .any(|component| matches!(component, std::path::Component::ParentDir))
+                    {
+                        return Err(LiveError::Config);
+                    }
+                    Some(if path.is_absolute() {
+                        path
+                    } else {
+                        data_root.join("torrents").join(path)
+                    })
+                } else if !spec.keys.starts_with("transient") {
+                    let name = format!(
+                        "{}.dht",
+                        b32_destination(local_destination)
+                            .unwrap_or_else(|_| hex_bytes(local_destination.as_bytes()))
+                    );
+                    Some(data_root.join("torrents").join(name))
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
             let auth = spec
                 .rpc_auth
                 .then_some((spec.rpc_user.as_str(), spec.rpc_pass.as_str()));
@@ -290,9 +338,14 @@ impl LiveNode {
                 rpc_address: spec.rpc_address,
                 rpc_port: spec.rpc_port,
                 dht: spec.dht,
+                dht_store,
                 server_index,
                 handler_index,
             });
+            let tunnel_index = self.torrent_tunnels.len() - 1;
+            if spec.dht {
+                self.init_torrent_dht(tunnel_index);
+            }
             applied += 1;
         }
         Ok(applied)
@@ -847,59 +900,65 @@ impl LiveNode {
             else {
                 continue;
             };
-            let Ok(response) = parse_datagram_tracker_response(&datagram.payload) else {
-                continue;
-            };
-            let transaction = response.transaction_id();
-            let Some(task_index) = self.torrent_tracker_tasks.iter().position(|task| {
-                task.tunnel_index == tunnel_index
-                    && task.target == Some(datagram.remote)
-                    && task
+            let mut handled = false;
+            if let Ok(response) = parse_datagram_tracker_response(&datagram.payload) {
+                let transaction = response.transaction_id();
+                if let Some(task_index) = self.torrent_tracker_tasks.iter().position(|task| {
+                    task.tunnel_index == tunnel_index
+                        && task.target == Some(datagram.remote)
+                        && task
+                            .udp_pending
+                            .is_some_and(|(pending, _)| pending == transaction)
+                }) {
+                    let is_connect = self.torrent_tracker_tasks[task_index]
                         .udp_pending
-                        .is_some_and(|(pending, _)| pending == transaction)
-            }) else {
-                continue;
-            };
-            let is_connect = self.torrent_tracker_tasks[task_index]
-                .udp_pending
-                .is_some_and(|(_, connect)| connect);
-            let now = Instant::now();
-            match (is_connect, response) {
-                (
-                    true,
-                    DatagramTrackerResponse::Connect {
-                        connection_id,
-                        lifetime_seconds,
-                        ..
-                    },
-                ) => {
-                    let seconds = u64::from(lifetime_seconds.unwrap_or(60).max(60));
-                    let task = &mut self.torrent_tracker_tasks[task_index];
-                    task.udp_connection = Some((connection_id, now + Duration::from_secs(seconds)));
-                    task.udp_pending = None;
-                    task.target = Some(datagram.remote);
-                    task.deadline = now + TORRENT_TRACKER_TIMEOUT;
-                    task.next_attempt = now;
+                        .is_some_and(|(_, connect)| connect);
+                    let now = Instant::now();
+                    match (is_connect, response) {
+                        (
+                            true,
+                            DatagramTrackerResponse::Connect {
+                                connection_id,
+                                lifetime_seconds,
+                                ..
+                            },
+                        ) => {
+                            let seconds = u64::from(lifetime_seconds.unwrap_or(60).max(60));
+                            let task = &mut self.torrent_tracker_tasks[task_index];
+                            task.udp_connection =
+                                Some((connection_id, now + Duration::from_secs(seconds)));
+                            task.udp_pending = None;
+                            task.target = Some(datagram.remote);
+                            task.deadline = now + TORRENT_TRACKER_TIMEOUT;
+                            task.next_attempt = now;
+                            handled = true;
+                        }
+                        (false, DatagramTrackerResponse::Announce { response, .. }) => {
+                            let info_hash = self.torrent_tracker_tasks[task_index].info_hash;
+                            let interval = Duration::from_millis(response.interval_ms.max(15_000));
+                            let task = &mut self.torrent_tracker_tasks[task_index];
+                            task.udp_pending = None;
+                            task.started_sent = true;
+                            task.target = Some(datagram.remote);
+                            task.next_attempt = now + interval;
+                            task.deadline = now;
+                            self.apply_tracker_response(tunnel_index, info_hash, &response);
+                            handled = true;
+                        }
+                        (_, DatagramTrackerResponse::Error { .. }) => {
+                            let task = &mut self.torrent_tracker_tasks[task_index];
+                            task.udp_pending = None;
+                            task.target = None;
+                            task.deadline = now;
+                            task.next_attempt = now + TORRENT_TRACKER_RETRY;
+                            handled = true;
+                        }
+                        _ => {}
+                    }
                 }
-                (false, DatagramTrackerResponse::Announce { response, .. }) => {
-                    let info_hash = self.torrent_tracker_tasks[task_index].info_hash;
-                    let interval = Duration::from_millis(response.interval_ms.max(15_000));
-                    let task = &mut self.torrent_tracker_tasks[task_index];
-                    task.udp_pending = None;
-                    task.started_sent = true;
-                    task.target = Some(datagram.remote);
-                    task.next_attempt = now + interval;
-                    task.deadline = now;
-                    self.apply_tracker_response(tunnel_index, info_hash, &response);
-                }
-                (_, DatagramTrackerResponse::Error { .. }) => {
-                    let task = &mut self.torrent_tracker_tasks[task_index];
-                    task.udp_pending = None;
-                    task.target = None;
-                    task.deadline = now;
-                    task.next_attempt = now + TORRENT_TRACKER_RETRY;
-                }
-                _ => {}
+            }
+            if !handled {
+                self.handle_dht_datagram(tunnel_index, &datagram);
             }
         }
     }
@@ -1608,6 +1667,7 @@ impl LiveNode {
             return;
         }
         self.process_torrent_datagrams();
+        self.torrent_dht_tick();
         self.sync_tracker_tasks();
         let tasks = std::mem::take(&mut self.torrent_tracker_tasks);
         for mut task in tasks {
@@ -1846,6 +1906,315 @@ impl LiveNode {
         for mut task in tasks {
             if self.advance_magnet_task(&mut task) {
                 self.torrent_magnet_tasks.push(task);
+            }
+        }
+    }
+
+    pub fn torrent_dht_node_count(&self, tunnel_index: usize) -> Option<usize> {
+        self.torrent_dht
+            .get(&tunnel_index)
+            .map(|runtime| runtime.table.node_count())
+    }
+
+    fn init_torrent_dht(&mut self, tunnel_index: usize) {
+        let Some(info) = self.torrent_tunnels.get(tunnel_index) else {
+            return;
+        };
+        let local_bytes = *info.local_destination.as_bytes();
+        let port = 6881 + (u16::from(local_bytes[0]) % 1000);
+        let mut tail = [0u8; 14];
+        for (index, byte) in tail.iter_mut().enumerate() {
+            *byte = local_bytes[(index + 6) % 32] ^ local_bytes[(index * 3 + 1) % 32];
+        }
+        let derived = derive_node_id(&local_bytes, port, tail);
+        let now_secs = self.wall().map(|wall| wall.seconds()).unwrap_or(0);
+        let (node_id, table, port) = if let Some(path) = &info.dht_store {
+            match load_dht_store(path, &local_bytes, derived, port, now_secs) {
+                Ok(store) => (store.node_id, store.table, store.port),
+                Err(_) => (derived, RoutingTable::new(derived, now_secs), port),
+            }
+        } else {
+            (derived, RoutingTable::new(derived, now_secs), port)
+        };
+        let mut seed = 0u64;
+        for byte in &local_bytes[..8] {
+            seed = (seed << 8) | u64::from(*byte);
+        }
+        if seed == 0 {
+            seed = 1;
+        }
+        self.torrent_dht.insert(
+            tunnel_index,
+            DhtRuntime {
+                node_id,
+                port,
+                table,
+                torrents: BTreeMap::new(),
+                tokens: BTreeMap::new(),
+                pending: BTreeMap::new(),
+                next_tx: seed,
+                next_token: seed ^ 0x9e37_79b9_7f4a_7c15,
+                store_path: info.dht_store.clone(),
+                last_save: Instant::now(),
+                last_tick: Instant::now(),
+            },
+        );
+    }
+
+    fn save_dht_runtime(runtime: &DhtRuntime, local_bytes: &[u8; 32]) {
+        let Some(path) = &runtime.store_path else {
+            return;
+        };
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let store = DhtStore {
+            node_id: runtime.node_id,
+            port: runtime.port,
+            table: runtime.table.clone(),
+        };
+        let _ = save_dht_store(path, local_bytes, &store);
+    }
+
+    pub(super) fn shutdown_torrent_dht(&mut self) {
+        let runtimes = std::mem::take(&mut self.torrent_dht);
+        for (tunnel_index, runtime) in runtimes {
+            if let Some(info) = self.torrent_tunnels.get(tunnel_index) {
+                Self::save_dht_runtime(&runtime, info.local_destination.as_bytes());
+            }
+        }
+    }
+
+    fn handle_dht_datagram(&mut self, tunnel_index: usize, datagram: &TorrentDatagram) {
+        let Some(mut runtime) = self.torrent_dht.remove(&tunnel_index) else {
+            return;
+        };
+        let Ok(message) = KrpcMessage::parse(&datagram.payload) else {
+            self.torrent_dht.insert(tunnel_index, runtime);
+            return;
+        };
+        let remote_bytes = *datagram.remote.as_bytes();
+        let now_secs = self.wall().map(|wall| wall.seconds()).unwrap_or(0);
+        let now = Instant::now();
+        let from_port = runtime.port;
+        let mut outgoing: Option<(Vec<u8>, u16)> = None;
+        match message {
+            KrpcMessage::Query { transaction, query } => {
+                let node_port = datagram.from_port;
+                if verify_node_id(query.node_id(), &remote_bytes, node_port)
+                    && *query.node_id() != runtime.node_id
+                {
+                    let info = DhtNodeInfo {
+                        id: *query.node_id(),
+                        peer: remote_bytes,
+                        port: node_port,
+                    };
+                    runtime.table.add(info, now_secs);
+                }
+                let response = match query {
+                    KrpcQuery::Ping { .. } => Some(KrpcResponse {
+                        id: runtime.node_id,
+                        token: None,
+                        values: Vec::new(),
+                        nodes: Vec::new(),
+                    }),
+                    KrpcQuery::FindNode { target, .. } => {
+                        let nodes = runtime
+                            .table
+                            .find_bucket_nodes(&target, MAX_DHT_NODES_IN_PACKET);
+                        (!nodes.is_empty()).then_some(KrpcResponse {
+                            id: runtime.node_id,
+                            token: None,
+                            values: Vec::new(),
+                            nodes,
+                        })
+                    }
+                    KrpcQuery::GetPeers { info_hash, .. } => {
+                        runtime.next_token = runtime.next_token.wrapping_add(1).max(1);
+                        let token = runtime.next_token;
+                        runtime.tokens.insert(
+                            token,
+                            (datagram.remote, node_port, now + Duration::from_secs(600)),
+                        );
+                        let peers = runtime
+                            .torrents
+                            .get(&info_hash)
+                            .map(|store| store.peers(now_secs, 3 * 3600))
+                            .unwrap_or_default();
+                        if !peers.is_empty() {
+                            Some(KrpcResponse {
+                                id: runtime.node_id,
+                                token: Some(token.to_be_bytes()),
+                                values: peers,
+                                nodes: Vec::new(),
+                            })
+                        } else {
+                            let nodes = runtime
+                                .table
+                                .find_bucket_nodes(&info_hash, MAX_DHT_NODES_IN_PACKET);
+                            Some(KrpcResponse {
+                                id: runtime.node_id,
+                                token: Some(token.to_be_bytes()),
+                                values: Vec::new(),
+                                nodes,
+                            })
+                        }
+                    }
+                    KrpcQuery::AnnouncePeer {
+                        info_hash, token, ..
+                    } => {
+                        let key = u64::from_be_bytes(token);
+                        let valid = runtime
+                            .tokens
+                            .get(&key)
+                            .is_some_and(|(_, _, expires)| *expires > now);
+                        if valid {
+                            runtime
+                                .torrents
+                                .entry(info_hash)
+                                .or_default()
+                                .add(remote_bytes, now_secs);
+                            Some(KrpcResponse {
+                                id: runtime.node_id,
+                                token: None,
+                                values: Vec::new(),
+                                nodes: Vec::new(),
+                            })
+                        } else {
+                            None
+                        }
+                    }
+                };
+                if let Some(response) = response
+                    && let Ok(encoded) = (KrpcMessage::Response {
+                        transaction,
+                        response,
+                    })
+                    .encode()
+                {
+                    outgoing = Some((encoded, node_port.saturating_add(1)));
+                }
+            }
+            KrpcMessage::Response {
+                transaction,
+                response,
+            } => {
+                if transaction.len() == 8 {
+                    let key = u64::from_be_bytes(transaction[..8].try_into().expect("8 bytes"));
+                    if let Some((peer, port, expires)) = runtime.pending.remove(&key)
+                        && expires > now
+                        && peer == datagram.remote
+                        && verify_node_id(&response.id, &remote_bytes, port)
+                    {
+                        runtime.table.add(
+                            DhtNodeInfo {
+                                id: response.id,
+                                peer: remote_bytes,
+                                port,
+                            },
+                            now_secs,
+                        );
+                    }
+                }
+                for node in response.nodes {
+                    if node.id != runtime.node_id {
+                        runtime.table.add(node, now_secs);
+                    }
+                }
+            }
+            KrpcMessage::Error { transaction, .. } => {
+                if transaction.len() == 8 {
+                    let key = u64::from_be_bytes(transaction[..8].try_into().expect("8 bytes"));
+                    runtime.pending.remove(&key);
+                }
+            }
+        }
+        self.torrent_dht.insert(tunnel_index, runtime);
+        if let Some((payload, to_port)) = outgoing {
+            let _ = self.send_sam_datagram(
+                datagram.local,
+                datagram.remote,
+                ghosts_client::sam::Style::Datagram(3),
+                &payload,
+                from_port,
+                to_port,
+            );
+        }
+    }
+
+    fn torrent_dht_tick(&mut self) {
+        if self.torrent_dht.is_empty() {
+            return;
+        }
+        let now = Instant::now();
+        let now_secs = self.wall().map(|wall| wall.seconds()).unwrap_or(0);
+        let indexes: Vec<usize> = self.torrent_dht.keys().copied().collect();
+        for tunnel_index in indexes {
+            let Some(mut runtime) = self.torrent_dht.remove(&tunnel_index) else {
+                continue;
+            };
+            let mut outgoing: Vec<(Hash32, u16, Vec<u8>)> = Vec::new();
+            runtime.tokens.retain(|_, (_, _, expires)| *expires > now);
+            runtime.pending.retain(|_, (_, _, expires)| *expires > now);
+            if now.duration_since(runtime.last_tick) >= Duration::from_secs(5) {
+                runtime.last_tick = now;
+                runtime.table.delete_expired(now_secs, 855);
+                for store in runtime.torrents.values_mut() {
+                    store.cleanup(now_secs, 3 * 3600);
+                }
+                runtime.torrents.retain(|_, store| store.has_peers());
+                if runtime.pending.len() < 16 {
+                    for node in runtime.table.nodes() {
+                        if now_secs <= node.last_seen.saturating_add(740) {
+                            continue;
+                        }
+                        if runtime.pending.len() >= 16 {
+                            break;
+                        }
+                        runtime.next_tx = runtime.next_tx.wrapping_add(1).max(1);
+                        let transaction = runtime.next_tx;
+                        if let Ok(encoded) = (KrpcMessage::Query {
+                            transaction: transaction.to_be_bytes().to_vec(),
+                            query: KrpcQuery::Ping {
+                                id: runtime.node_id,
+                            },
+                        })
+                        .encode()
+                        {
+                            let target = Hash32::from_bytes(node.info.peer);
+                            outgoing.push((target, node.info.port, encoded));
+                            runtime.pending.insert(
+                                transaction,
+                                (target, node.info.port, now + Duration::from_secs(25)),
+                            );
+                        }
+                    }
+                }
+            }
+            if runtime.store_path.is_some()
+                && now.duration_since(runtime.last_save) >= Duration::from_secs(60)
+                && let Some(info) = self.torrent_tunnels.get(tunnel_index)
+            {
+                Self::save_dht_runtime(&runtime, info.local_destination.as_bytes());
+                runtime.last_save = now;
+            }
+            let local_destination = self
+                .torrent_tunnels
+                .get(tunnel_index)
+                .map(|tunnel| tunnel.local_destination);
+            let from_port = runtime.port;
+            self.torrent_dht.insert(tunnel_index, runtime);
+            if let Some(local_destination) = local_destination {
+                for (target, to_port, payload) in outgoing {
+                    let _ = self.send_sam_datagram(
+                        local_destination,
+                        target,
+                        ghosts_client::sam::Style::Datagram(3),
+                        &payload,
+                        from_port,
+                        to_port,
+                    );
+                }
             }
         }
     }

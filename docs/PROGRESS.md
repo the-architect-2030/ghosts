@@ -4255,6 +4255,19 @@ environments/network authorization.
   live DHT loop integration, detailed control actions and public
   interoperability remain.
 
+## 2026-12-20 — M61 live local torrent DHT loop slice
+
+- Added live per-tunnel DHT runtimes with store load/save (explicit dhtfile or
+  persistent default), KRPC query/response/announce handling over torrent
+  datagrams, node-ID verification, routing-table updates, token expiry,
+  torrent-peer storage, cleanup and bounded stale-node pinging. Exposed
+  `torrent_dht_node_count`; updated the live torrent test to assert DHT
+  runtime initialization.
+- Workspace tests: **739 passed, 3 ignored + 6 doctests**; strict Clippy, fmt,
+  release build, mdBook build and `git diff --check` pass. M61 remains partial;
+  outgoing live DHT discovery/announce exploration, detailed control actions
+  and public interoperability remain.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:
