@@ -2029,6 +2029,53 @@ struct StoppedService {
     local_target: Option<SocketAddr>,
     acl: String,
     max_connections: usize,
+    allowed_peers: Vec<DestinationHash>,
+}
+
+fn acl_summary(allowed_peers: &[DestinationHash]) -> String {
+    if allowed_peers.is_empty() {
+        "open".to_owned()
+    } else {
+        format!("allowlist:{}", allowed_peers.len())
+    }
+}
+
+fn acl_peer_strings(allowed_peers: &[DestinationHash]) -> Vec<String> {
+    allowed_peers
+        .iter()
+        .filter_map(|peer| encode_b64(peer.as_bytes()).ok())
+        .collect()
+}
+
+fn decode_allowed_peers(peers: &[String]) -> Result<Vec<DestinationHash>, String> {
+    if peers.len() > 64 {
+        return Err("too many allowed peers".to_owned());
+    }
+    let mut out = Vec::with_capacity(peers.len());
+    for text in peers {
+        if text.len() != 44 {
+            return Err("invalid allowed peer".to_owned());
+        }
+        let mut bytes = [0u8; 32];
+        let size = base64_decode(
+            text.as_bytes(),
+            &mut bytes,
+            Limits {
+                input: 44,
+                output: 32,
+            },
+        )
+        .map_err(|_| "invalid allowed peer".to_owned())?;
+        if size != 32 || bytes.iter().all(|byte| *byte == 0) {
+            return Err("invalid allowed peer".to_owned());
+        }
+        let hash = DestinationHash::from_bytes(bytes);
+        if out.contains(&hash) {
+            return Err("duplicate allowed peer".to_owned());
+        }
+        out.push(hash);
+    }
+    Ok(out)
 }
 
 struct SamUdpListener {
@@ -4159,6 +4206,7 @@ impl LiveNode {
                     target: String::new(),
                     acl: "local service".to_owned(),
                     max_connections: 0,
+                    allowed_peers: Vec::new(),
                 });
             }
         };
@@ -4179,6 +4227,7 @@ impl LiveNode {
                 target: String::new(),
                 acl: "local service".to_owned(),
                 max_connections: 0,
+                allowed_peers: Vec::new(),
             });
         }
         for proxy in self.bob_proxy_listeners.values() {
@@ -4199,11 +4248,12 @@ impl LiveNode {
                 target: String::new(),
                 acl: "bob proxy".to_owned(),
                 max_connections: 0,
+                allowed_peers: Vec::new(),
             });
         }
         for (id, forward) in &self.tcp_forwards {
             let config = self.tcp_forwarder.forward(*id);
-            let (name, listen, local_destination, target, acl, max_connections) =
+            let (name, listen, local_destination, target, acl, max_connections, allowed_peers) =
                 if let Some(config) = config {
                     let target = match &config.target {
                         ghosts_client::tcp_tunnel::Target::Destination { hash, port } => {
@@ -4224,6 +4274,11 @@ impl LiveNode {
                         target,
                         acl,
                         config.max_connections,
+                        config
+                            .allowed_peers
+                            .as_deref()
+                            .map(acl_peer_strings)
+                            .unwrap_or_default(),
                     )
                 } else {
                     let target = match &forward.target {
@@ -4248,6 +4303,7 @@ impl LiveNode {
                         target,
                         "open".to_owned(),
                         0,
+                        Vec::new(),
                     )
                 };
             services.push(ServiceStatus {
@@ -4269,6 +4325,7 @@ impl LiveNode {
                 target,
                 acl,
                 max_connections,
+                allowed_peers,
             });
         }
         for listener in self.udp_listeners.values() {
@@ -4282,6 +4339,7 @@ impl LiveNode {
                 target: format!("{b32}:{}", listener.target_port),
                 acl: "open".to_owned(),
                 max_connections: 0,
+                allowed_peers: Vec::new(),
             });
         }
         if let Some(listener) = &self.sam_udp {
@@ -4298,6 +4356,7 @@ impl LiveNode {
                 target: String::new(),
                 acl: "local service".to_owned(),
                 max_connections: 0,
+                allowed_peers: Vec::new(),
             });
         }
         services.extend(self.collect_torrent_service_statuses());
@@ -4319,6 +4378,7 @@ impl LiveNode {
                 target,
                 acl: spec.acl.clone(),
                 max_connections: spec.max_connections,
+                allowed_peers: acl_peer_strings(&spec.allowed_peers),
             });
         }
         services
@@ -8460,6 +8520,7 @@ impl LiveNode {
         target: &str,
         target_port: u16,
         max_connections: u16,
+        allowed_peers: Vec<DestinationHash>,
         local_override: Option<Hash32>,
     ) -> Result<StoppedService, String> {
         if max_connections > 64 {
@@ -8467,6 +8528,9 @@ impl LiveNode {
         }
         if max_connections != 0 && !matches!(kind, "tcp-client" | "tcp-server") {
             return Err("max connections requires tcp-client or tcp-server".to_owned());
+        }
+        if !allowed_peers.is_empty() && kind != "tcp-server" {
+            return Err("allowed peers requires tcp-server".to_owned());
         }
         let tcp_connections = if max_connections == 0 {
             16
@@ -8498,6 +8562,7 @@ impl LiveNode {
                 local_target: None,
                 acl: "local service".to_owned(),
                 max_connections: 0,
+                allowed_peers: Vec::new(),
             });
         }
         match kind {
@@ -8520,6 +8585,7 @@ impl LiveNode {
                     local_target: None,
                     acl: "open".to_owned(),
                     max_connections: tcp_connections,
+                    allowed_peers: Vec::new(),
                 })
             }
             "tcp-server" => {
@@ -8544,8 +8610,9 @@ impl LiveNode {
                     destination: None,
                     target_port,
                     local_target: Some(target_addr),
-                    acl: "open".to_owned(),
+                    acl: acl_summary(&allowed_peers),
                     max_connections: tcp_connections,
+                    allowed_peers,
                 })
             }
             "udp" => {
@@ -8567,6 +8634,7 @@ impl LiveNode {
                     local_target: None,
                     acl: "open".to_owned(),
                     max_connections: 0,
+                    allowed_peers: Vec::new(),
                 })
             }
             _ => Err("unsupported service kind".to_owned()),
@@ -8639,12 +8707,13 @@ impl LiveNode {
                     .local_target
                     .ok_or_else(|| "local target missing".to_owned())?;
                 let addr = self
-                    .enable_tcp_server_forwarder_with_limit(
+                    .enable_tcp_server_forwarder_with_options(
                         &spec.name,
                         spec.listen,
                         local,
                         target,
                         spec.max_connections,
+                        (!spec.allowed_peers.is_empty()).then(|| spec.allowed_peers.clone()),
                     )
                     .map_err(|_| "cannot create TCP server forwarder".to_owned())?;
                 Ok(format!(
@@ -8695,6 +8764,7 @@ impl LiveNode {
                     local_target: None,
                     acl: "local service".to_owned(),
                     max_connections: 0,
+                    allowed_peers: Vec::new(),
                 });
             }
             let mut service = match kind {
@@ -8721,6 +8791,7 @@ impl LiveNode {
                 local_target: None,
                 acl: "local service".to_owned(),
                 max_connections: 0,
+                allowed_peers: Vec::new(),
             });
         }
         match kind {
@@ -8764,10 +8835,8 @@ impl LiveNode {
                     }
                     ghosts_client::tcp_tunnel::Target::Local(addr) => (None, 0, Some(addr)),
                 };
-                let acl = match &config.allowed_peers {
-                    None => "open".to_owned(),
-                    Some(peers) => format!("allowlist:{}", peers.len()),
-                };
+                let allowed_peers = config.allowed_peers.unwrap_or_default();
+                let acl = acl_summary(&allowed_peers);
                 Ok(StoppedService {
                     kind: kind.to_owned(),
                     name: config.name,
@@ -8778,6 +8847,7 @@ impl LiveNode {
                     local_target,
                     acl,
                     max_connections: config.max_connections,
+                    allowed_peers,
                 })
             }
             "udp" => {
@@ -8808,6 +8878,7 @@ impl LiveNode {
                     local_target: None,
                     acl: "open".to_owned(),
                     max_connections: 0,
+                    allowed_peers: Vec::new(),
                 })
             }
             _ => Err("unsupported service kind".to_owned()),
@@ -8832,7 +8903,12 @@ impl LiveNode {
                 target,
                 target_port,
                 max_connections,
+                allowed_peers,
             } => {
+                let allowed_peers = match allowed_peers {
+                    Some(peers) => decode_allowed_peers(&peers)?,
+                    None => Vec::new(),
+                };
                 let spec = self.build_stopped_service(
                     &kind,
                     &name,
@@ -8840,6 +8916,7 @@ impl LiveNode {
                     &target,
                     target_port,
                     max_connections,
+                    allowed_peers,
                     None,
                 )?;
                 self.activate_service(&spec)
@@ -8891,11 +8968,22 @@ impl LiveNode {
                 target,
                 target_port,
                 max_connections,
+                allowed_peers,
             } => {
                 if name.is_empty() {
                     return Err("service name is required".to_owned());
                 }
                 if let Ok(old) = self.deactivate_service(&kind, &name) {
+                    let allowed_peers = match allowed_peers {
+                        Some(peers) => match decode_allowed_peers(&peers) {
+                            Ok(peers) => peers,
+                            Err(error) => {
+                                let _ = self.activate_service(&old);
+                                return Err(error);
+                            }
+                        },
+                        None => old.allowed_peers.clone(),
+                    };
                     let new = self.build_stopped_service(
                         &kind,
                         &old.name,
@@ -8903,6 +8991,7 @@ impl LiveNode {
                         &target,
                         target_port,
                         max_connections,
+                        allowed_peers,
                         Some(old.local_destination),
                     );
                     let new = match new {
@@ -8927,6 +9016,16 @@ impl LiveNode {
                         .stopped_services
                         .remove(&key)
                         .ok_or_else(|| "service not found".to_owned())?;
+                    let allowed_peers = match allowed_peers {
+                        Some(peers) => match decode_allowed_peers(&peers) {
+                            Ok(peers) => peers,
+                            Err(error) => {
+                                self.stopped_services.insert(key, old);
+                                return Err(error);
+                            }
+                        },
+                        None => old.allowed_peers.clone(),
+                    };
                     let new = self.build_stopped_service(
                         &kind,
                         &old.name,
@@ -8934,6 +9033,7 @@ impl LiveNode {
                         &target,
                         target_port,
                         max_connections,
+                        allowed_peers,
                         Some(old.local_destination),
                     );
                     let new = match new {

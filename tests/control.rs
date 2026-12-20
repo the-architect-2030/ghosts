@@ -505,6 +505,7 @@ fn control_state_snapshot_revision_sections_and_bounds() {
         target: String::new(),
         acl: "local service".into(),
         max_connections: 0,
+        allowed_peers: Vec::new(),
     }]);
     control.set_tunnel_status(TunnelStatus {
         outbound: 1,
@@ -524,7 +525,7 @@ fn control_state_snapshot_revision_sections_and_bounds() {
         r#""OutboundTunnelPending":1"#.to_owned(),
         r#""DestinationList":[{"address":"site.i2p""#.to_owned(),
         r#""PeerList":[{"router":"aa","transport":"ssu2","endpoint":"192.0.2.1:1234","country":"US","countryName":"United States","caps":"R","version":"0.9.71","addresses":2}]"#.to_owned(),
-        r#""ServiceList":[{"name":"SOCKS","kind":"socks","enabled":true,"listen":"127.0.0.1:4447","localDestination":"site.i2p","target":"","acl":"local service","maxConnections":0}]"#.to_owned(),
+        r#""ServiceList":[{"name":"SOCKS","kind":"socks","enabled":true,"listen":"127.0.0.1:4447","localDestination":"site.i2p","target":"","acl":"local service","maxConnections":0,"allowedPeers":[]}]"#.to_owned(),
         r#""TunnelList":{"Outbound":1,"OutboundPending":1,"Inbound":1,"InboundPending":0}"#.to_owned(),
         r#""GeoIP":{"Configured":true,"Loaded":true,"Prefixes":10,"Countries":2,"Message":"Offline GeoIP dataset loaded"}"#.to_owned(),
         r#""Logs":[{"time":100,"level":"info","source":"router","message":"live runtime started"}]"#.to_owned(),
@@ -640,6 +641,7 @@ fn control_client_services_actions_validate_and_queue() {
             target: String::new(),
             target_port: 0,
             max_connections: 0,
+            allowed_peers: None,
         }]
     );
     let missing_target = String::from_utf8(control.handle(
@@ -688,8 +690,43 @@ fn control_client_services_actions_validate_and_queue() {
             target: "site.i2p".into(),
             target_port: 80,
             max_connections: 32,
+            allowed_peers: None,
         }]
     );
+    let peer = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+    let acl_add = String::from_utf8(control.handle(
+        br#"{"id":11,"method":"ClientServices","params":{"Action":"add","Kind":"tcp-server","Name":"web2","Listen":"127.0.0.1:9002","Target":"127.0.0.1","TargetPort":80,"AllowedPeers":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="]}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(acl_add.contains(r#""Accepted":true"#), "{acl_add}");
+    assert_eq!(
+        control.take_service_actions(),
+        vec![ServiceAction::Add {
+            kind: "tcp-server".into(),
+            name: "web2".into(),
+            listen: "127.0.0.1:9002".into(),
+            target: "127.0.0.1".into(),
+            target_port: 80,
+            max_connections: 0,
+            allowed_peers: Some(vec![peer.into()]),
+        }]
+    );
+    let acl_kind = String::from_utf8(control.handle(
+        br#"{"id":12,"method":"ClientServices","params":{"Action":"add","Kind":"tcp-client","Name":"web","Listen":"127.0.0.1:9001","Target":"site.i2p","TargetPort":80,"AllowedPeers":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="]}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        acl_kind.contains("AllowedPeers requires tcp-server"),
+        "{acl_kind}"
+    );
+    let acl_bad = String::from_utf8(control.handle(
+        br#"{"id":13,"method":"ClientServices","params":{"Action":"add","Kind":"tcp-server","Name":"web2","Listen":"127.0.0.1:9002","Target":"127.0.0.1","TargetPort":80,"AllowedPeers":["AAAA"]}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(acl_bad.contains("Invalid AllowedPeers"), "{acl_bad}");
     let max_kind = String::from_utf8(control.handle(
         br#"{"id":9,"method":"ClientServices","params":{"Action":"add","Kind":"socks","Listen":"127.0.0.1:0","MaxConnections":8}}"#,
         10,
@@ -1141,6 +1178,7 @@ fn control_client_services_lifecycle_actions_validate_and_queue() {
                 target: "127.0.0.1".into(),
                 target_port: 9002,
                 max_connections: 12,
+                allowed_peers: None,
             }
         ]
     );
@@ -1405,6 +1443,7 @@ fn control_destination_and_service_info_details() {
             target: String::new(),
             acl: "local".into(),
             max_connections: 32,
+            allowed_peers: Vec::new(),
         },
         ServiceStatus {
             name: "SAM UDP".into(),
@@ -1415,6 +1454,7 @@ fn control_destination_and_service_info_details() {
             target: String::new(),
             acl: "local".into(),
             max_connections: 0,
+            allowed_peers: Vec::new(),
         },
     ]);
     let call = |control: &mut Control, request: &str| {

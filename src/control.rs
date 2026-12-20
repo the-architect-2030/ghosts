@@ -301,6 +301,7 @@ pub enum ServiceAction {
         target: String,
         target_port: u16,
         max_connections: u16,
+        allowed_peers: Option<Vec<String>>,
     },
     Remove {
         kind: String,
@@ -321,6 +322,7 @@ pub enum ServiceAction {
         target: String,
         target_port: u16,
         max_connections: u16,
+        allowed_peers: Option<Vec<String>>,
     },
 }
 
@@ -418,6 +420,7 @@ pub struct ServiceStatus {
     pub target: String,
     pub acl: String,
     pub max_connections: usize,
+    pub allowed_peers: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -1017,6 +1020,43 @@ impl Control {
             _ => Err("MaxConnections must be 0..64".to_owned()),
         }
     }
+    fn parse_service_allowed_peers(
+        params: &BTreeMap<String, Value>,
+    ) -> Result<Option<Vec<String>>, String> {
+        match params.get("AllowedPeers") {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Array(values)) => {
+                if values.len() > 64 {
+                    return Err("Too many AllowedPeers".to_owned());
+                }
+                let mut peers = Vec::with_capacity(values.len());
+                for value in values {
+                    let Value::String(text) = value else {
+                        return Err("Invalid AllowedPeers".to_owned());
+                    };
+                    if text.len() != 44 || peers.contains(text) {
+                        return Err("Invalid AllowedPeers".to_owned());
+                    }
+                    let mut bytes = [0u8; 32];
+                    let size = base64_decode(
+                        text.as_bytes(),
+                        &mut bytes,
+                        Limits {
+                            input: 44,
+                            output: 32,
+                        },
+                    )
+                    .map_err(|_| "Invalid AllowedPeers".to_owned())?;
+                    if size != 32 || bytes.iter().all(|byte| *byte == 0) {
+                        return Err("Invalid AllowedPeers".to_owned());
+                    }
+                    peers.push(text.clone());
+                }
+                Ok(Some(peers))
+            }
+            _ => Err("Invalid AllowedPeers".to_owned()),
+        }
+    }
     fn validate_config_proposal(
         &self,
         params: &BTreeMap<String, Value>,
@@ -1434,8 +1474,14 @@ impl Control {
         out
     }
     fn service_json(service: &ServiceStatus) -> String {
+        let allowed_peers = service
+            .allowed_peers
+            .iter()
+            .map(|peer| string_json(peer))
+            .collect::<Vec<_>>()
+            .join(",");
         format!(
-            "{{\"name\":{},\"kind\":{},\"enabled\":{},\"listen\":{},\"localDestination\":{},\"target\":{},\"acl\":{},\"maxConnections\":{}}}",
+            "{{\"name\":{},\"kind\":{},\"enabled\":{},\"listen\":{},\"localDestination\":{},\"target\":{},\"acl\":{},\"maxConnections\":{},\"allowedPeers\":[{allowed_peers}]}}",
             string_json(&service.name),
             string_json(&service.kind),
             service.enabled,
@@ -2152,6 +2198,10 @@ impl Control {
                             Ok(value) => value,
                             Err(message) => return error_response(id, -32602, &message),
                         };
+                        let allowed_peers = match Self::parse_service_allowed_peers(params) {
+                            Ok(value) => value,
+                            Err(message) => return error_response(id, -32602, &message),
+                        };
                         if max_connections != 0
                             && !matches!(kind.as_str(), "tcp-client" | "tcp-server")
                         {
@@ -2160,6 +2210,13 @@ impl Control {
                                 -32602,
                                 "MaxConnections requires tcp-client or tcp-server",
                             );
+                        }
+                        if allowed_peers
+                            .as_ref()
+                            .is_some_and(|peers| !peers.is_empty())
+                            && kind != "tcp-server"
+                        {
+                            return error_response(id, -32602, "AllowedPeers requires tcp-server");
                         }
                         match kind.as_str() {
                             "tcp-client" | "udp" | "tcp-server" if target.is_empty() => {
@@ -2180,6 +2237,7 @@ impl Control {
                             target,
                             target_port,
                             max_connections,
+                            allowed_peers,
                         });
                         result_response(
                             id,
@@ -2288,6 +2346,10 @@ impl Control {
                             Ok(value) => value,
                             Err(message) => return error_response(id, -32602, &message),
                         };
+                        let allowed_peers = match Self::parse_service_allowed_peers(params) {
+                            Ok(value) => value,
+                            Err(message) => return error_response(id, -32602, &message),
+                        };
                         if max_connections != 0
                             && !matches!(kind.as_str(), "tcp-client" | "tcp-server")
                         {
@@ -2296,6 +2358,13 @@ impl Control {
                                 -32602,
                                 "MaxConnections requires tcp-client or tcp-server",
                             );
+                        }
+                        if allowed_peers
+                            .as_ref()
+                            .is_some_and(|peers| !peers.is_empty())
+                            && kind != "tcp-server"
+                        {
+                            return error_response(id, -32602, "AllowedPeers requires tcp-server");
                         }
                         match kind.as_str() {
                             "tcp-client" | "udp" | "tcp-server" if target.is_empty() => {
@@ -2316,6 +2385,7 @@ impl Control {
                             target,
                             target_port,
                             max_connections,
+                            allowed_peers,
                         });
                         result_response(
                             id,

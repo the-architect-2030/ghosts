@@ -118,6 +118,7 @@ pub struct ServiceSnapshot {
     pub target: String,
     pub acl: String,
     pub max_connections: u64,
+    pub allowed_peers: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -328,6 +329,7 @@ impl DaemonClient {
             Err(Error::Malformed)
         }
     }
+    #[allow(clippy::too_many_arguments)]
     pub fn update_service(
         &self,
         kind: &str,
@@ -336,9 +338,15 @@ impl DaemonClient {
         target: &str,
         target_port: u16,
         max_connections: u16,
+        allowed_peers: &[String],
     ) -> Result<(), Error> {
+        let peers = allowed_peers
+            .iter()
+            .map(|peer| json_string(peer))
+            .collect::<Result<Vec<_>, _>>()?
+            .join(",");
         let request = format!(
-            "{{\"id\":20,\"method\":\"ClientServices\",\"params\":{{\"Action\":\"update\",\"Kind\":{},\"Name\":{},\"Listen\":{},\"Target\":{},\"TargetPort\":{target_port},\"MaxConnections\":{max_connections}}}}}",
+            "{{\"id\":20,\"method\":\"ClientServices\",\"params\":{{\"Action\":\"update\",\"Kind\":{},\"Name\":{},\"Listen\":{},\"Target\":{},\"TargetPort\":{target_port},\"MaxConnections\":{max_connections},\"AllowedPeers\":[{peers}]}}}}",
             json_string(kind)?,
             json_string(name)?,
             json_string(listen)?,
@@ -489,6 +497,7 @@ impl DaemonClient {
             Err(Error::Malformed)
         }
     }
+    #[allow(clippy::too_many_arguments)]
     pub fn add_service(
         &self,
         kind: &str,
@@ -497,9 +506,15 @@ impl DaemonClient {
         target: &str,
         target_port: u16,
         max_connections: u16,
+        allowed_peers: &[String],
     ) -> Result<(), Error> {
+        let peers = allowed_peers
+            .iter()
+            .map(|peer| json_string(peer))
+            .collect::<Result<Vec<_>, _>>()?
+            .join(",");
         let request = format!(
-            "{{\"id\":11,\"method\":\"ClientServices\",\"params\":{{\"Action\":\"add\",\"Kind\":{},\"Name\":{},\"Listen\":{},\"Target\":{},\"TargetPort\":{target_port},\"MaxConnections\":{max_connections}}}}}",
+            "{{\"id\":11,\"method\":\"ClientServices\",\"params\":{{\"Action\":\"add\",\"Kind\":{},\"Name\":{},\"Listen\":{},\"Target\":{},\"TargetPort\":{target_port},\"MaxConnections\":{max_connections},\"AllowedPeers\":[{peers}]}}}}",
             json_string(kind)?,
             json_string(name)?,
             json_string(listen)?,
@@ -811,6 +826,11 @@ fn parse_services(response: &str) -> Result<Vec<ServiceSnapshot>, Error> {
             target: extract_string(&object, "\"target\":").unwrap_or_default(),
             acl: extract_string(&object, "\"acl\":").unwrap_or_default(),
             max_connections: extract_number(&object, "\"maxConnections\":").unwrap_or(0),
+            allowed_peers: if object.contains("\"allowedPeers\":") {
+                parse_string_array(&object, "\"allowedPeers\":")?
+            } else {
+                Vec::new()
+            },
         });
     }
     Ok(services)

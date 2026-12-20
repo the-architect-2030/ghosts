@@ -2808,6 +2808,7 @@ impl LiveNode {
                 target: tunnel.torrents_dir.clone(),
                 acl: "local service".to_owned(),
                 max_connections: MAX_TORRENT_RPC_CONNECTIONS,
+                allowed_peers: Vec::new(),
             })
             .collect()
     }

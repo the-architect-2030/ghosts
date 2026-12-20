@@ -16,7 +16,7 @@ use ghosts_client::{
     udp_tunnel::Listener as UdpListener,
 };
 use ghosts_core::{
-    config::TunnelSpec,
+    config::{AccessPolicy, TunnelSpec},
     encoding::{Limits, base64_decode},
     http::HttpLimits,
     wire::DestinationHash,
@@ -735,7 +735,18 @@ impl LiveNode {
                 }
                 let target = SocketAddr::new(ip, spec.port);
                 let listen = SocketAddr::new(spec.address, spec.inbound_port);
-                self.enable_tcp_server_forwarder(&spec.name, listen, local_destination, target)?;
+                let allowed_peers = match &spec.access {
+                    AccessPolicy::Unrestricted => None,
+                    AccessPolicy::AllowList(peers) => Some(peers.clone()),
+                };
+                self.enable_tcp_server_forwarder_with_options(
+                    &spec.name,
+                    listen,
+                    local_destination,
+                    target,
+                    16,
+                    allowed_peers,
+                )?;
             } else {
                 let target = self
                     .resolve_endpoint_destination(&spec.endpoint)
@@ -808,6 +819,29 @@ impl LiveNode {
         target_port: u16,
         max_connections: usize,
     ) -> Result<SocketAddr, LiveError> {
+        self.enable_tcp_client_forwarder_with_options(
+            name,
+            listen,
+            local_destination,
+            target,
+            target_port,
+            max_connections,
+            None,
+        )
+    }
+
+    /// Bind a TCP client forwarder with an explicit connection limit and optional
+    /// destination allowlist (`None` or an empty list means unrestricted).
+    pub fn enable_tcp_client_forwarder_with_options(
+        &mut self,
+        name: &str,
+        listen: SocketAddr,
+        local_destination: Hash32,
+        target: Hash32,
+        target_port: u16,
+        max_connections: usize,
+        allowed_peers: Option<Vec<DestinationHash>>,
+    ) -> Result<SocketAddr, LiveError> {
         if !(1..=ghosts_client::tcp_tunnel::MAX_PER_FORWARD).contains(&max_connections) {
             return Err(LiveError::Config);
         }
@@ -824,7 +858,7 @@ impl LiveNode {
                 port: target_port,
             },
             max_connections,
-            allowed_peers: None,
+            allowed_peers: allowed_peers.filter(|peers| !peers.is_empty()),
         };
         let forward_id = self
             .tcp_forwarder
@@ -865,6 +899,27 @@ impl LiveNode {
         target: SocketAddr,
         max_connections: usize,
     ) -> Result<SocketAddr, LiveError> {
+        self.enable_tcp_server_forwarder_with_options(
+            name,
+            listen,
+            local_destination,
+            target,
+            max_connections,
+            None,
+        )
+    }
+
+    /// Bind a TCP server forwarder with an explicit connection limit and optional
+    /// destination allowlist (`None` or an empty list means unrestricted).
+    pub fn enable_tcp_server_forwarder_with_options(
+        &mut self,
+        name: &str,
+        listen: SocketAddr,
+        local_destination: Hash32,
+        target: SocketAddr,
+        max_connections: usize,
+        allowed_peers: Option<Vec<DestinationHash>>,
+    ) -> Result<SocketAddr, LiveError> {
         if !(1..=ghosts_client::tcp_tunnel::MAX_PER_FORWARD).contains(&max_connections) {
             return Err(LiveError::Config);
         }
@@ -876,7 +931,7 @@ impl LiveNode {
             listen,
             target: TcpTunnelTarget::Local(target),
             max_connections,
-            allowed_peers: None,
+            allowed_peers: allowed_peers.filter(|peers| !peers.is_empty()),
         };
         let forward_id = self
             .tcp_forwarder

@@ -258,7 +258,7 @@ fn daemon_client_parses_services_and_logs_tail() {
                 assert!(input.contains("StateSnapshot"));
                 stream
                     .write_all(
-                        br#"{"id":8,"result":{"Revision":4,"Router":{"Version":"1.0","Status":"live","Uptime":5,"Network":2,"DescriptorBytes":512},"Stats":{"Peers":1,"NtcpConnections":1,"OutboundTunnels":0,"InboundTunnels":0,"NetDbRouters":2,"Streams":0,"ClientConnections":0,"ClientListeners":1,"Socks":true,"HttpProxy":false,"Sam":false,"I2cp":false,"TcpClientForwards":0,"TcpServerForwards":0,"UdpForwarders":0,"AddressBookEntries":0,"Ssu2":true,"BandwidthKbps":64},"Config":{"BandwidthKbps":64,"LogLevel":"info","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"ConfigPathConfigured":false,"ReloadRequested":false,"LastReload":null},"DestinationList":[{"address":"site.i2p","aliases":["site.i2p","abc.b32.i2p"],"leasesets":[{"address":"abc.b32.i2p","type":3,"encType":4}],"streams":[{"id":7,"destination":"remote.b32.i2p","sent":10,"received":20}]}],"TunnelEntries":[{"direction":"outbound","state":"active","firstHop":"aabb","hops":2,"ageSeconds":12,"tunnelId":0}],"PeerList":[{"router":"aa","transport":"ssu2","endpoint":"8.8.8.8:4567","country":"US","countryName":"United States"}],"ServiceList":[{"name":"SOCKS","kind":"socks","enabled":true,"listen":"127.0.0.1:4447","localDestination":"site.i2p","target":"","acl":"local service","maxConnections":0}],"TunnelList":{"Outbound":0,"OutboundPending":0,"Inbound":0,"InboundPending":0},"GeoIP":{"Configured":true,"Loaded":true,"Prefixes":10,"Countries":2,"Message":"Offline GeoIP dataset loaded"},"Logs":[],"LogsDropped":0},"error":null}"#,
+                        br#"{"id":8,"result":{"Revision":4,"Router":{"Version":"1.0","Status":"live","Uptime":5,"Network":2,"DescriptorBytes":512},"Stats":{"Peers":1,"NtcpConnections":1,"OutboundTunnels":0,"InboundTunnels":0,"NetDbRouters":2,"Streams":0,"ClientConnections":0,"ClientListeners":1,"Socks":true,"HttpProxy":false,"Sam":false,"I2cp":false,"TcpClientForwards":0,"TcpServerForwards":0,"UdpForwarders":0,"AddressBookEntries":0,"Ssu2":true,"BandwidthKbps":64},"Config":{"BandwidthKbps":64,"LogLevel":"info","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"ConfigPathConfigured":false,"ReloadRequested":false,"LastReload":null},"DestinationList":[{"address":"site.i2p","aliases":["site.i2p","abc.b32.i2p"],"leasesets":[{"address":"abc.b32.i2p","type":3,"encType":4}],"streams":[{"id":7,"destination":"remote.b32.i2p","sent":10,"received":20}]}],"TunnelEntries":[{"direction":"outbound","state":"active","firstHop":"aabb","hops":2,"ageSeconds":12,"tunnelId":0}],"PeerList":[{"router":"aa","transport":"ssu2","endpoint":"8.8.8.8:4567","country":"US","countryName":"United States"}],"ServiceList":[{"name":"SOCKS","kind":"socks","enabled":true,"listen":"127.0.0.1:4447","localDestination":"site.i2p","target":"","acl":"local service","maxConnections":0,"allowedPeers":[]}],"TunnelList":{"Outbound":0,"OutboundPending":0,"Inbound":0,"InboundPending":0},"GeoIP":{"Configured":true,"Loaded":true,"Prefixes":10,"Countries":2,"Message":"Offline GeoIP dataset loaded"},"Logs":[],"LogsDropped":0},"error":null}"#,
                     )
                     .unwrap();
             }
@@ -321,7 +321,7 @@ fn daemon_client_sends_service_add_and_remove_actions() {
     });
     let client = DaemonClient::new(&path);
     client
-        .add_service("udp", "dns", "127.0.0.1:5353", "abcdef.b32.i2p", 53, 0)
+        .add_service("udp", "dns", "127.0.0.1:5353", "abcdef.b32.i2p", 53, 0, &[])
         .unwrap();
     client.remove_service("udp", "UDP forward 1").unwrap();
     let requests = server.join().unwrap();
@@ -338,12 +338,21 @@ fn daemon_client_sends_service_add_and_remove_actions() {
         requests[0]
     );
     assert!(
+        requests[0].contains(r#""AllowedPeers":[]"#),
+        "{}",
+        requests[0]
+    );
+    assert!(
         requests[1].contains(r#""Action":"remove""#),
         "{}",
         requests[1]
     );
     assert!(requests[1].contains("UDP forward 1"), "{}", requests[1]);
-    assert!(client.add_service("udp", "", "bad\n", "", 0, 0).is_err());
+    assert!(
+        client
+            .add_service("udp", "", "bad\n", "", 0, 0, &[])
+            .is_err()
+    );
     let _ = std::fs::remove_file(&path);
 }
 
@@ -512,8 +521,17 @@ fn daemon_client_sends_service_lifecycle_actions() {
     let client = DaemonClient::new(&path);
     client.stop_service("tcp-server", "web").unwrap();
     client.start_service("tcp-server", "web").unwrap();
+    let peer = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=".to_owned();
     client
-        .update_service("tcp-server", "web", "127.0.0.1:9001", "127.0.0.1", 9002, 12)
+        .update_service(
+            "tcp-server",
+            "web",
+            "127.0.0.1:9001",
+            "127.0.0.1",
+            9002,
+            12,
+            &[peer],
+        )
         .unwrap();
     let requests = server.join().unwrap();
     assert!(
@@ -538,6 +556,11 @@ fn daemon_client_sends_service_lifecycle_actions() {
     );
     assert!(
         requests[2].contains(r#""MaxConnections":12"#),
+        "{}",
+        requests[2]
+    );
+    assert!(
+        requests[2].contains(r#""AllowedPeers":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="]"#),
         "{}",
         requests[2]
     );

@@ -333,6 +333,18 @@ longer overlap in headless/desktop rendering, verified with a Services-page
 screenshot. Remaining UI-03 work is ACL/destination-bound option depth and
 remaining service/destination polish.
 
+**UI-03 TCP server allowlist progress (2026-12-20):** `ClientServices`
+`add`/`update` accept optional `AllowedPeers` arrays of canonical 44-character
+Base64 32-byte destination hashes (at most 64, unique, nonzero) for
+`tcp-server` forwarders only; snapshots return both the `acl` summary and
+`allowedPeers`. `DaemonClient` encodes the list, the Slint Services form adds
+an Allowed peers field with client-side validation, live forwarders enforce
+and preserve the allowlist across stop/start/update, and server tunnel-config
+`accesslist` policy now passes into the live forwarder. Tests cover
+control/client request validation, live add/update allowlist snapshots and
+existing TCP forwarder ACL/quota engine tests. Remaining UI-03 work is
+destination-bound service option depth and remaining polish.
+
 Remaining UI slices: full service/destination actions (UI-03), remaining
 schema config editor for tunnel/client sections (UI-04), remaining
 peer/tunnel/GeoIP UI-05 (vector map and true virtualization),

@@ -4466,6 +4466,30 @@ environments/network authorization.
   editing, with UI-04 tunnel/client schema editing, UI-05 map/virtualization,
   final UI-06 polish and UI-07 benchmarks/deployment validation still open.
 
+## 2026-12-20 — M69 UI-03 TCP server allowlist editing slice
+
+- Extended `ClientServices` add/update control actions and `ServiceAction`
+  with optional `AllowedPeers` (up to 64 unique canonical 44-character Base64
+  32-byte DestinationHashes, nonzero), accepted only for `tcp-server`; rejected
+  wrong kinds, malformed, duplicate and oversized lists. Added `allowedPeers`
+  to service snapshots alongside the existing `acl` summary, exposed it through
+  `ServiceSnapshot`, and added Allowed peers input/validation to the Slint
+  Services form and `DaemonClient` add/update requests.
+- Preserved the allowlist in `StoppedService` through stop/start/update rollback
+  and wired it through new `enable_tcp_client/server_forwarder_with_options`
+  live methods; existing APIs keep default open ACL. Server tunnel-config
+  `accesslist` policy now activates into the live TCP forwarder. Extended
+  existing control, daemon-client and live service tests for validation, request
+  encoding and allowlist snapshot preservation. Updated UI/live docs; no new
+  dependencies or test counts.
+- Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
+  ui/dashboard.slint`; workspace all-targets tests (761 passed, 3 ignored);
+  workspace doctests (14); strict Clippy; release workspace build;
+  `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
+  `git diff --check` all pass. M69 remains partial; next ready work is UI-04
+  tunnel/client schema editing, UI-05 map/virtualization, final UI-06 polish,
+  remaining UI-03 destination-bound options and UI-07 benchmarks/deployment.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

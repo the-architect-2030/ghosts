@@ -950,6 +950,7 @@ fn benchmark_snapshot(peers: u64) -> StateSnapshot {
                 },
                 acl: "local service".into(),
                 max_connections: 64,
+                allowed_peers: Vec::new(),
             })
             .collect(),
         peers: (0..peers)
@@ -1160,6 +1161,7 @@ mod tests {
                 target: String::new(),
                 acl: "local service".into(),
                 max_connections: 0,
+                allowed_peers: Vec::new(),
             }],
             tunnels: vec![ghosts_client::daemon_client::TunnelSnapshot {
                 direction: "outbound".into(),
