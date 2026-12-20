@@ -7,6 +7,7 @@ mod control_tls;
 mod destination_session;
 mod floodfill;
 mod ssu2;
+mod torrent;
 mod web;
 use crate::{
     control::{
@@ -157,6 +158,8 @@ const TOKEN_CONTROL_BASE: usize = 1_000_000;
 const TOKEN_TLS_CONTROL_BASE: usize = 1_200_000;
 const TOKEN_WEB_BASE: usize = 1_500_000;
 const TOKEN_PROXY_BASE: usize = 2_000_000;
+const TOKEN_TORRENT_LISTENER_BASE: usize = 2_500_000;
+const TOKEN_TORRENT_CONN_BASE: usize = 2_600_000;
 const MAX_HANDSHAKE: usize = 944;
 const MAX_PADDING: usize = MAX_HANDSHAKE - 64;
 const MAX_READ_BUFFER: usize = 128 * 1024;
@@ -2116,6 +2119,10 @@ pub struct LiveNode {
     web_console: Option<web::WebConsole>,
     web_conns: BTreeMap<usize, web::WebConn>,
     next_web_id: usize,
+    torrent_servers: Vec<torrent::TorrentServer>,
+    torrent_conns: BTreeMap<usize, torrent::TorrentConn>,
+    next_torrent_conn_id: usize,
+    torrent_tunnels: Vec<torrent::TorrentTunnelInfo>,
     connections: BTreeMap<usize, Connection>,
     by_peer: BTreeMap<RouterHash, usize>,
     next_connection_id: usize,
@@ -2654,6 +2661,10 @@ impl LiveNode {
             web_console,
             web_conns: BTreeMap::new(),
             next_web_id: 1,
+            torrent_servers: Vec::new(),
+            torrent_conns: BTreeMap::new(),
+            next_torrent_conn_id: 1,
+            torrent_tunnels: Vec::new(),
             connections: BTreeMap::new(),
             by_peer: BTreeMap::new(),
             next_connection_id: 0,
@@ -4275,6 +4286,7 @@ impl LiveNode {
                 max_connections: 0,
             });
         }
+        services.extend(self.collect_torrent_service_statuses());
         for spec in self.stopped_services.values() {
             let target = if let Some(destination) = spec.destination {
                 let b32 = b32_destination(destination).unwrap_or_default();
@@ -8267,6 +8279,10 @@ impl LiveNode {
                 .bob_destinations
                 .values()
                 .any(|destination| destination.hash == hash)
+            || self
+                .torrent_tunnels
+                .iter()
+                .any(|tunnel| tunnel.local_destination == hash)
         {
             return true;
         }
@@ -10161,6 +10177,21 @@ impl LiveNode {
                 if readable || writable {
                     let _ = self.client_outproxy_event(id, readable, writable);
                 }
+            } else if (TOKEN_TORRENT_LISTENER_BASE
+                ..TOKEN_TORRENT_LISTENER_BASE + torrent::MAX_TORRENT_SERVERS)
+                .contains(&token_index)
+            {
+                let server_index = token_index - TOKEN_TORRENT_LISTENER_BASE;
+                if readable {
+                    self.accept_torrent_rpc(server_index)?;
+                }
+            } else if (TOKEN_TORRENT_CONN_BASE..TOKEN_TORRENT_CONN_BASE + 300_000)
+                .contains(&token_index)
+            {
+                let id = token_index - TOKEN_TORRENT_CONN_BASE;
+                if readable || writable {
+                    self.torrent_event(id, readable, writable)?;
+                }
             } else if token_index >= TOKEN_CONTROL_BASE {
                 let id = token_index - TOKEN_CONTROL_BASE;
                 if readable {
@@ -10188,6 +10219,7 @@ impl LiveNode {
         self.addressbook_subscription_tick();
         self.tls_control_tick();
         self.web_tick();
+        self.torrent_tick();
         self.ssu2_tick()?;
         self.ntp_tick();
         self.flush_pending_outbound()?;
@@ -10541,6 +10573,9 @@ impl LiveNode {
         self.control_tls_config = None;
         self.web_console = None;
         self.web_conns.clear();
+        self.torrent_servers.clear();
+        self.torrent_conns.clear();
+        self.torrent_tunnels.clear();
         self.client_conns.clear();
         self.sam_sessions.clear();
         self.socks_listener = None;

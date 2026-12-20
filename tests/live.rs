@@ -226,6 +226,118 @@ fn web_console_enforces_host_auth_webroot_and_serves_status() {
 }
 
 #[test]
+fn torrent_tunnel_serves_live_rpc_and_web_with_directory_activation() {
+    use ghosts_core::config::{ParseLimits, parse_torrent_tunnels};
+    use std::{
+        io::{Read, Write},
+        net::TcpStream,
+    };
+    let tmp = Fixture::new();
+    let mut node = live_node(&tmp, "torrent-live", 2);
+    let data_root = tmp.path().join("torrent-live");
+    let torrents_dir = tmp.path().join("torrents-data");
+    let web_root = data_root.join("torrents").join("web");
+    std::fs::create_dir_all(&torrents_dir).unwrap();
+    std::fs::create_dir_all(&web_root).unwrap();
+    std::fs::write(web_root.join("index.html"), b"<h1>live torrents</h1>").unwrap();
+    let probe = std::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0))).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let text = format!(
+        "[Torrents]\ntype=torrents\ntorrentsdir={}\nrpcport={port}\nrpcpath=torrents\nrpcaddress=127.0.0.1\nrpcauth=true\nrpcuser=alice\nrpcpass=secret\n",
+        torrents_dir.display()
+    );
+    let mut specs = parse_torrent_tunnels(&text, ParseLimits::default()).unwrap();
+    specs[0].rpc_port = port;
+    assert_eq!(node.torrent_tunnel_count(), 0);
+    assert_eq!(node.enable_torrent_specs(&specs).unwrap(), 1);
+    assert_eq!(node.torrent_tunnel_count(), 1);
+    let addrs = node.torrent_rpc_server_addrs();
+    assert_eq!(addrs.len(), 1);
+    assert_eq!(addrs[0].ip(), IpAddr::V4(Ipv4Addr::LOCALHOST));
+    let addr = addrs[0];
+    let request = |node: &mut LiveNode, text: String| -> String {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut stream = TcpStream::connect(addr).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            stream.write_all(text.as_bytes()).unwrap();
+            stream.shutdown(std::net::Shutdown::Write).unwrap();
+            let mut response = Vec::new();
+            stream.read_to_end(&mut response).unwrap();
+            let _ = tx.send(String::from_utf8_lossy(&response).into_owned());
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            node.poll_once(Duration::from_millis(2)).unwrap();
+            if let Ok(response) = rx.try_recv() {
+                return response;
+            }
+            assert!(Instant::now() < deadline, "torrent RPC response timed out");
+        }
+    };
+    let post = |auth: bool, path: &str, body: &str| {
+        format!(
+            "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n{}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            if auth {
+                "Authorization: Basic YWxpY2U6c2VjcmV0\r\n"
+            } else {
+                ""
+            },
+            body.len()
+        )
+    };
+    let unauthorized = request(
+        &mut node,
+        post(
+            false,
+            "/torrents/rpc",
+            "{\"method\":\"session-get\",\"arguments\":{}}",
+        ),
+    );
+    assert!(unauthorized.starts_with("HTTP/1.1 401 "), "{unauthorized}");
+    assert!(unauthorized.contains("WWW-Authenticate: Basic"));
+    let session = request(
+        &mut node,
+        post(
+            true,
+            "/torrents/rpc/",
+            "{\"method\":\"session-get\",\"arguments\":{}}",
+        ),
+    );
+    assert!(session.starts_with("HTTP/1.1 200 "), "{session}");
+    assert!(session.contains("\"rpc-version\":17"), "{session}");
+    assert!(
+        session.contains(&torrents_dir.display().to_string()),
+        "{session}"
+    );
+    let options = request(
+        &mut node,
+        "OPTIONS /anything HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n".to_owned(),
+    );
+    assert!(options.starts_with("HTTP/1.1 204 "), "{options}");
+    assert!(options.contains("Access-Control-Allow-Methods: GET, POST, OPTIONS"));
+    let web = request(
+        &mut node,
+        "GET /torrents/web/ HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n".to_owned(),
+    );
+    assert!(web.starts_with("HTTP/1.1 200 "), "{web}");
+    assert!(web.ends_with("<h1>live torrents</h1>"), "{web}");
+    assert!(web.contains("Server: i2pd torrents web"));
+    let root_forbidden = request(
+        &mut node,
+        "GET /web/ HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n".to_owned(),
+    );
+    assert!(
+        root_forbidden.starts_with("HTTP/1.1 403 "),
+        "{root_forbidden}"
+    );
+    node.shutdown();
+}
+
+#[test]
 fn real_tcp_loopback_ntcp2_handshake_and_verified_i2np_exchange() {
     let tmp = Fixture::new();
     let mut a = live_node(&tmp, "a", 2);

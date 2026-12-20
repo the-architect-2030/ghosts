@@ -727,10 +727,10 @@ fn apply_process_limits(config: &ghosts_core::config::RouterConfig) -> Result<()
     Ok(())
 }
 
-fn load_tunnel_configuration(
+fn load_parsed_tunnel_configuration(
     file: Option<&std::path::Path>,
     dir: Option<&std::path::Path>,
-) -> Result<Vec<ghosts_core::config::TunnelSpec>, ghosts::live::LiveError> {
+) -> Result<ghosts_core::config::ParsedTunnels, ghosts::live::LiveError> {
     use ghosts::live::LiveError;
     let mut combined = String::new();
     if let Some(path) = file {
@@ -780,11 +780,23 @@ fn load_tunnel_configuration(
             combined.push('\n');
         }
     }
-    if combined.is_empty() {
-        return Ok(Vec::new());
+    ghosts_core::config::parse_tunnels_config(
+        &combined,
+        ghosts_core::config::ParseLimits::default(),
+    )
+    .map_err(|_| LiveError::Config)
+}
+
+#[cfg(test)]
+fn load_tunnel_configuration(
+    file: Option<&std::path::Path>,
+    dir: Option<&std::path::Path>,
+) -> Result<Vec<ghosts_core::config::TunnelSpec>, ghosts::live::LiveError> {
+    let parsed = load_parsed_tunnel_configuration(file, dir)?;
+    if !parsed.torrents.is_empty() {
+        return Err(ghosts::live::LiveError::Config);
     }
-    ghosts_core::config::parse_tunnels(&combined, ghosts_core::config::ParseLimits::default())
-        .map_err(|_| LiveError::Config)
+    Ok(parsed.tcp)
 }
 
 fn ensure_shared_service_destination(
@@ -1718,9 +1730,13 @@ fn main() -> ExitCode {
                 }
                 let tunnel_file = clients_config.as_deref().or(config.tun_conf.as_deref());
                 let loaded = (|| -> Result<usize, ghosts::live::LiveError> {
-                    let specs =
-                        load_tunnel_configuration(tunnel_file, config.tunnels_dir.as_deref())?;
-                    node.apply_tunnel_specs(&specs)
+                    let parsed = load_parsed_tunnel_configuration(
+                        tunnel_file,
+                        config.tunnels_dir.as_deref(),
+                    )?;
+                    let applied = node.apply_tunnel_specs(&parsed.tcp)?;
+                    node.enable_torrent_specs(&parsed.torrents)?;
+                    Ok(applied)
                 })();
                 if let Err(error) = loaded {
                     node.shutdown();
@@ -2116,7 +2132,8 @@ fn main() -> ExitCode {
 mod tests {
     use super::{
         Command, LiveServices, PidFile, apply_process_limits, bounded_process_limit,
-        load_tunnel_configuration, parse_command, pick_interface_address, reseed_fetch_policy,
+        load_parsed_tunnel_configuration, load_tunnel_configuration, parse_command,
+        pick_interface_address, reseed_fetch_policy,
     };
     use std::ffi::OsString;
 
@@ -2242,6 +2259,34 @@ mod tests {
         .unwrap();
         assert!(load_tunnel_configuration(Some(&file), Some(&dir)).is_err());
         assert!(load_tunnel_configuration(Some(&dir), None).is_err());
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn torrent_tunnel_config_is_loaded_by_live_tunnel_loader() {
+        let base = std::env::temp_dir().join(format!(
+            "ghosts-torrent-tunnel-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&base).unwrap();
+        let file = base.join("tunnels.conf");
+        std::fs::write(
+            &file,
+            "[Torrents]\ntype=torrents\ntorrentsdir=/tmp/ghosts-torrents\nrpcport=7070\nrpcpath=torrents\n",
+        )
+        .unwrap();
+        let parsed = load_parsed_tunnel_configuration(Some(&file), None).unwrap();
+        assert!(parsed.tcp.is_empty());
+        assert_eq!(parsed.torrents.len(), 1);
+        assert_eq!(parsed.torrents[0].torrents_dir, "/tmp/ghosts-torrents");
+        assert_eq!(parsed.torrents[0].rpc_port, 7070);
+        assert_eq!(parsed.torrents[0].rpc_path, "torrents");
+        // Legacy TCP-only loader remains fail-closed for torrents sections.
+        assert!(load_tunnel_configuration(Some(&file), None).is_err());
         std::fs::remove_dir_all(base).unwrap();
     }
 

@@ -217,6 +217,14 @@ impl TorrentHttpRouter {
     pub fn tunnel_count(&self) -> usize {
         self.tunnels.len()
     }
+    pub fn handler(&self, index: usize) -> Option<&TorrentRpcHandler> {
+        self.tunnels.get(index).map(|tunnel| &tunnel.handler)
+    }
+    pub fn handler_mut(&mut self, index: usize) -> Option<&mut TorrentRpcHandler> {
+        self.tunnels
+            .get_mut(index)
+            .map(|tunnel| &mut tunnel.handler)
+    }
     pub fn add_tunnel(
         &mut self,
         prefix: &str,

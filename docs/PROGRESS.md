@@ -115,7 +115,7 @@
   the BOB command service, configuration and live tunnel/proxy bridges; M66
   activates Yggdrasil mesh address publication and bounded mesh reseed (see
   the latest ledger entry).
-- **Tests:** **720 passed, 3 ignored + 6 doctests**; three intentionally ignored
+- **Tests:** **722 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 193 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -4115,6 +4115,24 @@ environments/network authorization.
   live torrent tunnel activation/listener binding, I2P tracker/peer streams,
   DHT/PEX/metadata wire exchange, control surfaces and public interoperability
   remain.
+
+## 2026-12-20 — M61 live torrent tunnel RPC/web activation slice
+
+- Added `src/live/torrent.rs` and LiveNode fields/tokens/tick/shutdown wiring:
+  `enable_torrent_specs` creates/loads destinations and policy, loads torrents
+  directories, initializes data/resume files, groups tunnels by RPC address/port
+  into shared `TorrentHttpRouter` servers, binds nonblocking local HTTP
+  listeners, handles bounded POST JSON-RPC/OPTIONS/static-web connections with
+  auth/content-length/connection caps, exposes server addresses/count, protects
+  tunnel destinations from removal, and reports service status. Updated main
+  live tunnel loading to parse/apply mixed TCP and torrents sections. Added
+  `TorrentHttpRouter` handler accessors.
+- Added `tests/live.rs` live torrent-tunnel integration test and main config
+  loader test.
+- Workspace tests: **722 passed, 3 ignored + 6 doctests**; strict Clippy, fmt,
+  release build, mdBook build and `git diff --check` pass. M61 remains partial;
+  live I2P tracker/peer/datagram streams, DHT/PEX/metadata wire exchange and
+  the in-tunnel transfer loop remain.
 
 ## Future session template
 
