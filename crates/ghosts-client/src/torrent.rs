@@ -240,7 +240,7 @@ fn encode_into(value: &Bencode, out: &mut Vec<u8>, depth: usize) -> Result<(), E
     Ok(())
 }
 
-fn valid_component(bytes: &[u8]) -> Option<String> {
+pub(crate) fn valid_component(bytes: &[u8]) -> Option<String> {
     if bytes.is_empty()
         || bytes.len() > 255
         || bytes == b"."

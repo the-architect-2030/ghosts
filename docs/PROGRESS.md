@@ -115,7 +115,7 @@
   the BOB command service, configuration and live tunnel/proxy bridges; M66
   activates Yggdrasil mesh address publication and bounded mesh reseed (see
   the latest ledger entry).
-- **Tests:** **716 passed, 3 ignored + 6 doctests**; three intentionally ignored
+- **Tests:** **719 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 193 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -4082,6 +4082,23 @@ environments/network authorization.
   strict Clippy, fmt, release build, mdBook build and `git diff --check` pass.
   M61 remains partial; live torrent tunnel activation, I2P tracker/peer
   streams, DHT/PEX/metadata wire exchange, disk I/O, binding the HTTP listener,
+  control surfaces and public interoperability remain.
+
+## 2026-12-20 — M61 torrent disk persistence slice
+
+- Added `ghosts_client::torrent_storage`: bounded deterministic torrents
+  directory loader (`.torrent` then `.magnet`, 4096 entry/16 MiB/64 KiB limits,
+  duplicate/invalid/skipped report), sparse `.part` reservation and resume
+  apply/finalize/remove initialization, atomic partial resume save with
+  empty/complete semantics, and validated minimalist `.torrent` / `<hex>.magnet`
+  writes. Malformed/oversized resumes are ignored safely.
+- Added `crates/ghosts-client/tests/torrent_storage.rs` (3 tests) covering
+  directory loading/rejections/bounds, part/resume/finalization/existing-data
+  initialization, and metadata/magnet/resume roundtrips.
+- Workspace tests: **719 passed, 3 ignored + 6 doctests**; strict Clippy, fmt,
+  release build, mdBook build and `git diff --check` pass. M61 remains partial;
+  piece block disk read/write/verification, live torrent tunnel activation, I2P
+  tracker/peer streams, DHT/PEX/metadata wire exchange, listener binding,
   control surfaces and public interoperability remain.
 
 ## Future session template
