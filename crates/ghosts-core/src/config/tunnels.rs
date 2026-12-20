@@ -233,10 +233,14 @@ fn parse_tracker_list(value: &str) -> Result<Vec<String>, ConfigError> {
 fn valid_rpc_path(value: &str) -> bool {
     value.len() <= 256
         && (value.is_empty()
-            || (value.starts_with('/')
+            || (!value.starts_with('/')
+                && !value.ends_with('/')
                 && value
                     .bytes()
-                    .all(|byte| byte.is_ascii_graphic() && !matches!(byte, b'?' | b'#'))))
+                    .all(|byte| byte.is_ascii_graphic() && !matches!(byte, b'?' | b'#' | b'\\'))
+                && value
+                    .split('/')
+                    .all(|segment| !segment.is_empty() && segment != "." && segment != "..")))
 }
 
 fn parse_tcp_spec(

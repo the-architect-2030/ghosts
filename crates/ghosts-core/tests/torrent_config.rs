@@ -40,7 +40,7 @@ fn torrent_tunnel_schema_parses_defaults_and_explicit_fields()
 
     let text = "[Torrents]\ntype=torrents\ntorrentsdir=/srv/torrents\nkeys=torrents.keys\ntrackers=http://tracker.i2p:7070/announce, udp://bad/\n";
     assert!(parse_tunnels_config(text, ParseLimits::default()).is_err());
-    let text = "[Torrents]\ntype=torrents\ntorrentsdir=/srv/torrents\nkeys=torrents.keys\ntrackers=http://a.i2p:7070/announce,udp://b.i2p/announce,http://a.i2p:7070/announce\ndht=false\ndhtfile=/srv/dht.dat\nweb=false\nrpcport=7070\nrpcpath=/transmission/rpc\nrpcaddress=127.0.0.2\nrpcauth=true\nrpcuser=alice\nrpcpass=secret\ninbound.length=2\noutbound.length=3\ni2p.streaming.profile=2\n";
+    let text = "[Torrents]\ntype=torrents\ntorrentsdir=/srv/torrents\nkeys=torrents.keys\ntrackers=http://a.i2p:7070/announce,udp://b.i2p/announce,http://a.i2p:7070/announce\ndht=false\ndhtfile=/srv/dht.dat\nweb=false\nrpcport=7070\nrpcpath=torrents\nrpcaddress=127.0.0.2\nrpcauth=true\nrpcuser=alice\nrpcpass=secret\ninbound.length=2\noutbound.length=3\ni2p.streaming.profile=2\n";
     let parsed = parse_tunnels_config(text, ParseLimits::default())?;
     let spec = &parsed.torrents[0];
     assert_eq!(spec.keys, "torrents.keys");
@@ -52,7 +52,7 @@ fn torrent_tunnel_schema_parses_defaults_and_explicit_fields()
     assert_eq!(spec.dht_file, "/srv/dht.dat");
     assert!(!spec.web);
     assert_eq!(spec.rpc_port, 7070);
-    assert_eq!(spec.rpc_path, "/transmission/rpc");
+    assert_eq!(spec.rpc_path, "torrents");
     assert_eq!(
         spec.rpc_address,
         "127.0.0.2".parse::<std::net::IpAddr>().unwrap()
@@ -100,7 +100,7 @@ fn torrents_sections_fail_closed_on_bad_schema_keys_and_bounds() {
         "[T]\ntype=torrents\ntorrentsdir=/tmp\ndht=yes\n",
         "[T]\ntype=torrents\ntorrentsdir=/tmp\nweb=no\n",
         "[T]\ntype=torrents\ntorrentsdir=/tmp\nrpcport=70000\n",
-        "[T]\ntype=torrents\ntorrentsdir=/tmp\nrpcpath=relative\n",
+        "[T]\ntype=torrents\ntorrentsdir=/tmp\nrpcpath=/absolute\n",
         "[T]\ntype=torrents\ntorrentsdir=/tmp\nrpcpath=/bad path\n",
         "[T]\ntype=torrents\ntorrentsdir=/tmp\nrpcaddress=not-an-ip\n",
         "[T]\ntype=torrents\ntorrentsdir=/tmp\nrpcauth=true\n",

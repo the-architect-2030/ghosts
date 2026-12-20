@@ -115,7 +115,7 @@
   the BOB command service, configuration and live tunnel/proxy bridges; M66
   activates Yggdrasil mesh address publication and bounded mesh reseed (see
   the latest ledger entry).
-- **Tests:** **714 passed, 3 ignored + 6 doctests**; three intentionally ignored
+- **Tests:** **716 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 193 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -4065,6 +4065,24 @@ environments/network authorization.
   live torrent tunnel/service activation, I2P tracker/peer streams, DHT/PEX/
   metadata wire exchange, disk I/O, live HTTP RPC/web UI, control surfaces and
   public interoperability remain.
+
+## 2026-12-20 — M61 torrent HTTP RPC/web router slice
+
+- Added `ghosts_client::torrent_http`: multi-tunnel `TorrentHttpRouter` with
+  `/[<rpcpath>/]rpc` (+ trailing slash) POST JSON-RPC routes, Basic-auth header
+  checking/401 challenge, CORS/OPTIONS, content-type gating, 404/405 handling,
+  transport-independent HTTP/1.1 response serialization with Content-Length,
+  and bounded GET static web serving from `/[<rpcpath>/]web[/...]` with the
+  i2pd content-type table, index.html fallback, traversal/symlink-escape/
+  disabled-web rejection, 404/413 responses and 4 MiB cap.
+- Fixed `rpcpath` config validation to i2pd's URL prefix semantics
+  (`/<rpcpath>/rpc`, no leading slash), updated config tests.
+- Added `crates/ghosts-client/tests/torrent_http.rs` (2 tests) and updated
+  `torrent_config.rs`. Workspace tests: **716 passed, 3 ignored + 6 doctests**;
+  strict Clippy, fmt, release build, mdBook build and `git diff --check` pass.
+  M61 remains partial; live torrent tunnel activation, I2P tracker/peer
+  streams, DHT/PEX/metadata wire exchange, disk I/O, binding the HTTP listener,
+  control surfaces and public interoperability remain.
 
 ## Future session template
 
