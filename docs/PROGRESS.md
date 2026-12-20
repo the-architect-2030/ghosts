@@ -4392,6 +4392,20 @@ environments/network authorization.
   --offline --release --workspace`; `mdbook build .`; and `git diff --check`
   all pass. No Rust behavior or dependency changes; M69 remains partial.
 
+## 2026-12-20 — SVG tray/application icon integration
+
+- Switched the Slint system tray/window icon to `@image-url("tray-icon.svg")`
+  (Slint's SVG decoder is already enabled in the locked feature graph) and made
+  package/installer desktop icons ship the scalable SVG at
+  `/usr/share/icons/hicolor/scalable/apps/ghosts.svg` (or user hicolor path).
+  Retained the 128×128 PNG at `hicolor/128x128/apps/ghosts.png` as a fallback
+  for raster-only icon loaders; `InstallReport` now reports both paths and
+  deployment tests verify SVG/PNG contents.
+- Updated packaging, M50, UI architecture and build/package docs. Validation:
+  `cargo fmt --all -- --check`; `slint-viewer -p ui --check ui/dashboard.slint`;
+  workspace all-targets tests; doctests; strict Clippy; release workspace
+  build; `mdbook build .`; and `git diff --check` all pass.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

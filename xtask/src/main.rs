@@ -378,6 +378,11 @@ fn stage_payload(root: &Path, staging: &Path) -> Result<(), String> {
             0o644,
         ),
         (
+            "usr/share/icons/hicolor/scalable/apps/ghosts.svg",
+            root.join("ui/tray-icon.svg"),
+            0o644,
+        ),
+        (
             "usr/share/icons/hicolor/128x128/apps/ghosts.png",
             root.join("ui/tray-icon.png"),
             0o644,

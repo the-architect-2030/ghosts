@@ -16,8 +16,10 @@ use std::{
 };
 
 const CONFIG_TEMPLATE: &str = "# Ghosts main configuration\n# Supported options only; see docs/M04.md.\nloglevel=info\nbandwidth=64\nshare=100\n";
-const ICON: &[u8] = include_bytes!("../ui/tray-icon.png");
-const ICON_SIZE: &str = "128x128";
+const ICON_SVG: &[u8] = include_bytes!("../ui/tray-icon.svg");
+const ICON_PNG: &[u8] = include_bytes!("../ui/tray-icon.png");
+const ICON_SCALABLE_SIZE: &str = "scalable";
+const ICON_PNG_SIZE: &str = "128x128";
 
 #[derive(Debug, Clone)]
 pub struct InstallOptions {
@@ -39,6 +41,7 @@ pub struct InstallReport {
     pub desktop_path: PathBuf,
     pub autostart_path: PathBuf,
     pub icon_path: PathBuf,
+    pub icon_png_path: PathBuf,
     pub initialized: bool,
     pub enabled: bool,
     pub warnings: Vec<String>,
@@ -225,15 +228,23 @@ pub fn install_user(options: &InstallOptions) -> Result<InstallReport, Error> {
     let icon_path = options
         .data_home
         .join("icons/hicolor")
-        .join(ICON_SIZE)
+        .join(ICON_SCALABLE_SIZE)
+        .join("apps/ghosts.svg");
+    let icon_png_path = options
+        .data_home
+        .join("icons/hicolor")
+        .join(ICON_PNG_SIZE)
         .join("apps/ghosts.png");
     for dir in [&export_dir, &autostart_dir, &applications_dir] {
         ensure_dir(dir)?;
     }
-    if let Some(parent) = icon_path.parent() {
-        ensure_dir(parent)?;
+    for icon_file in [&icon_path, &icon_png_path] {
+        if let Some(parent) = icon_file.parent() {
+            ensure_dir(parent)?;
+        }
     }
-    fs::write(&icon_path, ICON).map_err(|error| Error::Io(error.kind()))?;
+    fs::write(&icon_path, ICON_SVG).map_err(|error| Error::Io(error.kind()))?;
+    fs::write(&icon_png_path, ICON_PNG).map_err(|error| Error::Io(error.kind()))?;
 
     let mut exec = format!(
         "{} --daemon-live {} --listen {} --config {}",
@@ -298,6 +309,7 @@ pub fn install_user(options: &InstallOptions) -> Result<InstallReport, Error> {
         desktop_path,
         autostart_path,
         icon_path,
+        icon_png_path,
         initialized,
         enabled,
         warnings,

@@ -128,6 +128,7 @@ icon and documentation:
 - `/usr/bin/ghosts-ui`
 - `/usr/lib/systemd/user/ghosts.service`
 - `/usr/share/applications/ghosts-ui.desktop`
+- `/usr/share/icons/hicolor/scalable/apps/ghosts.svg`
 - `/usr/share/icons/hicolor/128x128/apps/ghosts.png`
 - `/usr/share/doc/ghosts/`
 

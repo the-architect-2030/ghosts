@@ -82,8 +82,11 @@ All native packages install the same payload under `/usr`:
   - `Restart=on-failure`, `RestartSec=2`.
 - `/usr/share/applications/ghosts-ui.desktop` — menu launcher (`Icon=ghosts`,
   `Exec=ghosts-ui --minimized`).
-- `/usr/share/icons/hicolor/128x128/apps/ghosts.png` — 128×128 ghost icon from
-  `ui/tray-icon.png` (vector source in `ui/tray-icon.svg`).
+- `/usr/share/icons/hicolor/scalable/apps/ghosts.svg` — scalable vector ghost
+  icon from `ui/tray-icon.svg`, used by the Slint tray/window icon and desktop
+  icon theme.
+- `/usr/share/icons/hicolor/128x128/apps/ghosts.png` — 128×128 PNG fallback
+  from `ui/tray-icon.png` for icon loaders that require a raster image.
 - `/usr/share/doc/ghosts/` — `README.md`, `LICENSE`, `NOTICE.md`, `THIRD_PARTY_LICENSES.md`, this file.
 
 Debian metadata also includes `md5sums` for every payload file and `Installed-Size`;
@@ -158,8 +161,10 @@ if missing:
   and `Restart=on-failure`,
 - `~/.local/share/applications/ghosts-ui.desktop` and
   `~/.config/autostart/ghosts-ui.desktop`,
-- `~/.local/share/icons/hicolor/128x128/apps/ghosts.png` embedded from the UI
-  icon,
+- `~/.local/share/icons/hicolor/scalable/apps/ghosts.svg` (canonical vector UI
+  icon, embedded in the installer) and
+  `~/.local/share/icons/hicolor/128x128/apps/ghosts.png` (embedded 128×128
+  fallback),
 - optionally runs `systemctl --user daemon-reload` and
   `enable --now ghosts.service` (use `--no-enable` to skip).
 

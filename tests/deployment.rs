@@ -194,8 +194,18 @@ fn install_user_writes_xdg_assets_and_initializes_store_idempotently() {
         desktop,
         std::fs::read_to_string(&report.desktop_path).unwrap()
     );
-    assert!(report.icon_path.is_file());
-    assert!(std::fs::metadata(&report.icon_path).unwrap().len() > 100);
+    assert_eq!(
+        report.icon_path,
+        data_home.join("icons/hicolor/scalable/apps/ghosts.svg")
+    );
+    assert_eq!(
+        report.icon_png_path,
+        data_home.join("icons/hicolor/128x128/apps/ghosts.png")
+    );
+    let svg = std::fs::read_to_string(&report.icon_path).unwrap();
+    assert!(svg.starts_with("<svg") && svg.contains("</svg>"));
+    let png = std::fs::read(&report.icon_png_path).unwrap();
+    assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
 
     // A second install keeps the existing config and identity store.
     let marker = "loglevel=warn\nbandwidth=128\nshare=50\n";
