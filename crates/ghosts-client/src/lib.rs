@@ -9,4 +9,5 @@ pub mod sam;
 pub mod socks_proxy;
 pub mod tcp_tunnel;
 pub mod torrent;
+pub mod torrent_rpc;
 pub mod udp_tunnel;

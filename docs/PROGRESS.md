@@ -115,7 +115,7 @@
   the BOB command service, configuration and live tunnel/proxy bridges; M66
   activates Yggdrasil mesh address publication and bounded mesh reseed (see
   the latest ledger entry).
-- **Tests:** **708 passed, 3 ignored + 6 doctests**; three intentionally ignored
+- **Tests:** **711 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 193 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -4030,6 +4030,24 @@ environments/network authorization.
   release build, mdBook build and `git diff --check` pass. M61 remains partial;
   live I2P tracker/peer streams, DHT/PEX/metadata wire exchange, disk I/O,
   torrents tunnel config, RPC/web and UI integration remain.
+
+## 2026-12-20 — M61 torrent JSON-RPC engine slice
+
+- Added `ghosts_client::torrent_rpc`: strict bounded JSON parser/serializer,
+  RFC 4648 standard base64 codec, and offline `TorrentRpcHandler` implementing
+  Transmission-compatible `torrent-add/remove/get/stop/start/verify/
+  reannounce/set`, `session-get/set/stats` and `dht-stats` with tag echo,
+  object/table torrent-get formats, full field mapping, trackerAdd, pending
+  magnet entries and parse/shape/bound rejection. Extended `TorrentRegistry`
+  with pending magnet entries and promotion on metadata arrival.
+- Added `crates/ghosts-client/tests/torrent_rpc.rs` (3 tests) covering base64
+  canonical/bounds rejection, full RPC lifecycle/field/session/stats/DHT flow,
+  magnet pending entries and malformed/deep/oversized request handling.
+- Workspace tests: **711 passed, 3 ignored + 6 doctests**; strict Clippy, fmt,
+  release build, mdBook build and `git diff --check` pass. M61 remains partial;
+  live I2P tracker/peer streams, DHT/PEX/metadata wire exchange, disk I/O,
+  torrents tunnel config, live HTTP RPC/web UI, control surfaces and public
+  interoperability remain.
 
 ## Future session template
 

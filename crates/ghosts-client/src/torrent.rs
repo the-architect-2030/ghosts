@@ -327,7 +327,7 @@ fn find_info_slice(input: &[u8]) -> Result<&[u8], Error> {
     Err(Error::MalformedMetaInfo)
 }
 
-fn valid_tracker(value: &str) -> bool {
+pub(crate) fn valid_tracker(value: &str) -> bool {
     if value.is_empty()
         || value.len() > 2048
         || !value.is_ascii()
@@ -1320,41 +1320,97 @@ impl TorrentState {
 
 /// Bounded offline torrent registry mirroring the i2pd torrent list lifecycle
 /// (numeric IDs by insertion order, start/stop/remove and tracker stats).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingTorrent {
+    pub info_hash: [u8; 20],
+    pub name: Option<String>,
+    pub trackers: Vec<String>,
+}
+
+/// Bounded offline torrent registry mirroring the i2pd torrent list lifecycle
+/// (numeric IDs by insertion order, start/stop/remove and tracker stats).
 #[derive(Default)]
 pub struct TorrentRegistry {
     torrents: BTreeMap<[u8; 20], (u32, TorrentState)>,
+    pending: BTreeMap<[u8; 20], (u32, PendingTorrent)>,
     next_id: u32,
 }
 impl TorrentRegistry {
     pub fn new() -> Self {
         Self {
             torrents: BTreeMap::new(),
+            pending: BTreeMap::new(),
             next_id: 1,
         }
+    }
+    fn allocate_id(&mut self) -> Result<u32, Error> {
+        if self.torrents.len().saturating_add(self.pending.len()) >= 128 {
+            return Err(Error::Limit);
+        }
+        let id = self.next_id;
+        self.next_id = self.next_id.checked_add(1).ok_or(Error::Limit)?;
+        Ok(id)
     }
     pub fn add(&mut self, meta: TorrentMeta) -> Result<(u32, bool), Error> {
         if let Some((id, _)) = self.torrents.get(&meta.info_hash) {
             return Ok((*id, false));
         }
-        if self.torrents.len() >= 128 {
-            return Err(Error::Limit);
-        }
-        let id = self.next_id;
-        self.next_id = self.next_id.checked_add(1).ok_or(Error::Limit)?;
+        let promoted = self.pending.remove(&meta.info_hash);
+        let id = if let Some((id, _)) = promoted {
+            id
+        } else {
+            self.allocate_id()?
+        };
         self.torrents
             .insert(meta.info_hash, (id, TorrentState::new(meta)));
         Ok((id, true))
     }
+    /// Add a magnet-only entry that waits for metadata before becoming a full
+    /// `TorrentState`. Duplicate hashes return the existing ID.
+    pub fn add_pending(
+        &mut self,
+        info_hash: [u8; 20],
+        name: Option<String>,
+        trackers: Vec<String>,
+    ) -> Result<(u32, bool), Error> {
+        if let Some((id, _)) = self.torrents.get(&info_hash) {
+            return Ok((*id, false));
+        }
+        if let Some((id, _)) = self.pending.get(&info_hash) {
+            return Ok((*id, false));
+        }
+        let id = self.allocate_id()?;
+        self.pending.insert(
+            info_hash,
+            (
+                id,
+                PendingTorrent {
+                    info_hash,
+                    name,
+                    trackers,
+                },
+            ),
+        );
+        Ok((id, true))
+    }
     pub fn count(&self) -> usize {
-        self.torrents.len()
+        self.torrents.len() + self.pending.len()
     }
     pub fn ids(&self) -> Vec<u32> {
-        let mut ids: Vec<u32> = self.torrents.values().map(|(id, _)| *id).collect();
+        let mut ids: Vec<u32> = self
+            .torrents
+            .values()
+            .map(|(id, _)| *id)
+            .chain(self.pending.values().map(|(id, _)| *id))
+            .collect();
         ids.sort_unstable();
         ids
     }
     pub fn find_id(&self, info_hash: &[u8; 20]) -> Option<u32> {
-        self.torrents.get(info_hash).map(|(id, _)| *id)
+        self.torrents
+            .get(info_hash)
+            .map(|(id, _)| *id)
+            .or_else(|| self.pending.get(info_hash).map(|(id, _)| *id))
     }
     pub fn get(&self, id: u32) -> Option<&TorrentState> {
         self.torrents
@@ -1368,23 +1424,61 @@ impl TorrentRegistry {
             .find(|(current, _)| *current == id)
             .map(|(_, state)| state)
     }
+    pub fn get_pending(&self, id: u32) -> Option<&PendingTorrent> {
+        self.pending
+            .values()
+            .find(|(current, _)| *current == id)
+            .map(|(_, pending)| pending)
+    }
+    pub fn entries(&self) -> Vec<(u32, &TorrentState)> {
+        let mut entries: Vec<(u32, &TorrentState)> = self
+            .torrents
+            .values()
+            .map(|(id, state)| (*id, state))
+            .collect();
+        entries.sort_by_key(|(id, _)| *id);
+        entries
+    }
+    pub fn pending_entries(&self) -> Vec<(u32, &PendingTorrent)> {
+        let mut entries: Vec<(u32, &PendingTorrent)> = self
+            .pending
+            .values()
+            .map(|(id, pending)| (*id, pending))
+            .collect();
+        entries.sort_by_key(|(id, _)| *id);
+        entries
+    }
     pub fn remove(&mut self, id: u32) -> bool {
-        let Some(hash) = self
+        if let Some(hash) = self
             .torrents
             .iter()
             .find_map(|(hash, (current, _))| (*current == id).then_some(*hash))
-        else {
-            return false;
-        };
-        self.torrents.remove(&hash);
-        true
+        {
+            self.torrents.remove(&hash);
+            return true;
+        }
+        if let Some(hash) = self
+            .pending
+            .iter()
+            .find_map(|(hash, (current, _))| (*current == id).then_some(*hash))
+        {
+            self.pending.remove(&hash);
+            return true;
+        }
+        false
+    }
+    pub fn remove_all(&mut self) -> usize {
+        let removed = self.count();
+        self.torrents.clear();
+        self.pending.clear();
+        removed
     }
     pub fn stop(&mut self, id: u32) -> bool {
         if let Some(state) = self.get_mut(id) {
             state.stop();
             true
         } else {
-            false
+            self.pending.values().any(|(current, _)| *current == id)
         }
     }
     pub fn start(&mut self, id: u32) -> bool {
@@ -1392,7 +1486,15 @@ impl TorrentRegistry {
             state.start();
             true
         } else {
-            false
+            self.pending.values().any(|(current, _)| *current == id)
+        }
+    }
+    pub fn verify(&mut self, id: u32) -> bool {
+        if let Some(state) = self.get_mut(id) {
+            state.status = TorrentStatus::Verifying;
+            true
+        } else {
+            self.pending.values().any(|(current, _)| *current == id)
         }
     }
     pub fn session_stats(&self) -> (usize, u64, u64, usize) {
@@ -1400,7 +1502,8 @@ impl TorrentRegistry {
             .torrents
             .values()
             .filter(|(_, state)| state.status != TorrentStatus::Stopped)
-            .count();
+            .count()
+            + self.pending.len();
         let downloaded: u64 = self
             .torrents
             .values()
@@ -1411,6 +1514,6 @@ impl TorrentRegistry {
             .values()
             .map(|(_, state)| state.uploaded)
             .sum();
-        (active, downloaded, uploaded, self.torrents.len())
+        (active, downloaded, uploaded, self.count())
     }
 }
