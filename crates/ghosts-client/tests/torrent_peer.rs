@@ -427,3 +427,72 @@ fn peer_transfer_negotiates_bep10_and_decodes_extensions() {
             .contains_key("i2p_dht")
     );
 }
+
+#[test]
+fn peer_transfer_bep6_fast_extension_flags_have_all_none_and_suggest() {
+    use ghosts_client::torrent::{PeerFramer, PeerHandshake};
+    let data = vec![0x31u8; 16 * 1024];
+    let meta = parse_metainfo(&make_torrent(&data, 16 * 1024)).unwrap();
+    let fast_handshake = PeerHandshake {
+        info_hash: meta.info_hash,
+        peer_id: [7; 20],
+        reserved: [0, 0, 0, 0, 0, 0, 0, 0x04],
+    }
+    .encode();
+    let mut leecher = PeerTransfer::new(&meta, [1; 20], vec![0]).unwrap();
+    assert_ne!(leecher.handshake_bytes()[27] & 0x04, 0);
+    let batch = leecher.receive(&fast_handshake).unwrap();
+    assert!(
+        batch
+            .events
+            .iter()
+            .any(|event| matches!(event, PeerEvent::HandshakeCompleted { .. }))
+    );
+    assert!(leecher.remote_supports_fast());
+    let initial = leecher.queue_initial().unwrap();
+    assert_eq!(initial.len(), 3); // handshake + HaveNone + Interested
+    let mut framer = PeerFramer::new(1);
+    let messages = framer.feed(&flatten(&initial[1..])).unwrap();
+    assert!(matches!(
+        messages.as_slice(),
+        [PeerMessage::HaveNone, PeerMessage::Interested]
+    ));
+
+    let mut seeder = PeerTransfer::new(&meta, [2; 20], vec![0x80]).unwrap();
+    seeder.receive(&fast_handshake).unwrap();
+    let initial = seeder.queue_initial().unwrap();
+    let messages = PeerFramer::new(1).feed(&flatten(&initial[1..])).unwrap();
+    assert_eq!(messages, vec![PeerMessage::HaveAll]);
+
+    // Remote fast messages update fast state and emit events.
+    let have_all = encode_peer_message(&PeerMessage::HaveAll).unwrap();
+    leecher.receive(&have_all).unwrap();
+    assert!(leecher.remote_has_piece(0));
+    let suggest = encode_peer_message(&PeerMessage::SuggestPiece(0)).unwrap();
+    let batch = leecher.receive(&suggest).unwrap();
+    assert!(batch.events.contains(&PeerEvent::SuggestedPiece(0)));
+    assert_eq!(leecher.suggested_piece(), Some(0));
+    let allowed = encode_peer_message(&PeerMessage::AllowedFast(0)).unwrap();
+    let batch = leecher.receive(&allowed).unwrap();
+    assert!(batch.events.contains(&PeerEvent::AllowedFast(0)));
+    let have_none = encode_peer_message(&PeerMessage::HaveNone).unwrap();
+    leecher.receive(&have_none).unwrap();
+    assert!(!leecher.remote_has_piece(0));
+    let bad_suggest = encode_peer_message(&PeerMessage::SuggestPiece(99)).unwrap();
+    let batch = leecher.receive(&bad_suggest).unwrap();
+    assert!(batch.events.contains(&PeerEvent::SuggestedPiece(99)));
+    assert_eq!(leecher.suggested_piece(), Some(0));
+    // A non-fast peer is reported accurately.
+    let mut plain = PeerTransfer::new(&meta, [3; 20], vec![0]).unwrap();
+    plain
+        .receive(
+            &PeerHandshake {
+                info_hash: meta.info_hash,
+                peer_id: [8; 20],
+                reserved: [0; 8],
+            }
+            .encode(),
+        )
+        .unwrap();
+    assert!(!plain.remote_supports_fast());
+}

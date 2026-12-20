@@ -205,7 +205,9 @@ fn peer_wire_handshake_messages_and_framer() {
         PeerMessage::Cancel(request.clone()),
         PeerMessage::HaveAll,
         PeerMessage::HaveNone,
+        PeerMessage::SuggestPiece(8),
         PeerMessage::RejectRequest(request),
+        PeerMessage::AllowedFast(9),
         PeerMessage::Port(6881),
         PeerMessage::Extended {
             id: 1,

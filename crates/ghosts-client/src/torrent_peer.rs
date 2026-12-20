@@ -30,6 +30,8 @@ pub enum PeerEvent {
     UtMetadata(UtMetadataMessage),
     Pex(Vec<[u8; 32]>),
     DhtPorts(I2pDhtPorts),
+    SuggestedPiece(u32),
+    AllowedFast(u32),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -65,6 +67,8 @@ pub struct PeerTransfer {
     metadata_size: Option<usize>,
     extended_handshake_sent: bool,
     remote_extensions: Option<ExtendedHandshake>,
+    remote_supports_fast: bool,
+    suggested_piece: Option<u32>,
 }
 
 fn bit_is_set(bitfield: &[u8], index: usize) -> bool {
@@ -121,6 +125,8 @@ impl PeerTransfer {
             metadata_size,
             extended_handshake_sent: false,
             remote_extensions: None,
+            remote_supports_fast: false,
+            suggested_piece: None,
         })
     }
 
@@ -133,9 +139,16 @@ impl PeerTransfer {
     pub fn remote_extensions(&self) -> Option<&ExtendedHandshake> {
         self.remote_extensions.as_ref()
     }
+    pub fn remote_supports_fast(&self) -> bool {
+        self.remote_supports_fast
+    }
+    pub fn suggested_piece(&self) -> Option<u32> {
+        self.suggested_piece
+    }
     pub fn handshake_bytes(&self) -> [u8; HANDSHAKE_LENGTH] {
         let mut reserved = [0u8; 8];
         reserved[5] = 0x10; // BEP10 extended protocol
+        reserved[7] = 0x04; // BEP6 fast extension
         PeerHandshake {
             info_hash: self.meta.info_hash,
             peer_id: self.local_peer_id,
@@ -189,9 +202,20 @@ impl PeerTransfer {
         self.initial_queued = true;
         let mut out = vec![self.handshake_bytes().to_vec()];
         if self.bitfield_len > 0 {
-            out.push(encode_peer_message(&PeerMessage::Bitfield(
-                self.own_bitfield.clone(),
-            ))?);
+            let any_owned = (0..self.meta.pieces.len()).any(|index| self.own_has_piece(index));
+            let all_owned = (0..self.meta.pieces.len()).all(|index| self.own_has_piece(index));
+            let message = if self.handshake_received && self.remote_supports_fast {
+                if all_owned {
+                    PeerMessage::HaveAll
+                } else if !any_owned {
+                    PeerMessage::HaveNone
+                } else {
+                    PeerMessage::Bitfield(self.own_bitfield.clone())
+                }
+            } else {
+                PeerMessage::Bitfield(self.own_bitfield.clone())
+            };
+            out.push(encode_peer_message(&message)?);
         }
         if self.am_interested {
             out.push(encode_peer_message(&PeerMessage::Interested)?);
@@ -353,6 +377,17 @@ impl PeerTransfer {
             PeerMessage::HaveNone => {
                 self.remote_bitfield = Some(vec![0u8; self.bitfield_len]);
             }
+            PeerMessage::SuggestPiece(index) => {
+                if (index as usize) < self.meta.pieces.len()
+                    && self.remote_has_piece(index as usize)
+                {
+                    self.suggested_piece = Some(index);
+                }
+                batch.events.push(PeerEvent::SuggestedPiece(index));
+            }
+            PeerMessage::AllowedFast(index) => {
+                batch.events.push(PeerEvent::AllowedFast(index));
+            }
             PeerMessage::Request(block) => {
                 validate_block_request(&self.meta, &block)?;
                 batch.events.push(PeerEvent::BlockRequested(block));
@@ -457,6 +492,7 @@ impl PeerTransfer {
             }
             self.remote_peer_id = Some(handshake.peer_id);
             self.handshake_received = true;
+            self.remote_supports_fast = handshake.reserved[7] & 0x04 != 0;
             self.handshake_buffer.clear();
             if handshake.reserved[5] & 0x10 != 0 && !self.extended_handshake_sent {
                 let local = ExtendedHandshake::local(self.metadata_size, self.dht_enabled);

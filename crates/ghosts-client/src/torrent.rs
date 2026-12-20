@@ -727,7 +727,9 @@ pub enum PeerMessage {
     Cancel(BlockRequest),
     HaveAll,
     HaveNone,
+    SuggestPiece(u32),
     RejectRequest(BlockRequest),
+    AllowedFast(u32),
     Port(u16),
     Extended {
         id: u8,
@@ -793,9 +795,15 @@ pub fn decode_peer_message(payload: &[u8], bitfield_len: usize) -> Result<PeerMe
             })
         }
         8 => Ok(PeerMessage::Cancel(block_from_payload(body)?)),
+        13 if body.len() == 4 => Ok(PeerMessage::SuggestPiece(u32::from_be_bytes(
+            body.try_into().expect("4"),
+        ))),
         14 if body.is_empty() => Ok(PeerMessage::HaveAll),
         15 if body.is_empty() => Ok(PeerMessage::HaveNone),
         16 => Ok(PeerMessage::RejectRequest(block_from_payload(body)?)),
+        17 if body.len() == 4 => Ok(PeerMessage::AllowedFast(u32::from_be_bytes(
+            body.try_into().expect("4"),
+        ))),
         20 if !body.is_empty() => Ok(PeerMessage::Extended {
             id: body[0],
             payload: body[1..].to_vec(),
@@ -856,9 +864,19 @@ pub fn encode_peer_message(message: &PeerMessage) -> Result<Vec<u8>, Error> {
         }
         PeerMessage::HaveAll => vec![14],
         PeerMessage::HaveNone => vec![15],
+        PeerMessage::SuggestPiece(index) => {
+            let mut b = vec![13];
+            b.extend_from_slice(&index.to_be_bytes());
+            b
+        }
         PeerMessage::RejectRequest(block) => {
             let mut b = vec![16];
             b.extend_from_slice(&block_payload(block));
+            b
+        }
+        PeerMessage::AllowedFast(index) => {
+            let mut b = vec![17];
+            b.extend_from_slice(&index.to_be_bytes());
             b
         }
         PeerMessage::Extended { id, payload } => {
