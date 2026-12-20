@@ -2847,6 +2847,8 @@ mod tests {
             "accessible-role: banner;",
             "accessible-role: content-info;",
             "accessible-role: groupbox;",
+            "accessible-role: combobox;",
+            "accessible-role: checkbox;",
             "accessible-role: main;",
             "accessible-live-region:",
             "accessible-description: root.subtitle;",
@@ -2859,6 +2861,11 @@ mod tests {
             "label: \"Filtered log entries\"",
             "callback hide-window();",
             "root.hide-window();",
+            "options: [\"socks\", \"http\", \"sam\", \"i2cp\", \"tcp-client\", \"tcp-server\", \"udp\"]",
+            "options: [\"client\", \"server\"]",
+            "options: [\"debug\", \"info\", \"warn\", \"error\", \"critical\", \"none\"]",
+            "value <=> root.cfg-ipv4-input;",
+            "value <=> root.tf-new-dest-input;",
         ] {
             assert!(
                 markup.contains(expected),

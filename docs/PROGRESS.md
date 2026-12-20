@@ -4635,6 +4635,31 @@ environments/network authorization.
   proxy/web-console/password-write-only polish, UI-05 vector-map polish,
   remaining UI-03 polish and UI-07 benchmarks/deployment validation.
 
+## 2026-12-20 — M69 UI-04 selector and toggle form-control polish slice
+
+- Added reusable Slint `SelectField` (accessible combobox popup with
+  keyboard Up/Down/Return/Escape handling and value-change callback) and
+  `BoolField` (accessible checkbox toggle) controls while preserving the
+  existing string property model and daemon validation contract.
+- Replaced free-text closed-set inputs: client service kind, log level
+  filter/config level, HTTP/SOCKS/shared/tunnel streaming profiles, tunnel
+  section kind, and boolean config/tunnel fields (IPv4/IPv6, NTP, persist
+  profiles/address book, notransit, trust enabled/hidden, I2PControl enabled,
+  HTTP/SOCKS/tunnel new-dest-on-resume). Tunnel kind now updates endpoint/key
+  guidance, shows new-dest/allowlist only for applicable kinds, and clears
+  server-only inputs when switching to server.
+- Extended the static markup accessibility test for combobox/checkbox roles
+  and option lists; verified Settings and Services at 1080×760 and full-height
+  1080×2290 screenshots. Updated UI architecture docs; no backend or dependency
+  changes.
+- Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
+  ui/dashboard.slint`; workspace all-targets tests (768 passed, 3 ignored);
+  workspace doctests (14); strict Clippy; release workspace build;
+  `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
+  `git diff --check` all pass. M69 remains partial; remaining work is UI-04
+  proxy/web-console/password-write-only polish, UI-05 vector-map polish,
+  remaining UI-03 polish and UI-07 benchmarks/deployment validation.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

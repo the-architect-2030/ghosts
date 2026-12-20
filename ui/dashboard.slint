@@ -114,6 +114,152 @@ component FieldInput inherits Rectangle {
     }
 }
 
+component SelectField inherits Rectangle {
+    in-out property <string> value;
+    in property <string> label;
+    in property <string> placeholder: "";
+    in property <[string]> options: [];
+    callback value-changed(string);
+    accessible-role: combobox;
+    accessible-label: root.label;
+    accessible-value <=> root.value;
+    accessible-expanded: popup.is-open;
+    accessible-action-expand => { popup.show(); }
+    height: 30px;
+    background: #111622;
+    border-color: focus.has-focus || popup.is-open ? Theme.accent : Theme.border;
+    border-width: 1px; border-radius: 7px; clip: true;
+    Text {
+        x: 7px; y: 0px; width: parent.width - 24px; height: 100%;
+        text: root.value == "" ? root.placeholder : root.value;
+        color: root.value == "" ? Theme.dim : Theme.text;
+        font-size: 12px; vertical-alignment: center; overflow: elide;
+    }
+    Text {
+        x: parent.width - 20px; y: 0px; width: 14px; height: 100%;
+        text: "▾"; color: Theme.dim; font-size: 12px;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    function find-index() -> int {
+        return root.options.length > 0 && root.value == root.options[0] ? 0
+            : root.options.length > 1 && root.value == root.options[1] ? 1
+            : root.options.length > 2 && root.value == root.options[2] ? 2
+            : root.options.length > 3 && root.value == root.options[3] ? 3
+            : root.options.length > 4 && root.value == root.options[4] ? 4
+            : root.options.length > 5 && root.value == root.options[5] ? 5
+            : root.options.length > 6 && root.value == root.options[6] ? 6
+            : -1;
+    }
+    public function step(delta: int) {
+        if root.options.length > 0 {
+            let current = Math.max(0, root.find-index());
+            let next = Math.min(root.options.length - 1, Math.max(0, current + delta));
+            root.value = root.options[next];
+            root.value-changed(root.value);
+        }
+    }
+    focus := FocusScope {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        focus-on-click: true;
+        key-pressed(event) => {
+            if event.text == Key.UpArrow {
+                root.step(-1);
+                return accept;
+            }
+            if event.text == Key.DownArrow {
+                root.step(1);
+                return accept;
+            }
+            if event.text == Key.Return || event.text == Key.Space {
+                if popup.is-open { popup.close(); } else { popup.show(); }
+                return accept;
+            }
+            if event.text == Key.Escape && popup.is-open {
+                popup.close();
+                return accept;
+            }
+            return reject;
+        }
+        area := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                focus.focus();
+                if popup.is-open { popup.close(); } else { popup.show(); }
+            }
+        }
+    }
+    popup := PopupWindow {
+        x: 0px; y: root.height;
+        width: root.width;
+        height: Math.max(28px, root.options.length * 28px + 8px);
+        close-policy: close-on-click-outside;
+        Rectangle {
+            width: 100%; height: 100%;
+            background: Theme.surface-hi;
+            border-color: Theme.border; border-width: 1px; border-radius: 8px;
+            for option[index] in root.options: Rectangle {
+                x: 4px; y: index * 28px + 4px;
+                width: parent.width - 8px; height: 28px;
+                border-radius: 5px;
+                background: option == root.value ? #2c2450 : option-area.has-hover ? #252d40 : transparent;
+                Text {
+                    x: 8px; y: 0px; width: parent.width - 16px; height: 100%;
+                    text: option;
+                    color: option == root.value ? Theme.text : Theme.muted;
+                    font-size: 12px; vertical-alignment: center; overflow: elide;
+                }
+                option-area := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.value = option;
+                        root.value-changed(root.value);
+                        popup.close();
+                        focus.focus();
+                    }
+                }
+            }
+        }
+    }
+}
+
+component BoolField inherits Rectangle {
+    in-out property <string> value: "false";
+    in property <string> label;
+    accessible-role: checkbox;
+    accessible-label: root.label;
+    accessible-checked: root.value == "true";
+    accessible-action-default => { root.toggle(); }
+    height: 30px;
+    background: root.value == "true" ? #24203c : #111622;
+    border-color: focus.has-focus ? Theme.accent : root.value == "true" ? Theme.accent-soft : Theme.border;
+    border-width: 1px; border-radius: 7px;
+    public function toggle() {
+        root.value = root.value == "true" ? "false" : "true";
+    }
+    Text {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        text: root.value == "true" ? "On" : "Off";
+        color: root.value == "true" ? Theme.accent : Theme.dim;
+        font-size: 12px; font-weight: 700;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    focus := FocusScope {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        focus-on-click: true;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.toggle();
+                return accept;
+            }
+            return reject;
+        }
+        area := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { focus.focus(); root.toggle(); }
+        }
+    }
+}
+
 component KeyValue inherits Rectangle {
     in property <string> label;
     in property <string> value;
@@ -686,13 +832,13 @@ export component Dashboard inherits Window {
             x: 0px; y: 0px; width: 100%; height: 286px; heading: "Manage client services"; tip: "Add, update, start, stop or remove local SOCKS/HTTP/SAM/I2CP/TCP/UDP client services.";
             hint: "Add, stop, start, update or remove by kind and name; changes apply in the daemon poll loop";
             Text { x: 20px; y: 58px; text: "Kind"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 20px; y: 72px; width: 90px; label: "Service kind"; placeholder: "socks"; text <=> root.service-kind-input; }
-            Text { x: 118px; y: 58px; text: "Name"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 118px; y: 72px; width: 110px; label: "Service name"; placeholder: "SOCKS"; text <=> root.service-name-input; }
-            Text { x: 236px; y: 58px; text: "Listen"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 236px; y: 72px; width: 140px; label: "Service listen address"; placeholder: "127.0.0.1:4447"; text <=> root.service-listen-input; }
-            Text { x: 384px; y: 58px; text: "Local destination"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 384px; y: 72px; width: parent.width - 404px; label: "Service local destination alias or b32"; placeholder: "alias/b32 (blank=keep)"; text <=> root.service-local-destination-input; }
+            SelectField { x: 20px; y: 72px; width: 108px; label: "Service kind"; options: ["socks", "http", "sam", "i2cp", "tcp-client", "tcp-server", "udp"]; value <=> root.service-kind-input; }
+            Text { x: 136px; y: 58px; text: "Name"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+            FieldInput { x: 136px; y: 72px; width: 108px; label: "Service name"; placeholder: "SOCKS"; text <=> root.service-name-input; }
+            Text { x: 252px; y: 58px; text: "Listen"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+            FieldInput { x: 252px; y: 72px; width: 136px; label: "Service listen address"; placeholder: "127.0.0.1:4447"; text <=> root.service-listen-input; }
+            Text { x: 396px; y: 58px; text: "Local destination"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+            FieldInput { x: 396px; y: 72px; width: parent.width - 416px; label: "Service local destination alias or b32"; placeholder: "alias/b32 (blank=keep)"; text <=> root.service-local-destination-input; }
             Text { x: 20px; y: 110px; text: "Target (destination or local IP)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
             FieldInput { x: 20px; y: 124px; width: 204px; label: "Service target destination or local IP"; placeholder: "destination.i2p or 127.0.0.1"; text <=> root.service-target-input; }
             Text { x: 232px; y: 110px; text: "Port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
@@ -733,7 +879,7 @@ export component Dashboard inherits Window {
             x: 0px; y: 0px; width: 100%; height: parent.height; heading: "Logs & diagnostics"; tip: "Bounded redacted daemon log ring with filtering, pause/copy and private diagnostics export.";
             hint: "Bounded redacted in-memory ring; filter by level/source/search, newest entries at the bottom";
             Text { x: 20px; y: 58px; text: "Level"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 20px; y: 72px; width: 76px; label: "Log level filter"; placeholder: "warn"; text <=> root.log-level-input; }
+            SelectField { x: 20px; y: 72px; width: 76px; label: "Log level filter"; placeholder: "all"; options: ["debug", "info", "warn", "error"]; value <=> root.log-level-input; }
             Text { x: 104px; y: 58px; text: "Source"; color: Theme.dim; font-size: 10px; font-weight: 700; }
             FieldInput { x: 104px; y: 72px; width: 120px; label: "Log source filter"; placeholder: "config"; text <=> root.log-source-input; }
             Text { x: 232px; y: 58px; text: "Search message"; color: Theme.dim; font-size: 10px; font-weight: 700; }
@@ -765,7 +911,7 @@ export component Dashboard inherits Window {
                 x: 0px; y: 0px; width: settings-flick.width - 8px; height: 358px; heading: "Configuration editor"; tip: "Edit daemon-owned main configuration; live fields apply with rollback, network/trust fields persist for restart.";
                 hint: "Daemon-owned config: live fields apply with rollback; port/address families/trust/family require restart";
                 Text { x: 20px; y: 54px; text: "Log level"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 20px; y: 68px; width: 86px; label: "Config log level"; text <=> root.cfg-log-level-input; }
+                SelectField { x: 20px; y: 68px; width: 86px; label: "Config log level"; options: ["debug", "info", "warn", "error", "critical", "none"]; value <=> root.cfg-log-level-input; }
                 Text { x: 112px; y: 54px; text: "Bandwidth KiB/s"; color: Theme.dim; font-size: 10px; font-weight: 700; }
                 FieldInput { x: 112px; y: 68px; width: 78px; label: "Config bandwidth KiB/s"; text <=> root.cfg-bandwidth-input; }
                 Text { x: 196px; y: 54px; text: "Share %"; color: Theme.dim; font-size: 10px; font-weight: 700; }
@@ -773,11 +919,11 @@ export component Dashboard inherits Window {
                 Text { x: 260px; y: 54px; text: "Port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
                 FieldInput { x: 260px; y: 68px; width: 58px; label: "Config listener port"; text <=> root.cfg-port-input; }
                 Text { x: 324px; y: 54px; text: "IPv4"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 324px; y: 68px; width: 58px; label: "Config IPv4 enabled"; placeholder: "true/false"; text <=> root.cfg-ipv4-input; }
+                BoolField { x: 324px; y: 68px; width: 58px; label: "Config IPv4 enabled"; value <=> root.cfg-ipv4-input; }
                 Text { x: 388px; y: 54px; text: "IPv6"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 388px; y: 68px; width: 58px; label: "Config IPv6 enabled"; placeholder: "true/false"; text <=> root.cfg-ipv6-input; }
+                BoolField { x: 388px; y: 68px; width: 58px; label: "Config IPv6 enabled"; value <=> root.cfg-ipv6-input; }
                 Text { x: 20px; y: 100px; text: "NTP enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 20px; y: 114px; width: 72px; label: "Config NTP enabled"; text <=> root.cfg-ntp-enabled-input; }
+                BoolField { x: 20px; y: 114px; width: 72px; label: "Config NTP enabled"; value <=> root.cfg-ntp-enabled-input; }
                 Text { x: 100px; y: 100px; text: "NTP hours"; color: Theme.dim; font-size: 10px; font-weight: 700; }
                 FieldInput { x: 100px; y: 114px; width: 68px; label: "Config NTP interval hours"; text <=> root.cfg-ntp-interval-input; }
                 Text { x: 176px; y: 100px; text: "NTP servers (comma separated)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
@@ -796,13 +942,13 @@ export component Dashboard inherits Window {
                 x: 0px; y: 370px; width: settings-flick.width - 8px; height: 150px; heading: "Persistence & transit"; tip: "Checkpoint persistence and transit participation settings; live-applied with daemon validation and rollback.";
                 hint: "Live-applied: persistence checkpoints, transit participation and transit tunnel limit";
                 Text { x: 20px; y: 54px; text: "Save profiles"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 20px; y: 68px; width: 68px; label: "Config persist profiles"; placeholder: "true/false"; text <=> root.cfg-persist-profiles-input; }
+                BoolField { x: 20px; y: 68px; width: 68px; label: "Config persist profiles"; value <=> root.cfg-persist-profiles-input; }
                 Text { x: 96px; y: 54px; text: "Address book"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 96px; y: 68px; width: 68px; label: "Config persist address book"; placeholder: "true/false"; text <=> root.cfg-persist-addressbook-input; }
+                BoolField { x: 96px; y: 68px; width: 68px; label: "Config persist address book"; value <=> root.cfg-persist-addressbook-input; }
                 Text { x: 172px; y: 54px; text: "NetDB secs"; color: Theme.dim; font-size: 10px; font-weight: 700; }
                 FieldInput { x: 172px; y: 68px; width: 76px; label: "Config NetDb persist interval seconds"; placeholder: "15..1800"; text <=> root.cfg-persist-netdb-interval-input; }
                 Text { x: 256px; y: 54px; text: "Notransit"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 256px; y: 68px; width: 64px; label: "Config notransit"; placeholder: "true/false"; text <=> root.cfg-notransit-input; }
+                BoolField { x: 256px; y: 68px; width: 64px; label: "Config notransit"; value <=> root.cfg-notransit-input; }
                 Text { x: 328px; y: 54px; text: "Transit cap"; color: Theme.dim; font-size: 10px; font-weight: 700; }
                 FieldInput { x: 328px; y: 68px; width: 82px; label: "Config max transit tunnels"; placeholder: "2..25000"; text <=> root.cfg-max-transit-tunnels-input; }
             }
@@ -810,9 +956,9 @@ export component Dashboard inherits Window {
                 x: 0px; y: 532px; width: settings-flick.width - 8px; height: 176px; heading: "Trust & family"; tip: "Restart-required trust policy, trusted routers, local family and trusted families; values are validated by the daemon before save.";
                 hint: "Restart-required trust controls: trusted routers are canonical Base64 hashes separated by commas or spaces";
                 Text { x: 20px; y: 54px; text: "Trust enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 20px; y: 68px; width: 68px; label: "Config trust enabled"; placeholder: "true/false"; text <=> root.cfg-trust-enabled-input; }
+                BoolField { x: 20px; y: 68px; width: 68px; label: "Config trust enabled"; value <=> root.cfg-trust-enabled-input; }
                 Text { x: 96px; y: 54px; text: "Trust hidden"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 96px; y: 68px; width: 68px; label: "Config trust hidden"; placeholder: "true/false"; text <=> root.cfg-trust-hidden-input; }
+                BoolField { x: 96px; y: 68px; width: 68px; label: "Config trust hidden"; value <=> root.cfg-trust-hidden-input; }
                 Text { x: 172px; y: 54px; text: "Local family"; color: Theme.dim; font-size: 10px; font-weight: 700; }
                 FieldInput { x: 172px; y: 68px; width: 140px; label: "Config local family"; placeholder: "family name"; text <=> root.cfg-family-input; }
                 Text { x: 320px; y: 54px; text: "Trusted families"; color: Theme.dim; font-size: 10px; font-weight: 700; }
@@ -822,7 +968,7 @@ export component Dashboard inherits Window {
             }
             Card {
                 x: 0px; y: 720px; width: settings-flick.width - 8px; height: 194px; heading: "Control listener, certificates & GeoIP"; tip: "Restart-required I2PControl listener/TLS certificate paths and reseed certsdir, plus runtime-only offline GeoIP dataset load or clear from an explicit daemon-local directory."; hint: "I2PControl listener and certificate paths restart-required; GeoIP dataset load/clear is local-only";
-                Text { x: 20px; y: 54px; text: "I2PControl enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 68px; width: 184px; label: "Config I2PControl enabled"; placeholder: "true/false"; text <=> root.cfg-i2pcontrol-enabled-input; }
+                Text { x: 20px; y: 54px; text: "I2PControl enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; } BoolField { x: 20px; y: 68px; width: 184px; label: "Config I2PControl enabled"; value <=> root.cfg-i2pcontrol-enabled-input; }
                 Text { x: 212px; y: 54px; text: "Control address"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 212px; y: 68px; width: 184px; label: "Config I2PControl address"; placeholder: "127.0.0.1"; text <=> root.cfg-i2pcontrol-address-input; }
                 Text { x: 404px; y: 54px; text: "Control port"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 404px; y: 68px; width: 184px; label: "Config I2PControl port"; placeholder: "7650"; text <=> root.cfg-i2pcontrol-port-input; }
                 Text { x: 596px; y: 54px; text: "Reseed certs dir (blank = none)"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 596px; y: 68px; width: 184px; label: "Config reseed certificate directory"; placeholder: "/path/to/certs"; text <=> root.cfg-certs-dir-input; }
@@ -853,13 +999,13 @@ export component Dashboard inherits Window {
                 Text { x: 596px; y: 98px; text: "HTTP proxy Out qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
                 FieldInput { x: 596px; y: 112px; width: 184px; label: "HTTP proxy Out qty"; placeholder: "5"; text <=> root.cfg-httpproxy-outbound-quantity-input; }
                 Text { x: 20px; y: 142px; text: "HTTP proxy Profile"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 20px; y: 156px; width: 184px; label: "HTTP proxy Profile"; placeholder: "1"; text <=> root.cfg-httpproxy-profile-input; }
+                SelectField { x: 20px; y: 156px; width: 184px; label: "HTTP proxy Profile"; options: ["1", "2"]; value <=> root.cfg-httpproxy-profile-input; }
                 Text { x: 212px; y: 142px; text: "HTTP proxy Max window"; color: Theme.dim; font-size: 10px; font-weight: 700; }
                 FieldInput { x: 212px; y: 156px; width: 184px; label: "HTTP proxy Max window"; placeholder: "512"; text <=> root.cfg-httpproxy-max-window-input; }
                 Text { x: 404px; y: 142px; text: "HTTP proxy Close idle ms"; color: Theme.dim; font-size: 10px; font-weight: 700; }
                 FieldInput { x: 404px; y: 156px; width: 184px; label: "HTTP proxy Close idle ms"; placeholder: "0"; text <=> root.cfg-httpproxy-close-idle-ms-input; }
                 Text { x: 596px; y: 142px; text: "HTTP proxy New dest on resume"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 596px; y: 156px; width: 184px; label: "HTTP proxy New dest on resume"; placeholder: "false"; text <=> root.cfg-httpproxy-new-dest-on-resume-input; }
+                BoolField { x: 596px; y: 156px; width: 184px; label: "HTTP proxy New dest on resume"; value <=> root.cfg-httpproxy-new-dest-on-resume-input; }
                 Text { x: 20px; y: 186px; text: "SOCKS proxy In len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
                 FieldInput { x: 20px; y: 200px; width: 184px; label: "SOCKS proxy In len"; placeholder: "3"; text <=> root.cfg-socksproxy-inbound-length-input; }
                 Text { x: 212px; y: 186px; text: "SOCKS proxy Out len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
@@ -869,13 +1015,13 @@ export component Dashboard inherits Window {
                 Text { x: 596px; y: 186px; text: "SOCKS proxy Out qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
                 FieldInput { x: 596px; y: 200px; width: 184px; label: "SOCKS proxy Out qty"; placeholder: "5"; text <=> root.cfg-socksproxy-outbound-quantity-input; }
                 Text { x: 20px; y: 230px; text: "SOCKS proxy Profile"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 20px; y: 244px; width: 184px; label: "SOCKS proxy Profile"; placeholder: "1"; text <=> root.cfg-socksproxy-profile-input; }
+                SelectField { x: 20px; y: 244px; width: 184px; label: "SOCKS proxy Profile"; options: ["1", "2"]; value <=> root.cfg-socksproxy-profile-input; }
                 Text { x: 212px; y: 230px; text: "SOCKS proxy Max window"; color: Theme.dim; font-size: 10px; font-weight: 700; }
                 FieldInput { x: 212px; y: 244px; width: 184px; label: "SOCKS proxy Max window"; placeholder: "512"; text <=> root.cfg-socksproxy-max-window-input; }
                 Text { x: 404px; y: 230px; text: "SOCKS proxy Close idle ms"; color: Theme.dim; font-size: 10px; font-weight: 700; }
                 FieldInput { x: 404px; y: 244px; width: 184px; label: "SOCKS proxy Close idle ms"; placeholder: "0"; text <=> root.cfg-socksproxy-close-idle-ms-input; }
                 Text { x: 596px; y: 230px; text: "SOCKS proxy New dest on resume"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 596px; y: 244px; width: 184px; label: "SOCKS proxy New dest on resume"; placeholder: "false"; text <=> root.cfg-socksproxy-new-dest-on-resume-input; }
+                BoolField { x: 596px; y: 244px; width: 184px; label: "SOCKS proxy New dest on resume"; value <=> root.cfg-socksproxy-new-dest-on-resume-input; }
                 Text { x: 20px; y: 274px; text: "Shared dest In len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
                 FieldInput { x: 20px; y: 288px; width: 184px; label: "Shared dest In len"; placeholder: "3"; text <=> root.cfg-shareddest-inbound-length-input; }
                 Text { x: 212px; y: 274px; text: "Shared dest Out len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
@@ -885,15 +1031,19 @@ export component Dashboard inherits Window {
                 Text { x: 596px; y: 274px; text: "Shared dest Out qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
                 FieldInput { x: 596px; y: 288px; width: 184px; label: "Shared dest Out qty"; placeholder: "3"; text <=> root.cfg-shareddest-outbound-quantity-input; }
                 Text { x: 20px; y: 318px; text: "Shared dest Profile"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 20px; y: 332px; width: 184px; label: "Shared dest Profile"; placeholder: "2"; text <=> root.cfg-shareddest-profile-input; }
+                SelectField { x: 20px; y: 332px; width: 184px; label: "Shared dest Profile"; options: ["1", "2"]; value <=> root.cfg-shareddest-profile-input; }
                 Text { x: 212px; y: 326px; width: parent.width - 232px; text: "Edits save to daemon-owned main config and require daemon restart; live fields apply immediately."; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
             }
             Card {
-                x: 0px; y: 1322px; width: settings-flick.width - 8px; height: 438px; heading: "Tunnel & client file sections"; tip: "Add, replace or remove client/server sections in the daemon-owned tunconf file; daemon validates and saves for restart. Keys blank preserves existing on update."; hint: "Schema-driven tunconf editor: client/server forwarders; restart required; torrents sections are listed read-only"; Text { x: 20px; y: 56px; text: "Section name"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 70px; width: 184px; label: "Tunnel section name"; placeholder: "web"; text <=> root.tf-name-input; } Text { x: 212px; y: 56px; text: "Kind"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 212px; y: 70px; width: 184px; label: "Tunnel section kind"; placeholder: "client/server"; text <=> root.tf-kind-input; } Text { x: 404px; y: 56px; text: "Listen address"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 404px; y: 70px; width: 184px; label: "Tunnel listen address"; placeholder: "127.0.0.1"; text <=> root.tf-address-input; } Text { x: 596px; y: 56px; text: "Listen / inport"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 596px; y: 70px; width: 184px; label: "Tunnel listen port"; placeholder: "16668"; text <=> root.tf-listen-port-input; }
-                Text { x: 20px; y: 94px; text: "Endpoint (destination or host)"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 108px; width: 260px; label: "Tunnel endpoint destination or host"; placeholder: "example.i2p"; text <=> root.tf-endpoint-input; } Text { x: 288px; y: 94px; text: "Endpoint port"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 288px; y: 108px; width: 84px; label: "Tunnel endpoint port"; placeholder: "80"; text <=> root.tf-endpoint-port-input; } Text { x: 380px; y: 94px; text: "Keys (blank = transient client / preserve update)"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 380px; y: 108px; width: parent.width - 400px; label: "Tunnel section keys"; placeholder: "transient or key file path"; text <=> root.tf-keys-input; }
+                x: 0px; y: 1322px; width: settings-flick.width - 8px; height: 438px; heading: "Tunnel & client file sections"; tip: "Add, replace or remove client/server sections in the daemon-owned tunconf file; daemon validates and saves for restart. Keys blank preserves existing on update."; hint: "Schema-driven tunconf editor: client/server forwarders; restart required; torrents sections are listed read-only"; Text { x: 20px; y: 56px; text: "Section name"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 70px; width: 184px; label: "Tunnel section name"; placeholder: "web"; text <=> root.tf-name-input; } Text { x: 212px; y: 56px; text: "Kind"; color: Theme.dim; font-size: 10px; font-weight: 700; } SelectField { x: 212px; y: 70px; width: 184px; label: "Tunnel section kind"; options: ["client", "server"]; value <=> root.tf-kind-input; value-changed(value) => { if value == "server" { root.tf-new-dest-input = "false"; root.tf-accesslist-input = ""; } } } Text { x: 404px; y: 56px; text: "Listen address"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 404px; y: 70px; width: 184px; label: "Tunnel listen address"; placeholder: "127.0.0.1"; text <=> root.tf-address-input; } Text { x: 596px; y: 56px; text: "Listen / inport"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 596px; y: 70px; width: 184px; label: "Tunnel listen port"; placeholder: "16668"; text <=> root.tf-listen-port-input; }
+                Text { x: 20px; y: 94px; text: root.tf-kind-input == "server" ? "Host (local TCP target)" : "Destination (I2P endpoint)"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 108px; width: 260px; label: "Tunnel endpoint destination or host"; placeholder: root.tf-kind-input == "server" ? "127.0.0.1 or localhost" : "example.i2p"; text <=> root.tf-endpoint-input; } Text { x: 288px; y: 94px; text: "Endpoint port"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 288px; y: 108px; width: 84px; label: "Tunnel endpoint port"; placeholder: "80"; text <=> root.tf-endpoint-port-input; } Text { x: 380px; y: 94px; text: root.tf-kind-input == "server" ? "Keys (key path, required)" : "Keys (blank = transient)"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 380px; y: 108px; width: parent.width - 400px; label: "Tunnel section keys"; placeholder: root.tf-kind-input == "server" ? "key file path" : "transient or key file path"; text <=> root.tf-keys-input; }
                 Text { x: 20px; y: 132px; text: "Inbound hops"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 146px; width: 184px; label: "Tunnel inbound length"; placeholder: "3"; text <=> root.tf-inbound-length-input; } Text { x: 212px; y: 132px; text: "Outbound hops"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 212px; y: 146px; width: 184px; label: "Tunnel outbound length"; placeholder: "3"; text <=> root.tf-outbound-length-input; } Text { x: 404px; y: 132px; text: "Inbound quantity"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 404px; y: 146px; width: 184px; label: "Tunnel inbound quantity"; placeholder: "5"; text <=> root.tf-inbound-quantity-input; } Text { x: 596px; y: 132px; text: "Outbound quantity"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 596px; y: 146px; width: 184px; label: "Tunnel outbound quantity"; placeholder: "5"; text <=> root.tf-outbound-quantity-input; }
-                Text { x: 20px; y: 170px; text: "Streaming profile"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 184px; width: 184px; label: "Tunnel streaming profile"; placeholder: "1"; text <=> root.tf-profile-input; } Text { x: 212px; y: 170px; text: "Max window"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 212px; y: 184px; width: 184px; label: "Tunnel max window"; placeholder: "512"; text <=> root.tf-max-window-input; } Text { x: 404px; y: 170px; text: "Close idle ms"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 404px; y: 184px; width: 184px; label: "Tunnel close idle milliseconds"; placeholder: "0"; text <=> root.tf-close-idle-input; } Text { x: 596px; y: 170px; text: "New dest on resume"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 596px; y: 184px; width: 184px; label: "Tunnel new destination on resume"; placeholder: "false"; text <=> root.tf-new-dest-input; }
-                Text { x: 20px; y: 208px; text: "Allowed peers (server only; Base64 hashes)"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 222px; width: 380px; label: "Tunnel server allowed peers"; placeholder: "blank = open"; text <=> root.tf-accesslist-input; } Text { x: 408px; y: 208px; text: "Advanced options (key=value; semicolon separated)"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 408px; y: 222px; width: parent.width - 428px; label: "Tunnel advanced destination options"; placeholder: "latency.min=0; latency.max=500"; text <=> root.tf-extra-input; }
+                Text { x: 20px; y: 170px; text: "Streaming profile"; color: Theme.dim; font-size: 10px; font-weight: 700; } SelectField { x: 20px; y: 184px; width: 184px; label: "Tunnel streaming profile"; options: ["1", "2"]; value <=> root.tf-profile-input; } Text { x: 212px; y: 170px; text: "Max window"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 212px; y: 184px; width: 184px; label: "Tunnel max window"; placeholder: "512"; text <=> root.tf-max-window-input; } Text { x: 404px; y: 170px; text: "Close idle ms"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 404px; y: 184px; width: 184px; label: "Tunnel close idle milliseconds"; placeholder: "0"; text <=> root.tf-close-idle-input; } Text { x: 596px; y: 170px; text: "New dest on resume"; color: Theme.dim; font-size: 10px; font-weight: 700; } if root.tf-kind-input == "client": BoolField { x: 596px; y: 184px; width: 184px; label: "Tunnel new destination on resume"; value <=> root.tf-new-dest-input; }
+                if root.tf-kind-input != "client": Text { x: 596px; y: 184px; width: 184px; height: 30px; text: "Client sections only"; color: Theme.dim; font-size: 11px; vertical-alignment: center; }
+                Text { x: 20px; y: 208px; text: root.tf-kind-input == "server" ? "Allowed peers (server; Base64 hashes)" : "Allowed peers (server sections only)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                if root.tf-kind-input == "server": FieldInput { x: 20px; y: 222px; width: 380px; label: "Tunnel server allowed peers"; placeholder: "blank = open"; text <=> root.tf-accesslist-input; }
+                if root.tf-kind-input != "server": Text { x: 20px; y: 222px; width: 380px; height: 30px; text: "Switch kind to server to edit the allowlist."; color: Theme.dim; font-size: 11px; vertical-alignment: center; }
+                Text { x: 408px; y: 208px; text: "Advanced options (key=value; semicolon separated)"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 408px; y: 222px; width: parent.width - 428px; label: "Tunnel advanced destination options"; placeholder: "latency.min=0; latency.max=500"; text <=> root.tf-extra-input; }
                 ActionButton { x: 20px; y: 264px; width: 68px; label: "Add"; activate => { root.tunnel-config-add(); } }
                 ActionButton { x: 96px; y: 264px; width: 78px; label: "Update"; secondary: true; activate => { root.tunnel-config-update(); } }
                 ActionButton { x: 182px; y: 264px; width: 78px; label: "Remove"; danger: true; activate => {

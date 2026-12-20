@@ -375,6 +375,21 @@ GeoIP load/invalid-path/clear snapshots; Settings was checked at 1080×760 and
 full-height 1080×2290. Remaining UI-04 work is proxy/web-console listener
 settings, write-only password updates and richer advanced-option presets.
 
+**UI-04 selector/checkbox form polish (2026-12-20):** added reusable Slint
+`SelectField` (accessible combobox with popup option list, keyboard Up/Down/
+Return/Escape handling and value-change callback) and `BoolField` (accessible
+checkbox toggle preserving the existing `"true"`/`"false"` string model).
+Migrated closed-set inputs away from free text: client service kind, log level
+filter/config level, HTTP/SOCKS/shared/tunnel streaming profiles, tunnel section
+kind, and all boolean config/tunnel flags (IPv4/IPv6, NTP, persistence,
+notransit, trust, I2PControl, proxy/tunnel new-dest-on-resume). Tunnel section
+`client`/`server` selection now updates endpoint/keys labels and placeholders,
+hides new-dest/allowlist controls for client sections, and clears
+server-only values when switching to server. Added markup assertions for
+combobox/checkbox roles and option lists; verified Settings and Services
+layouts at 1080×760 and full-height 1080×2290 screenshots. No backend or
+dependency changes.
+
 **UI-06 log source filter progress (2026-12-20):** the Logs page adds a
 separate Source filter beside level and message search, with Clear resetting all
 three fields; the pure model filters level/source/message independently,
