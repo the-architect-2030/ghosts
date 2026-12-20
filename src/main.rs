@@ -7,7 +7,7 @@ use std::process::ExitCode;
 const STATUS: &str = "ghosts is an experimental pure-Rust I2P router.\nLive NTCP2 TCP and optional SSU2 UDP operation are available with --daemon-live,\nalong with NetDb, tunnel pools, destinations, streaming and local client listeners.\nNo anonymity protection is active. Use --help for commands.\n";
 const RESTART_EXIT_CODE: u8 = 75;
 const HELP: &str = "ghosts — pure-Rust I2P router rewrite\n\nUsage: ghosts [--help | --version | --status | --stop | --restart]\n       ghosts --install-user [--listen ADDR] [--advertise ADDR] [--geoip DIR] [--no-enable]
-       ghosts --prepare-live DIR [--config FILE]\n       ghosts --check-config < FILE (validate main INI on stdin)\n       ghosts --init-offline DIR\n       ghosts --snapshot-offline DIR (redacted viewer JSON)\n       ghosts --check-offline DIR\n       ghosts --refresh-offline DIR\n       ghosts --daemon-offline DIR\n       ghosts --daemon-init-offline DIR\n       ghosts --daemon-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] --certs DIR [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n       ghosts --daemon-init-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] --certs DIR [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n\nWith no arguments, show status. Offline commands require Linux x86_64,\nan absolute path and the default network (2). Live commands run the mio router\nloop with a Unix control socket and nonblocking NTCP2 TCP / optional SSU2 UDP\nlisteners; --listen defaults to 0.0.0.0:4567 (or config port), and --advertise\nis required on first init to publish a public NTCP2 address. Local signed SU3\nreseed files or HTTPS URLs are verified with trusted SU3 signer certs (--certs);\nHTTPS chains use pure-Rust rustls with webpki roots. Stored peers are dialed\n(up to --dial-peers). No anonymity protection is active.\n";
+       ghosts --prepare-live DIR [--config FILE]\n       ghosts --check-config < FILE (validate main INI on stdin)\n       ghosts --init-offline DIR\n       ghosts --snapshot-offline DIR (redacted viewer JSON)\n       ghosts --check-offline DIR\n       ghosts --refresh-offline DIR\n       ghosts --daemon-offline DIR\n       ghosts --daemon-init-offline DIR\n       ghosts --daemon-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] [--certs DIR] [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n       ghosts --daemon-init-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] [--certs DIR] [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n\nWith no arguments, show status. Offline commands require Linux x86_64,\nan absolute path and the default network (2). Live commands run the mio router\nloop with a Unix control socket and nonblocking NTCP2 TCP / optional SSU2 UDP\nlisteners; --listen defaults to 0.0.0.0:4567 (or config port), and --advertise\nis required on first init to publish a public NTCP2 address. Built-in i2pd-compatible\nreseed URLs and bundled SU3 signer certificates are used by default; --certs\nDIR overrides the trust directory for local SU3 files or HTTPS URLs. HTTPS\nchains use pure-Rust rustls with webpki roots. Stored peers are dialed (up to\n--dial-peers). No anonymity protection is active.\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Action {
@@ -483,9 +483,6 @@ fn parse_command(mut args: impl Iterator<Item = OsString>) -> Result<Command, &'
                     _ => return Err("unknown live daemon option; use --help"),
                 }
             }
-            if (reseed.is_some() || reseed_url.is_some()) != certs.is_some() {
-                return Err("--reseed/--reseed-url and --certs must be used together");
-            }
             if reseed.is_some() && reseed_url.is_some() {
                 return Err("--reseed and --reseed-url are mutually exclusive");
             }
@@ -869,6 +866,26 @@ fn interface_address(name: &str, ipv6: bool) -> Option<std::net::IpAddr> {
         })
         .collect();
     pick_interface_address(&entries, name, ipv6)
+}
+
+fn load_reseed_trust(
+    certs: Option<&std::path::Path>,
+) -> Result<ghosts_netdb::reseed::TrustStore, ghosts_netdb::reseed::ReseedError> {
+    ghosts_netdb::reseed::TrustStore::load_directory_or_bundled(certs)
+}
+
+fn reseed_mirror_su3_url(base: &str) -> String {
+    if base
+        .rsplit('/')
+        .next()
+        .is_some_and(|name| name.ends_with(".su3"))
+    {
+        base.to_owned()
+    } else if base.ends_with('/') {
+        format!("{base}i2pseeds.su3")
+    } else {
+        format!("{base}/i2pseeds.su3")
+    }
 }
 
 fn reseed_fetch_policy(follow_redirects: bool) -> ghosts_netdb::reseed::FetchPolicy {
@@ -1769,23 +1786,14 @@ fn main() -> ExitCode {
                 let should_reseed = node.router_count() < usize::from(config.reseed_threshold);
                 if should_reseed {
                     if let Some(url) = reseed_url {
-                        let Some(certs_path) = certs else {
-                            node.shutdown();
-                            let _ = writeln!(
-                                io::stderr().lock(),
-                                "ghosts: --certs required with --reseed-url"
-                            );
-                            return ExitCode::FAILURE;
+                        let trust = match load_reseed_trust(effective_certs.as_deref()) {
+                            Ok(trust) => trust,
+                            Err(error) => {
+                                node.shutdown();
+                                let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                                return ExitCode::FAILURE;
+                            }
                         };
-                        let trust =
-                            match ghosts_netdb::reseed::TrustStore::load_directory(&certs_path) {
-                                Ok(trust) => trust,
-                                Err(error) => {
-                                    node.shutdown();
-                                    let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
-                                    return ExitCode::FAILURE;
-                                }
-                            };
                         if let Err(error) = node.import_reseed_url(
                             &url,
                             &trust,
@@ -1802,7 +1810,7 @@ fn main() -> ExitCode {
                             let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
                             return ExitCode::FAILURE;
                         }
-                    } else if let (Some(reseed_path), Some(certs_path)) = (reseed, certs) {
+                    } else if let Some(reseed_path) = reseed {
                         let metadata = match std::fs::metadata(&reseed_path) {
                             Ok(metadata) if metadata.len() <= 129 * 1024 * 1024 => metadata,
                             _ => {
@@ -1826,15 +1834,14 @@ fn main() -> ExitCode {
                                 return ExitCode::FAILURE;
                             }
                         };
-                        let trust =
-                            match ghosts_netdb::reseed::TrustStore::load_directory(&certs_path) {
-                                Ok(trust) => trust,
-                                Err(error) => {
-                                    node.shutdown();
-                                    let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
-                                    return ExitCode::FAILURE;
-                                }
-                            };
+                        let trust = match load_reseed_trust(effective_certs.as_deref()) {
+                            Ok(trust) => trust,
+                            Err(error) => {
+                                node.shutdown();
+                                let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                                return ExitCode::FAILURE;
+                            }
+                        };
                         if let Err(error) = node.import_su3(
                             &bytes,
                             &trust,
@@ -1850,23 +1857,14 @@ fn main() -> ExitCode {
                             return ExitCode::FAILURE;
                         }
                     } else if let Some(reseed_source) = config.reseed_file.clone() {
-                        let Some(certs_path) = effective_certs.clone() else {
-                            node.shutdown();
-                            let _ = writeln!(
-                                io::stderr().lock(),
-                                "ghosts: certsdir or --certs required with reseed.file"
-                            );
-                            return ExitCode::FAILURE;
+                        let trust = match load_reseed_trust(effective_certs.as_deref()) {
+                            Ok(trust) => trust,
+                            Err(error) => {
+                                node.shutdown();
+                                let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                                return ExitCode::FAILURE;
+                            }
                         };
-                        let trust =
-                            match ghosts_netdb::reseed::TrustStore::load_directory(&certs_path) {
-                                Ok(trust) => trust,
-                                Err(error) => {
-                                    node.shutdown();
-                                    let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
-                                    return ExitCode::FAILURE;
-                                }
-                            };
                         let imported = if reseed_source.starts_with("https://") {
                             node.import_reseed_url(
                                 &reseed_source,
@@ -1943,28 +1941,20 @@ fn main() -> ExitCode {
                             }
                         }
                     } else if !config.reseed_urls.is_empty() {
-                        let Some(certs_path) = effective_certs.clone() else {
-                            node.shutdown();
-                            let _ = writeln!(
-                                io::stderr().lock(),
-                                "ghosts: certsdir or --certs required with reseed.urls"
-                            );
-                            return ExitCode::FAILURE;
+                        let trust = match load_reseed_trust(effective_certs.as_deref()) {
+                            Ok(trust) => trust,
+                            Err(error) => {
+                                node.shutdown();
+                                let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                                return ExitCode::FAILURE;
+                            }
                         };
-                        let trust =
-                            match ghosts_netdb::reseed::TrustStore::load_directory(&certs_path) {
-                                Ok(trust) => trust,
-                                Err(error) => {
-                                    node.shutdown();
-                                    let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
-                                    return ExitCode::FAILURE;
-                                }
-                            };
                         let mut imported = false;
                         for url in &config.reseed_urls {
+                            let target = reseed_mirror_su3_url(url);
                             if node
                                 .import_reseed_url(
-                                    url,
+                                    &target,
                                     &trust,
                                     &ghosts_netdb::reseed::ReseedLimits::default(),
                                     &reseed_policy,
@@ -1978,9 +1968,10 @@ fn main() -> ExitCode {
                         }
                         if !imported && config.meshnets_yggdrasil {
                             for url in &config.reseed_ygg_urls {
+                                let target = reseed_mirror_su3_url(url);
                                 if node
                                     .import_yggdrasil_reseed_url(
-                                        url,
+                                        &target,
                                         &trust,
                                         &ghosts_netdb::reseed::ReseedLimits::default(),
                                         &reseed_policy,
@@ -1992,42 +1983,33 @@ fn main() -> ExitCode {
                                 }
                             }
                         }
-                        if !imported {
-                            node.shutdown();
+                        if imported {
+                            if let Err(error) = node.connect_known_peers(dial_peers) {
+                                node.shutdown();
+                                let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                                return ExitCode::FAILURE;
+                            }
+                        } else {
                             let _ = writeln!(
                                 io::stderr().lock(),
-                                "ghosts: all configured reseed URLs failed"
+                                "ghosts: all configured reseed URLs failed; continuing with local database"
                             );
-                            return ExitCode::FAILURE;
-                        }
-                        if let Err(error) = node.connect_known_peers(dial_peers) {
-                            node.shutdown();
-                            let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
-                            return ExitCode::FAILURE;
                         }
                     } else if config.meshnets_yggdrasil && !config.reseed_ygg_urls.is_empty() {
-                        let Some(certs_path) = effective_certs.clone() else {
-                            node.shutdown();
-                            let _ = writeln!(
-                                io::stderr().lock(),
-                                "ghosts: certsdir or --certs required with reseed.yggurls"
-                            );
-                            return ExitCode::FAILURE;
+                        let trust = match load_reseed_trust(effective_certs.as_deref()) {
+                            Ok(trust) => trust,
+                            Err(error) => {
+                                node.shutdown();
+                                let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                                return ExitCode::FAILURE;
+                            }
                         };
-                        let trust =
-                            match ghosts_netdb::reseed::TrustStore::load_directory(&certs_path) {
-                                Ok(trust) => trust,
-                                Err(error) => {
-                                    node.shutdown();
-                                    let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
-                                    return ExitCode::FAILURE;
-                                }
-                            };
                         let mut imported = false;
                         for url in &config.reseed_ygg_urls {
+                            let target = reseed_mirror_su3_url(url);
                             if node
                                 .import_yggdrasil_reseed_url(
-                                    url,
+                                    &target,
                                     &trust,
                                     &ghosts_netdb::reseed::ReseedLimits::default(),
                                     &reseed_policy,
@@ -2038,18 +2020,17 @@ fn main() -> ExitCode {
                                 break;
                             }
                         }
-                        if !imported {
-                            node.shutdown();
+                        if imported {
+                            if let Err(error) = node.connect_known_peers(dial_peers) {
+                                node.shutdown();
+                                let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                                return ExitCode::FAILURE;
+                            }
+                        } else {
                             let _ = writeln!(
                                 io::stderr().lock(),
-                                "ghosts: all configured Yggdrasil reseed URLs failed"
+                                "ghosts: all configured Yggdrasil reseed URLs failed; continuing with local database"
                             );
-                            return ExitCode::FAILURE;
-                        }
-                        if let Err(error) = node.connect_known_peers(dial_peers) {
-                            node.shutdown();
-                            let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
-                            return ExitCode::FAILURE;
                         }
                     } else if dial_peers > 0 {
                         let _ = node.connect_known_peers(dial_peers);
@@ -2133,7 +2114,7 @@ mod tests {
     use super::{
         Command, LiveServices, PidFile, apply_process_limits, bounded_process_limit,
         load_parsed_tunnel_configuration, load_tunnel_configuration, parse_command,
-        pick_interface_address, reseed_fetch_policy,
+        pick_interface_address, reseed_fetch_policy, reseed_mirror_su3_url,
     };
     use std::ffi::OsString;
 
@@ -2320,6 +2301,26 @@ mod tests {
     }
 
     #[test]
+    fn reseed_mirror_urls_append_default_su3_name() {
+        assert_eq!(
+            reseed_mirror_su3_url("https://reseed2.i2p.net/"),
+            "https://reseed2.i2p.net/i2pseeds.su3"
+        );
+        assert_eq!(
+            reseed_mirror_su3_url("https://furland.horoshij.space/reseed/"),
+            "https://furland.horoshij.space/reseed/i2pseeds.su3"
+        );
+        assert_eq!(
+            reseed_mirror_su3_url("https://example.org/custom.su3"),
+            "https://example.org/custom.su3"
+        );
+        assert_eq!(
+            reseed_mirror_su3_url("http://[324:71e:281a:9ed3::ace]:7070/"),
+            "http://[324:71e:281a:9ed3::ace]:7070/i2pseeds.su3"
+        );
+    }
+
+    #[test]
     fn defaults_to_honest_status() {
         assert_eq!(parse(&[]), Ok(Command::Status));
     }
@@ -2464,7 +2465,7 @@ mod tests {
         assert!(parse(&["--daemon-live", "relative"]).is_err());
         assert!(parse(&["--daemon-init-live", "/tmp/a", "--listen", "bad"]).is_err());
         assert!(parse(&["--daemon-live", "/tmp/a", "--nope", "x"]).is_err());
-        assert!(parse(&["--daemon-live", "/tmp/a", "--reseed", "/tmp/x"]).is_err());
+        assert!(parse(&["--daemon-live", "/tmp/a", "--reseed", "/tmp/x"]).is_ok());
         assert!(
             parse(&[
                 "--daemon-live",
@@ -2562,7 +2563,7 @@ mod tests {
                 "--reseed-url",
                 "https://example.org/x.su3"
             ])
-            .is_err()
+            .is_ok()
         );
         assert!(
             parse(&[

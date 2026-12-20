@@ -4887,6 +4887,36 @@ environments/network authorization.
   `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
   `git diff --check` all pass.
 
+## 2026-12-20 — i2pd default reseed certificates and mirror URLs
+
+- Copied the 19 SU3 reseed signer certificates from upstream i2pd
+  `contrib/certificates/reseed/` at commit
+  `5cfd8d67ccc10b28e2455fa5601c0f72ec31f4e0` into
+  `contrib/certificates/reseed/` and recorded upstream BSD-3-Clause attribution
+  in `NOTICE.md` and `THIRD_PARTY_LICENSES.md`. No parent C++ files were
+  modified.
+- Mirrored i2pd's built-in reseed defaults in `RouterConfig`: 19 HTTPS mirror
+  base URLs (`DEFAULT_RESEED_URLS`) and four Yggdrasil mesh mirror URLs
+  (`DEFAULT_YGG_RESEED_URLS`), raising the operator URL list bound to 32.
+  Explicit `reseed.urls=`/`reseed.yggurls=` still clears defaults. Added
+  `TrustStore::bundled()`/`load_directory_or_bundled()` so daemon startup and
+  runtime reseed actions use bundled i2pd trust when no `certsdir`/`--certs`
+  override is set; explicit directories still fail closed.
+- Startup now appends `i2pseeds.su3` to mirror base URLs (keeping explicit
+  `.su3` URLs intact) like i2pd, allows `--reseed`/`--reseed-url` without
+  `--certs`, and logs a warning and continues with the local database if all
+  configured URL attempts fail instead of exiting. Packaged payloads now stage
+  `/usr/share/ghosts/certificates/reseed/*.crt`, and `--install-user` writes the
+  same trust files under the per-user data directory. Updated config,
+  deployment and live tests to disable URL reseed in offline subprocess cases.
+- Added bundled-trust and URL-suffix tests plus install-user certificate
+  assertions; updated configuration, runtime, packaging and attribution docs.
+- Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
+  ui/dashboard.slint`; workspace all-targets tests (773 passed, 3 ignored);
+  workspace doctests (14); strict Clippy; release workspace build;
+  `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
+  `git diff --check` all pass.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

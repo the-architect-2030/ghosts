@@ -12,11 +12,13 @@ prevents outgoing peer attempts.
 ```bash
 cd ~/Projects/i2pd/ghosts
 install -d -m 700 /tmp/ghosts-dev
+printf 'reseed.urls=\nreseed.yggurls=\n' > /tmp/ghosts-dev/offline.conf
 
 ./target/release/ghosts --daemon-init-live /tmp/ghosts-dev/live \
   --listen 127.0.0.1:14567 \
   --advertise 8.8.8.8:4567 \
-  --dial-peers 0
+  --dial-peers 0 \
+  --config /tmp/ghosts-dev/offline.conf
 ```
 
 The process runs in the foreground on the `mio` event loop. On subsequent runs,
@@ -26,7 +28,8 @@ use the existing store:
 ./target/release/ghosts --daemon-live /tmp/ghosts-dev/live \
   --listen 127.0.0.1:14567 \
   --advertise 8.8.8.8:4567 \
-  --dial-peers 0
+  --dial-peers 0 \
+  --config /tmp/ghosts-dev/offline.conf
 ```
 
 From another terminal:
@@ -79,20 +82,24 @@ address-book subscriptions (`addressbook.defaulturl`,
 
 ## Bootstrap and public-network mode
 
-A new store has no NetDb. For a controlled or public test, supply a signed
-reseed archive or an HTTPS URL plus trusted SU3 signer certificates. These can
-also be configured with `certsdir=DIR` and `reseed.file=PATH_OR_HTTPS_URL` (or
-`reseed.urls=URL1,URL2` and `reseed.followredirect=true`) in the main config; CLI
-`--reseed`/`--reseed-url` override it. CLI form:
+A new store has no NetDb. Like i2pd, Ghosts now uses built-in defaults
+automatically: the 19 i2pd HTTPS reseed mirror URLs (appending
+`i2pseeds.su3` to mirror bases) and the 19 i2pd SU3 signer certificates bundled
+from upstream `contrib/certificates/reseed`. No reseed flags are required:
 
 ```bash
 ./target/release/ghosts --daemon-live /abs/store \
   --listen 0.0.0.0:4567 --advertise PUBLIC_IP:4567 \
   --ssu2-listen 0.0.0.0:4568 --ssu2-advertise PUBLIC_IP:4568 \
-  --reseed-url https://reseed.example/i2pseeds.su3 \
-  --certs /path/to/reseed-certs \
   --dial-peers 16
 ```
+
+For an explicit local archive or custom mirror list, pass `--reseed
+/path/to/i2pseeds.su3` or `--reseed-url https://mirror.example/`. `--certs
+/path/to/certs` or `certsdir=DIR` overrides bundled trust; `reseed.urls=` or
+`reseed.file=`/`reseed.zipfile=` in the config file select manual modes. If all
+URL reseed attempts fail, the daemon logs a warning and continues with its local
+NetDb/UI.
 
 Inbound TCP/UDP reachability and firewall/NAT forwarding are the operator's
 responsibility. Public-network interoperability and real reseed validation

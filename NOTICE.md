@@ -17,6 +17,12 @@ Upstream's `README.md` states that it does not accept AI-generated code in pull
 requests or AI-generated issue text. Work here is for this separate project;
 do not submit it upstream in violation of that policy.
 
+Bundled default SU3 reseed signer certificates under
+`contrib/certificates/reseed/` and the built-in reseed mirror URL defaults are
+copied from PurpleI2P/i2pd commit
+`5cfd8d67ccc10b28e2455fa5601c0f72ec31f4e0` and retain upstream BSD-3-Clause
+attribution.
+
 No existing C++ source files or build rules are replaced by this scaffold.
 No foreign-language wrapper or implementation will be included in ghosts.
 

@@ -200,7 +200,7 @@ fn configured_i2pcontrol_tls_listener_uses_config_password_and_certificate() {
     fs::write(
         &config_path,
         format!(
-            "i2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.1\ni2pcontrol.port={port}\ni2pcontrol.password=config-secret\ni2pcontrol.cert={}\ni2pcontrol.key={}\n",
+            "i2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.1\ni2pcontrol.port={port}\ni2pcontrol.password=config-secret\ni2pcontrol.cert={}\ni2pcontrol.key={}\nreseed.urls=\nreseed.yggurls=\n",
             cert_path.display(),
             key_path.display()
         ),

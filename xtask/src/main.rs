@@ -415,6 +415,32 @@ fn stage_payload(root: &Path, staging: &Path) -> Result<(), String> {
             mode,
         )?;
     }
+    let cert_dir = root.join("contrib/certificates/reseed");
+    let mut certs = fs::read_dir(&cert_dir)
+        .map_err(|error| error.to_string())?
+        .map(|entry| {
+            entry
+                .map(|entry| entry.path())
+                .map_err(|error| error.to_string())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    certs.sort();
+    for cert in certs {
+        if cert.extension().and_then(|value| value.to_str()) != Some("crt") {
+            continue;
+        }
+        let name = cert
+            .file_name()
+            .and_then(|value| value.to_str())
+            .ok_or("invalid reseed certificate filename")?;
+        write_file(
+            &staging
+                .join("usr/share/ghosts/certificates/reseed")
+                .join(name),
+            &fs::read(&cert).map_err(|error| error.to_string())?,
+            0o644,
+        )?;
+    }
     Ok(())
 }
 

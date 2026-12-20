@@ -221,6 +221,24 @@ fn trust_store_rejects_bad_pem_and_duplicates() {
 }
 
 #[test]
+fn bundled_reseed_trust_store_loads_i2pd_certificates() {
+    let store = TrustStore::bundled().unwrap();
+    assert_eq!(store.len(), 19);
+    assert!(store.contains("acetone@mail.i2p"));
+    assert!(store.contains("reseed@diva.exchange"));
+    assert!(store.contains("sahil@mail.i2p"));
+    assert!(!store.contains("unknown-signer"));
+    let from_none = TrustStore::load_directory_or_bundled(None).unwrap();
+    assert_eq!(from_none.len(), 19);
+    assert!(
+        TrustStore::load_directory_or_bundled(Some(std::path::Path::new(
+            "/nonexistent-ghosts-certs"
+        )))
+        .is_err()
+    );
+}
+
+#[test]
 fn reseed_url_policy_rejects_ssrf_and_downgrades() {
     let parsed = parse_reseed_url("https://reseed.example.org/i2pseeds.su3").unwrap();
     assert_eq!(parsed.host, "reseed.example.org");

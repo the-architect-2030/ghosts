@@ -182,6 +182,89 @@ pub fn pem_der_blocks(pem: &str, label: &str) -> Result<Vec<Vec<u8>>, ReseedErro
     Ok(out)
 }
 
+/// i2pd bundled SU3 reseed signer certificates (copied from
+/// `contrib/certificates/reseed` at PurpleI2P/i2pd and retaining upstream
+/// attribution). These provide the default trust roots used like i2pd's
+/// installed `<certsdir>/reseed` directory when no explicit certs path is set.
+pub const BUNDLED_RESEED_CERTIFICATES: &[(&str, &str)] = &[
+    (
+        "acetone_at_mail.i2p.crt",
+        include_str!("../../../contrib/certificates/reseed/acetone_at_mail.i2p.crt"),
+    ),
+    (
+        "admin_at_likogan.dev.crt",
+        include_str!("../../../contrib/certificates/reseed/admin_at_likogan.dev.crt"),
+    ),
+    (
+        "admin_at_stormycloud.org.crt",
+        include_str!("../../../contrib/certificates/reseed/admin_at_stormycloud.org.crt"),
+    ),
+    (
+        "creativecowpat_at_mail.i2p.crt",
+        include_str!("../../../contrib/certificates/reseed/creativecowpat_at_mail.i2p.crt"),
+    ),
+    (
+        "damian.buho_at_proton.me.crt",
+        include_str!("../../../contrib/certificates/reseed/damian.buho_at_proton.me.crt"),
+    ),
+    (
+        "diyarciftci_at_protonmail.com.crt",
+        include_str!("../../../contrib/certificates/reseed/diyarciftci_at_protonmail.com.crt"),
+    ),
+    (
+        "echelon3_at_mail.i2p.crt",
+        include_str!("../../../contrib/certificates/reseed/echelon3_at_mail.i2p.crt"),
+    ),
+    (
+        "freedompeer_at_skhron.eu.crt",
+        include_str!("../../../contrib/certificates/reseed/freedompeer_at_skhron.eu.crt"),
+    ),
+    (
+        "i2p-reseed_at_mk16.de.crt",
+        include_str!("../../../contrib/certificates/reseed/i2p-reseed_at_mk16.de.crt"),
+    ),
+    (
+        "idk_at_stormycloud.org.crt",
+        include_str!("../../../contrib/certificates/reseed/idk_at_stormycloud.org.crt"),
+    ),
+    (
+        "igor_at_novg.net.crt",
+        include_str!("../../../contrib/certificates/reseed/igor_at_novg.net.crt"),
+    ),
+    (
+        "lazygravy_at_mail.i2p.crt",
+        include_str!("../../../contrib/certificates/reseed/lazygravy_at_mail.i2p.crt"),
+    ),
+    (
+        "orignal_at_mail.i2p.crt",
+        include_str!("../../../contrib/certificates/reseed/orignal_at_mail.i2p.crt"),
+    ),
+    (
+        "r4sas-reseed_at_mail.i2p.crt",
+        include_str!("../../../contrib/certificates/reseed/r4sas-reseed_at_mail.i2p.crt"),
+    ),
+    (
+        "rambler_at_mail.i2p.crt",
+        include_str!("../../../contrib/certificates/reseed/rambler_at_mail.i2p.crt"),
+    ),
+    (
+        "reseed_at_diva.exchange.crt",
+        include_str!("../../../contrib/certificates/reseed/reseed_at_diva.exchange.crt"),
+    ),
+    (
+        "reseedserver_at_mail.i2p.crt",
+        include_str!("../../../contrib/certificates/reseed/reseedserver_at_mail.i2p.crt"),
+    ),
+    (
+        "sahil_at_mail.i2p.crt",
+        include_str!("../../../contrib/certificates/reseed/sahil_at_mail.i2p.crt"),
+    ),
+    (
+        "vserod1488_at_proton.me.crt",
+        include_str!("../../../contrib/certificates/reseed/vserod1488_at_proton.me.crt"),
+    ),
+];
+
 /// Trusted SU3 signer keys indexed by certificate CN.
 #[derive(Clone, Default)]
 pub struct TrustStore {
@@ -208,6 +291,24 @@ impl TrustStore {
         let der = pem_certificate_der(pem)?;
         self.add_der_certificate(&der)
     }
+    /// Loads the bundled i2pd-compatible default reseed signer set.
+    pub fn bundled() -> Result<Self, ReseedError> {
+        let mut store = Self::new();
+        for (_, pem) in BUNDLED_RESEED_CERTIFICATES {
+            store.add_pem_certificate(pem)?;
+        }
+        Ok(store)
+    }
+
+    /// Uses an explicit operator certificate directory when provided, otherwise
+    /// falls back to the bundled default i2pd signer set.
+    pub fn load_directory_or_bundled(dir: Option<&Path>) -> Result<Self, ReseedError> {
+        match dir {
+            Some(dir) => Self::load_directory(dir),
+            None => Self::bundled(),
+        }
+    }
+
     /// Loads every `.crt` PEM file from `dir`; malformed files fail closed.
     pub fn load_directory(dir: &Path) -> Result<Self, ReseedError> {
         let entries = std::fs::read_dir(dir).map_err(|_| ReseedError::Pem)?;

@@ -6514,7 +6514,7 @@ fn live_lookup_actions_log_and_validate_via_control() {
 }
 
 #[test]
-fn live_reseed_action_logs_missing_certs_via_control() {
+fn live_reseed_action_uses_bundled_trust_and_rejects_bad_su3() {
     use std::{
         io::{Read, Write},
         os::unix::net::{UnixListener, UnixStream},
@@ -6562,10 +6562,7 @@ fn live_reseed_action_logs_missing_certs_via_control() {
         &socket,
         r#"{"id":2,"method":"LogsTail","params":{"Limit":8,"Level":"warn"}}"#,
     );
-    assert!(
-        logs.contains("reseed certificate directory not configured"),
-        "{logs}"
-    );
+    assert!(logs.contains("reseed import failed"), "{logs}");
     node.shutdown();
 }
 

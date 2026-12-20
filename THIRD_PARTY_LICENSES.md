@@ -8,7 +8,9 @@ terms and attribution below.
 
 This applies in particular to source-derived configuration inventories
 (`crates/ghosts-core/src/config/catalog.txt`,
-`crates/ghosts-core/src/config/destination-options.txt`), ported/reference
+`crates/ghosts-core/src/config/destination-options.txt`), bundled SU3 reseed
+signer certificates (`contrib/certificates/reseed/`) and built-in reseed mirror
+defaults from i2pd commit `5cfd8d67ccc10b28e2455fa5601c0f72ec31f4e0`, ported/reference
 tests and fixtures (for example `crates/ghosts-core/tests/http.rs`,
 `crates/ghosts-core/tests/config_extended.rs`,
 `crates/ghosts-core/tests/support/base64_vectors.rs`,

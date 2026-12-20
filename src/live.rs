@@ -8488,10 +8488,11 @@ impl LiveNode {
     fn apply_reseed_action(&mut self, action: ReseedAction) -> Result<String, String> {
         match action {
             ReseedAction::Import { path } => {
-                let certs = self.settings.certs_dir.clone().ok_or_else(|| {
-                    "reseed certificate directory not configured (start daemon with --certs DIR)"
-                        .to_owned()
-                })?;
+                let certs = self
+                    .settings
+                    .certs_dir
+                    .clone()
+                    .or_else(|| self.config.certs_dir.clone());
                 let path = std::path::Path::new(&path);
                 let metadata = std::fs::symlink_metadata(path)
                     .map_err(|_| "cannot read reseed SU3 file".to_owned())?;
@@ -8500,7 +8501,7 @@ impl LiveNode {
                 }
                 let bytes =
                     std::fs::read(path).map_err(|_| "cannot read reseed SU3 file".to_owned())?;
-                let trust = TrustStore::load_directory(&certs)
+                let trust = TrustStore::load_directory_or_bundled(certs.as_deref())
                     .map_err(|_| "invalid reseed certificate directory".to_owned())?;
                 let count = self
                     .import_su3(&bytes, &trust, &ReseedLimits::default())

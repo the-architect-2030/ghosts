@@ -25,7 +25,7 @@ ghosts --daemon-init-live /abs/store \
   [--ssu2-listen 0.0.0.0:4568 --ssu2-advertise PUBLIC_IP:4568] [--config main.conf]
 ghosts --daemon-live /abs/store --listen 0.0.0.0:4567 \
   [--reseed signed.su3 | --reseed-url https://reseed.example/i2pseeds.su3] \
-  --certs /path/to/reseed-certs [--dial-peers 8] \
+  [--certs /path/to/reseed-certs] [--dial-peers 8] \
   [--socks 127.0.0.1:4447] [--http 127.0.0.1:4444] \
   [--sam 127.0.0.1:7656] [--i2cp 127.0.0.1:7654]
 ```
@@ -33,9 +33,13 @@ ghosts --daemon-live /abs/store --listen 0.0.0.0:4567 \
 `--advertise` is required on first init (RouterInfo address validation rejects
 private/loopback addresses); tests dial a real loopback listener while
 publishing a synthetic public address. Config files use the existing bounded
-`RouterConfig` parser. `certsdir`, `reseed.file`, `reseed.urls` and
-`reseed.followredirect` provide trusted SU3 bootstrap without CLI flags; CLI
-`--reseed`/`--reseed-url` take precedence. `logfile`/`logclftime` optionally
+`RouterConfig` parser. Built-in i2pd defaults provide 19 HTTPS reseed mirror
+URLs and bundled SU3 signer certificates when no override is set; `certsdir`,
+`reseed.file`, `reseed.urls` and `reseed.followredirect` override them, and CLI
+`--reseed`/`--reseed-url` take precedence. Mirror base URLs get
+`i2pseeds.su3` appended like i2pd, explicit `.su3` URLs are kept as-is, and
+failed URL bootstrap logs a warning while the daemon continues locally.
+`reseed.urls=` disables default URL attempts. `logfile`/`logclftime` optionally
 append redacted daemon log entries to a private regular file; `pidfile`
 optionally writes and cleans up the live daemon PID file.
 

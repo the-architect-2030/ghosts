@@ -22,6 +22,12 @@ fn wait_for(path: &Path, child: &mut Child) {
     }
 }
 
+fn write_offline_reseed_config(tmp: &support::Fixture, name: &str) -> std::path::PathBuf {
+    let path = tmp.path().join(name);
+    std::fs::write(&path, "reseed.urls=\nreseed.yggurls=\n").unwrap();
+    path
+}
+
 fn wait_exit(child: &mut Child, timeout: Duration) -> std::process::ExitStatus {
     let deadline = Instant::now() + timeout;
     loop {
@@ -95,6 +101,7 @@ fn cli_live_daemon_restart_and_stop_lifecycle_round_trips() {
     let runtime = tmp.path().join("runtime");
     std::fs::create_dir_all(&runtime).unwrap();
     let store = tmp.path().join("live");
+    let config = write_offline_reseed_config(&tmp, "offline-reseed.conf");
     let socket = runtime.join("ghosts/control.sock");
     let store_s = store.to_str().unwrap();
     let mut first = Command::new(env!("CARGO_BIN_EXE_ghosts"))
@@ -107,6 +114,8 @@ fn cli_live_daemon_restart_and_stop_lifecycle_round_trips() {
             "8.8.8.8:4567",
             "--dial-peers",
             "0",
+            "--config",
+            config.to_str().unwrap(),
         ])
         .env("XDG_RUNTIME_DIR", &runtime)
         .stdout(Stdio::null())
@@ -135,6 +144,8 @@ fn cli_live_daemon_restart_and_stop_lifecycle_round_trips() {
             "8.8.8.8:4567",
             "--dial-peers",
             "0",
+            "--config",
+            config.to_str().unwrap(),
         ])
         .env("XDG_RUNTIME_DIR", &runtime)
         .stdout(Stdio::null())
@@ -181,6 +192,11 @@ fn install_user_writes_xdg_assets_and_initializes_store_idempotently() {
     assert_eq!(report.config_path, config_home.join("ghosts/ghosts.conf"));
     assert_eq!(report.store_path, data_home.join("ghosts/router"));
     assert!(report.store_path.join("router-state").is_file());
+    assert!(
+        data_home
+            .join("ghosts/certificates/reseed/acetone_at_mail.i2p.crt")
+            .is_file()
+    );
     let unit = std::fs::read_to_string(&report.unit_path).unwrap();
     assert!(unit.contains("ExecStart=/opt/ghosts/bin/ghosts --daemon-live"));
     assert!(unit.contains("--listen 127.0.0.1:14567"));
@@ -283,6 +299,7 @@ fn prepared_store_starts_and_stops_packaged_live_daemon() {
         .unwrap();
     assert!(prepared.status.success(), "{prepared:?}");
     assert!(String::from_utf8_lossy(&prepared.stdout).contains("prepared"));
+    std::fs::write(&config, "reseed.urls=\nreseed.yggurls=\n").unwrap();
     let mut daemon = Command::new(env!("CARGO_BIN_EXE_ghosts"))
         .args([
             "--daemon-live",

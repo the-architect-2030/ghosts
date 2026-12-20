@@ -201,10 +201,12 @@ Key behavior:
   disables transit. `limits.transittunnels` bounds active transit tunnels
   (default 25000, range `2..=25000`).
 - `reseed.verify=false` is rejected as an unsafe security downgrade.
-- `certsdir` points at trusted SU3 signer certificates; `reseed.file` may be a
-  local signed SU3 path or an `https://` URL and is imported during live startup
-  when CLI `--reseed`/`--reseed-url` is absent. Non-HTTPS URL schemes are
-  rejected, and a configured `reseed.file` requires `--certs` or `certsdir`.
+- `certsdir` optionally overrides trusted SU3 signer certificates; when unset
+  the bundled 19 i2pd signer certificates are used. `reseed.file` may be a local
+  signed SU3 path or an `https://` URL and is imported during live startup when
+  CLI `--reseed`/`--reseed-url` is absent. Non-HTTPS URL schemes are rejected;
+  explicit `--certs`/`certsdir` overrides bundled trust rather than being
+  required.
 - `reseed.zipfile` loads a bounded local ZIP of individually self-signed
   RouterInfos when `reseed.file` is absent; every record is checked for
   signature/network/age and archive limits. It has no SU3 bundle signature or
@@ -217,10 +219,14 @@ Key behavior:
   URLs are rejected.
 - `reseed.threshold` (default 25) skips startup reseed when the store already has
   at least that many validated routers; known-peer dialing still runs.
-- `reseed.urls` supplies up to 16 unique comma-separated `https://` URLs tried
-  in order when no CLI/file source is configured; all share the certificate
-  trust directory. `reseed.followredirect` defaults `false` (reject redirects);
-  `true` permits up to three HTTPS hops with redirect targets revalidated.
+- `reseed.urls` supplies up to 32 unique comma-separated `https://` URLs tried
+  in order when no CLI/file source is configured, defaulting to the 19 i2pd
+  mirror bases (base mirrors get `i2pseeds.su3` appended; explicit `.su3` URLs
+  are used as-is). All share explicit or bundled i2pd certificate trust; an
+  explicit empty `reseed.urls=` disables URL reseed attempts. If all attempts
+  fail, startup logs a warning and continues with the local database.
+  `reseed.followredirect` defaults `false` (reject redirects); `true` permits up
+  to three HTTPS hops with redirect targets revalidated.
 - `persist.*` flags default to enabled where documented; `persist.netdbinterval`
   is bounded to `15..=1800` seconds (default 60).
 - `nettime.frompeers` enables bounded SSU2 peer-derived time consensus when
@@ -240,7 +246,8 @@ Key behavior:
   legacy fixed-base table (restart-required); `meshnets.yggdrasil=false` is
   accepted and `true` fails closed;
   `meshnets.yggaddress` validates an optional Yggdrasil `200::/7` IPv6 literal.
-  `reseed.yggurls` validates up to 16 unique Yggdrasil IPv6 HTTP URLs and is
+  `reseed.yggurls` validates up to 32 unique Yggdrasil IPv6 HTTP URLs (defaulting
+  to the four i2pd mesh mirrors until explicitly cleared) and is
   stored without fetching while mesh transport is disabled.
 - `exploratory.*` lengths/hops and quantities are bounded; default exploratory
   pools use two hops and three tunnels per direction.

@@ -38,7 +38,7 @@ full architecture, configuration, operation and security notes.
   **16 rejected/aliases** out of the i2pd option inventory. Retired or
   unsupported settings fail explicitly instead of being silently ignored. See
   [docs/M04.md](docs/M04.md) for the live inventory.
-- Workspace tests currently record **761 passed, 3 ignored**, plus **14
+- Workspace tests currently record **773 passed, 3 ignored**, plus **14
   doctests**; CI and local checks also cover strict Clippy, formatting and
   release builds.
 - Pure-Rust i2pd router/daemon full-parity modules M54–M68 are complete,
@@ -87,8 +87,10 @@ itself is rejected):
 
 ```bash
 install -d -m 700 /tmp/ghosts-dev
+printf 'reseed.urls=\nreseed.yggurls=\n' > /tmp/ghosts-dev/offline.conf
 ./target/release/ghosts --daemon-init-live /tmp/ghosts-dev/live \
-  --listen 127.0.0.1:14567 --advertise 8.8.8.8:4567 --dial-peers 0
+  --listen 127.0.0.1:14567 --advertise 8.8.8.8:4567 --dial-peers 0 \
+  --config /tmp/ghosts-dev/offline.conf
 ```
 
 Start `./target/release/ghosts-ui` in another terminal, or manage the daemon

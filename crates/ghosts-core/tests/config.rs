@@ -36,8 +36,22 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(defaults.reseed_zipfile.is_none());
     assert!(defaults.reseed_proxy.is_none());
     assert_eq!(defaults.reseed_threshold, 25);
-    assert!(defaults.reseed_urls.is_empty());
-    assert!(defaults.reseed_ygg_urls.is_empty());
+    assert_eq!(
+        defaults.reseed_urls,
+        DEFAULT_RESEED_URLS
+            .iter()
+            .map(|url| (*url).to_owned())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(defaults.reseed_urls.len(), 19);
+    assert_eq!(
+        defaults.reseed_ygg_urls,
+        DEFAULT_YGG_RESEED_URLS
+            .iter()
+            .map(|url| (*url).to_owned())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(defaults.reseed_ygg_urls.len(), 4);
     assert!(!defaults.reseed_follow_redirects);
     assert!(!defaults.precomputation_elgamal);
     assert!(!defaults.meshnets_yggdrasil);

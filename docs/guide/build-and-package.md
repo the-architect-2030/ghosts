@@ -61,8 +61,10 @@ directly in `/tmp`):
 
 ```bash
 install -d -m 700 /tmp/ghosts-dev
+printf 'reseed.urls=\nreseed.yggurls=\n' > /tmp/ghosts-dev/offline.conf
 ./target/release/ghosts --daemon-init-live /tmp/ghosts-dev/live \
-  --listen 127.0.0.1:14567 --advertise 8.8.8.8:4567 --dial-peers 0
+  --listen 127.0.0.1:14567 --advertise 8.8.8.8:4567 --dial-peers 0 \
+  --config /tmp/ghosts-dev/offline.conf
 ```
 
 See [Running Ghosts](running.md) for the full local and public-network command

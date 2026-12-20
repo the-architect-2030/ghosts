@@ -15,7 +15,7 @@ use std::{
     process::Command,
 };
 
-const CONFIG_TEMPLATE: &str = "# Ghosts main configuration\n# Supported options only; see docs/M04.md.\nloglevel=info\nbandwidth=64\nshare=100\n";
+const CONFIG_TEMPLATE: &str = "# Ghosts main configuration\n# Supported options only; see docs/M04.md.\n# Built-in i2pd reseed mirrors and bundled SU3 signer certificates are used by default.\nloglevel=info\nbandwidth=64\nshare=100\n";
 const ICON_SVG: &[u8] = include_bytes!("../ui/tray-icon.svg");
 const ICON_PNG: &[u8] = include_bytes!("../ui/tray-icon.png");
 const ICON_SCALABLE_SIZE: &str = "scalable";
@@ -187,6 +187,11 @@ pub fn install_user(options: &InstallOptions) -> Result<InstallReport, Error> {
     let data_dir = options.data_home.join("ghosts");
     ensure_private_dir(&config_dir)?;
     ensure_private_dir(&data_dir)?;
+    let cert_dir = data_dir.join("certificates/reseed");
+    ensure_dir(&cert_dir)?;
+    for (name, pem) in ghosts_netdb::reseed::BUNDLED_RESEED_CERTIFICATES {
+        fs::write(cert_dir.join(name), pem).map_err(|error| Error::Io(error.kind()))?;
+    }
     let config_path = config_dir.join("ghosts.conf");
     let store_path = data_dir.join("router");
     if !config_path.exists() {

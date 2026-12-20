@@ -87,6 +87,9 @@ All native packages install the same payload under `/usr`:
   icon theme.
 - `/usr/share/icons/hicolor/128x128/apps/ghosts.png` — 128×128 PNG fallback
   from `ui/tray-icon.png` for icon loaders that require a raster image.
+- `/usr/share/ghosts/certificates/reseed/` — 19 i2pd SU3 reseed signer
+  certificates bundled for parity with upstream packaging; daemon binaries
+  also embed the same trust set for zero-path default bootstrap.
 - `/usr/share/doc/ghosts/` — `README.md`, `LICENSE`, `NOTICE.md`, `THIRD_PARTY_LICENSES.md`, this file.
 
 Debian metadata also includes `md5sums` for every payload file and `Installed-Size`;
@@ -110,7 +113,10 @@ ghosts-ui
 
 - **First start:** `--prepare-live` creates `~/.config/ghosts/ghosts.conf`
   (0600) and initializes `~/.local/share/ghosts/router`. No identity is created
-  at package-install time.
+  at package-install time. Built-in i2pd reseed mirror URLs and bundled SU3
+  signer certificates work automatically, so no manual `--certs`/`reseed.urls`
+  setup is needed for bootstrap (manual config remains available for overrides
+  or offline-only mode via `reseed.urls=`).
 - **Default mode:** unpublished/local-UI mode; the router is reachable by the
   local UI over `$XDG_RUNTIME_DIR/ghosts/control.sock`, with no public address
   advertised.

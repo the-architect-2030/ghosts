@@ -64,7 +64,9 @@ only M69 Slint UI polish remains partial.
 Several things are implemented but cannot be proven by offline tests alone:
 
 - Public-network interoperability with Java I2P and i2pd peers.
-- Public SU3 reseed over TLS 1.3/1.2 and certificate trust distribution.
+- Public SU3 reseed over TLS 1.3/1.2 against live i2pd mirrors (bundled
+  certificate trust and default mirror URLs now ship, but live validation
+  remains external).
 - Real controlled UPnP/NAT-PMP gateway behavior.
 - Real systemd/KDE user-session and cross-distro package installation tests.
 - Package signing and repository publication.

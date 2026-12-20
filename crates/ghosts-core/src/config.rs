@@ -25,6 +25,44 @@ pub use tunnels::{
 /// runtime behavior of deferred keys are not implemented by this inventory.
 pub const KNOWN_OPTIONS: &str = include_str!("config/catalog.txt");
 
+/// Default HTTPS reseed mirrors copied from PurpleI2P/i2pd `libi2pd/Config.cpp`
+/// (`reseed.urls` default). Used when configuration does not override the list;
+/// an explicit `reseed.urls=` disables HTTPS reseed attempts.
+pub const DEFAULT_RESEED_URLS: &[&str] = &[
+    "https://reseed2.i2p.net/",
+    "https://reseed.diva.exchange/",
+    "https://reseed-fr.i2pd.xyz/",
+    "https://reseed.onion.im/",
+    "https://i2pseed.creativecowpat.net:8443/",
+    "https://coconut.incognet.io/",
+    "https://reseed-pl.i2pd.xyz/",
+    "https://www2.mk16.de/",
+    "https://i2p.novg.net/",
+    "https://reseed.stormycloud.org/",
+    "https://reseed.sahil.world/",
+    "https://i2p.diyarciftci.xyz/",
+    "https://furland.horoshij.space/reseed/",
+    "https://spiral.likogan.dev/",
+    "https://i2p.ntp.poweredbyberlin.de/",
+    "https://reseed2.i2pgit.org/",
+    "https://reseed.kiota.ch/",
+    "https://sto01.i2p-reseed.hosted-by.skhron.eu/",
+    "https://waw01.i2p-reseed.hosted-by.skhron.eu/",
+];
+
+/// Default Yggdrasil mesh reseed mirrors copied from PurpleI2P/i2pd
+/// `libi2pd/Config.cpp` (`reseed.yggurls` default). Only used when Yggdrasil
+/// mesh support is enabled and reachable; explicit `reseed.yggurls=` clears it.
+pub const DEFAULT_YGG_RESEED_URLS: &[&str] = &[
+    "http://[324:71e:281a:9ed3::ace]:7070/",
+    "http://[301:65b9:c7cd:9a36::1]:18801/",
+    "http://[320:f09a:f09f:7acd::216]/",
+    "http://[316:f9e0:f22e:a74f::216]/",
+];
+
+/// Bounded maximum entries for operator-supplied `reseed.urls`/`reseed.yggurls`.
+pub const MAX_RESEED_URLS: usize = 32;
+
 /// Metadata-only configuration errors. No key/value text is copied into errors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConfigError {
@@ -622,8 +660,14 @@ impl Default for RouterConfig {
             reseed_zipfile: None,
             reseed_proxy: None,
             reseed_threshold: 25,
-            reseed_urls: Vec::new(),
-            reseed_ygg_urls: Vec::new(),
+            reseed_urls: DEFAULT_RESEED_URLS
+                .iter()
+                .map(|url| (*url).to_owned())
+                .collect(),
+            reseed_ygg_urls: DEFAULT_YGG_RESEED_URLS
+                .iter()
+                .map(|url| (*url).to_owned())
+                .collect(),
             reseed_follow_redirects: false,
             network_id: 2,
             ipv4: true,
@@ -1197,7 +1241,7 @@ impl RouterConfig {
                             let entry = entry.trim();
                             if entry.is_empty()
                                 || entry.len() > 2048
-                                || config.reseed_urls.len() == 16
+                                || config.reseed_urls.len() == MAX_RESEED_URLS
                                 || !valid_https_url(entry)
                                 || config.reseed_urls.iter().any(|existing| existing == entry)
                             {
@@ -1213,7 +1257,7 @@ impl RouterConfig {
                         for entry in value.split(',') {
                             let entry = entry.trim();
                             if entry.is_empty()
-                                || config.reseed_ygg_urls.len() == 16
+                                || config.reseed_ygg_urls.len() == MAX_RESEED_URLS
                                 || !valid_ygg_url(entry)
                                 || config
                                     .reseed_ygg_urls
