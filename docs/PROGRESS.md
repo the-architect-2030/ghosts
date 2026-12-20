@@ -4532,6 +4532,26 @@ environments/network authorization.
   tunnel/client schema editing, UI-05 map/virtualization, final UI-06 polish
   and UI-07 benchmarks/deployment validation.
 
+## 2026-12-20 — M69 UI-06 accessibility, tray and reconnect polish slice
+
+- Slint dashboard now exposes navigation/banner/main/content-info landmarks,
+  accessible group labels and subtitle descriptions on Cards/StatCards, explicit
+  labels on every scrollable list pane, and an assertive/polite live region for
+  command toast feedback. Tray menu covers all seven operational pages
+  (Destinations and Client services added), clamps requested page indices and
+  adds a Hide window callback wired through `ghosts-ui`.
+- Added pure model helpers for visibility/connection poll cadence and tray page
+  clamping with unit tests, plus a static dashboard-markup accessibility/tray
+  contract test. Updated UI architecture docs; no new dependencies.
+- Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
+  ui/dashboard.slint`; workspace all-targets tests (763 passed, 3 ignored);
+  workspace doctests (14); strict Clippy; release workspace build;
+  `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
+  `git diff --check` all pass. UI-06 is complete within software scope; real
+  desktop screen-reader/tray-shell validation remains external UI-07 work. M69
+  remains partial with UI-04 tunnel/client schema editing, UI-05 map polish,
+  remaining UI-03 polish and UI-07 benchmarks/deployment validation open.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

@@ -126,6 +126,8 @@ component Card inherits Rectangle {
     in property <string> heading;
     in property <string> hint;
     in property <string> tip: "";
+    accessible-role: groupbox;
+    accessible-label: root.heading;
     background: Theme.surface;
     border-color: Theme.border; border-width: 1px; border-radius: Theme.radius;
     heading-text := Text { x: 20px; y: 18px; text: root.heading; color: Theme.text; font-size: 16px; font-weight: 700; }
@@ -143,6 +145,9 @@ component StatCard inherits Rectangle {
     in property <string> spark;
     in property <color> stroke: Theme.accent;
     in property <string> tip: "";
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    accessible-description: root.subtitle;
     background: Theme.surface;
     border-color: Theme.border; border-width: 1px; border-radius: Theme.radius;
     Text { x: 16px; y: 14px; text: root.title; color: Theme.muted; font-size: 12px; font-weight: 700; letter-spacing: 0.6px; }
@@ -197,6 +202,7 @@ component ActionButton inherits Rectangle {
 
 component ScrollText inherits Rectangle {
     in property <string> text;
+    in property <string> label: "Scrollable details";
     in property <color> text-color: Theme.text;
     in property <length> font-size: 11px;
     in property <bool> mono: true;
@@ -218,6 +224,7 @@ component ScrollText inherits Rectangle {
             width: flick.width;
             height: root.content-height;
             text: root.text;
+            accessible-label: root.label;
             read-only: true;
             single-line: false;
             wrap: word-wrap;
@@ -399,6 +406,8 @@ export component Dashboard inherits Window {
     // Sidebar
     Rectangle {
         x: 0px; y: 0px; width: 208px; height: parent.height;
+        accessible-role: navigation;
+        accessible-label: "Primary navigation";
         background: Theme.sidebar;
         Rectangle { x: 207px; y: 0px; width: 1px; height: parent.height; background: Theme.border; }
         Spirit { x: 22px; y: 22px; width: 32px; height: 32px; }
@@ -426,6 +435,8 @@ export component Dashboard inherits Window {
     // Top strip
     Rectangle {
         x: 208px; y: 0px; width: parent.width - 208px; height: 66px;
+        accessible-role: banner;
+        accessible-label: "Connection and router status";
         background: Theme.bg;
         Rectangle { x: 0px; y: 65px; width: parent.width; height: 1px; background: Theme.border; }
         Text { x: 24px; y: 15px; text: root.page-title; color: Theme.text; font-size: 22px; font-weight: 800; }
@@ -447,6 +458,8 @@ export component Dashboard inherits Window {
     // Footer status bar
     Rectangle {
         x: 208px; y: parent.height - 30px; width: parent.width - 208px; height: 30px;
+        accessible-role: content-info;
+        accessible-label: "Daemon status bar";
         background: #10141e;
         Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Theme.border; }
         Text { x: 20px; y: 0px; height: 100%; text: root.control-note == "" ? root.state-detail : root.control-note; color: root.control-note == "" ? Theme.dim : Theme.accent; font-size: 11px; vertical-alignment: center; width: parent.width - 340px; overflow: elide; }
@@ -456,6 +469,8 @@ export component Dashboard inherits Window {
     // Content area
     if root.page == 0: Rectangle {
         x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
+        accessible-role: main;
+        accessible-label: root.page-title;
 
         // Hero banner
         Rectangle {
@@ -506,6 +521,8 @@ export component Dashboard inherits Window {
 
     if root.page == 1: Rectangle {
         x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
+        accessible-role: main;
+        accessible-label: root.page-title;
         HorizontalLayout {
             width: 100%; height: 140px; spacing: 12px;
             StatCard { title: "ACTIVE PEERS"; tip: "Established NTCP2/SSU2 transport sessions with connected I2P routers"; value: root.live ? root.peers-text : "—"; subtitle: "NTCP2 \{root.ntcp-text} · SSU2 \{root.ssu2-text}"; spark: root.peers-spark; }
@@ -529,18 +546,21 @@ export component Dashboard inherits Window {
             ActionButton { x: 462px; y: 112px; width: 70px; label: "Lookup"; tip: "Start a bounded iterative RouterInfo lookup for this router hash"; secondary: true; activate => { root.lookup-peer(); } }
             ScrollText {
                 x: 20px; y: 152px; width: parent.width * 0.58; height: parent.height - 172px;
-                text: root.peers-list-text; font-size: 10px;
+                text: root.peers-list-text; font-size: 10px; label: "Peer details";
             }
             Rectangle { x: parent.width * 0.58 + 10px; y: 152px; width: 1px; height: parent.height - 172px; background: Theme.border; }
             ScrollText {
                 x: parent.width * 0.58 + 22px; y: 152px; width: parent.width * 0.42 - 42px; height: parent.height - 172px;
                 text: root.country-summary-text; text-color: Theme.muted; font-size: 11px; mono: false;
+                label: "Country summary";
             }
         }
     }
 
     if root.page == 2: Rectangle {
         x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
+        accessible-role: main;
+        accessible-label: root.page-title;
         HorizontalLayout {
             width: 100%; height: 140px; spacing: 12px;
             StatCard { title: "TUNNELS OUT / IN"; tip: "Active established outbound and inbound tunnel pool entries"; value: root.live ? root.tunnel-text : "—"; subtitle: "active established tunnels"; spark: root.tunnels-spark; stroke: Theme.good; }
@@ -561,13 +581,15 @@ export component Dashboard inherits Window {
             Rectangle { x: parent.width * 0.42 + 10px; y: 64px; width: 1px; height: parent.height - 84px; background: Theme.border; }
             ScrollText {
                 x: parent.width * 0.42 + 22px; y: 64px; width: parent.width * 0.58 - 42px; height: parent.height - 84px;
-                text: root.tunnels-list-text; font-size: 11px;
+                text: root.tunnels-list-text; font-size: 11px; label: "Tunnel pool details";
             }
         }
     }
 
     if root.page == 3: Rectangle {
         x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
+        accessible-role: main;
+        accessible-label: root.page-title;
         Card {
             x: 0px; y: 0px; width: 100%; height: 206px; heading: "Manage local destinations"; tip: "Create, import, publish, withdraw or remove daemon-owned local destinations; keys never leave the daemon.";
             hint: "Private keys never leave the daemon; import reads an explicit daemon-local key file";
@@ -594,12 +616,15 @@ export component Dashboard inherits Window {
             ScrollText {
                 x: 20px; y: 64px; width: parent.width - 40px; height: parent.height - 84px;
                 text: root.destinations-list-text; font-size: 12px;
+                label: "Local destinations, leases and streams";
             }
         }
     }
 
     if root.page == 4: Rectangle {
         x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
+        accessible-role: main;
+        accessible-label: root.page-title;
         Card {
             x: 0px; y: 0px; width: 100%; height: 286px; heading: "Manage client services"; tip: "Add, update, start, stop or remove local SOCKS/HTTP/SAM/I2CP/TCP/UDP client services.";
             hint: "Add, stop, start, update or remove by kind and name; changes apply in the daemon poll loop";
@@ -638,12 +663,15 @@ export component Dashboard inherits Window {
             ScrollText {
                 x: 20px; y: 64px; width: parent.width - 40px; height: parent.height - 84px;
                 text: root.services-list-text; font-size: 12px;
+                label: "Client services and forwarders";
             }
         }
     }
 
     if root.page == 5: Rectangle {
         x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
+        accessible-role: main;
+        accessible-label: root.page-title;
         Card {
             x: 0px; y: 0px; width: 100%; height: parent.height; heading: "Logs & diagnostics"; tip: "Bounded redacted daemon log ring with filtering, pause/copy and private diagnostics export.";
             hint: "Bounded redacted in-memory ring; filter by level/source/search, newest entries at the bottom";
@@ -661,15 +689,19 @@ export component Dashboard inherits Window {
             Text { x: 350px; y: 110px; width: parent.width - 370px; height: 34px; text: root.logs-note; color: Theme.muted; font-size: 11px; vertical-alignment: center; overflow: elide; }
             logs-scroll := ScrollText {
                 x: 20px; y: 154px; width: parent.width - 40px; height: parent.height - 174px;
-                text: root.logs-text; font-size: 11px;
+                text: root.logs-text; font-size: 11px; label: "Filtered log entries";
             }
         }
     }
 
     if root.page == 6: Rectangle {
         x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
+        accessible-role: main;
+        accessible-label: root.page-title;
         settings-flick := Flickable {
             x: 0px; y: 0px; width: parent.width; height: parent.height;
+            accessible-role: region;
+            accessible-label: "Settings configuration form";
             content-width: settings-flick.width;
             content-height: max(settings-flick.height, 1100px);
             Card {
@@ -791,6 +823,7 @@ export component Dashboard inherits Window {
         border-width: 1px; border-radius: 10px;
         accessible-role: region;
         accessible-label: root.toast-text;
+        accessible-live-region: root.toast-tone == 2 ? assertive : polite;
         Rectangle { x: 0px; y: 8px; width: 3px; height: 28px; background: root.toast-tone == 2 ? Theme.danger : Theme.good; border-radius: 2px; }
         Text {
             x: 14px; y: 0px; width: parent.width - 28px; height: 100%;
@@ -839,12 +872,16 @@ export component Tray inherits SystemTrayIcon {
     tooltip: "Ghosts";
     callback open();
     callback show-page(int);
+    callback hide-window();
     callback quit();
     Menu {
         MenuItem { title: "Open Ghosts"; activated => { root.open(); } }
+        MenuItem { title: "Hide window"; activated => { root.hide-window(); } }
         MenuItem { title: "Dashboard"; activated => { root.show-page(0); } }
         MenuItem { title: "Network & peers"; activated => { root.show-page(1); } }
         MenuItem { title: "Tunnels"; activated => { root.show-page(2); } }
+        MenuItem { title: "Destinations"; activated => { root.show-page(3); } }
+        MenuItem { title: "Client services"; activated => { root.show-page(4); } }
         MenuItem { title: "Logs & diagnostics"; activated => { root.show-page(5); } }
         MenuItem { title: "Settings"; activated => { root.show-page(6); } }
         MenuItem { title: "Quit"; activated => { root.quit(); } }

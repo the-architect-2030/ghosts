@@ -328,8 +328,19 @@ Remaining UI-04 work is the schema-driven editor for tunnel/client files.
 separate Source filter beside level and message search, with Clear resetting all
 three fields; the pure model filters level/source/message independently,
 benchmark coverage exercises source filtering, and the compact row fits the
-minimum window width. Remaining UI-06 work is final accessibility/focus and
-tray/reconnect lifecycle polish.
+minimum window width.
+
+**UI-06 accessibility/tray/reconnect completion (2026-12-20):** the Slint
+markup now exposes navigation, banner, main and content-info landmarks;
+Cards/StatCards carry accessible group labels (with subtitle descriptions), all
+scrollable list panes have explicit labels, and the command toast is an
+assertive/polite live region. The worker poll cadence and tray page clamp are
+pure model helpers with unit coverage for visible/hidden/offline intervals and
+page bounds. The tray menu now exposes all seven pages (including Destinations
+and Client services) plus a Hide window callback. A static markup test checks
+the accessibility landmarks, scroll labels, tray page entries and hide callback.
+UI-06 is complete within software scope; real desktop screen-reader/AT-SPI and
+tray-shell behavior remains external UI-07 validation.
 
 **UI-03 service max-connections progress (2026-12-20):** `ClientServices`
 `add`/`update` accept bounded optional `MaxConnections` (`0..=64`, `0` means
@@ -367,8 +378,9 @@ binding snapshots; the Services layout was verified with a fresh screenshot.
 
 Remaining UI slices: remaining service/destination polish (UI-03), remaining
 schema config editor for tunnel/client sections (UI-04), remaining
-peer/tunnel/GeoIP UI-05 (vector map and true virtualization),
-logs/accessibility polish (UI-06), and perf/packaging/GUI benchmarks (UI-07).
+peer/tunnel/GeoIP UI-05 (vector map and true virtualization), and
+perf/packaging/GUI benchmarks plus external real-display/screen-reader/tray
+validation (UI-07).
 See `docs/PACKAGING.md` for the CachyOS/Arch packaging plan.
 
 ## Full-control desktop product workstream (user decision, 2026-12-17)

@@ -7,7 +7,8 @@ mod model;
 
 use ghosts_client::daemon_client::{ConfigSnapshot, ConfigUpdate, DaemonClient};
 use model::{
-    ConfigEditorValues, DashboardModel, Series, next_reconnect_backoff, write_diagnostics_file,
+    ConfigEditorValues, DashboardModel, Series, clamp_dashboard_page, next_reconnect_backoff,
+    worker_poll_interval_ms, write_diagnostics_file,
 };
 use std::{
     path::{Path, PathBuf},
@@ -688,6 +689,8 @@ fn main() {
         let stop = stop.clone();
         let open_visible = visible.clone();
         let page_visible = visible.clone();
+        let hide_dashboard = dashboard.as_weak();
+        let hide_visible = visible.clone();
         tray.on_open(move || {
             if let Some(dashboard) = open_dashboard.upgrade() {
                 let _ = dashboard.show();
@@ -696,9 +699,15 @@ fn main() {
         });
         tray.on_show_page(move |page| {
             if let Some(dashboard) = page_dashboard.upgrade() {
-                dashboard.set_page(page);
+                dashboard.set_page(clamp_dashboard_page(page));
                 let _ = dashboard.show();
                 page_visible.store(true, Ordering::Relaxed);
+            }
+        });
+        tray.on_hide_window(move || {
+            if let Some(dashboard) = hide_dashboard.upgrade() {
+                let _ = dashboard.hide();
+                hide_visible.store(false, Ordering::Relaxed);
             }
         });
         tray.on_quit(move || {
@@ -1760,13 +1769,11 @@ fn main() {
                 last_log_poll = Instant::now() - Duration::from_secs(2);
             }
             logs_were_paused = paused_now;
-            let interval = if !visible_now {
-                Duration::from_secs(5)
-            } else if was_live == Some(false) {
-                Duration::from_millis(offline_backoff_ms)
-            } else {
-                Duration::from_millis(200)
-            };
+            let interval = Duration::from_millis(worker_poll_interval_ms(
+                visible_now,
+                was_live,
+                offline_backoff_ms,
+            ));
             let should_poll = last_poll.elapsed() >= interval;
             let should_publish = visible_now && needs_publish;
             if should_poll || should_publish {
@@ -1980,5 +1987,37 @@ mod tests {
         );
         assert!(save_diagnostics_file(None, &state_home).is_err());
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn dashboard_markup_has_accessibility_landmarks_and_complete_tray_pages() {
+        let markup = include_str!("../../../ui/dashboard.slint");
+        for expected in [
+            "accessible-role: navigation;",
+            "accessible-role: banner;",
+            "accessible-role: content-info;",
+            "accessible-role: groupbox;",
+            "accessible-role: main;",
+            "accessible-live-region:",
+            "accessible-description: root.subtitle;",
+            "accessible-label: root.label;",
+            "label: \"Peer details\"",
+            "label: \"Country summary\"",
+            "label: \"Tunnel pool details\"",
+            "label: \"Local destinations, leases and streams\"",
+            "label: \"Client services and forwarders\"",
+            "label: \"Filtered log entries\"",
+            "callback hide-window();",
+            "root.hide-window();",
+        ] {
+            assert!(
+                markup.contains(expected),
+                "dashboard markup missing {expected}"
+            );
+        }
+        for page in 0..=6 {
+            let entry = format!("root.show-page({page})");
+            assert!(markup.contains(&entry), "tray menu missing {entry}");
+        }
     }
 }

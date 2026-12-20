@@ -20,6 +20,28 @@ pub fn next_reconnect_backoff(current_ms: u64, max_ms: u64) -> u64 {
     current_ms.saturating_mul(2).clamp(200, max_ms.max(200))
 }
 
+/// Worker poll cadence: hidden windows back off to a slow health check, offline
+/// visible windows use the bounded reconnect backoff, and healthy visible views
+/// poll at the 200 ms target freshness interval.
+pub fn worker_poll_interval_ms(
+    visible: bool,
+    was_live: Option<bool>,
+    offline_backoff_ms: u64,
+) -> u64 {
+    if !visible {
+        5_000
+    } else if was_live == Some(false) {
+        offline_backoff_ms
+    } else {
+        200
+    }
+}
+
+/// Tray page indices are bounded to the seven implemented operational pages.
+pub fn clamp_dashboard_page(page: i32) -> i32 {
+    page.clamp(0, 6)
+}
+
 /// Offline Unicode regional-indicator flag for an ISO 3166-1 alpha-2 country
 /// code. Unknown/private/reserved labels use a neutral white flag.
 pub fn country_flag(code: &str) -> String {
@@ -1516,7 +1538,7 @@ mod tests {
 
 #[cfg(test)]
 mod backoff_tests {
-    use super::next_reconnect_backoff;
+    use super::{clamp_dashboard_page, next_reconnect_backoff, worker_poll_interval_ms};
 
     #[test]
     fn reconnect_backoff_is_bounded_and_exponential() {
@@ -1526,6 +1548,18 @@ mod backoff_tests {
             delay = next_reconnect_backoff(delay, 5_000);
             assert_eq!(delay, expected);
         }
+    }
+
+    #[test]
+    fn worker_poll_cadence_tracks_visibility_and_connection_state() {
+        assert_eq!(worker_poll_interval_ms(false, Some(true), 200), 5_000);
+        assert_eq!(worker_poll_interval_ms(false, Some(false), 3_200), 5_000);
+        assert_eq!(worker_poll_interval_ms(true, Some(true), 200), 200);
+        assert_eq!(worker_poll_interval_ms(true, None, 200), 200);
+        assert_eq!(worker_poll_interval_ms(true, Some(false), 3_200), 3_200);
+        assert_eq!(clamp_dashboard_page(-4), 0);
+        assert_eq!(clamp_dashboard_page(3), 3);
+        assert_eq!(clamp_dashboard_page(99), 6);
     }
 }
 
