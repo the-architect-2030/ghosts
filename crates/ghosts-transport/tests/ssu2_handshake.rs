@@ -326,3 +326,79 @@ fn handshake_reports_authenticated_remote_datetime() {
     let responder_established = responder.finish(&confirmed, remote_now).unwrap();
     assert_eq!(responder_established.remote_datetime, None);
 }
+
+#[test]
+fn post_quantum_version_3_and_4_full_handshakes_and_rejections() {
+    for version in [3u8, 4u8] {
+        let (a, b) = peers();
+        let (mut initiator, request) = Initiator::start_with_version(
+            &a.key, &a.raw, &b.raw, NETWORK, NOW, [0u8; 8], 3, version,
+        )
+        .unwrap();
+        let options = created_options().with_version(4).unwrap();
+        assert_eq!(options.version, 4);
+        let retry =
+            match Responder::accept(&b.key, &b.raw, &request, NETWORK, NOW, &options).unwrap() {
+                ResponderReply::Retry(packet) => packet,
+                ResponderReply::Created(..) => panic!("zero token must retry"),
+            };
+        let request = match initiator.open_reply(&retry, NOW).unwrap() {
+            InitiatorReply::Retry(packet) => packet,
+            InitiatorReply::Confirmed { .. } => panic!("unexpected confirmed"),
+        };
+        let (responder, created) =
+            match Responder::accept(&b.key, &b.raw, &request, NETWORK, NOW, &options).unwrap() {
+                ResponderReply::Created(responder, packet) => (responder, packet),
+                ResponderReply::Retry(_) => panic!("token must match"),
+            };
+        assert_eq!(responder.version(), version);
+        let (confirmed, established_a) = match initiator.open_reply(&created, NOW).unwrap() {
+            InitiatorReply::Confirmed {
+                packet,
+                established,
+            } => (packet, established),
+            InitiatorReply::Retry(_) => panic!("unexpected retry"),
+        };
+        let established_b = responder.finish(&confirmed, NOW).unwrap();
+        assert_eq!(established_a.remote_id(), b.id);
+        assert_eq!(established_b.remote_id(), a.id);
+        let (mut sender, _) = established_a.data_phase();
+        let (_, mut receiver) = established_b.data_phase();
+        let packet = sender.seal(&[0x55; 12], false).unwrap();
+        assert_eq!(&receiver.open(&packet).unwrap().body[..], &[0x55; 12]);
+
+        let (_, pq_request) = Initiator::start_with_version(
+            &a.key, &a.raw, &b.raw, NETWORK, NOW, [0x11; 8], 0, version,
+        )
+        .unwrap();
+        let std_options = ResponderOptions::new([0x11; 8]);
+        assert_eq!(
+            Responder::accept(&b.key, &b.raw, &pq_request, NETWORK, NOW, &std_options).err(),
+            Some(Error::Unsupported)
+        );
+        assert_eq!(
+            Initiator::start_with_version(&a.key, &a.raw, &b.raw, NETWORK, NOW, [0x11; 8], 0, 5)
+                .err(),
+            Some(Error::Unsupported)
+        );
+        assert_eq!(
+            ResponderOptions::new([0x11; 8]).with_version(5).err(),
+            Some(Error::Unsupported)
+        );
+
+        let (_, full_request) = Initiator::start_with_version(
+            &a.key, &a.raw, &b.raw, NETWORK, NOW, [0x11; 8], 0, version,
+        )
+        .unwrap();
+        for cut in [64usize, 100, full_request.len() - 1] {
+            assert!(
+                Responder::accept(&b.key, &b.raw, &full_request[..cut], NETWORK, NOW, &options)
+                    .is_err()
+            );
+        }
+        let last = full_request.len() - 1;
+        let mut tampered = full_request;
+        tampered[last] ^= 1;
+        assert!(Responder::accept(&b.key, &b.raw, &tampered, NETWORK, NOW, &options).is_err());
+    }
+}

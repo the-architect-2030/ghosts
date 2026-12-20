@@ -843,13 +843,20 @@ fn valid_lease_set_priv_key(value: &str) -> bool {
 
 fn valid_lease_set_enc_type(value: &str) -> bool {
     let mut entries = Vec::new();
+    let mut has_x25519 = false;
     for entry in value.split(',') {
-        if entries.len() == 8 || !matches!(entry, "0" | "4") || entries.contains(&entry) {
+        if entries.len() == 8
+            || !matches!(entry, "0" | "4" | "5" | "6" | "7")
+            || entries.contains(&entry)
+        {
             return false;
+        }
+        if matches!(entry, "4" | "5" | "6" | "7") {
+            has_x25519 = true;
         }
         entries.push(entry);
     }
-    entries.contains(&"4")
+    has_x25519
 }
 
 fn valid_subscription_url(value: &str) -> bool {
@@ -1626,12 +1633,8 @@ impl RouterConfig {
                 }
                 "ntcp2.version" => {
                     let version = number::<u8>(value)?;
-                    if version != 2 {
-                        return Err(if (3..=5).contains(&version) {
-                            ConfigError::UnsupportedOption
-                        } else {
-                            ConfigError::InvalidValue
-                        });
+                    if !(2..=5).contains(&version) {
+                        return Err(ConfigError::InvalidValue);
                     }
                     config.ntcp2_version = version;
                 }
@@ -1644,12 +1647,8 @@ impl RouterConfig {
                 "ssu2.firewalled6" => config.ssu2_firewalled6 = boolean(value)?,
                 "ssu2.version" => {
                     let version = number::<u8>(value)?;
-                    if version != 2 {
-                        return Err(if (3..=5).contains(&version) {
-                            ConfigError::UnsupportedOption
-                        } else {
-                            ConfigError::InvalidValue
-                        });
+                    if !(2..=4).contains(&version) {
+                        return Err(ConfigError::InvalidValue);
                     }
                     config.ssu2_version = version;
                 }

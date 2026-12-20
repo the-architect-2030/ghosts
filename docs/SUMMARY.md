@@ -123,4 +123,5 @@
   - [M62 — BOB service](M62.md)
   - [M61 — Torrent service](M61.md)
   - [M66 — Yggdrasil mesh transport and reseed](M66.md)
+  - [M67 — GOST and post-quantum providers](M67.md)
   - [M68 — Client option matrices and I2PControl detail](M68.md)

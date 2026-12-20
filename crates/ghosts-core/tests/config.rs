@@ -698,16 +698,29 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         5
     );
     assert_eq!(
-        load("shareddest.i2cp.leaseSetEncType=6", &[]).unwrap_err(),
-        ConfigError::UnsupportedOption
+        load("shareddest.i2cp.leaseSetEncType=6", &[])
+            .unwrap()
+            .shareddest_lease_set_enc_type,
+        "6"
     );
     assert_eq!(
-        load("ntcp2.version=3", &[]).unwrap_err(),
-        ConfigError::UnsupportedOption
+        load("shareddest.i2cp.leaseSetEncType=5,6,7,4,0", &[])
+            .unwrap()
+            .shareddest_lease_set_enc_type,
+        "5,6,7,4,0"
     );
     assert_eq!(
-        load("ssu2.version=4", &[]).unwrap_err(),
+        load("shareddest.i2cp.leaseSetEncType=8", &[]).unwrap_err(),
         ConfigError::UnsupportedOption
+    );
+    assert_eq!(load("ntcp2.version=3", &[]).unwrap().ntcp2_version, 3);
+    assert_eq!(load("ntcp2.version=4", &[]).unwrap().ntcp2_version, 4);
+    assert_eq!(load("ntcp2.version=5", &[]).unwrap().ntcp2_version, 5);
+    assert_eq!(load("ssu2.version=3", &[]).unwrap().ssu2_version, 3);
+    assert_eq!(load("ssu2.version=4", &[]).unwrap().ssu2_version, 4);
+    assert_eq!(
+        load("ssu2.version=5", &[]).unwrap_err(),
+        ConfigError::InvalidValue
     );
     assert_eq!(
         load("sam.singlethread=false", &[]).unwrap_err(),
@@ -975,8 +988,10 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         5
     );
     assert_eq!(
-        load("socksproxy.i2cp.leaseSetEncType=6,4,0", &[]).unwrap_err(),
-        ConfigError::UnsupportedOption
+        load("socksproxy.i2cp.leaseSetEncType=6,4,0", &[])
+            .unwrap()
+            .socksproxy_lease_set_enc_type,
+        "6,4,0"
     );
     assert_eq!(
         load("socksproxy.i2cp.leaseSetPrivKey=opaque", &[]).unwrap_err(),

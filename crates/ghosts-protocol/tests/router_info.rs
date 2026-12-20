@@ -223,3 +223,16 @@ fn signed_builder_serializes_addresses_and_rejects_invalid_entries() {
         Some(ghosts_protocol::router_info::BuildError::InvalidAddress)
     );
 }
+
+#[test]
+fn hybrid_x25519_identity_exposes_static_key() {
+    let mut bytes = record();
+    bytes[..32].fill(1);
+    bytes[390] = 6; // ML-KEM-768 hybrid crypto key type
+    let parsed = RouterInfo::parse(&bytes).unwrap();
+    assert_eq!(
+        parsed.identity().crypto_key_type().ml_kem_variant(),
+        Some(ghosts_crypto::ml_kem::MlKemVariant::MlKem768)
+    );
+    assert_eq!(parsed.x25519_encryption_key(), Some([1; 32]));
+}

@@ -53,6 +53,7 @@ when adopting them. Do not assume defaults are acceptable.
 | Modern keys | `x25519-dalek`, `ed25519-dalek`, `curve25519-dalek` | canonical encoding, low-order inputs, verification strictness, backend source |
 | Legacy signatures | M63 self-authored pure-Rust DSA/ECDSA/RSA over existing `num-bigint`/`sha1`/`sha2`/`hmac` | independent OpenSSL/Python vectors; legacy constant-time residual risk documented; no new dependency |
 | ElGamal / special curve encodings | reviewed Rust big-integer/curve components | M12/M64 explicit legacy compatibility uses existing `num-bigint`; generic big integers are not constant-time for secret exponents, documented residual risk and no new-identity fallback |
+| GOST / post-quantum | M67 self-authored pure-Rust Streebog/GOST R 34.10 and FIPS 203 ML-KEM over existing `num-bigint` and locked `sha3` | independent OpenSSL/Python/C++ vectors; non-constant-time residual risk documented; no native/assembly fallback |
 | Compression/archives | `miniz_oxide`, pure-Rust `flate2` backend, constrained `zip` | disable native codecs and default features that add them; expansion and path limits |
 | HTTP client/server | `hyper`/`http`/`httparse` or comparable Rust components | no automatic native TLS; protocol/header limits; no DNS/privacy leaks |
 | Secrets/randomness | `zeroize`, OS-backed `getrandom`/Rust RNG adapter | secrets never logged; OS RNG failure is fatal; no fallback entropy |
@@ -141,6 +142,24 @@ SU3 signature verification and HTTPS certificate/hostname verification protect
 different trust boundaries. Neither is a substitute for the other. The
 reference's optional/disabled reseed verification defaults are not ghosts policy.
 
+## Self-authored legacy/GOST/PQ provider decision (2026-12-20)
+
+Per the user's 2026-12-20 direction, no external organization approval is a
+prerequisite: when a required algorithm has no cached reviewed crate, the
+project implements it in pure Rust from published specifications, validates it
+with independent vectors and negative/tamper tests, and records residual risk
+instead of blocking or adding a native backend. Under this decision M63 adds
+self-authored DSA-SHA1, ECDSA P-256/P-384/P-521 and RSA PKCS#1 v1.5 over
+existing `num-bigint`/`sha1`/`sha2`/`hmac`; M67 adds self-authored Streebog,
+GOST R 34.10-2012 and FIPS 203 ML-KEM-512/768/1024. `sha3` 0.10.9, already
+present in the lock via `xtask`, is now a direct production dependency of
+`ghosts-crypto` for SHA-3/SHAKE; its local source forbids `unsafe_code`, has no
+build script, `links`, assembly or FFI, and no new package/version was added.
+Secret big-integer and polynomial operations are not constant-time and are
+documented as residual risk for legacy/explicit compatibility paths. Future
+unsupported algorithms still fail closed rather than falling back to foreign
+code.
+
 ## Required adoption record
 
 Before adding each dependency, record in a decision/audit document:
@@ -157,11 +176,12 @@ Before adding each dependency, record in a decision/audit document:
 
 **Adoption records:** `docs/DEPENDENCIES.md` covers the M07 `mio` selector, the
 M09/M10 RustCrypto, dalek and `getrandom` set, the M25 pure-Rust TLS/X.509
-provider chain, and the M63 self-authored legacy signature implementation.
-Per the user's test-based acceptance decision (2026-12-20), no external
-organization approval is required; implemented algorithms must be pure Rust,
-validated with independent vectors/tests and document residual risk. Keep the
-record in sync with every lockfile/feature/target change.
+provider chain, the M63 self-authored legacy signature implementation and the
+M67 GOST/ML-KEM plus direct `sha3` edge. Per the user's test-based acceptance
+decision (2026-12-20), no external organization approval is required;
+implemented algorithms must be pure Rust, validated with independent
+vectors/tests and document residual risk. Keep the record in sync with every
+lockfile/feature/target change.
 
 Useful Rust/Cargo evidence (in addition to inspecting sources and build logs):
 

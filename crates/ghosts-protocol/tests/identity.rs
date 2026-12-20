@@ -263,6 +263,13 @@ fn unknown_signing_and_crypto_types_are_preserved() {
         Some(32)
     );
     assert!(SigningKeyType::EdDsaSha512Ed25519Ph.has_approved_verifier());
+    assert!(SigningKeyType::GostR3410CryptoProA.has_approved_verifier());
+    assert!(SigningKeyType::GostR3410Tc26A512.has_approved_verifier());
+    assert_eq!(
+        SigningKeyType::GostR3410CryptoProA.public_key_len(),
+        Some(64)
+    );
+    assert_eq!(SigningKeyType::GostR3410Tc26A512.signature_len(), Some(128));
 }
 
 #[test]

@@ -102,7 +102,7 @@ use ghosts_transport::{
     manager::{Error as ManagerError, Handle, Mode},
     ntcp2::{
         Error as Ntcp2Error, Initiator, Received, ReplayCache, Responder, Session, Time,
-        responder_request_len_with_reserved_policy,
+        responder_request_len_with_reserved_policy_and_version,
     },
 };
 use ghosts_tunnel::{
@@ -9536,13 +9536,14 @@ impl LiveNode {
         handle: Handle,
     ) -> Result<(), LiveError> {
         let time = self.time()?;
-        let (initiator, request) = Initiator::start_with_reserved_policy(
+        let (initiator, request) = Initiator::start_with_reserved_policy_and_version(
             self.engine.encryption_key(),
             &self.local_record,
             remote_record,
             self.network(),
             time,
             connection.padding,
+            self.config.ntcp2_version,
             self.config.reservedrange,
         )?;
         Self::queue_write(connection, &request)?;
@@ -9748,12 +9749,13 @@ impl LiveNode {
             let time = self.time()?;
             match &mut connection.state {
                 State::ResponderWaitRequest => {
-                    let needed = responder_request_len_with_reserved_policy(
+                    let needed = responder_request_len_with_reserved_policy_and_version(
                         self.engine.encryption_key(),
                         &self.local_record,
                         &connection.read_buf,
                         self.network(),
                         time,
+                        self.config.ntcp2_version,
                         self.config.reservedrange,
                     )?;
                     let Some(needed) = needed else {
@@ -9763,7 +9765,7 @@ impl LiveNode {
                         break;
                     }
                     let request = connection.read_buf[..needed].to_vec();
-                    let (responder, created) = Responder::accept_with_reserved_policy(
+                    let (responder, created) = Responder::accept_with_reserved_policy_and_version(
                         self.engine.encryption_key(),
                         &self.local_record,
                         &request,
@@ -9771,6 +9773,7 @@ impl LiveNode {
                         time,
                         connection.padding,
                         &mut self.replay,
+                        self.config.ntcp2_version,
                         self.config.reservedrange,
                     )?;
                     connection.read_buf.drain(..needed);

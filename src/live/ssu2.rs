@@ -1103,7 +1103,7 @@ impl LiveNode {
             return Err(LiveError::Capacity);
         }
         let handle = self.engine.reserve_session(remote_id, Mode::Ssu2, mono)?;
-        let (initiator, request) = Initiator::start_with_reserved_policy(
+        let (initiator, request) = Initiator::start_with_reserved_policy_and_version(
             self.engine.encryption_key(),
             &self.local_record,
             &remote_record,
@@ -1111,6 +1111,7 @@ impl LiveNode {
             wall,
             token,
             0,
+            self.config.ssu2_version,
             self.config.reservedrange,
         )?;
         let send_result = {
@@ -2229,6 +2230,7 @@ impl LiveNode {
             .map_err(|_| LiveError::Config)?;
         let mut options = ResponderOptions::new(token);
         options.check_reserved = self.config.reservedrange;
+        options = options.with_version(self.config.ssu2_version)?;
         match Responder::accept(
             self.engine.encryption_key(),
             &self.local_record,

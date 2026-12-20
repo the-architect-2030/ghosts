@@ -10,6 +10,7 @@
 //! performs the same steps from the protocol name so the derivation is auditable.
 //! The empty prologue matches the pinned baseline.
 
+use crate::ml_kem::MlKemVariant;
 use zeroize::Zeroize;
 
 use crate::symmetric::{chacha, hash, kdf, nonce};
@@ -239,4 +240,65 @@ fn init_with_protocol(protocol_name: &[u8], responder_static: &[u8; 32]) -> Symm
     state.mix_hash(&[]); // empty prologue, as the pinned i2pd `hh` constant encodes
     state.mix_hash(responder_static);
     state
+}
+
+fn mlkem_protocol_name(prefix: &[u8], suffix: &[u8], variant: MlKemVariant) -> Vec<u8> {
+    let label = match variant {
+        MlKemVariant::MlKem512 => b"MLKEM512".as_slice(),
+        MlKemVariant::MlKem768 => b"MLKEM768".as_slice(),
+        MlKemVariant::MlKem1024 => b"MLKEM1024".as_slice(),
+    };
+    let mut name = Vec::with_capacity(prefix.len() + label.len() + suffix.len());
+    name.extend_from_slice(prefix);
+    name.extend_from_slice(label);
+    name.extend_from_slice(suffix);
+    name
+}
+
+/// Post-quantum Noise_IK initializer for the ECIES-X25519+ML-KEM ratchet.
+#[must_use]
+pub fn init_noise_ik_ratchet_mlkem(
+    variant: MlKemVariant,
+    responder_static: &[u8; 32],
+) -> SymmetricState {
+    let name = mlkem_protocol_name(b"Noise_IKhfselg2_25519+", b"_ChaChaPoly_SHA256", variant);
+    init_with_protocol(&name, responder_static)
+}
+
+/// Shorter alias for [`init_noise_ik_ratchet_mlkem`].
+#[must_use]
+pub fn init_noise_ik_mlkem(variant: MlKemVariant, responder_static: &[u8; 32]) -> SymmetricState {
+    init_noise_ik_ratchet_mlkem(variant, responder_static)
+}
+
+/// Post-quantum Noise_XK initializer for NTCP2.
+#[must_use]
+pub fn init_noise_xk_ntcp2_mlkem(
+    variant: MlKemVariant,
+    responder_static: &[u8; 32],
+) -> SymmetricState {
+    let name = mlkem_protocol_name(
+        b"Noise_XKhfsaesobfse+hs2+hs3_25519+",
+        b"_ChaChaPoly_SHA256",
+        variant,
+    );
+    init_with_protocol(&name, responder_static)
+}
+
+/// Post-quantum Noise_XK initializer for SSU2 (ML-KEM-512 and ML-KEM-768
+/// only; ML-KEM-1024 is not part of the SSU2 version mapping).
+#[must_use]
+pub fn init_noise_xk_ssu2_mlkem(
+    variant: MlKemVariant,
+    responder_static: &[u8; 32],
+) -> Option<SymmetricState> {
+    if variant == MlKemVariant::MlKem1024 {
+        return None;
+    }
+    let name = mlkem_protocol_name(
+        b"Noise_XKhfschaobfse+hs1+hs2+hs3_25519+",
+        b"_ChaChaPoly_SHA256",
+        variant,
+    );
+    Some(init_with_protocol(&name, responder_static))
 }

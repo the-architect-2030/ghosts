@@ -1,10 +1,10 @@
 //! Online Ed25519/X25519 records (Identity.cpp, CryptoKey.h).
-use super::{CERTIFICATE_TYPE_KEY, DEFAULT_IDENTITY_SIZE, Identity, IdentityEx};
+use super::{CERTIFICATE_TYPE_KEY, CryptoKeyType, DEFAULT_IDENTITY_SIZE, Identity, IdentityEx};
 use ghosts_crypto::modern::{ed25519::Ed25519Private, rng::random_array, x25519::X25519Private};
 use zeroize::Zeroizing;
 
-const TYPES: [u8; 4] = [0, 7, 0, 4];
-const PUBLIC_LEN: usize = DEFAULT_IDENTITY_SIZE + TYPES.len();
+const SIGNING_TYPE: u16 = 7;
+const PUBLIC_LEN: usize = DEFAULT_IDENTITY_SIZE + 4;
 
 /// The role is external to the file. Never infer it from a failed key check.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -41,6 +41,20 @@ impl PrivateKeys {
     pub const SERIALIZED_LEN: usize = PUBLIC_LEN + 64;
 
     pub fn generate(role: KeyRole) -> Result<Self, PrivateKeysError> {
+        Self::generate_with_crypto(role, CryptoKeyType::EciesX25519Aead)
+    }
+
+    /// Generate an Ed25519/X25519 identity with the selected X25519-family
+    /// crypto key type (`EciesX25519Aead` or an ML-KEM hybrid type). Hybrid
+    /// identities keep the same X25519 static key in the identity slot; the
+    /// ML-KEM component is generated per handshake.
+    pub fn generate_with_crypto(
+        role: KeyRole,
+        crypto_type: CryptoKeyType,
+    ) -> Result<Self, PrivateKeysError> {
+        if !crypto_type.is_x25519_family() {
+            return Err(PrivateKeysError::UnsupportedCertificate);
+        }
         let signing = Ed25519Private::generate().map_err(|_| PrivateKeysError::Entropy)?;
         let encryption = X25519Private::generate().map_err(|_| PrivateKeysError::Entropy)?;
         let padding = random_array::<32>().map_err(|_| PrivateKeysError::Entropy)?;
@@ -53,7 +67,13 @@ impl PrivateKeys {
         }
         bytes[352..384].copy_from_slice(&signing.public_key().as_bytes());
         bytes[384..].copy_from_slice(&[CERTIFICATE_TYPE_KEY, 0, 4]);
-        let identity = IdentityEx::from_standard(Identity { bytes }, TYPES.to_vec());
+        let types = [
+            (SIGNING_TYPE >> 8) as u8,
+            SIGNING_TYPE as u8,
+            (crypto_type.as_u16() >> 8) as u8,
+            crypto_type.as_u16() as u8,
+        ];
+        let identity = IdentityEx::from_standard(Identity { bytes }, types.to_vec());
         Ok(Self {
             role,
             identity,
@@ -62,13 +82,21 @@ impl PrivateKeys {
         })
     }
 
+    pub fn crypto_key_type(&self) -> CryptoKeyType {
+        self.identity.crypto_key_type()
+    }
+
     /// Import exactly one record. Caller owns and must wipe the source buffer.
     pub fn from_bytes(role: KeyRole, bytes: &[u8]) -> Result<Self, PrivateKeysError> {
         if bytes.len() != Self::SERIALIZED_LEN {
             return Err(PrivateKeysError::Length);
         }
         let (public, secret) = bytes.split_at(PUBLIC_LEN);
-        if public[384..387] != [CERTIFICATE_TYPE_KEY, 0, 4] || public[387..] != TYPES {
+        if public[384..387] != [CERTIFICATE_TYPE_KEY, 0, 4]
+            || public[387..389] != SIGNING_TYPE.to_be_bytes()
+            || !CryptoKeyType::from_u16(u16::from_be_bytes([public[389], public[390]]))
+                .is_x25519_family()
+        {
             return Err(PrivateKeysError::UnsupportedCertificate);
         }
         let (identity, _) =

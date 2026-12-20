@@ -215,7 +215,7 @@ Rust primitives, not new low-level cryptosystems.
 - **Status:** implementation complete for identity/certificate parsing, hashing,
   all built-in signature types (M63 adds DSA/ECDSA/RSA verification and legacy
   key records/offline delegation; Ed25519/Ed25519ph/RedDSA and B33 offline
-  material are already present). GOST types remain M67. [Contracts](M16.md).
+  material are already present); M67 adds GOST Streebog/3410 and ML-KEM. [Contracts](M16.md).
 - **Source:** `libi2pd/Identity.cpp`, `Identity.h`.
 - **Target:** `ghosts-protocol::identity`. **Depends:** M01/M02/M09/M10;
   M11–M13 for their respective optional type IDs.
@@ -736,14 +736,14 @@ implementation can proceed; **unstarted** = no scoped implementation yet.
 | **M64 — Legacy encryption and ElGamal precomputation** | Legacy ECIES-P256/AES-256-CBC blocks, bounded ElGamal fixed-base precomputation config/API, built-in ElGamal/ECIES-P256 legacy bootstrap providers and documented constant-time residual review — complete, see [M64](M64.md) | complete | M12/M36 | 48–96 h |
 | **M65 — B33 offline keys and blinded naming** | B33OfflineKeys generation/parse/select, master/B33 offline LeaseSet2 builders, direct `.b33.i2p` SOCKS/HTTP/SAM resolution with encrypted LeaseSet lookup/decrypt/admission — complete, see [M65](M65.md) | complete | M13/M18/M41 | 48–96 h |
 | **M66 — Yggdrasil mesh transport and reseed** | Active `meshnets.yggdrasil`, mesh `yggaddress`/interface selection, NTCP2 mesh RouterInfo publication/validation coexistence, plain-HTTP mesh reseed fetching and tests — complete, see [M66](M66.md) | complete | M04/M25/M26/M53 | 96–192 h |
-| **M67 — GOST and post-quantum providers** | Reviewed pure-Rust GOST and PQ algorithms/provider integration, dependency records, identity/negotiation integration and vectors | blocked | M09/M10 + provider review | 96–192 h |
+| **M67 — GOST and post-quantum providers** | Self-authored pure-Rust Streebog/GOST R 34.10-2012, FIPS 203 ML-KEM-512/768/1024, PQ Noise initializers, hybrid crypto key types/config/identity/ratchet integration, NTCP2 3/4/5 and SSU2 3/4 handshake frames with independent vectors and live loopback tests — complete, see [M67](M67.md) | complete | M09/M10 | 96–192 h |
 | **M68 — Client option matrices and I2PControl detail** | SAM version/option validation, transient destinations, DEST GENERATE material, SILENT and live process-wide master/subsession sharing; I2CP Mapping/typed Destination.h option matrix, reliability/expires, HOST/DEST lookup; HTTP/SOCKS edge matrices; control destination/service info and ConfigGet details — complete, see [M68](M68.md) | complete | M43/M44/M45/M48/M52 | 64–128 h |
 | **M69 — Deferred Slint UI completion** | Active UI-03..UI-07 polish: offline country flags and config diff preview landed; service/destination editing depth, schema config editor, vector map/virtualization, logs/accessibility polish, deployment validation remain | partial | M50/M52/UI core | 80–160 h |
 
 **Expansion module counts (module-count percentages, not effort):**
-- Router/daemon full-parity modules M54–M68: **15 total — 14 complete (M54–M61, M62, M63, M64, M65, M66, M68), 0 partial, 1 blocked (M67), 0 unstarted; remaining 1/15 = 6.7% (complete 14/15 = 93.3%; started 14/15 = 93.3% under the ledger convention).**
-- Including UI module M69: **16 total — 14 complete, 1 partial (M69), 1 blocked (M67), 0 unstarted/deferred; remaining 2/16 = 12.5% (complete 14/16 = 87.5%; started 15/16 = 93.8%).**
-- Combined with the 49 complete modern-core modules: **65 total — 63 complete, 1 partial, 1 blocked, 0 unstarted/deferred; remaining = 2/65 = 3.1% by module count; started = 64/65 = 98.5%; complete = 63/65 = 96.9%.**
+- Router/daemon full-parity modules M54–M68: **15 total — 15 complete (M54–M61, M62, M63, M64, M65, M66, M67, M68), 0 partial, 0 blocked, 0 unstarted; remaining 0/15 = 0% (complete 15/15 = 100%).**
+- Including UI module M69: **16 total — 15 complete, 1 partial (M69), 0 blocked, 0 unstarted/deferred; remaining 1/16 = 6.3% (complete 15/16 = 93.8%; started 16/16 = 100%).**
+- Combined with the 49 complete modern-core modules: **65 total — 64 complete, 1 partial, 0 blocked, 0 unstarted/deferred; remaining = 1/65 = 1.5% by module count; started = 65/65 = 100%; complete = 64/65 = 98.5%.**
 - Preliminary base engineering estimate for M54–M69: **1,064–2,128 hours** (M54–M68: 984–1,968 h; M69: 80–160 h), before the 35–50% system reserve. These are planning ranges, not commitments; provider availability and upstream feature scope may move them.
 
 **External validation/deployment gates (not counted as modules):** public Java

@@ -678,12 +678,17 @@ and serves bounded Unix control requests inside the poll loop.
   public-network deployment checks remain external gates. TLS 1.3/1.2 local
   interop covers RSA, Ed25519 and ECDSA chains; TLS 1.2 local interop covers
   RSA ChaCha20-Poly1305.
-- Full-parity features still open:
-  provider-reviewed pure-Rust GOST/PQ and legacy DSA/ECDSA/RSA identities and
-  offline signing (legacy ElGamal/ECIES-P256 blocks/precomputation restored
-  under M64; B33 offline keys/blinded-name runtime under M65; client option
-  matrices/I2PControl detail under M68; BOB command/tunnel service under M62;
-  Yggdrasil mesh transport/reseed under M66; torrent service under M61).
+- Full-parity router/daemon features are complete: legacy DSA/ECDSA/RSA
+  identities and offline signing (M63), GOST Streebog/R 34.10 and ML-KEM with
+  PQ Noise/NTCP2/SSU2/ratchet integration (M67), legacy ElGamal/ECIES-P256
+  precomputation (M64), B33 offline keys/blinded-name runtime (M65), client
+  option matrices/I2PControl detail (M68), BOB (M62), Yggdrasil mesh
+  transport/reseed (M66), torrent service (M61) and the other M54–M68 modules.
+  Configurable `ntcp2.version=2..5`/`ssu2.version=2..4` select ML-KEM hybrid
+  transports (defaults remain 2; SSU2 ML-KEM-768 needs >=1258 MTU budget) and
+  a live loopback test exercises both PQ transports. Public PQ peer
+  interoperability, public-network/security/install validation and remaining
+  M69 Slint UI polish remain external or partial gates.
 - Configuration catalog classification is complete (177 supported / 0 deferred
   / 16 rejected aliases); remaining runtime activation is intentionally
   fail-closed only where not yet implemented. Floodfill (M54), router-family policy (M55),
@@ -692,7 +697,8 @@ and serves bounded Unix control requests inside the poll loop.
   web console/i18n (M60), legacy ElGamal precomputation/ECIES-P256 blocks (M64),
   B33 offline keys/blinded naming (M65), client option matrices/I2PControl
   detail (M68), BOB command/tunnel service (M62), Yggdrasil mesh
-  transport/reseed (M66), and Slint polish remain tracked per module.
+  transport/reseed (M66), legacy identity/GOST/PQ (M63/M67) and Slint polish
+  (M69 partial) are tracked per module.
 
 
 ## M62 BOB command service and bridges

@@ -936,3 +936,123 @@ fn table_terminate_emits_terminal_wire_and_removes_generation() {
     assert_eq!(a.send_position(), None);
     assert_eq!(a.terminate(48, T), Err(Error::Closed));
 }
+
+#[test]
+fn post_quantum_ik_handshake_variants_roundtrip_and_reject_tampering() {
+    use ghosts_crypto::ml_kem::MlKemVariant;
+    use ghosts_destination::ratchet::existing::handshake::{self, Initiation, Reply};
+    let alice = X25519Private::from_bytes(&[3; 32]);
+    let bob = X25519Private::from_bytes(&[7; 32]);
+    for variant in [
+        MlKemVariant::MlKem512,
+        MlKemVariant::MlKem768,
+        MlKemVariant::MlKem1024,
+    ] {
+        let (first, waiting) = handshake::initiate_with_variant(
+            &alice,
+            &bob.public_key(),
+            Some(variant),
+            clove().message,
+            NOW,
+            T,
+        )
+        .unwrap();
+        let wire = first.encode(4096).unwrap();
+        assert!(wire.len() >= 4 + 32 + variant.public_key_len() + 16 + 48);
+        let parsed = Initiation::parse_with_variant(&msg(&wire), NOW, Some(variant)).unwrap();
+        let standard_parse = Initiation::parse(&msg(&wire), NOW);
+        if let Ok(wrong) = standard_parse {
+            let mut standard_listener = Listener::new(X25519Private::from_bytes(&[7; 32]));
+            assert!(
+                standard_listener
+                    .accept(&wrong, &alice.public_key(), NOW, T, |_| panic!())
+                    .is_err()
+            );
+        }
+        let mut listener = Listener::new(X25519Private::from_bytes(&[7; 32]));
+        let (accepted, _) = listener
+            .accept_with_variant(&parsed, &alice.public_key(), Some(variant), NOW, T, |_| ())
+            .unwrap();
+        let (reply, mut responder) = accepted
+            .respond(clove().message, SessionId::MIN, NOW, T)
+            .unwrap();
+        let reply_wire = reply.encode(4096).unwrap();
+        assert!(reply_wire.len() >= 4 + 8 + 32 + variant.ciphertext_len() + 16 + 16);
+        let reply_parsed =
+            Reply::parse_with_variant(&msg(&reply_wire), NOW, Some(variant)).unwrap();
+        if let Ok(standard_reply) = Reply::parse(&msg(&reply_wire), NOW) {
+            let (_, dummy) = handshake::initiate_with_variant(
+                &alice,
+                &bob.public_key(),
+                Some(variant),
+                clove().message,
+                NOW,
+                T,
+            )
+            .unwrap();
+            assert!(
+                dummy
+                    .finish(&standard_reply, SessionId::MIN, NOW, T, |_| ())
+                    .is_err()
+            );
+        }
+        let (mut initiator, _) = waiting
+            .finish(&reply_parsed, SessionId::MIN, NOW, T, |_| ())
+            .unwrap();
+        // The established PQ handshake yields matching data-phase sessions.
+        let wire_a = send(&mut initiator);
+        responder.open(&msg(&wire_a), NOW, T, |_| ()).unwrap();
+        let wire_b = send(&mut responder);
+        initiator.open(&msg(&wire_b), NOW, T, |_| ()).unwrap();
+
+        // Tampering the PQ frame fails authentication and consumes pending state.
+        let (first_bad, pending) = handshake::initiate_with_variant(
+            &alice,
+            &bob.public_key(),
+            Some(variant),
+            clove().message,
+            NOW,
+            T,
+        )
+        .unwrap();
+        let mut wire_bad = first_bad.encode(4096).unwrap();
+        wire_bad[40] ^= 1;
+        let bad = Initiation::parse_with_variant(&msg(&wire_bad), NOW, Some(variant)).unwrap();
+        let mut listener = Listener::new(X25519Private::from_bytes(&[7; 32]));
+        assert_eq!(
+            listener
+                .accept_with_variant(
+                    &bad,
+                    &alice.public_key(),
+                    Some(variant),
+                    NOW,
+                    T,
+                    |_| panic!()
+                )
+                .err(),
+            Some(Error::Authentication)
+        );
+        let (accepted, _) = listener
+            .accept_with_variant(
+                &first_bad,
+                &alice.public_key(),
+                Some(variant),
+                NOW,
+                T,
+                |_| (),
+            )
+            .unwrap();
+        let (reply, _) = accepted
+            .respond(clove().message, SessionId::MIN, NOW, T)
+            .unwrap();
+        let mut reply_wire = reply.encode(4096).unwrap();
+        reply_wire[50] ^= 1;
+        let bad_reply = Reply::parse_with_variant(&msg(&reply_wire), NOW, Some(variant)).unwrap();
+        assert_eq!(
+            pending
+                .finish(&bad_reply, SessionId::MIN, NOW, T, |_| panic!())
+                .err(),
+            Some(Error::Authentication)
+        );
+    }
+}

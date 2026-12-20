@@ -19,8 +19,9 @@ use ghosts_protocol::{
     router_info::RouterInfo,
 };
 pub use handshake::{
-    Initiator, ReplayCache, Responder, Time, responder_request_len,
-    responder_request_len_with_reserved_policy,
+    Initiator, ReplayCache, Responder, Time, VERSION, mlkem_variant_for_version,
+    responder_request_len, responder_request_len_with_reserved_policy,
+    responder_request_len_with_reserved_policy_and_version,
 };
 use zeroize::Zeroizing;
 

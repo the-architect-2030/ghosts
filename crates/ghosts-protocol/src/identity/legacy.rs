@@ -16,7 +16,9 @@ use ghosts_core::encoding::{self, Limits};
 use ghosts_crypto::{
     dsa::DsaPrivateKey,
     ecdsa::{Curve, EcdsaPrivateKey},
-    ecies_p256, legacy_encryption,
+    ecies_p256,
+    gost::{GostCurve, GostPrivateKey},
+    legacy_encryption,
     legacy_signatures::{RsaHash, RsaPrivateKey, RsaPublicKey},
     modern::{rng::fill_random, x25519::X25519Private},
 };
@@ -57,6 +59,7 @@ enum SigningMaterial {
     Dsa(DsaPrivateKey),
     Ecdsa(EcdsaPrivateKey),
     Rsa(RsaPrivateKey),
+    Gost(GostPrivateKey),
 }
 impl std::fmt::Debug for SigningMaterial {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -86,6 +89,12 @@ impl SigningMaterial {
                 .map_err(|_| LegacyKeysError::Entropy),
             SigningKeyType::RsaSha512_4096 => RsaPrivateKey::generate(4096)
                 .map(Self::Rsa)
+                .map_err(|_| LegacyKeysError::Entropy),
+            SigningKeyType::GostR3410CryptoProA => GostPrivateKey::generate(GostCurve::CryptoProA)
+                .map(Self::Gost)
+                .map_err(|_| LegacyKeysError::Entropy),
+            SigningKeyType::GostR3410Tc26A512 => GostPrivateKey::generate(GostCurve::Tc26A512)
+                .map(Self::Gost)
                 .map_err(|_| LegacyKeysError::Entropy),
             other => Err(LegacyKeysError::UnsupportedSigningKeyType(other.as_u16())),
         }
@@ -135,6 +144,19 @@ impl SigningMaterial {
                 }
                 Self::Rsa(key)
             }
+            SigningKeyType::GostR3410CryptoProA | SigningKeyType::GostR3410Tc26A512 => {
+                let curve = if kind == SigningKeyType::GostR3410CryptoProA {
+                    GostCurve::CryptoProA
+                } else {
+                    GostCurve::Tc26A512
+                };
+                let key = GostPrivateKey::from_bytes(curve, private)
+                    .map_err(|_| LegacyKeysError::InvalidSigningKey)?;
+                if key.public_key().as_bytes() != public {
+                    return Err(LegacyKeysError::InvalidSigningKey);
+                }
+                Self::Gost(key)
+            }
             other => return Err(LegacyKeysError::UnsupportedSigningKeyType(other.as_u16())),
         };
         Ok(material)
@@ -153,6 +175,10 @@ impl SigningMaterial {
                 384 => SigningKeyType::RsaSha384_3072,
                 _ => SigningKeyType::RsaSha512_4096,
             },
+            Self::Gost(key) => match key.curve() {
+                GostCurve::CryptoProA => SigningKeyType::GostR3410CryptoProA,
+                GostCurve::Tc26A512 => SigningKeyType::GostR3410Tc26A512,
+            },
         }
     }
 
@@ -161,6 +187,7 @@ impl SigningMaterial {
             Self::Dsa(key) => key.public_key().to_bytes(),
             Self::Ecdsa(key) => key.public_key().as_bytes().to_vec(),
             Self::Rsa(key) => key.public_key().modulus_bytes(),
+            Self::Gost(key) => key.public_key().as_bytes().to_vec(),
         }
     }
 
@@ -169,6 +196,7 @@ impl SigningMaterial {
             Self::Dsa(key) => Zeroizing::new(key.to_bytes().to_vec()),
             Self::Ecdsa(key) => Zeroizing::new(key.scalar_bytes().to_vec()),
             Self::Rsa(key) => key.private_exponent_bytes(),
+            Self::Gost(key) => Zeroizing::new(key.scalar_bytes().to_vec()),
         }
     }
 
@@ -180,6 +208,9 @@ impl SigningMaterial {
                 .map_err(|_| LegacyKeysError::InvalidSigningKey),
             Self::Rsa(key) => key
                 .sign_pkcs1v15(rsa_hash(self.kind()), message)
+                .map_err(|_| LegacyKeysError::InvalidSigningKey),
+            Self::Gost(key) => key
+                .sign_raw(message)
                 .map_err(|_| LegacyKeysError::InvalidSigningKey),
         }
     }
@@ -204,6 +235,8 @@ fn signing_private_len(kind: SigningKeyType) -> Result<usize, LegacyKeysError> {
         | SigningKeyType::RsaSha512_4096 => kind
             .public_key_len()
             .ok_or(LegacyKeysError::UnsupportedSigningKeyType(kind.as_u16())),
+        SigningKeyType::GostR3410CryptoProA => Ok(32),
+        SigningKeyType::GostR3410Tc26A512 => Ok(64),
         other => Err(LegacyKeysError::UnsupportedSigningKeyType(other.as_u16())),
     }
 }
@@ -211,7 +244,10 @@ fn signing_private_len(kind: SigningKeyType) -> Result<usize, LegacyKeysError> {
 fn crypto_private_len(kind: super::CryptoKeyType) -> Result<usize, LegacyKeysError> {
     match kind {
         super::CryptoKeyType::ElGamal | super::CryptoKeyType::EciesP256Sha256Aes256Cbc => Ok(256),
-        super::CryptoKeyType::EciesX25519Aead => Ok(32),
+        super::CryptoKeyType::EciesX25519Aead
+        | super::CryptoKeyType::EciesMlKem512X25519Aead
+        | super::CryptoKeyType::EciesMlKem768X25519Aead
+        | super::CryptoKeyType::EciesMlKem1024X25519Aead => Ok(32),
         super::CryptoKeyType::Unknown(value) => {
             Err(LegacyKeysError::UnsupportedCryptoKeyType(value))
         }
@@ -235,7 +271,10 @@ fn generate_crypto(
             fill_random(&mut private[32..]).map_err(|_| LegacyKeysError::Entropy)?;
             Ok((private, public.to_vec()))
         }
-        super::CryptoKeyType::EciesX25519Aead => {
+        super::CryptoKeyType::EciesX25519Aead
+        | super::CryptoKeyType::EciesMlKem512X25519Aead
+        | super::CryptoKeyType::EciesMlKem768X25519Aead
+        | super::CryptoKeyType::EciesMlKem1024X25519Aead => {
             let private = X25519Private::generate().map_err(|_| LegacyKeysError::Entropy)?;
             let public = *private.public_key().as_bytes();
             Ok((Zeroizing::new(private.to_bytes().to_vec()), public.to_vec()))
@@ -264,7 +303,7 @@ fn build_identity(
     }
     let mut standard = [0u8; DEFAULT_IDENTITY_SIZE];
     fill_random(&mut standard[..256]).map_err(|_| LegacyKeysError::Entropy)?;
-    if matches!(crypto_type, super::CryptoKeyType::EciesX25519Aead) && crypto_public.len() == 32 {
+    if crypto_type.is_x25519_family() && crypto_public.len() == 32 {
         standard[..32].copy_from_slice(crypto_public);
     } else {
         let len = crypto_public.len().min(256);

@@ -255,6 +255,8 @@ impl SigningKeyType {
                 | Self::RsaSha512_4096
                 | Self::EdDsaSha512Ed25519
                 | Self::EdDsaSha512Ed25519Ph
+                | Self::GostR3410CryptoProA
+                | Self::GostR3410Tc26A512
                 | Self::RedDsaSha512Ed25519
         )
     }
@@ -269,6 +271,12 @@ pub enum CryptoKeyType {
     EciesP256Sha256Aes256Cbc,
     /// ECIES X25519 + AEAD ratchet.
     EciesX25519Aead,
+    /// Hybrid ECIES X25519 + ML-KEM-512 AEAD ratchet.
+    EciesMlKem512X25519Aead,
+    /// Hybrid ECIES X25519 + ML-KEM-768 AEAD ratchet.
+    EciesMlKem768X25519Aead,
+    /// Hybrid ECIES X25519 + ML-KEM-1024 AEAD ratchet.
+    EciesMlKem1024X25519Aead,
     /// Any other value.
     Unknown(u16),
 }
@@ -281,6 +289,9 @@ impl CryptoKeyType {
             0 => Self::ElGamal,
             1 => Self::EciesP256Sha256Aes256Cbc,
             4 => Self::EciesX25519Aead,
+            5 => Self::EciesMlKem512X25519Aead,
+            6 => Self::EciesMlKem768X25519Aead,
+            7 => Self::EciesMlKem1024X25519Aead,
             other => Self::Unknown(other),
         }
     }
@@ -292,7 +303,61 @@ impl CryptoKeyType {
             Self::ElGamal => 0,
             Self::EciesP256Sha256Aes256Cbc => 1,
             Self::EciesX25519Aead => 4,
+            Self::EciesMlKem512X25519Aead => 5,
+            Self::EciesMlKem768X25519Aead => 6,
+            Self::EciesMlKem1024X25519Aead => 7,
             Self::Unknown(value) => value,
+        }
+    }
+
+    /// Whether the identity encryption slot starts with a 32-byte X25519
+    /// static public key (standard or ML-KEM hybrid).
+    #[must_use]
+    pub const fn is_x25519_family(self) -> bool {
+        matches!(
+            self,
+            Self::EciesX25519Aead
+                | Self::EciesMlKem512X25519Aead
+                | Self::EciesMlKem768X25519Aead
+                | Self::EciesMlKem1024X25519Aead
+        )
+    }
+
+    /// ML-KEM parameter variant for hybrid crypto key types.
+    #[must_use]
+    pub const fn ml_kem_variant(self) -> Option<ghosts_crypto::ml_kem::MlKemVariant> {
+        match self {
+            Self::EciesMlKem512X25519Aead => Some(ghosts_crypto::ml_kem::MlKemVariant::MlKem512),
+            Self::EciesMlKem768X25519Aead => Some(ghosts_crypto::ml_kem::MlKemVariant::MlKem768),
+            Self::EciesMlKem1024X25519Aead => Some(ghosts_crypto::ml_kem::MlKemVariant::MlKem1024),
+            _ => None,
+        }
+    }
+
+    /// Static encryption public-key bytes carried by this key type.
+    #[must_use]
+    pub const fn static_public_key_len(self) -> Option<usize> {
+        match self {
+            Self::ElGamal => Some(256),
+            Self::EciesP256Sha256Aes256Cbc => Some(64),
+            Self::EciesX25519Aead
+            | Self::EciesMlKem512X25519Aead
+            | Self::EciesMlKem768X25519Aead
+            | Self::EciesMlKem1024X25519Aead => Some(32),
+            Self::Unknown(_) => None,
+        }
+    }
+
+    /// Private-key slot length in legacy and online identity key records.
+    #[must_use]
+    pub const fn private_key_len(self) -> Option<usize> {
+        match self {
+            Self::ElGamal | Self::EciesP256Sha256Aes256Cbc => Some(256),
+            Self::EciesX25519Aead
+            | Self::EciesMlKem512X25519Aead
+            | Self::EciesMlKem768X25519Aead
+            | Self::EciesMlKem1024X25519Aead => Some(32),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -612,11 +677,18 @@ impl IdentityEx {
                     }
                 }
             }
-            SigningKeyType::GostR3410CryptoProA | SigningKeyType::GostR3410Tc26A512 => {
-                return Err(IdentityError::UnsupportedSigningKeyType(
-                    signing_type.as_u16(),
-                ));
-            }
+            SigningKeyType::GostR3410CryptoProA => ghosts_crypto::gost::GostPublicKey::from_bytes(
+                ghosts_crypto::gost::GostCurve::CryptoProA,
+                &key,
+            )
+            .map(|public| public.verify_raw(message, signature))
+            .map_err(|_| IdentityError::InvalidSigningPublicKey)?,
+            SigningKeyType::GostR3410Tc26A512 => ghosts_crypto::gost::GostPublicKey::from_bytes(
+                ghosts_crypto::gost::GostCurve::Tc26A512,
+                &key,
+            )
+            .map(|public| public.verify_raw(message, signature))
+            .map_err(|_| IdentityError::InvalidSigningPublicKey)?,
             SigningKeyType::Unknown(_) => {
                 return Err(IdentityError::UnsupportedSigningKeyType(
                     signing_type.as_u16(),

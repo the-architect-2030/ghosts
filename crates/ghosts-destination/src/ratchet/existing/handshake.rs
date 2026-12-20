@@ -9,8 +9,9 @@ use crate::{
 };
 use ghosts_crypto::{
     blinding,
+    ml_kem::{MlKemPrivateKey, MlKemPublicKey, MlKemVariant},
     modern::x25519::{X25519Private as Private, X25519Public as Public},
-    noise::{SymmetricState, init_noise_ik_ratchet},
+    noise::{SymmetricState, init_noise_ik_ratchet, init_noise_ik_ratchet_mlkem},
 };
 use std::collections::BTreeMap;
 use zeroize::Zeroizing;
@@ -18,15 +19,19 @@ use zeroize::Zeroizing;
 pub struct Initiation {
     representative: [u8; 32],
     ephemeral: Public,
+    pq_cipher: Option<Vec<u8>>,
     encrypted_static: Vec<u8>,
     payload: Vec<u8>,
+    pq_variant: Option<MlKemVariant>,
 }
 pub struct Reply {
     representative: [u8; 32],
     tag: [u8; 8],
     ephemeral: Public,
+    pq_cipher: Option<Vec<u8>>,
     proof: Vec<u8>,
     payload: Vec<u8>,
+    pq_variant: Option<MlKemVariant>,
 }
 // Pinned ECIESX25519_NSR_NUM_GENERATED_TAGS. Accept one winner only.
 pub(crate) const REPLY_WINDOW: usize = 12;
@@ -36,12 +41,16 @@ pub struct Waiting {
     ephemeral: Private,
     state: SymmetricState,
     started: Monotonic,
+    pq_private: Option<MlKemPrivateKey>,
+    pq_variant: Option<MlKemVariant>,
 }
 pub struct Accepted {
     peer: Public,
     ephemeral: Public,
     state: SymmetricState,
     started: Monotonic,
+    pq_remote: Option<MlKemPublicKey>,
+    pq_variant: Option<MlKemVariant>,
 }
 pub struct Listener {
     identity: Private,
@@ -84,23 +93,51 @@ fn body<'a>(message: &Message<'a>, wall: Timestamp) -> Result<&'a [u8], Error> {
 impl Initiation {
     /// Length-prefixed I2NP Garlic payload, without its outer header.
     pub fn encode(&self, budget: usize) -> Result<Vec<u8>, Error> {
-        frame(
-            &[&self.representative, &self.encrypted_static, &self.payload],
-            budget,
-        )
+        if let Some(pq_cipher) = &self.pq_cipher {
+            frame(
+                &[
+                    &self.representative,
+                    pq_cipher,
+                    &self.encrypted_static,
+                    &self.payload,
+                ],
+                budget,
+            )
+        } else {
+            frame(
+                &[&self.representative, &self.encrypted_static, &self.payload],
+                budget,
+            )
+        }
     }
     pub fn parse(message: &Message<'_>, wall: Timestamp) -> Result<Self, Error> {
+        Self::parse_with_variant(message, wall, None)
+    }
+    pub fn parse_with_variant(
+        message: &Message<'_>,
+        wall: Timestamp,
+        variant: Option<MlKemVariant>,
+    ) -> Result<Self, Error> {
         let raw = body(message, wall)?;
-        if raw.len() < 96 {
+        let frame_len = variant.map_or(0, |v| v.public_key_len() + 16);
+        if raw.len() < 96 + frame_len {
             return Err(Error::Length);
         }
         let representative = raw[..32].try_into().map_err(|_| Error::Length)?;
         let ephemeral = blinding::decode(representative).map_err(|_| Error::InvalidKey)?;
+        let pq_cipher = if frame_len > 0 {
+            Some(raw[32..32 + frame_len].to_vec())
+        } else {
+            None
+        };
+        let static_start = 32 + frame_len;
         Ok(Self {
             representative,
             ephemeral,
-            encrypted_static: raw[32..80].to_vec(),
-            payload: raw[80..].to_vec(),
+            pq_cipher,
+            encrypted_static: raw[static_start..static_start + 48].to_vec(),
+            payload: raw[static_start + 48..].to_vec(),
+            pq_variant: variant,
         })
     }
 }
@@ -109,25 +146,54 @@ impl Reply {
         self.tag
     }
     pub fn encode(&self, budget: usize) -> Result<Vec<u8>, Error> {
-        frame(
-            &[&self.tag, &self.representative, &self.proof, &self.payload],
-            budget,
-        )
+        if let Some(pq_cipher) = &self.pq_cipher {
+            frame(
+                &[
+                    &self.tag,
+                    &self.representative,
+                    pq_cipher,
+                    &self.proof,
+                    &self.payload,
+                ],
+                budget,
+            )
+        } else {
+            frame(
+                &[&self.tag, &self.representative, &self.proof, &self.payload],
+                budget,
+            )
+        }
     }
     pub fn parse(message: &Message<'_>, wall: Timestamp) -> Result<Self, Error> {
+        Self::parse_with_variant(message, wall, None)
+    }
+    pub fn parse_with_variant(
+        message: &Message<'_>,
+        wall: Timestamp,
+        variant: Option<MlKemVariant>,
+    ) -> Result<Self, Error> {
         let raw = body(message, wall)?;
-        if raw.len() < 72 {
+        let frame_len = variant.map_or(0, |v| v.ciphertext_len() + 16);
+        if raw.len() < 72 + frame_len {
             return Err(Error::Length);
         }
         let tag = raw[..8].try_into().map_err(|_| Error::Length)?;
         let representative = raw[8..40].try_into().map_err(|_| Error::Length)?;
         let ephemeral = blinding::decode(representative).map_err(|_| Error::InvalidKey)?;
+        let pq_cipher = if frame_len > 0 {
+            Some(raw[40..40 + frame_len].to_vec())
+        } else {
+            None
+        };
+        let proof_start = 40 + frame_len;
         Ok(Self {
             representative,
             tag,
             ephemeral,
-            proof: raw[40..56].to_vec(),
-            payload: raw[56..].to_vec(),
+            pq_cipher,
+            proof: raw[proof_start..proof_start + 16].to_vec(),
+            payload: raw[proof_start + 16..].to_vec(),
+            pq_variant: variant,
         })
     }
 }
@@ -136,8 +202,15 @@ fn mix(state: &mut SymmetricState, local: &Private, remote: &Public) -> Result<(
     state.mix_key(secret.as_bytes());
     Ok(())
 }
-fn start(responder: &Public, ephemeral: &Public) -> SymmetricState {
-    let mut state = init_noise_ik_ratchet(responder.as_bytes());
+fn start_with_variant(
+    responder: &Public,
+    ephemeral: &Public,
+    variant: Option<MlKemVariant>,
+) -> SymmetricState {
+    let mut state = match variant {
+        Some(variant) => init_noise_ik_ratchet_mlkem(variant, responder.as_bytes()),
+        None => init_noise_ik_ratchet(responder.as_bytes()),
+    };
     state.mix_hash(ephemeral.as_bytes());
     state
 }
@@ -198,11 +271,23 @@ pub fn initiate(
     wall: Timestamp,
     now: Monotonic,
 ) -> Result<(Initiation, Waiting), Error> {
+    initiate_with_variant(identity, responder, None, message, wall, now)
+}
+/// Initiate an IK handshake with an explicit ML-KEM hybrid variant (or `None`
+/// for the standard ECIES-X25519 protocol).
+pub fn initiate_with_variant(
+    identity: &Private,
+    responder: &Public,
+    variant: Option<MlKemVariant>,
+    message: Message<'_>,
+    wall: Timestamp,
+    now: Monotonic,
+) -> Result<(Initiation, Waiting), Error> {
     let clove = Clove {
         delivery: Delivery::Local,
         message,
     };
-    initiate_cloves(identity, responder, &[clove], wall, now)
+    initiate_cloves_with_variant(identity, responder, variant, &[clove], wall, now)
 }
 /// Pin the responder static key and send explicit cloves in the NS payload
 /// (for example a local LeaseSet DatabaseStore followed by the data clove).
@@ -213,11 +298,34 @@ pub fn initiate_cloves(
     wall: Timestamp,
     now: Monotonic,
 ) -> Result<(Initiation, Waiting), Error> {
-    let plain = payload_cloves(cloves, wall, 4 + 32 + 48 + 16)?;
+    initiate_cloves_with_variant(identity, responder, None, cloves, wall, now)
+}
+/// PQ-hybrid version of [`initiate_cloves`].
+pub fn initiate_cloves_with_variant(
+    identity: &Private,
+    responder: &Public,
+    variant: Option<MlKemVariant>,
+    cloves: &[Clove<'_>],
+    wall: Timestamp,
+    now: Monotonic,
+) -> Result<(Initiation, Waiting), Error> {
+    let pq_frame = variant.map_or(0, |v| v.public_key_len() + 16);
+    let plain = payload_cloves(cloves, wall, 4 + 32 + pq_frame + 48 + 16)?;
     let (ephemeral, representative) = fresh()?;
     let public = ephemeral.public_key();
-    let mut state = start(responder, &public);
+    let mut state = start_with_variant(responder, &public, variant);
     mix(&mut state, &ephemeral, responder)?;
+    let mut pq_cipher = None;
+    let mut pq_private = None;
+    if let Some(variant) = variant {
+        let private = MlKemPrivateKey::generate(variant).map_err(|_| Error::Entropy)?;
+        let key = private.public_key().as_bytes().to_vec();
+        let frame = state
+            .encrypt_and_hash(&key)
+            .map_err(|_| Error::Authentication)?;
+        pq_cipher = Some(frame);
+        pq_private = Some(private);
+    }
     let encrypted_static = state
         .encrypt_and_hash(identity.public_key().as_bytes())
         .map_err(|_| Error::Authentication)?;
@@ -230,8 +338,10 @@ pub fn initiate_cloves(
         Initiation {
             representative,
             ephemeral: public,
+            pq_cipher,
             encrypted_static,
             payload,
+            pq_variant: variant,
         },
         Waiting {
             tags,
@@ -239,6 +349,8 @@ pub fn initiate_cloves(
             ephemeral,
             state,
             started: now,
+            pq_private,
+            pq_variant: variant,
         },
     ))
 }
@@ -261,6 +373,23 @@ impl Listener {
         now: Monotonic,
         consume: impl FnOnce(Message<'_>) -> T,
     ) -> Result<(Accepted, T), Error> {
+        self.accept_with_variant(first, expected, None, wall, now, consume)
+    }
+
+    /// Accept a first flight parsed for the selected hybrid variant.
+    #[allow(clippy::too_many_arguments)]
+    pub fn accept_with_variant<T>(
+        &mut self,
+        first: &Initiation,
+        expected: &Public,
+        variant: Option<MlKemVariant>,
+        wall: Timestamp,
+        now: Monotonic,
+        consume: impl FnOnce(Message<'_>) -> T,
+    ) -> Result<(Accepted, T), Error> {
+        if first.pq_variant != variant {
+            return Err(Error::Length);
+        }
         if wall < self.last || now < self.clock {
             return Err(Error::Time);
         }
@@ -273,11 +402,25 @@ impl Listener {
         if self.seen.len() >= 256 {
             return Err(Error::Capacity);
         }
-        if first.encrypted_static.len() != 48 || first.payload.len() > MAX_PAYLOAD - 84 {
+        let expected_pq_frame = variant.map_or(0, |v| v.public_key_len() + 16);
+        let expected_payload_max = MAX_PAYLOAD.saturating_sub(84 + expected_pq_frame);
+        if first.encrypted_static.len() != 48
+            || first.payload.len() > expected_payload_max
+            || first.pq_cipher.as_ref().map_or(0, Vec::len) != expected_pq_frame
+        {
             return Err(Error::Length);
         }
-        let mut state = start(&self.identity.public_key(), &first.ephemeral);
+        let mut state = start_with_variant(&self.identity.public_key(), &first.ephemeral, variant);
         mix(&mut state, &self.identity, &first.ephemeral)?;
+        let mut pq_remote = None;
+        if let Some(variant) = variant {
+            let frame = first.pq_cipher.as_ref().ok_or(Error::Length)?;
+            let key = state
+                .decrypt_and_hash(frame)
+                .map_err(|_| Error::Authentication)?;
+            pq_remote =
+                Some(MlKemPublicKey::from_bytes(variant, &key).map_err(|_| Error::Authentication)?);
+        }
         let sender = Zeroizing::new(
             state
                 .decrypt_and_hash(&first.encrypted_static)
@@ -303,6 +446,8 @@ impl Listener {
                 ephemeral: first.ephemeral,
                 state,
                 started: now,
+                pq_remote,
+                pq_variant: variant,
             },
             consume(message),
         ))
@@ -352,13 +497,27 @@ impl Accepted {
         window: usize,
     ) -> Result<(Reply, Existing), Error> {
         timely(self.started, now)?;
-        let plain = payload(message, wall, 4 + 8 + 32 + 16 + 16)?;
+        let reply_pq_frame = self.pq_variant.map_or(0, |v| v.ciphertext_len() + 16);
+        let plain = payload(message, wall, 4 + 8 + 32 + reply_pq_frame + 16 + 16)?;
         let (ephemeral, representative) = fresh()?;
         let public = ephemeral.public_key();
         let state = &mut self.state;
         state.mix_hash(&tag);
         state.mix_hash(public.as_bytes());
         mix(state, &ephemeral, &self.ephemeral)?;
+        let mut pq_cipher = None;
+        if let Some(variant) = self.pq_variant {
+            let public = self.pq_remote.as_ref().ok_or(Error::Authentication)?;
+            let (ciphertext, shared) = public.encapsulate().map_err(|_| Error::Entropy)?;
+            let frame = state
+                .encrypt_and_hash(&ciphertext)
+                .map_err(|_| Error::Authentication)?;
+            state.mix_key(&shared);
+            if ciphertext.len() + 16 != variant.ciphertext_len() + 16 {
+                return Err(Error::Length);
+            }
+            pq_cipher = Some(frame);
+        }
         mix(state, &ephemeral, &self.peer)?;
         let proof = state
             .encrypt_and_hash(&[])
@@ -382,8 +541,10 @@ impl Accepted {
                 tag,
                 representative,
                 ephemeral: public,
+                pq_cipher,
                 proof,
                 payload,
+                pq_variant: self.pq_variant,
             },
             established,
         ))
@@ -444,7 +605,12 @@ impl Waiting {
     ) -> Result<T, Error> {
         timely(self.started, now)?;
         let state = &mut self.state;
-        if reply.proof.len() != 16 || reply.payload.len() > MAX_PAYLOAD - 60 {
+        let expected_reply_pq_frame = self.pq_variant.map_or(0, |v| v.ciphertext_len() + 16);
+        if reply.pq_variant != self.pq_variant
+            || reply.proof.len() != 16
+            || reply.payload.len() > MAX_PAYLOAD - 60
+            || reply.pq_cipher.as_ref().map_or(0, Vec::len) != expected_reply_pq_frame
+        {
             return Err(Error::Length);
         }
         if !self.tags.contains(&reply.tag) {
@@ -453,6 +619,18 @@ impl Waiting {
         state.mix_hash(&reply.tag);
         state.mix_hash(reply.ephemeral.as_bytes());
         mix(state, &self.ephemeral, &reply.ephemeral)?;
+        if let Some(variant) = self.pq_variant {
+            let frame = reply.pq_cipher.as_ref().ok_or(Error::Length)?;
+            let ciphertext = state
+                .decrypt_and_hash(frame)
+                .map_err(|_| Error::Authentication)?;
+            let private = self.pq_private.as_ref().ok_or(Error::Authentication)?;
+            let shared = private
+                .decapsulate(&ciphertext)
+                .map_err(|_| Error::Authentication)?;
+            let _ = variant;
+            state.mix_key(&shared);
+        }
         mix(state, &self.identity, &reply.ephemeral)?;
         state
             .decrypt_and_hash(&reply.proof)

@@ -1,4 +1,4 @@
-use ghosts_protocol::identity::{KeyRole, PrivateKeys, PrivateKeysError as Error};
+use ghosts_protocol::identity::{CryptoKeyType, KeyRole, PrivateKeys, PrivateKeysError as Error};
 use zeroize::Zeroizing;
 
 fn hex(s: &str) -> [u8; 32] {
@@ -81,14 +81,55 @@ fn reject_truncations_suffixes_offline_and_mismatched_signing_keys() {
         assert_eq!(error(&data[..end]), Some(Error::Length));
     }
     assert_eq!(error(&[0; 456]), Some(Error::Length));
-    for i in 384..391 {
+    for i in 384..389 {
         let mut bad = data;
         bad[i] ^= 1;
         assert_eq!(error(&bad), Some(Error::UnsupportedCertificate));
     }
+    let mut bad_crypto = data;
+    bad_crypto[389] = 0;
+    bad_crypto[390] = 9;
+    assert_eq!(error(&bad_crypto), Some(Error::UnsupportedCertificate));
     let mut bad = data;
     bad[423] ^= 1;
     assert_eq!(error(&bad), Some(Error::SigningKeyMismatch));
     bad[423..].fill(0);
     assert_eq!(error(&bad), Some(Error::OfflineSigningKey));
+}
+
+#[test]
+fn hybrid_crypto_key_types_roundtrip_with_same_x25519_key() {
+    for crypto in [
+        CryptoKeyType::EciesX25519Aead,
+        CryptoKeyType::EciesMlKem512X25519Aead,
+        CryptoKeyType::EciesMlKem768X25519Aead,
+        CryptoKeyType::EciesMlKem1024X25519Aead,
+    ] {
+        for role in [KeyRole::Destination, KeyRole::Router] {
+            let keys = PrivateKeys::generate_with_crypto(role, crypto).unwrap();
+            assert_eq!(keys.crypto_key_type(), crypto);
+            let mut bytes = Zeroizing::new([0; 455]);
+            keys.write_secret(&mut bytes);
+            let restored = PrivateKeys::from_bytes(role, &bytes[..]).unwrap();
+            assert_eq!(restored.crypto_key_type(), crypto);
+            assert_eq!(
+                restored.identity().ident_hash(),
+                keys.identity().ident_hash()
+            );
+            assert_eq!(
+                restored.identity().crypto_key_type().ml_kem_variant(),
+                crypto.ml_kem_variant()
+            );
+            assert!(
+                restored
+                    .identity()
+                    .verify(b"hybrid", &restored.sign(b"hybrid"))
+                    .unwrap()
+            );
+        }
+    }
+    assert_eq!(
+        PrivateKeys::generate_with_crypto(KeyRole::Router, CryptoKeyType::ElGamal).err(),
+        Some(Error::UnsupportedCertificate)
+    );
 }

@@ -9652,3 +9652,82 @@ fn live_yggdrasil_mesh_address_coexists_with_clearnet_ntcp2() {
     );
     node.shutdown();
 }
+
+#[test]
+fn live_post_quantum_ntcp2_and_ssu2_loopback_handshakes() {
+    let tmp = Fixture::new();
+    let make = |name: &str, ssu2_last: u8| {
+        let config = RouterConfig {
+            network_id: 2,
+            ntcp2_version: 4,
+            ssu2_version: 4,
+            ..RouterConfig::default()
+        };
+        let router = ghosts::router::Router::initialize(
+            DataDir::create(tmp.path(), name).unwrap(),
+            &config,
+            SystemClock::default().wall().unwrap(),
+        )
+        .unwrap();
+        LiveNode::new(
+            router,
+            &config,
+            LiveSettings {
+                listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+                advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+                ssu2_listen: Some(SocketAddr::from(([127, 0, 0, 1], 0))),
+                ssu2_mtu4: Some(1400),
+                ssu2_advertised: Some(SocketAddr::new(
+                    IpAddr::V4(Ipv4Addr::new(8, 8, 4, ssu2_last)),
+                    0,
+                )),
+                ..LiveSettings::default()
+            },
+            None,
+        )
+        .unwrap()
+    };
+    // NTCP2 version 4 (ML-KEM-768) over real loopback TCP.
+    let mut a = make("pq-ntcp-a", 51);
+    let mut b = make("pq-ntcp-b", 52);
+    let a_id = a.identity();
+    let b_id = b.identity();
+    a.connect(b.descriptor().to_vec(), b.listener_addr())
+        .unwrap();
+    drive(&mut a, &mut b, Duration::from_secs(10), |a, b| {
+        a.established_peers().contains(&b_id) && b.established_peers().contains(&a_id)
+    });
+    a.send_data(b_id, MessageId::new(402), b"pq ntcp2 data")
+        .unwrap();
+    let mut got = Vec::new();
+    drive(&mut a, &mut b, Duration::from_secs(10), |_, b| {
+        got.extend(b.take_received());
+        !got.is_empty()
+    });
+    assert!(got.iter().any(|message| message.kind == Kind::Data
+        && message.peer == a_id
+        && message.id == MessageId::new(402)));
+    a.shutdown();
+    b.shutdown();
+
+    // SSU2 version 4 (ML-KEM-768) over real loopback UDP.
+    let mut a = make("pq-ssu2-a", 53);
+    let mut b = make("pq-ssu2-b", 54);
+    let a_id = a.identity();
+    let b_id = b.identity();
+    connect_pair_ssu2(&mut a, &mut b, b_id, a_id);
+    a.send_data(b_id, MessageId::new(403), b"pq ssu2 data")
+        .unwrap();
+    let mut got = Vec::new();
+    drive(&mut a, &mut b, Duration::from_secs(10), |_, b| {
+        got.extend(b.take_received());
+        got.iter().any(|message| message.kind == Kind::Data)
+    });
+    let message = got
+        .into_iter()
+        .find(|message| message.kind == Kind::Data)
+        .unwrap();
+    assert_eq!(message.peer, a_id);
+    assert_eq!(message.id, MessageId::new(403));
+    assert_eq!(&message.payload[4..], b"pq ssu2 data");
+}

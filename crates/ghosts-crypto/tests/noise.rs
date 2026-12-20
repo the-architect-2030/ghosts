@@ -228,3 +228,100 @@ fn nonce_advances_and_debug_hides_state() {
     );
     assert!(debug.contains("has_key"));
 }
+
+fn hex32(text: &str) -> [u8; 32] {
+    let bytes: Vec<u8> = (0..32)
+        .map(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).unwrap())
+        .collect();
+    bytes.try_into().unwrap()
+}
+
+#[test]
+fn post_quantum_initializers_match_pinned_reference() {
+    use ghosts_crypto::ml_kem::MlKemVariant;
+    let responder = [0x5au8; 32];
+    let cases: [(&str, &str, MlKemVariant, MlKemVariant, &str, &str); 8] = [
+        (
+            "noise::init_noise_ik_ratchet_mlkem",
+            "MlKem512",
+            MlKemVariant::MlKem512,
+            MlKemVariant::MlKem512,
+            "b08fb1739266c990457fddc64e5540d80a379906922a78c4b1ef8606d0159f4d",
+            "958df66c95cea9f742fcfa6271361ea7dc7ac07501cff9fc9fdb4c683a5349eb",
+        ),
+        (
+            "noise::init_noise_ik_ratchet_mlkem",
+            "MlKem768",
+            MlKemVariant::MlKem768,
+            MlKemVariant::MlKem768,
+            "3603902df9a22a5ec93ddb8fa81bdb4bae9d939cdfafde554913fe98f84ad4bd",
+            "154489bf30f0c9776610cbb1573fab68795739570ae7c0318aa296efbfa96abb",
+        ),
+        (
+            "noise::init_noise_ik_ratchet_mlkem",
+            "MlKem1024",
+            MlKemVariant::MlKem1024,
+            MlKemVariant::MlKem1024,
+            "86a53644c612d571a12dd8b60a009f2c1aa87d22a4ff2bcd6134976da149eb4a",
+            "420dc21c7b1861b74a043dae0fdcf271b9ba19bbbd5fd49c3f4b01ed6d131da2",
+        ),
+        (
+            "noise::init_noise_xk_ntcp2_mlkem",
+            "MlKem512",
+            MlKemVariant::MlKem512,
+            MlKemVariant::MlKem512,
+            "f99f6c60ea06787f8dc23fa3e9f7c0a5347710c11d99e0e99ce3902b92320720",
+            "6ac42cd831ebd30cdf902e67f46639ab85cfac0f77ba795861e956974499ade1",
+        ),
+        (
+            "noise::init_noise_xk_ntcp2_mlkem",
+            "MlKem768",
+            MlKemVariant::MlKem768,
+            MlKemVariant::MlKem768,
+            "b9c3445611cc80ecca15de37a41ab6c6fb59db83eb1e9d7e2763a8a534ec53d1",
+            "0bcd38afcfb7aaeb2573b84f748302948b53f542ce3f23dccc9ae9b021ab48ff",
+        ),
+        (
+            "noise::init_noise_xk_ntcp2_mlkem",
+            "MlKem1024",
+            MlKemVariant::MlKem1024,
+            MlKemVariant::MlKem1024,
+            "97e68d27494150ea80548e7304453f6129bc078b140513be9a55b207a2da370c",
+            "59501a598782655558099becab2a641df17bcae7b35d6da78c6e797eabf3573f",
+        ),
+        (
+            "noise::init_noise_xk_ssu2_mlkem",
+            "MlKem512",
+            MlKemVariant::MlKem512,
+            MlKemVariant::MlKem512,
+            "1622454dbea3f77bcf5a0b60f856e054a67972742ab71adf39387d35f8904168",
+            "b184af89b5d27fbda462be35a4c01777fb70c7392872cf744abf3cc5b86cafcf",
+        ),
+        (
+            "noise::init_noise_xk_ssu2_mlkem",
+            "MlKem768",
+            MlKemVariant::MlKem768,
+            MlKemVariant::MlKem768,
+            "06458d7f4a0e53d37bdbbb747799a104c752000be0d12a83037be3d1db77f290",
+            "d6ae2015445f61a5a7e287cf64e00ccc97ebea1c5dd08c26343206f55e28ad12",
+        ),
+    ];
+    for (call, _label, variant, _v2, first, second) in cases {
+        let first_bytes = hex32(first);
+        let second_bytes = hex32(second);
+        let state = if call.ends_with("ik_ratchet_mlkem") {
+            noise::init_noise_ik_ratchet_mlkem(variant, &responder)
+        } else if call.ends_with("ntcp2_mlkem") {
+            noise::init_noise_xk_ntcp2_mlkem(variant, &responder)
+        } else {
+            noise::init_noise_xk_ssu2_mlkem(variant, &responder).unwrap()
+        };
+        assert_eq!(state.chaining_key(), first_bytes, "{call} {variant:?}");
+        assert_eq!(
+            state.handshake_hash(),
+            hash::sha256_parts(&[&second_bytes, &responder]),
+            "{call} {variant:?}"
+        );
+    }
+    assert!(noise::init_noise_xk_ssu2_mlkem(MlKemVariant::MlKem1024, &responder).is_none());
+}

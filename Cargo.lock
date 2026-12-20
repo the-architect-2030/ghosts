@@ -1784,6 +1784,7 @@ dependencies = [
  "num-bigint",
  "sha1",
  "sha2",
+ "sha3",
  "siphasher",
  "subtle",
  "x25519-dalek",

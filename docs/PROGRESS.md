@@ -31,16 +31,14 @@
   ZIP safety, with signature trust in restored M25; M09 is the reviewed
   symmetric/Noise transcript foundation.
 - **Full-parity expansion modules (added 2026-12-19):** **M54–M69 — 16
-  modules: 14 complete (M54–M61, M62, M63, M64, M65, M66, M68), 1 partial
-  (M69), 1 blocked (M67), 0 unstarted/deferred.** M54–M68 are router/daemon
-  full-parity work; M69 is active Slint UI polish. Combined ledger: **65
-  modules — 63 complete, 1 partial, 1 blocked, 0 unstarted/deferred; remaining
-  2/65 = 3.1% by module count; started 64/65 = 98.5%; complete 63/65 = 96.9%.**
+  modules: 15 complete (M54–M61, M62, M63, M64, M65, M66, M67, M68), 1 partial
+  (M69), 0 blocked, 0 unstarted/deferred.** M54–M68 router/daemon full-parity
+  work is complete; M69 is active Slint UI polish. Combined ledger: **65
+  modules — 64 complete, 1 partial, 0 blocked, 0 unstarted/deferred; remaining
+  1/65 = 1.5% by module count; started 65/65 = 100%; complete 64/65 = 98.5%.**
   See `docs/MODULES.md` and `docs/FULL-PARITY.md`.
-- **Partial/blocked modules:** none in the documented modern Linux core scope;
-  the full-parity expansion has M67 (GOST/PQ) open and M69 UI polish partial.
-  Remaining full-parity work is tracked in `docs/FULL-PARITY.md` (GOST/PQ M67
-  and M69 UI polish). Public-network reseed/interoperability and live
+- **Partial/blocked modules:** none in the documented modern Linux core or
+  router/daemon parity scope; only M69 Slint UI polish remains partial. Public-network reseed/interoperability and live
   controlled-gateway validation remain external deployment gates. All active
   modern logic is implemented, including live SNTP, SAM datagram/raw,
   config-driven forwarders, expanded I2PControl, the first UI-01 revisioned
@@ -114,7 +112,7 @@
   the BOB command service, configuration and live tunnel/proxy bridges; M66
   activates Yggdrasil mesh address publication and bounded mesh reseed (see
   the latest ledger entry).
-- **Tests:** **749 passed, 3 ignored + 6 doctests**; three intentionally ignored
+- **Tests:** **761 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 193 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -212,10 +210,8 @@ are implemented.
 
 ## Next two-module batch
 
-Next immediately ready task: **M67 GOST and post-quantum algorithms** (identity
-signing/hash/negotiation integration and vectors), followed by remaining M69 UI
-polish. M54–M61, M62, M63, M64, M65, M66 and M68 are complete; only M67 is
-open in router/daemon parity, with external validation gates pending. Actual systemd/KDE user-session
+Next immediately ready task: remaining **M69 Slint UI polish** (M54–M68 are
+complete; external public-network/security/install validation gates pending). Actual systemd/KDE user-session
 installation, public-network interop (including running the M59 probe against
 `stats.i2p`) and Java I2P comparison remain external gates pending explicit
 environments/network authorization.
@@ -4328,6 +4324,26 @@ environments/network authorization.
   complete 63/65 = 96.9%.** Legacy big-integer secret operations are not
   constant-time (documented residual risk); live legacy i2pd interop remains
   external and RSA identity wire types have no upstream verifier.
+
+## 2026-12-20 — M67 GOST and post-quantum integration complete
+
+- Implemented pure-Rust GOST R 34.11-2012 Streebog-256/512 and GOST R
+  34.10-2012 CryptoPro-A/TC26-A-512 keygen/sign/verify with independent
+  C++/OpenSSL vectors, plus FIPS 203 ML-KEM-512/768/1024 with independent
+  OpenSSL/Python vectors, canonical public-key validation and implicit
+  rejection.
+- Added pinned PQ Noise initializers for IK ratchet, NTCP2 XK and SSU2 XK;
+  hybrid `CryptoKeyType` 5/6/7 and `PrivateKeys::generate_with_crypto`;
+  config acceptance for `ntcp2.version=2..5`, `ssu2.version=2..4` and
+  `leaseSetEncType` 5/6/7; full ML-KEM frame handling in NTCP2 versions
+  3/4/5, SSU2 versions 3/4 and ratchet IK variants including retry/prefix
+  parsing, tamper rejection and live loopback PQ handshake tests.
+- Workspace tests: **761 passed, 3 ignored + 6 doctests**; strict Clippy, fmt,
+  release build, mdBook build and `git diff --check` pass. M67 is complete;
+  combined ledger is now **65 modules: 64 complete, 1 partial (M69), 0 blocked,
+  0 unstarted/deferred; remaining 1/65 = 1.5%; started 65/65 = 100%; complete
+  64/65 = 98.5%.** Defaults remain version 2; public PQ peer interop and
+  independent timing review remain external gates.
 
 ## Future session template
 

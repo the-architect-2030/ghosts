@@ -175,9 +175,12 @@ therefore *blocked*, not silently substituted with handwritten crypto:
 | Ed25519ph | M10 | **blocked**: not provided by `ed25519-dalek` |
 | ElGamal / big-integer secret exponentiation | M12 / M64 | Implemented as an explicit legacy compatibility path using existing `num-bigint`; **not constant-time** and BigUint intermediates are not zeroized — documented residual risk, no new dependency or constant-time claim |
 
-Unblocking requires either those crates to become available for offline review, or
-an explicit user decision to fund a new reviewed implementation. Handwritten
-substitutes must not be added to preserve a schedule.
+Historical note: the original provider-gap table above predates the 2026-12-20
+user direction removing organization-approval gates. Under that direction
+M63/M67 implemented the listed algorithms directly in pure Rust with
+independent vectors, tamper tests and documented residual risk (see the M63 and
+M67 sections in this record); Ed25519ph was also completed under M10. No
+current scoped algorithm remains provider-blocked.
 
 M36 adds ghosts-destination, using local ghosts-core, ghosts-protocol, ghosts-crypto and the existing reviewed zeroize 1.9.1 with default features. No external package or feature changes.
 
@@ -379,6 +382,30 @@ and are legacy compatibility paths only, never the default for new identities.
 BigUint intermediates are not zeroized; that residual risk is explicitly
 recorded. Per the 2026-12-20 user direction, implementation proceeds without
 external organization approval, using tests and documented residual risk.
+
+## M67 GOST and post-quantum providers — 2026-12-20
+
+M67 adds one direct production dependency edge and no new package: `sha3`
+0.10.9 (MIT OR Apache-2.0), already locked via the `xtask` `rpm` stack, is now
+listed by `ghosts-crypto` with default features for SHA3-256/512 and
+SHAKE128/256. Local source review of `sha3-0.10.9`: `#![forbid(unsafe_code)]`,
+no `build.rs`, no `links`, no native archive, no `asm!`, no FFI and no
+subprocesses; it sits purely in Rust. `Cargo.lock` only adds the
+`ghosts-crypto -> sha3` edge; the package set/graph is otherwise unchanged.
+Per the user's test-based acceptance direction, no external organization
+approval was required.
+
+Streebog-256/512, GOST R 34.10-2012 (CryptoPro-A and TC26-A-512), FIPS 203
+ML-KEM-512/768/1024, the PQ Noise initializers and the PQ handshake/ratchet
+framing are project-authored pure-Rust code over existing locked
+`num-bigint`/`sha3`/`sha2`/`getrandom`/`zeroize` crates. Independent
+C++/OpenSSL/Python-derived vectors cover hashes, signatures, key generation,
+encapsulation, decapsulation, implicit rejection and Noise protocol constants;
+negative/tamper/length tests and live loopback NTCP2/SSU2 ML-KEM-768 exchanges
+are included. Secret GOST big-integer operations and ML-KEM polynomial
+arithmetic use ordinary modular integer code without a constant-time claim;
+the residual local side-channel risk is documented. No native, C/C++, FFI,
+assembly or provider fallback exists, and no ML-KEM/GOST crate was added.
 
 ## xtask packaging-only dependency review — 2026-12-17
 

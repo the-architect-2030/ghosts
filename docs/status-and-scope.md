@@ -9,14 +9,16 @@ scaffolding as completed protocol support.
 
 The active Linux modern core contains 49 module IDs. The current ledger marks
 **49 / 49 implementation-complete** within documented modern Linux scopes.
-The remaining full-parity work is broken into **M54–M69 (16 modules: 14 complete
-[M54–M61, M62, M63, M64, M65, M66, M68], 1 partial [M69], 1 blocked [M67], 0
-unstarted/deferred)**, giving a combined **65-module ledger: 63 complete, 1
-partial, 1 blocked, 0 unstarted/deferred; remaining 2/65 = 3.1% by module
-count** (started 64/65 = 98.5%; complete 63/65 = 96.9%). Legacy DSA/ECDSA/RSA
-identity signatures and key records are implemented in pure Rust under M63;
-GOST/post-quantum M67 remains open. Public-network reseed/interoperability and
-live controlled-gateway validation remain external deployment gates.
+The full-parity work is tracked in **M54–M69 (16 modules: 15 complete
+[M54–M61, M62, M63, M64, M65, M66, M67, M68], 1 partial [M69], 0 blocked, 0
+unstarted/deferred)**, giving a combined **65-module ledger: 64 complete, 1
+partial, 0 blocked, 0 unstarted/deferred; remaining 1/65 = 1.5% by module
+count** (started 65/65 = 100%; complete 64/65 = 98.5%). Legacy
+DSA/ECDSA/RSA identity signatures/key records (M63), GOST/Streebog and
+FIPS 203 ML-KEM providers with PQ Noise/NTCP2/SSU2/ratchet integration (M67)
+are implemented in pure Rust. Public-network reseed/interoperability, public PQ
+peer validation and live controlled-gateway validation remain external
+deployment gates.
 
 “Complete” means the documented offline and loopback tests pass within the
 stated scope; it does not replace independent security review or public
@@ -43,10 +45,10 @@ main configuration catalog classification is complete (**177 supported / 0
 deferred / 16 rejected legacy aliases**), including proxy/shared-destination
 policies, interface selection, address-book subscriptions and platform
 compatibility keys. The expansion module breakdown and estimates are in
-[FULL-PARITY.md](FULL-PARITY.md) and [MODULES.md](MODULES.md). Previously retired/out-of-scope areas remain planned under
-[FULL-PARITY.md](FULL-PARITY.md): GOST/PQ (M67) and runtime activation for
-remaining compatibility-gated settings; legacy DSA/ECDSA/RSA identities (M63)
-are complete; floodfill (M54), router-family policy (M55), the bounded
+[FULL-PARITY.md](FULL-PARITY.md) and [MODULES.md](MODULES.md). Previously retired/out-of-scope areas under [FULL-PARITY.md](FULL-PARITY.md)
+are complete for router/daemon parity: GOST/PQ (M67) and legacy
+DSA/ECDSA/RSA identities (M63) are complete; floodfill (M54), router-family
+policy (M55), the bounded
 multi-page web console/i18n (M60), legacy ElGamal/ECIES-P256 blocks with
 precomputation (M64), B33 offline keys/blinded-name runtime (M65) and client
 option matrices/I2PControl detail (M68), BOB command/tunnel service (M62) and
@@ -54,8 +56,8 @@ Yggdrasil mesh transport/reseed (M66) and the full bounded torrent service
 (M61) are complete; public tracker/peer/DHT interoperability remains an
 external deployment validation gate. Native/C++/
 FFI/native-TLS/assembly fallbacks and
-verification bypasses remain forbidden. The Slint UI remains deferred until
-router parity is solid.
+verification bypasses remain forbidden. Router/daemon parity is complete;
+only M69 Slint UI polish remains partial.
 
 ## External validation gates
 

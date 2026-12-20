@@ -11,6 +11,8 @@ fn legacy_signing_keys_roundtrip_and_verify_for_all_types() {
         SigningKeyType::EcdsaSha384P384,
         SigningKeyType::EcdsaSha512P521,
         SigningKeyType::RsaSha256_2048,
+        SigningKeyType::GostR3410CryptoProA,
+        SigningKeyType::GostR3410Tc26A512,
     ] {
         let crypto = if signing == SigningKeyType::DsaSha1 {
             CryptoKeyType::ElGamal

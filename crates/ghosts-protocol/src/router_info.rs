@@ -7,7 +7,7 @@ pub use builder::{
     build_router_info_with_reserved_policy, build_unpublished,
 };
 
-use crate::identity::{CryptoKeyType, IdentityError, IdentityEx};
+use crate::identity::{IdentityError, IdentityEx};
 use crate::mapping::{mapping, string};
 use ghosts_core::{
     time::Timestamp,
@@ -174,7 +174,7 @@ impl<'a> RouterInfo<'a> {
     /// tunnel builds and router garlic. This is the identity key, not the
     /// per-transport address static key (`s`).
     pub fn x25519_encryption_key(&self) -> Option<[u8; 32]> {
-        if self.identity.crypto_key_type() != CryptoKeyType::EciesX25519Aead {
+        if !self.identity.crypto_key_type().is_x25519_family() {
             return None;
         }
         let key: [u8; 32] = self.identity.standard().encryption_public_key()[..32]

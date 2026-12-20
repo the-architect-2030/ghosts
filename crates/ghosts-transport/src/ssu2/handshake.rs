@@ -9,11 +9,12 @@ use super::{
 };
 use ghosts_core::{time::Timestamp, wire::RouterHash};
 use ghosts_crypto::{
+    ml_kem::{MlKemPrivateKey, MlKemPublicKey, MlKemVariant},
     modern::{
         rng::random_array,
         x25519::{X25519Private, X25519Public},
     },
-    noise::{SymmetricState, init_noise_xk_ssu2},
+    noise::{SymmetricState, init_noise_xk_ssu2, init_noise_xk_ssu2_mlkem},
     symmetric::{
         chacha::{aead_decrypt, aead_encrypt, chacha20_xor_with_counter},
         kdf::hkdf_sha256,
@@ -183,6 +184,24 @@ fn derive_header_key(chain: &[u8; 32], label: &[u8]) -> [u8; 32] {
     out
 }
 
+/// SSU2 version to ML-KEM mapping (2 = standard X25519, 3 = ML-KEM-512,
+/// 4 = ML-KEM-768).
+pub fn mlkem_variant_for_version(version: u8) -> Result<Option<MlKemVariant>, Error> {
+    match version {
+        2 => Ok(None),
+        3 => Ok(Some(MlKemVariant::MlKem512)),
+        4 => Ok(Some(MlKemVariant::MlKem768)),
+        _ => Err(Error::Unsupported),
+    }
+}
+
+fn init_noise(version: u8, static_key: &[u8; 32]) -> Result<SymmetricState, Error> {
+    match mlkem_variant_for_version(version)? {
+        Some(variant) => init_noise_xk_ssu2_mlkem(variant, static_key).ok_or(Error::Unsupported),
+        None => Ok(init_noise_xk_ssu2(static_key)),
+    }
+}
+
 /// Handshake output. The final chaining key feeds [`packet::data_phase`].
 pub struct Established {
     pub role: Role,
@@ -228,8 +247,10 @@ pub struct Initiator {
     remote_static: [u8; 32],
     remote_intro: [u8; 32],
     network: u8,
+    version: u8,
     noise: SymmetricState,
     ephemeral: X25519Private,
+    pq_private: Option<Box<MlKemPrivateKey>>,
     padding: usize,
 }
 
@@ -246,7 +267,7 @@ impl Initiator {
         token: [u8; 8],
         padding: usize,
     ) -> Result<(Self, Vec<u8>), Error> {
-        Self::start_with_reserved_policy(
+        Self::start_inner(
             local_private,
             local_record,
             remote_record,
@@ -254,6 +275,33 @@ impl Initiator {
             now,
             token,
             padding,
+            VERSION,
+            true,
+        )
+    }
+
+    /// Start an SSU2 handshake with an explicit protocol version: 2 (standard
+    /// X25519), 3 (ML-KEM-512 hybrid), or 4 (ML-KEM-768 hybrid).
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_with_version(
+        local_private: &X25519Private,
+        local_record: &[u8],
+        remote_record: &[u8],
+        network: u8,
+        now: Timestamp,
+        token: [u8; 8],
+        padding: usize,
+        version: u8,
+    ) -> Result<(Self, Vec<u8>), Error> {
+        Self::start_inner(
+            local_private,
+            local_record,
+            remote_record,
+            network,
+            now,
+            token,
+            padding,
+            version,
             true,
         )
     }
@@ -269,6 +317,57 @@ impl Initiator {
         padding: usize,
         check_reserved: bool,
     ) -> Result<(Self, Vec<u8>), Error> {
+        Self::start_inner(
+            local_private,
+            local_record,
+            remote_record,
+            network,
+            now,
+            token,
+            padding,
+            VERSION,
+            check_reserved,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_with_reserved_policy_and_version(
+        local_private: &X25519Private,
+        local_record: &[u8],
+        remote_record: &[u8],
+        network: u8,
+        now: Timestamp,
+        token: [u8; 8],
+        padding: usize,
+        version: u8,
+        check_reserved: bool,
+    ) -> Result<(Self, Vec<u8>), Error> {
+        Self::start_inner(
+            local_private,
+            local_record,
+            remote_record,
+            network,
+            now,
+            token,
+            padding,
+            version,
+            check_reserved,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn start_inner(
+        local_private: &X25519Private,
+        local_record: &[u8],
+        remote_record: &[u8],
+        network: u8,
+        now: Timestamp,
+        token: [u8; 8],
+        padding: usize,
+        version: u8,
+        check_reserved: bool,
+    ) -> Result<(Self, Vec<u8>), Error> {
+        let _ = mlkem_variant_for_version(version)?;
         let local_public = *local_private.public_key().as_bytes();
         let local = descriptor(
             local_record,
@@ -306,8 +405,10 @@ impl Initiator {
             remote_static: remote.static_key,
             remote_intro: remote.intro_key,
             network,
+            version,
             noise: init_noise_xk_ssu2(&remote.static_key),
             ephemeral,
+            pq_private: None,
             padding,
         };
         let packet = initiator.build_request(token, now)?;
@@ -315,14 +416,18 @@ impl Initiator {
     }
 
     fn build_request(&mut self, token: [u8; 8], now: Timestamp) -> Result<Vec<u8>, Error> {
-        self.noise = init_noise_xk_ssu2(&self.remote_static);
+        self.noise = init_noise(self.version, &self.remote_static)?;
+        if self.version > 2 {
+            // SSU2 PQ mixes the responder identity hash after the static key.
+            self.noise.mix_hash(self.remote_id.as_bytes());
+        }
         let x = *self.ephemeral.public_key().as_bytes();
         let number: [u8; 4] = random_array().map_err(|_| Error::Entropy)?;
         let header = packet_header(
             self.remote_connection,
             number,
             REQUEST,
-            [VERSION, self.network, 0],
+            [self.version, self.network, 0],
         );
         let mut header_x = [0u8; 48];
         header_x[..8].copy_from_slice(&self.local_connection);
@@ -331,15 +436,29 @@ impl Initiator {
         mix_header_pair(&mut self.noise, &header, &header_x[..16]);
         self.noise.mix_hash(&x);
         dh(&mut self.noise, &self.ephemeral, self.remote_static)?;
+        let mut ciphertext = Vec::new();
+        if let Some(variant) = mlkem_variant_for_version(self.version)? {
+            let private = MlKemPrivateKey::generate(variant).map_err(|_| Error::Entropy)?;
+            let public = private.public_key().as_bytes().to_vec();
+            let frame = self
+                .noise
+                .encrypt_and_hash(&public)
+                .map_err(|_| Error::Authentication)?;
+            self.pq_private = Some(Box::new(private));
+            ciphertext.extend_from_slice(&frame);
+        } else {
+            self.pq_private = None;
+        }
         let mut plain = datetime_block(now)?;
         plain.extend_from_slice(&padding_block(self.padding)?);
         if plain.len() > BLOCK_BUDGET {
             return Err(Error::Length);
         }
-        let ciphertext = self
+        let block_cipher = self
             .noise
             .encrypt_and_hash(&plain)
             .map_err(|_| Error::Authentication)?;
+        ciphertext.extend_from_slice(&block_cipher);
         let mut masked = header;
         mask_header(
             &mut masked,
@@ -398,13 +517,13 @@ impl Initiator {
         let kh2 = derive_header_key(&self.noise.chaining_key(), b"SessCreateHeader");
         let created = unmask_split(&raw, &self.remote_intro, &kh2, &packet[16..]);
         let created_candidate = created[12] == CREATED
-            && created[13] == VERSION
+            && created[13] == self.version
             && created[14] == self.network
             && created[..8] == self.local_connection;
         if !created_candidate {
             let retry = unmask_both(&raw, &self.remote_intro, &packet[16..]);
             if retry[12] != RETRY
-                || retry[13] != VERSION
+                || retry[13] != self.version
                 || retry[14] != self.network
                 || retry[..8] != self.local_connection
             {
@@ -427,9 +546,27 @@ impl Initiator {
         mix_header_pair(&mut self.noise, &created, &header_x[..16]);
         self.noise.mix_hash(&y);
         dh(&mut self.noise, &self.ephemeral, y)?;
+        let mut offset = 64usize;
+        if let Some(variant) = mlkem_variant_for_version(self.version)? {
+            let ct_len = variant.ciphertext_len();
+            let end = offset.checked_add(ct_len + 16).ok_or(Error::Length)?;
+            if end > packet.len() {
+                return Err(Error::Length);
+            }
+            let ciphertext = self
+                .noise
+                .decrypt_and_hash(&packet[offset..end])
+                .map_err(|_| Error::Authentication)?;
+            let private = self.pq_private.as_deref().ok_or(Error::Authentication)?;
+            let shared = private
+                .decapsulate(&ciphertext)
+                .map_err(|_| Error::Authentication)?;
+            self.noise.mix_key(&shared);
+            offset = end;
+        }
         let plain = self
             .noise
-            .decrypt_and_hash(&packet[64..])
+            .decrypt_and_hash(&packet[offset..])
             .map_err(|_| Error::Authentication)?;
         let blocks = check_blocks(&plain, now)?;
         let remote_datetime = blocks.iter().find_map(|block| match block {
@@ -501,6 +638,9 @@ pub struct ResponderOptions {
     /// Apply reserved/public endpoint checks (false permits private/loopback
     /// endpoints for controlled local networks).
     pub check_reserved: bool,
+    /// Maximum supported SSU2 protocol version: 2 standard, 3 ML-KEM-512 or
+    /// 4 ML-KEM-768. Incoming requests at or below this version are accepted.
+    pub version: u8,
 }
 impl ResponderOptions {
     pub fn new(token: [u8; 8]) -> Self {
@@ -511,7 +651,15 @@ impl ResponderOptions {
             new_token: None,
             padding: 0,
             check_reserved: true,
+            version: VERSION,
         }
+    }
+
+    /// Set the maximum supported version (2 standard, 3 ML-KEM-512, 4 ML-KEM-768).
+    pub fn with_version(mut self, version: u8) -> Result<Self, Error> {
+        let _ = mlkem_variant_for_version(version)?;
+        self.version = version;
+        Ok(self)
     }
 }
 
@@ -526,12 +674,16 @@ pub struct Responder {
     local_connection: [u8; 8],
     remote_connection: [u8; 8],
     network: u8,
+    version: u8,
     noise: SymmetricState,
     ephemeral: X25519Private,
     check_reserved: bool,
 }
 
 impl Responder {
+    pub fn version(&self) -> u8 {
+        self.version
+    }
     /// Validate a SessionRequest. A wrong token returns a Retry packet and no
     /// session state, mirroring the reference's token-mismatch path.
     pub fn accept(
@@ -562,7 +714,15 @@ impl Responder {
         if header[12] != REQUEST {
             return Err(Error::Header);
         }
-        if header[13] != VERSION {
+        let requested_version = header[13];
+        let version = if requested_version == VERSION {
+            VERSION
+        } else if (3..=4).contains(&requested_version) && requested_version <= options.version {
+            requested_version
+        } else {
+            return Err(Error::Unsupported);
+        };
+        if options.version < VERSION || options.version > 4 {
             return Err(Error::Unsupported);
         }
         if header[14] != network {
@@ -577,6 +737,7 @@ impl Responder {
             let retry = retry_packet(
                 &local.intro_key,
                 network,
+                version,
                 local_connection,
                 remote_connection,
                 options.address,
@@ -587,12 +748,32 @@ impl Responder {
             return Ok(ResponderReply::Retry(retry));
         }
         let x: [u8; 32] = header_x[16..48].try_into().expect("ephemeral key");
-        let mut noise = init_noise_xk_ssu2(&local.static_key);
+        let mut noise = init_noise(version, &local.static_key)?;
+        if version > 2 {
+            noise.mix_hash(local.id.as_bytes());
+        }
         mix_header_pair(&mut noise, &header, &header_x[..16]);
         noise.mix_hash(&x);
         dh(&mut noise, local_private, x)?;
+        let mut offset = 64usize;
+        let pq_remote = if let Some(variant) = mlkem_variant_for_version(version)? {
+            let key_len = variant.public_key_len();
+            let end = offset.checked_add(key_len + 16).ok_or(Error::Length)?;
+            if end > request.len() {
+                return Err(Error::Length);
+            }
+            let frame = noise
+                .decrypt_and_hash(&request[offset..end])
+                .map_err(|_| Error::Authentication)?;
+            let public =
+                MlKemPublicKey::from_bytes(variant, &frame).map_err(|_| Error::Authentication)?;
+            offset = end;
+            Some(public)
+        } else {
+            None
+        };
         let plain = noise
-            .decrypt_and_hash(&request[64..])
+            .decrypt_and_hash(&request[offset..])
             .map_err(|_| Error::Authentication)?;
         let _ = check_blocks(&plain, now)?;
 
@@ -600,13 +781,22 @@ impl Responder {
         let y = *ephemeral.public_key().as_bytes();
         let kh2 = derive_header_key(&noise.chaining_key(), b"SessCreateHeader");
         let number: [u8; 4] = random_array().map_err(|_| Error::Entropy)?;
-        let header = packet_header(remote_connection, number, CREATED, [VERSION, network, 0]);
+        let header = packet_header(remote_connection, number, CREATED, [version, network, 0]);
         let mut header_x = [0u8; 48];
         header_x[..8].copy_from_slice(&local_connection);
         header_x[16..].copy_from_slice(&y);
         mix_header_pair(&mut noise, &header, &header_x[..16]);
         noise.mix_hash(&y);
         dh(&mut noise, &ephemeral, x)?;
+        let mut pq_cipher = Vec::new();
+        if let Some(public) = pq_remote {
+            let (ciphertext, shared) = public.encapsulate().map_err(|_| Error::Entropy)?;
+            let frame = noise
+                .encrypt_and_hash(&ciphertext)
+                .map_err(|_| Error::Authentication)?;
+            noise.mix_key(&shared);
+            pq_cipher.extend_from_slice(&frame);
+        }
         let mut plain = datetime_block(now)?;
         if let Some(address) = options.address {
             plain.extend_from_slice(&blocks::address(address));
@@ -621,9 +811,11 @@ impl Responder {
         if plain.len() > BLOCK_BUDGET {
             return Err(Error::Length);
         }
-        let ciphertext = noise
+        let block_cipher = noise
             .encrypt_and_hash(&plain)
             .map_err(|_| Error::Authentication)?;
+        pq_cipher.extend_from_slice(&block_cipher);
+        let ciphertext = pq_cipher;
         let mut masked = header;
         mask_header(&mut masked, &local.intro_key, &kh2, &ciphertext);
         xor_header_x(&mut header_x, &kh2);
@@ -638,6 +830,7 @@ impl Responder {
                 local_connection,
                 remote_connection,
                 network,
+                version,
                 noise,
                 ephemeral,
                 check_reserved: options.check_reserved,
@@ -725,6 +918,7 @@ impl Responder {
 fn retry_packet(
     intro_key: &[u8; 32],
     network: u8,
+    version: u8,
     local_connection: [u8; 8],
     remote_connection: [u8; 8],
     address: Option<SocketAddr>,
@@ -733,7 +927,7 @@ fn retry_packet(
     padding: usize,
 ) -> Result<Vec<u8>, Error> {
     let number: [u8; 4] = random_array().map_err(|_| Error::Entropy)?;
-    let header = packet_header(remote_connection, number, RETRY, [VERSION, network, 0]);
+    let header = packet_header(remote_connection, number, RETRY, [version, network, 0]);
     let mut header_x = [0u8; 16];
     header_x[..8].copy_from_slice(&local_connection);
     header_x[8..].copy_from_slice(&token);

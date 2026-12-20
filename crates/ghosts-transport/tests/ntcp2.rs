@@ -283,3 +283,115 @@ fn all_three_handshake_messages_are_bound() {
         );
     }
 }
+
+#[test]
+fn post_quantum_handshake_versions_3_4_5_roundtrip_and_rejections() {
+    for version in [3u8, 4u8, 5u8] {
+        let a = Peer::new(1);
+        let b = Peer::new(2);
+        let (alice, req) =
+            Initiator::start_with_version(&a.key, &a.raw, &b.raw, 2, TIME, 7, version).unwrap();
+        assert_eq!(alice.version(), version);
+        assert!(req.len() > 64 + 700);
+        let mut cache = ReplayCache::new(2).unwrap();
+        let needed = responder_request_len_with_reserved_policy_and_version(
+            &b.key, &b.raw, &req, 2, TIME, version, true,
+        )
+        .unwrap();
+        assert_eq!(needed, Some(req.len()));
+        // Standard-only responder rejects PQ-marked requests.
+        assert_eq!(
+            Responder::accept(&b.key, &b.raw, &req, 2, TIME, 13, &mut cache).err(),
+            Some(Error::Unsupported)
+        );
+        let (bob, created) = Responder::accept_with_reserved_policy_and_version(
+            &b.key, &b.raw, &req, 2, TIME, 13, &mut cache, version, true,
+        )
+        .unwrap();
+        assert_eq!(bob.version(), version);
+        // Incremental prefix parsing returns None until the PQ frame and options arrive.
+        assert_eq!(
+            alice.expected_created_len(&created[..64], TIME).unwrap(),
+            None
+        );
+        assert_eq!(
+            alice
+                .expected_created_len(&created[..created.len() - 20], TIME)
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            alice.expected_created_len(&created, TIME).unwrap(),
+            Some(created.len())
+        );
+        let (confirmation, sa) = alice.confirm(&created, TIME).unwrap();
+        assert_eq!(confirmation.len(), 48 + 20 + a.raw.len());
+        let sb = bob.finish(&confirmation, TIME).unwrap();
+        assert_eq!(sa.peer(), b.id);
+        assert_eq!(sb.peer(), a.id);
+        let (mut sa, mut sb2) = (sa, sb);
+        let block = [0, 0, 4, 0, 0, 3, 232, 254, 0, 2, 0, 0];
+        let sealed = sa.seal(&block, TIME.wall).unwrap();
+        assert_eq!(
+            &sb2.receive(&sealed, TIME.wall).unwrap().plaintext.unwrap()[..],
+            block
+        );
+
+        // Wrong configured version and tampered PQ frame fail closed.
+        let (_, req2) =
+            Initiator::start_with_version(&a.key, &a.raw, &b.raw, 2, TIME, 0, version).unwrap();
+        let (_, req_standard) = Initiator::start(&a.key, &a.raw, &b.raw, 2, TIME, 0).unwrap();
+        assert_eq!(
+            Responder::accept_with_reserved_policy_and_version(
+                &b.key,
+                &b.raw,
+                &req_standard,
+                2,
+                TIME,
+                0,
+                &mut ReplayCache::new(1).unwrap(),
+                version,
+                true,
+            )
+            .unwrap()
+            .0
+            .version(),
+            VERSION
+        );
+        let other_version = if version == 3 { 4 } else { 3 };
+        assert!(
+            Responder::accept_with_reserved_policy_and_version(
+                &b.key,
+                &b.raw,
+                &req2,
+                2,
+                TIME,
+                0,
+                &mut ReplayCache::new(1).unwrap(),
+                other_version,
+                true,
+            )
+            .is_err()
+        );
+        let mut tampered = req2;
+        tampered[40] ^= 1;
+        assert!(
+            Responder::accept_with_reserved_policy_and_version(
+                &b.key,
+                &b.raw,
+                &tampered,
+                2,
+                TIME,
+                0,
+                &mut ReplayCache::new(1).unwrap(),
+                version,
+                true,
+            )
+            .is_err()
+        );
+        assert_eq!(
+            Initiator::start_with_version(&a.key, &a.raw, &b.raw, 2, TIME, 0, 6).err(),
+            Some(Error::Unsupported)
+        );
+    }
+}
