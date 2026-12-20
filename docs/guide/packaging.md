@@ -37,11 +37,13 @@ Outputs are written under `target/package/`. The Arch package is installed with
 Packages provide the systemd user service template, desktop autostart entry,
 launcher and icon. On first start the packaged user service creates
 `~/.config/ghosts/ghosts.conf` and the private store under
-`~/.local/share/ghosts/router`. The config template enables built-in i2pd
-reseed defaults, bundled signer certificates and UPnP discovery/mapping, so a
-UPnP-capable gateway auto-publishes the external IPv4 as the NTCP2 address;
-without UPnP the service stays unpublished/local UI. Add `--advertise` or
-`--geoip` through a user service override when needed.
+`~/.local/share/ghosts/router`. Built-in i2pd-aligned defaults enable
+HTTP/SOCKS proxies, web console, SAM, NTCP2/SSU2, reseed mirrors/certificates,
+UPnP discovery/mapping and automatic NAT-PMP fallback; a UPnP-capable gateway
+maps TCP+UDP and auto-publishes the external IPv4 for NTCP2/SSU2, while
+without a gateway the service stays unpublished/local UI. The Settings UI edits
+the config for live/restart application; `--geoip` can be added through a user
+service override when needed.
 
 ## Portability notes
 

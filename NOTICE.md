@@ -18,8 +18,8 @@ requests or AI-generated issue text. Work here is for this separate project;
 do not submit it upstream in violation of that policy.
 
 Bundled default SU3 reseed signer certificates under
-`contrib/certificates/reseed/` and the built-in reseed mirror URL defaults are
-copied from PurpleI2P/i2pd commit
+`contrib/certificates/reseed/` and the built-in reseed mirror, NTP server, and
+AddressBook URL defaults are copied from PurpleI2P/i2pd commit
 `5cfd8d67ccc10b28e2455fa5601c0f72ec31f4e0` and retain upstream BSD-3-Clause
 attribution.
 

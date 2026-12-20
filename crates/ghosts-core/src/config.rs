@@ -60,6 +60,23 @@ pub const DEFAULT_YGG_RESEED_URLS: &[&str] = &[
     "http://[316:f9e0:f22e:a74f::216]/",
 ];
 
+/// Default NTP server list copied from PurpleI2P/i2pd `libi2pd/Config.cpp`
+/// (`nettime.ntpservers` default).
+pub const DEFAULT_NTP_SERVERS: &[&str] = &[
+    "0.pool.ntp.org",
+    "1.pool.ntp.org",
+    "2.pool.ntp.org",
+    "3.pool.ntp.org",
+];
+
+/// Default AddressBook initial subscription URL copied from i2pd
+/// `libi2pd/Config.cpp` (`addressbook.defaulturl` default).
+pub const DEFAULT_ADDRESSBOOK_URL: &str =
+    "http://shx5vqsw7usdaunyzr2qmes2fq37oumybpudrd4jjj4e4vk4uusa.b32.i2p/hosts.txt";
+
+/// Default AddressBook subscriptions copied from i2pd `libi2pd/Config.cpp`.
+pub const DEFAULT_ADDRESSBOOK_SUBSCRIPTIONS: &[&str] = &["http://reg.i2p/hosts.txt"];
+
 /// Bounded maximum entries for operator-supplied `reseed.urls`/`reseed.yggurls`.
 pub const MAX_RESEED_URLS: usize = 32;
 
@@ -681,13 +698,16 @@ impl Default for RouterConfig {
             log_file: None,
             log_clftime: false,
             pid_file: None,
-            upnp_enabled: false,
+            upnp_enabled: true,
             upnp_name: "I2Pd".to_owned(),
             addressbook_enabled: true,
-            addressbook_default_url: None,
-            addressbook_subscriptions: Vec::new(),
+            addressbook_default_url: Some(DEFAULT_ADDRESSBOOK_URL.to_owned()),
+            addressbook_subscriptions: DEFAULT_ADDRESSBOOK_SUBSCRIPTIONS
+                .iter()
+                .map(|url| (*url).to_owned())
+                .collect(),
             addressbook_hostsfile: None,
-            sam_enabled: false,
+            sam_enabled: true,
             sam_address: IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
             sam_port: 7656,
             sam_udp_port: 0,
@@ -707,13 +727,13 @@ impl Default for RouterConfig {
             i2pcontrol_password: "itoopie".to_owned(),
             i2pcontrol_cert: PathBuf::from("i2pcontrol.crt.pem"),
             i2pcontrol_key: PathBuf::from("i2pcontrol.key.pem"),
-            httpproxy_enabled: false,
+            httpproxy_enabled: true,
             httpproxy_address: IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
             httpproxy_port: 4444,
-            socksproxy_enabled: false,
+            socksproxy_enabled: true,
             socksproxy_address: IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
             socksproxy_port: 4447,
-            http_enabled: false,
+            http_enabled: true,
             http_address: IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
             http_port: 7070,
             http_auth: false,
@@ -756,7 +776,7 @@ impl Default for RouterConfig {
             ntcp2_addressv6: std::net::Ipv6Addr::UNSPECIFIED,
             ntcp2_proxy: None,
             ntcp2_version: 2,
-            ssu2_enabled: false,
+            ssu2_enabled: true,
             ssu2_published: true,
             ssu2_port: 0,
             ssu2_mtu4: 0,
@@ -768,7 +788,10 @@ impl Default for RouterConfig {
             bandwidth: Bandwidth::Limited(32),
             share: 100,
             ntp_interval_hours: 72,
-            ntp_servers: Vec::new(),
+            ntp_servers: DEFAULT_NTP_SERVERS
+                .iter()
+                .map(|server| (*server).to_owned())
+                .collect(),
             ntp_enabled: false,
             ntp_from_peers: true,
             persist_profiles: true,
@@ -1813,6 +1836,10 @@ impl RouterConfig {
                 "exploratory.inbound.quantity" => config.inbound_quantity = number(value)?,
                 "nettime.ntpsyncinterval" => config.ntp_interval_hours = number(value)?,
                 "nettime.ntpservers" => {
+                    config.ntp_servers.clear();
+                    if value.is_empty() {
+                        continue;
+                    }
                     for server in value.split(',') {
                         let server = server.trim();
                         if server.is_empty()

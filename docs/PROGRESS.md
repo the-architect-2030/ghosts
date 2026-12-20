@@ -4946,6 +4946,47 @@ environments/network authorization.
   `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
   `git diff --check` all pass. Package artifacts rebuilt with `package-all`.
 
+## 2026-12-20 — i2pd default alignment, UI network/NAT/listener settings and automatic NAT improvements
+
+- Aligned `RouterConfig::default()` with i2pd `libi2pd/Config.cpp` defaults for
+  `http.enabled`, `httpproxy.enabled`, `socksproxy.enabled`, `sam.enabled`,
+  `ntcp2.enabled`, `ssu2.enabled`, `0..3.pool.ntp.org` NTP servers and the
+  i2pd AddressBook default URL/subscription list. Enabling UPnP by default on
+  Linux (with explicit documentation as an improvement over i2pd's Linux
+  default) keeps zero-config NAT mapping without requiring template overrides.
+  The generated config template is now commented/minimal so built-in defaults
+  remain authoritative; `nettime.ntpservers=` clears defaults, and
+  `format_config_file` always serializes clearable default-backed lists
+  (NTP/address-book/reseed URLs) so ConfigApply round-trips offline overrides.
+- Extended config/UI coverage end to end (`ConfigView`, `ConfigProposal`,
+  `ConfigUpdate`, `LiveNode` proposal conversion, daemon-client parsing,
+  `ConfigEditorValues`, Slint Settings and diff preview) for NAT/UPnP enabled
+  and name, manual public host, NTCP2/SSU2 enable/publish/port, web-console
+  address/port, address-book enable, and SAM/BOB/I2CP enable/address/port
+  fields. Added validation/restart-required/control tests, client parse/send
+  assertions, UI diff expectations and live save/restart assertions.
+- Improved automatic NAT over i2pd/previous Ghosts behavior: UPnP and NAT-PMP
+  map both NTCP2 TCP and SSU2 UDP listener ports; `apply_nat_external_ip`
+  publishes both NTCP2 and SSU2 RouterInfo addresses with persistent IV/intro
+  keys and change republishing; a pure-Rust `/proc/net/route` parser discovers a
+  private IPv4 default gateway for automatic NAT-PMP fallback when UPnP fails;
+  UPnP/NAT-PMP failures warn and continue; unpublished startup also works with
+  SSU2 enabled by default.
+- Changed `--install-user` on first config creation to persist supplied
+  listen/advertise endpoint options into the config file (`address4`/IPv6/port/
+  host) instead of hard-coding CLI overrides in the systemd unit, keeping the
+  config file and Settings UI authoritative (with an explicit `--advertise`
+  fallback only when an advertised port differs from the listen port).
+- Updated M04/M53/LIVE-RUNTIME, configuration, client-services, running,
+  installation, packaging, troubleshooting, README, attribution and ledger docs
+  with aligned defaults, intentional improvements, UI coverage and installer
+  behavior.
+- Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
+  ui/dashboard.slint`; workspace all-targets tests (775 passed, 3 ignored);
+  workspace doctests (14); strict Clippy; release workspace build;
+  `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
+  `git diff --check` all pass. Package artifacts rebuilt with `package-all`.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

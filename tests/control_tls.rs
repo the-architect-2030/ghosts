@@ -23,6 +23,20 @@ use std::{
 };
 use support::Fixture;
 
+fn test_config() -> RouterConfig {
+    RouterConfig {
+        http_enabled: false,
+        httpproxy_enabled: false,
+        socksproxy_enabled: false,
+        sam_enabled: false,
+        ssu2_enabled: false,
+        upnp_enabled: false,
+        addressbook_default_url: None,
+        addressbook_subscriptions: Vec::new(),
+        ..Default::default()
+    }
+}
+
 fn client_config(cert_pem: &str) -> ClientConfig {
     let certs = pem_der_blocks(cert_pem, "CERTIFICATE").unwrap();
     let mut roots = RootCertStore::empty();
@@ -70,7 +84,7 @@ fn exercise_tls_control(kind: &str, cert: &str, ca: &str, key: &str) {
     let tmp = Fixture::new();
     let config = RouterConfig {
         network_id: 2,
-        ..RouterConfig::default()
+        ..test_config()
     };
     let router = ghosts::router::Router::initialize(
         DataDir::create(tmp.path(), &format!("tlsctl-{kind}")).unwrap(),
@@ -200,7 +214,7 @@ fn configured_i2pcontrol_tls_listener_uses_config_password_and_certificate() {
     fs::write(
         &config_path,
         format!(
-            "i2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.1\ni2pcontrol.port={port}\ni2pcontrol.password=config-secret\ni2pcontrol.cert={}\ni2pcontrol.key={}\nreseed.urls=\nreseed.yggurls=\n",
+            "i2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.1\ni2pcontrol.port={port}\ni2pcontrol.password=config-secret\ni2pcontrol.cert={}\ni2pcontrol.key={}\nreseed.urls=\nreseed.yggurls=\nhttp.enabled=false\nhttpproxy.enabled=false\nsocksproxy.enabled=false\nsam.enabled=false\nssu2.enabled=false\nupnp.enabled=false\naddressbook.defaulturl=\naddressbook.subscriptions=\n",
             cert_path.display(),
             key_path.display()
         ),

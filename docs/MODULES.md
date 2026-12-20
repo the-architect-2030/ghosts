@@ -695,7 +695,7 @@ Rust primitives, not new low-level cryptosystems.
 
 ### M53 — UPnP and mesh/proxy environment integration — 64–128 h (implementation complete for UPnP/NAT-PMP scope)
 
-- **Status:** implementation complete for the documented bounded UPnP IGD/NAT-PMP scope, including pure-Rust private-gateway HTTP transport, live SSDP discovery/config (`upnp.enabled`/`upnp.name`), automatic public NTCP2 external-address publication, and NAT-PMP RFC 6886 codecs/client lifecycle, with offline scripted-transport tests. Mesh/Yggdrasil address/interface selection is explicitly out of scope; live controlled-gateway validation remains an external deployment gate.
+- **Status:** implementation complete for the documented bounded UPnP IGD/NAT-PMP scope, including pure-Rust private-gateway HTTP transport, live SSDP discovery/config (`upnp.enabled`/`upnp.name`), automatic public NTCP2+SSU2 external-address publication with TCP+UDP mapping and default-gateway NAT-PMP fallback, and NAT-PMP RFC 6886 codecs/client lifecycle, with offline scripted-transport tests. Mesh/Yggdrasil address/interface selection is explicitly out of scope; live controlled-gateway validation remains an external deployment gate.
 
 - **Source:** `daemon/UPnP.cpp`, `libi2pd/util.cpp` interface helpers,
   Yggdrasil/mesh options in `Config.cpp` and `Transports.cpp`.

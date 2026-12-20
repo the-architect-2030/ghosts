@@ -26,19 +26,24 @@ full architecture, configuration, operation and security notes.
 ## Current state
 
 - Linux x86_64, Rust 1.89+ (edition 2024).
-- Live NTCP2 TCP and optional SSU2 UDP transports, NetDb, tunnel pools,
-  destinations, streaming, ratchet sessions, local SOCKS/HTTP/SAM/I2CP
-  listeners, TCP/UDP forwarders, NTCP2/SSU2 outbound proxies, proxy
-  destination policies, bounded address-book subscriptions, UPnP/NAT-PMP,
-  SU3/ZIP reseed and pure-Rust
-  TLS 1.3/1.2 HTTPS reseed support.
+- Live NTCP2 TCP and SSU2 UDP transports, NetDb, tunnel pools, destinations,
+  streaming, ratchet sessions, local SOCKS/HTTP/SAM/I2CP listeners, TCP/UDP
+  forwarders, NTCP2/SSU2 outbound proxies, proxy destination policies, bounded
+  address-book subscriptions, UPnP/NAT-PMP automatic mapping and external-IP
+  publication, SU3/ZIP reseed and pure-Rust TLS 1.3/1.2 HTTPS reseed support.
+- i2pd-aligned defaults (HTTP/SOCKS proxies, web console, SAM, NTCP2/SSU2,
+  NTP servers, address-book URLs, reseed mirrors/certificates) with Ghosts
+  improvements: UPnP enabled by default on Linux, TCP+UDP mapping, automatic
+  NAT-PMP fallback, automatic public NTCP2+SSU2 RouterInfo publication, a
+  commented config template, and comprehensive Settings UI coverage for
+  network/NAT/transport/client-listener configuration.
 - Bounded Unix-socket JSON-RPC control API with an optional HTTPS I2PControl
   listener.
 - Typed, fail-closed INI/CLI configuration: **177 supported**, **0 deferred**,
   **16 rejected/aliases** out of the i2pd option inventory. Retired or
   unsupported settings fail explicitly instead of being silently ignored. See
   [docs/M04.md](docs/M04.md) for the live inventory.
-- Workspace tests currently record **773 passed, 3 ignored**, plus **14
+- Workspace tests currently record **775 passed, 3 ignored**, plus **14
   doctests**; CI and local checks also cover strict Clippy, formatting and
   release builds.
 - Pure-Rust i2pd router/daemon full-parity modules M54–M68 are complete,
@@ -87,7 +92,18 @@ itself is rejected):
 
 ```bash
 install -d -m 700 /tmp/ghosts-dev
-printf 'reseed.urls=\nreseed.yggurls=\n' > /tmp/ghosts-dev/offline.conf
+cat > /tmp/ghosts-dev/offline.conf <<'EOF'
+reseed.urls=
+reseed.yggurls=
+http.enabled=false
+httpproxy.enabled=false
+socksproxy.enabled=false
+sam.enabled=false
+ssu2.enabled=false
+upnp.enabled=false
+addressbook.defaulturl=
+addressbook.subscriptions=
+EOF
 ./target/release/ghosts --daemon-init-live /tmp/ghosts-dev/live \
   --listen 127.0.0.1:14567 --advertise 8.8.8.8:4567 --dial-peers 0 \
   --config /tmp/ghosts-dev/offline.conf
@@ -117,11 +133,13 @@ per-user XDG files directly:
   [--advertise PUBLIC_IP:4567] [--geoip DIR] [--no-enable]
 ```
 
-Packages install a user service and separate desktop launcher. The generated
-config template enables built-in i2pd reseed defaults, bundled certificates and
-UPnP TCP discovery/mapping with `nat=true`, so a UPnP IGD auto-publishes the
-external IPv4 as the NTCP2 address; without UPnP it falls back to unpublished
-local/UI mode until `--advertise`/`host=` is supplied.
+Packages install a user service and separate desktop launcher. Built-in defaults
+follow i2pd: HTTP/SOCKS proxies, web console, SAM, NTCP2/SSU2 and
+reseed mirrors/certificates are ready, while UPnP discovery/mapping is enabled
+by default on Linux with automatic NAT-PMP fallback; a gateway maps TCP and UDP
+and publishes the discovered public IPv4 for NTCP2 and SSU2. Without a gateway
+the router falls back to unpublished local/UI mode until `--advertise`/`host=`
+or the Settings UI supplies an endpoint.
 
 ```bash
 systemctl --user enable --now ghosts.service

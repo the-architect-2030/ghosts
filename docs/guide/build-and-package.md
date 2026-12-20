@@ -61,7 +61,18 @@ directly in `/tmp`):
 
 ```bash
 install -d -m 700 /tmp/ghosts-dev
-printf 'reseed.urls=\nreseed.yggurls=\n' > /tmp/ghosts-dev/offline.conf
+cat > /tmp/ghosts-dev/offline.conf <<'EOF'
+reseed.urls=
+reseed.yggurls=
+http.enabled=false
+httpproxy.enabled=false
+socksproxy.enabled=false
+sam.enabled=false
+ssu2.enabled=false
+upnp.enabled=false
+addressbook.defaulturl=
+addressbook.subscriptions=
+EOF
 ./target/release/ghosts --daemon-init-live /tmp/ghosts-dev/live \
   --listen 127.0.0.1:14567 --advertise 8.8.8.8:4567 --dial-peers 0 \
   --config /tmp/ghosts-dev/offline.conf
@@ -135,13 +146,13 @@ icon and documentation:
 - `/usr/share/doc/ghosts/`
 
 The packaged user service creates `~/.config/ghosts/ghosts.conf` and the private
-identity store under `~/.local/share/ghosts/router` on first start. The config
-template enables built-in i2pd reseed mirrors, bundled SU3 certificates and
-UPnP discovery/mapping, so a network with a UPnP IGD auto-publishes its external
-IPv4 as the NTCP2 address; without UPnP it falls back to unpublished/local UI
-operation. Add `--advertise` or `--geoip`, or set `host=`/disable UPnP in the
-config, through `systemctl --user edit ghosts.service`/config editing when
-needed.
+identity store under `~/.local/share/ghosts/router` on first start. Built-in
+i2pd-aligned defaults provide HTTP/SOCKS proxies, web console, SAM, NTCP2/SSU2,
+reseed mirrors/certificates and UPnP discovery/mapping with automatic NAT-PMP
+fallback; a gateway maps TCP+UDP and auto-publishes the external IPv4 for
+NTCP2/SSU2. Without a gateway the service falls back to unpublished/local UI
+operation. The Settings UI edits and persists the daemon-owned config for the
+next restart; `--geoip` can be added through `systemctl --user edit`.
 
 After installing a package:
 
@@ -159,11 +170,14 @@ Without building a package, the release binary can install user-level files:
 
 ```bash
 ./target/release/ghosts --install-user \
-  [--advertise PUBLIC_IP:4567] [--geoip DIR] [--no-enable]
+  [--listen ADDR] [--advertise PUBLIC_IP:4567] [--geoip DIR] [--no-enable]
 ```
 
-Use `--no-enable` to skip `systemctl --user enable --now ghosts.service`.
-Existing config and identity stores are kept on re-run.
+Endpoint options are written into a newly created config file rather than
+hard-coded into the systemd unit, so later config/UI edits remain authoritative
+(an advertise port different from the listen port keeps an explicit
+`--advertise` fallback). Use `--no-enable` to skip `systemctl --user enable --now
+ghosts.service`. Existing config and identity stores are kept on re-run.
 
 ## Packaging limits and troubleshooting
 

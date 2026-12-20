@@ -17,10 +17,24 @@ use std::{
 };
 use support::Fixture;
 
+fn test_config() -> RouterConfig {
+    RouterConfig {
+        http_enabled: false,
+        httpproxy_enabled: false,
+        socksproxy_enabled: false,
+        sam_enabled: false,
+        ssu2_enabled: false,
+        upnp_enabled: false,
+        addressbook_default_url: None,
+        addressbook_subscriptions: Vec::new(),
+        ..Default::default()
+    }
+}
+
 fn live_node(tmp: &Fixture, name: &str, network: u8) -> LiveNode {
     let config = RouterConfig {
         network_id: network,
-        ..RouterConfig::default()
+        ..test_config()
     };
     let router = ghosts::router::Router::initialize(
         DataDir::create(tmp.path(), name).unwrap(),
@@ -62,7 +76,7 @@ fn transport_configuration_controls_publication_mtu_and_firewalled_state() {
     let make = |name: &str, settings: LiveSettings| {
         let config = RouterConfig {
             network_id: 2,
-            ..RouterConfig::default()
+            ..test_config()
         };
         let router = ghosts::router::Router::initialize(
             DataDir::create(tmp.path(), name).unwrap(),
@@ -154,7 +168,7 @@ fn web_console_enforces_host_auth_webroot_and_serves_status() {
         http_webroot: "/console".to_owned(),
         http_show_total_tcsr: true,
         http_theme: "dark".to_owned(),
-        ..RouterConfig::default()
+        ..test_config()
     };
     let router = ghosts::router::Router::initialize(
         DataDir::create(tmp.path(), "web-console").unwrap(),
@@ -672,7 +686,7 @@ fn live_router_cache_persists_across_restart() {
     std::thread::sleep(Duration::from_millis(5));
     let config = RouterConfig {
         network_id: 2,
-        ..RouterConfig::default()
+        ..test_config()
     };
     let now = SystemClock::default().wall().unwrap();
     let router = ghosts::router::Router::resume(
@@ -713,7 +727,7 @@ fn live_persistence_options_restore_profiles_and_address_book() {
     let tmp = Fixture::new();
     let config = RouterConfig {
         network_id: 2,
-        ..RouterConfig::default()
+        ..test_config()
     };
     let now = SystemClock::default().wall().unwrap();
     let router = ghosts::router::Router::initialize(
@@ -770,7 +784,7 @@ fn live_persistence_options_restore_profiles_and_address_book() {
         network_id: 2,
         persist_profiles: false,
         persist_addressbook: false,
-        ..RouterConfig::default()
+        ..test_config()
     };
     let router = ghosts::router::Router::initialize(
         DataDir::create(tmp.path(), "persistoff").unwrap(),
@@ -827,7 +841,7 @@ fn live_trust_routers_restricts_outbound_and_inbound_peers() {
         trust_enabled: true,
         trust_hidden: true,
         trust_routers: vec![trusted_id],
-        ..RouterConfig::default()
+        ..test_config()
     };
     let router = ghosts::router::Router::initialize(
         DataDir::create(tmp.path(), "trust-restricted").unwrap(),
@@ -940,7 +954,7 @@ fn live_trust_routers_restricts_ssu2_outbound_and_inbound_peers() {
         trust_enabled: true,
         trust_hidden: true,
         trust_routers: vec![trusted_id],
-        ..RouterConfig::default()
+        ..test_config()
     };
     let router = ghosts::router::Router::initialize(
         DataDir::create(tmp.path(), "trust-ssu2-restricted").unwrap(),
@@ -1283,7 +1297,7 @@ fn live_tunneled_router_lookup_respects_trust_policy() {
         network_id: 2,
         trust_enabled: true,
         trust_routers: vec![b_id],
-        ..RouterConfig::default()
+        ..test_config()
     };
     let router = ghosts::router::Router::initialize(
         DataDir::create(tmp.path(), "ttrust-a").unwrap(),
@@ -1413,7 +1427,7 @@ fn live_node_with_settings(
 ) -> LiveNode {
     let config = RouterConfig {
         network_id: network,
-        ..RouterConfig::default()
+        ..test_config()
     };
     let router = ghosts::router::Router::initialize(
         DataDir::create(tmp.path(), name).unwrap(),
@@ -1498,7 +1512,7 @@ fn sigtstp_suspend_clears_ssu2_sessions() {
     let state = Arc::new(AtomicUsize::new(1));
     let config = RouterConfig {
         network_id: 2,
-        ..RouterConfig::default()
+        ..test_config()
     };
     let router = ghosts::router::Router::initialize(
         DataDir::create(tmp.path(), "sigtstp-ssu2-a").unwrap(),
@@ -2074,13 +2088,24 @@ fn live_nat_pmp_maps_listener_and_cleans_up_on_shutdown() {
     let base = LiveSettings {
         listen: SocketAddr::from(([127, 0, 0, 1], 0)),
         advertised: None,
+        ssu2_listen: Some(SocketAddr::from(([127, 0, 0, 1], 0))),
+        ssu2_mtu4: Some(1400),
         ..LiveSettings::default()
     };
     let mut node = live_node_with_settings(&tmp, "natpmp", 2, base);
     let port = node.listener_addr().port();
+    let ssu2_port = node.ssu2_listener_addr().unwrap().port();
     let initial = ghosts_protocol::router_info::RouterInfo::parse(node.descriptor()).unwrap();
     assert!(initial.addresses().is_empty());
     assert_eq!(initial.options().get("caps").copied(), Some("U"));
+    let pmp_map = |opcode: u8, internal_port: u16, lifetime: u32| {
+        let mut v = vec![0, opcode, 0, 0];
+        v.extend_from_slice(&1u32.to_be_bytes());
+        v.extend_from_slice(&internal_port.to_be_bytes());
+        v.extend_from_slice(&internal_port.to_be_bytes());
+        v.extend_from_slice(&lifetime.to_be_bytes());
+        v
+    };
     let shared = Rc::new(RefCell::new(Shared {
         responses: VecDeque::from([
             {
@@ -2089,22 +2114,10 @@ fn live_nat_pmp_maps_listener_and_cleans_up_on_shutdown() {
                 v.extend_from_slice(&[8, 8, 8, 8]);
                 v
             },
-            {
-                let mut v = vec![0, 130, 0, 0];
-                v.extend_from_slice(&1u32.to_be_bytes());
-                v.extend_from_slice(&port.to_be_bytes());
-                v.extend_from_slice(&port.to_be_bytes());
-                v.extend_from_slice(&60u32.to_be_bytes());
-                v
-            },
-            {
-                let mut v = vec![0, 130, 0, 0];
-                v.extend_from_slice(&1u32.to_be_bytes());
-                v.extend_from_slice(&port.to_be_bytes());
-                v.extend_from_slice(&port.to_be_bytes());
-                v.extend_from_slice(&0u32.to_be_bytes());
-                v
-            },
+            pmp_map(130, port, 60),
+            pmp_map(129, ssu2_port, 60),
+            pmp_map(130, port, 0),
+            pmp_map(129, ssu2_port, 0),
         ]),
         calls: Vec::new(),
     }));
@@ -2113,26 +2126,42 @@ fn live_nat_pmp_maps_listener_and_cleans_up_on_shutdown() {
         .unwrap();
     {
         let shared = shared.borrow();
-        assert_eq!(shared.calls.len(), 2);
+        assert_eq!(shared.calls.len(), 3);
         assert_eq!(shared.calls[0].1, vec![0, 0]);
         assert_eq!(shared.calls[1].1[1], PortProtocol::Tcp.natpmp_opcode());
         assert_eq!(&shared.calls[1].1[4..6], &port.to_be_bytes());
+        assert_eq!(shared.calls[2].1[1], PortProtocol::Udp.natpmp_opcode());
+        assert_eq!(&shared.calls[2].1[4..6], &ssu2_port.to_be_bytes());
     }
-    let (published_at, iv) = {
+    let (published_at, ntcp_iv, ssu2_intro) = {
         let published = ghosts_protocol::router_info::RouterInfo::parse(node.descriptor()).unwrap();
         assert_eq!(published.options().get("caps").copied(), Some("R"));
-        assert_eq!(published.addresses().len(), 1);
-        let ntcp = &published.addresses()[0];
-        assert_eq!(
-            ntcp.transport,
-            ghosts_protocol::router_info::Transport::Ntcp2
-        );
+        assert_eq!(published.addresses().len(), 2);
+        let ntcp = published
+            .addresses()
+            .iter()
+            .find(|address| address.transport == ghosts_protocol::router_info::Transport::Ntcp2)
+            .unwrap();
         assert_eq!(ntcp.options.get("host").copied(), Some("8.8.8.8"));
         let port_text = port.to_string();
         assert_eq!(ntcp.options.get("port").copied(), Some(port_text.as_str()));
+        let ssu2 = published
+            .addresses()
+            .iter()
+            .find(|address| address.transport == ghosts_protocol::router_info::Transport::Ssu2)
+            .unwrap();
+        assert_eq!(ssu2.options.get("host").copied(), Some("8.8.8.8"));
+        let ssu2_port_text = ssu2_port.to_string();
+        assert_eq!(
+            ssu2.options.get("port").copied(),
+            Some(ssu2_port_text.as_str())
+        );
+        assert_eq!(ssu2.options.get("caps").copied(), Some("BC"));
+        assert_eq!(ssu2.options.get("mtu").copied(), Some("1400"));
         (
             published.published(),
             ntcp.options.get("i").copied().unwrap().to_owned(),
+            ssu2.options.get("i").copied().unwrap().to_owned(),
         )
     };
     assert!(
@@ -2150,22 +2179,31 @@ fn live_nat_pmp_maps_listener_and_cleans_up_on_shutdown() {
             .unwrap()
     );
     let updated = ghosts_protocol::router_info::RouterInfo::parse(node.descriptor()).unwrap();
-    assert_eq!(updated.addresses().len(), 1);
-    assert_eq!(
-        updated.addresses()[0].options.get("host").copied(),
-        Some("9.9.9.9")
-    );
-    assert_eq!(
-        updated.addresses()[0].options.get("i").copied(),
-        Some(iv.as_str())
-    );
+    assert_eq!(updated.addresses().len(), 2);
+    for address in updated.addresses() {
+        assert_eq!(address.options.get("host").copied(), Some("9.9.9.9"));
+    }
+    let ntcp = updated
+        .addresses()
+        .iter()
+        .find(|address| address.transport == ghosts_protocol::router_info::Transport::Ntcp2)
+        .unwrap();
+    let ssu2 = updated
+        .addresses()
+        .iter()
+        .find(|address| address.transport == ghosts_protocol::router_info::Transport::Ssu2)
+        .unwrap();
+    assert_eq!(ntcp.options.get("i").copied(), Some(ntcp_iv.as_str()));
+    assert_eq!(ssu2.options.get("i").copied(), Some(ssu2_intro.as_str()));
     assert!(updated.published() > published_at);
     drop(updated);
     node.shutdown();
     let shared = shared.borrow();
-    assert_eq!(shared.calls.len(), 3);
-    assert_eq!(shared.calls[2].1[1], PortProtocol::Tcp.natpmp_opcode());
-    assert_eq!(&shared.calls[2].1[8..12], &0u32.to_be_bytes());
+    assert_eq!(shared.calls.len(), 5);
+    assert_eq!(shared.calls[3].1[1], PortProtocol::Tcp.natpmp_opcode());
+    assert_eq!(&shared.calls[3].1[8..12], &0u32.to_be_bytes());
+    assert_eq!(shared.calls[4].1[1], PortProtocol::Udp.natpmp_opcode());
+    assert_eq!(&shared.calls[4].1[8..12], &0u32.to_be_bytes());
 }
 
 #[test]
@@ -2265,7 +2303,7 @@ fn config_bandwidth_and_share_apply_to_live_policy() {
         network_id: 2,
         bandwidth: Bandwidth::Limited(8),
         share: 0,
-        ..RouterConfig::default()
+        ..test_config()
     };
     let router = ghosts::router::Router::initialize(
         DataDir::create(tmp.path(), "cfg").unwrap(),
@@ -2307,7 +2345,7 @@ fn live_ssu2_udp_handshake_and_i2np_exchange() {
     let make = |name: &str, token: [u8; 8]| {
         let config = RouterConfig {
             network_id: 2,
-            ..RouterConfig::default()
+            ..test_config()
         };
         let router = ghosts::router::Router::initialize(
             DataDir::create(tmp.path(), name).unwrap(),
@@ -3181,7 +3219,7 @@ fn reservedrange_false_allows_loopback_auto_dial_and_sigtstp_reconnect() {
     let tmp = Fixture::new();
     let config = RouterConfig {
         reservedrange: false,
-        ..RouterConfig::default()
+        ..test_config()
     };
     let make = |name: &str, state: Option<Arc<AtomicUsize>>, auto_dial: usize| -> LiveNode {
         let router = ghosts::router::Router::initialize(
@@ -3345,7 +3383,7 @@ fn live_socks5_outproxy_relays_to_upstream_proxy() {
         socksproxy_outproxy_enabled: true,
         socksproxy_outproxy: "127.0.0.1".to_owned(),
         socksproxy_outproxy_port: upstream_addr.port(),
-        ..RouterConfig::default()
+        ..test_config()
     };
     let router = ghosts::router::Router::initialize(
         DataDir::create(tmp.path(), "socks-outproxy").unwrap(),
@@ -4060,7 +4098,7 @@ fn live_node_combined_ntcp2_ssu2_addresses_and_ssu2_session() {
     let make = |name: &str, ntcp_public: [u8; 4], ssu2_public: [u8; 4]| -> LiveNode {
         let config = RouterConfig {
             network_id: 2,
-            ..RouterConfig::default()
+            ..test_config()
         };
         let router = ghosts::router::Router::initialize(
             DataDir::create(tmp.path(), name).unwrap(),
@@ -4599,7 +4637,7 @@ fn live_node_sntp_consensus_adjusts_protocol_time() {
         ntp_enabled: true,
         ntp_servers: ports.iter().map(|addr| addr.to_string()).collect(),
         ntp_interval_hours: 1,
-        ..RouterConfig::default()
+        ..test_config()
     };
     let router = ghosts::router::Router::initialize(
         DataDir::create(tmp.path(), "ntp").unwrap(),
@@ -4937,11 +4975,11 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     let config_path = tmp.path().join("reload.conf");
     std::fs::write(
         &config_path,
-        "bandwidth=64\nloglevel=info\npersist.profiles=true\npersist.addressbook=true\npersist.netdbinterval=60\nlimits.transittunnels=64\nnotransit=false\n",
+        "bandwidth=64\nloglevel=info\npersist.profiles=true\npersist.addressbook=true\npersist.netdbinterval=60\nlimits.transittunnels=64\nnotransit=false\nhttp.enabled=false\nhttpproxy.enabled=false\nsocksproxy.enabled=false\nsam.enabled=false\nssu2.enabled=false\nupnp.enabled=false\naddressbook.defaulturl=\naddressbook.subscriptions=\n",
     )
     .unwrap();
     let config = RouterConfig::load(
-        "bandwidth=64\nloglevel=info\npersist.profiles=true\npersist.addressbook=true\npersist.netdbinterval=60\nlimits.transittunnels=64\nnotransit=false\n",
+        "bandwidth=64\nloglevel=info\npersist.profiles=true\npersist.addressbook=true\npersist.netdbinterval=60\nlimits.transittunnels=64\nnotransit=false\nhttp.enabled=false\nhttpproxy.enabled=false\nsocksproxy.enabled=false\nsam.enabled=false\nssu2.enabled=false\nupnp.enabled=false\naddressbook.defaulturl=\naddressbook.subscriptions=\n",
         &[],
         ParseLimits::default(),
     )
@@ -4996,7 +5034,7 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     assert!(node.transit_enabled());
     std::fs::write(
         &config_path,
-        "bandwidth=192\nloglevel=debug\nshare=0\npersist.profiles=false\npersist.addressbook=false\npersist.netdbinterval=30\nlimits.transittunnels=32\nnotransit=false\nnettime.enabled=true\nnettime.ntpservers=127.0.0.2:123,127.0.0.3:123,127.0.0.4:123\nnettime.ntpsyncinterval=1\n",
+        "bandwidth=192\nloglevel=debug\nshare=0\npersist.profiles=false\npersist.addressbook=false\npersist.netdbinterval=30\nlimits.transittunnels=32\nnotransit=false\nnettime.enabled=true\nnettime.ntpservers=127.0.0.2:123,127.0.0.3:123,127.0.0.4:123\nnettime.ntpsyncinterval=1\nhttp.enabled=false\nhttpproxy.enabled=false\nsocksproxy.enabled=false\nsam.enabled=false\nssu2.enabled=false\nupnp.enabled=false\naddressbook.defaulturl=\naddressbook.subscriptions=\n",
     )
     .unwrap();
     let reload = call(
@@ -5034,7 +5072,7 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     // Re-enabling transit share hot-applies without a restart.
     std::fs::write(
         &config_path,
-        "bandwidth=192\nloglevel=debug\nshare=50\nlimits.transittunnels=32\nnotransit=false\n",
+        "bandwidth=192\nloglevel=debug\nshare=50\nlimits.transittunnels=32\nnotransit=false\nhttp.enabled=false\nhttpproxy.enabled=false\nsocksproxy.enabled=false\nsam.enabled=false\nssu2.enabled=false\nupnp.enabled=false\naddressbook.defaulturl=\naddressbook.subscriptions=\n",
     )
     .unwrap();
     let reload = call(
@@ -5059,7 +5097,7 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     // notransit disables transit even with a nonzero share and re-enables live.
     std::fs::write(
         &config_path,
-        "bandwidth=192\nloglevel=debug\nshare=50\nlimits.transittunnels=32\nnotransit=true\n",
+        "bandwidth=192\nloglevel=debug\nshare=50\nlimits.transittunnels=32\nnotransit=true\nhttp.enabled=false\nhttpproxy.enabled=false\nsocksproxy.enabled=false\nsam.enabled=false\nssu2.enabled=false\nupnp.enabled=false\naddressbook.defaulturl=\naddressbook.subscriptions=\n",
     )
     .unwrap();
     let reload = call(
@@ -5079,7 +5117,7 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     assert!(!node.transit_enabled());
     std::fs::write(
         &config_path,
-        "bandwidth=192\nloglevel=debug\nshare=50\nlimits.transittunnels=32\nnotransit=false\n",
+        "bandwidth=192\nloglevel=debug\nshare=50\nlimits.transittunnels=32\nnotransit=false\nhttp.enabled=false\nhttpproxy.enabled=false\nsocksproxy.enabled=false\nsam.enabled=false\nssu2.enabled=false\nupnp.enabled=false\naddressbook.defaulturl=\naddressbook.subscriptions=\n",
     )
     .unwrap();
     let reload = call(
@@ -5199,7 +5237,7 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     let restart_apply = call(
         &mut node,
         &socket,
-        r#"{"id":15,"method":"ConfigApply","params":{"BandwidthKbps":256,"LogLevel":"warn","Share":25,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[],"Port":7654,"Ipv4":true,"Ipv6":true,"TrustEnabled":true,"TrustHidden":true,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"Family":"MyFamily","TrustFamily":"FamilyA, family-b","ExploratoryOutboundLength":4,"ExploratoryOutboundQuantity":6,"ExploratoryInboundLength":3,"ExploratoryInboundQuantity":5,"HttpProxyInboundLength":2,"HttpProxyOutboundLength":4,"HttpProxyInboundQuantity":6,"HttpProxyOutboundQuantity":7,"HttpProxyProfile":2,"HttpProxyMaxWindow":256,"HttpProxyCloseIdleMs":1234,"HttpProxyNewDestOnResume":true,"SocksProxyInboundLength":2,"SocksProxyOutboundLength":3,"SocksProxyInboundQuantity":4,"SocksProxyOutboundQuantity":5,"SocksProxyProfile":2,"SocksProxyMaxWindow":128,"SocksProxyCloseIdleMs":5678,"SocksProxyNewDestOnResume":true,"SharedDestInboundLength":2,"SharedDestOutboundLength":4,"SharedDestInboundQuantity":5,"SharedDestOutboundQuantity":6,"SharedDestProfile":1,"I2pControlEnabled":true,"I2pControlAddress":"127.0.0.9","I2pControlPort":7659,"I2pControlCert":"/tmp/control.crt.pem","I2pControlKey":"/tmp/control.key.pem","CertsDir":"/tmp/ghosts-certs","I2pControlPassword":"new-control-password","HttpProxyEnabled":true,"HttpProxyAddress":"127.0.0.5","HttpProxyPort":4445,"SocksProxyEnabled":true,"SocksProxyAddress":"127.0.0.6","SocksProxyPort":4448,"HttpEnabled":true,"HttpAddress":"127.0.0.7","HttpPort":7071,"HttpAuth":true,"HttpPassword":"new-console-password","HttpUser":"console-user","HttpStrictHeaders":false,"HttpHostname":"console.local","HttpWebroot":"/console","HttpLang":"german","HttpShowTotalTcsr":true,"HttpTheme":"dark"}}"#,
+        r#"{"id":15,"method":"ConfigApply","params":{"BandwidthKbps":256,"LogLevel":"warn","Share":25,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[],"Port":7654,"Ipv4":true,"Ipv6":true,"Nat":false,"UpnpEnabled":false,"UpnpName":"Ghosts Test","Host":"8.8.8.8","Ntcp2Enabled":true,"Ntcp2Published":true,"Ntcp2Port":14567,"Ssu2Enabled":false,"Ssu2Published":false,"Ssu2Port":14568,"AddressbookEnabled":false,"SamEnabled":true,"SamAddress":"127.0.0.2","SamPort":7657,"SamPortUdp":7658,"BobEnabled":true,"BobAddress":"127.0.0.3","BobPort":2828,"I2cpEnabled":true,"I2cpAddress":"127.0.0.4","I2cpPort":7655,"TrustEnabled":true,"TrustHidden":true,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"Family":"MyFamily","TrustFamily":"FamilyA, family-b","ExploratoryOutboundLength":4,"ExploratoryOutboundQuantity":6,"ExploratoryInboundLength":3,"ExploratoryInboundQuantity":5,"HttpProxyInboundLength":2,"HttpProxyOutboundLength":4,"HttpProxyInboundQuantity":6,"HttpProxyOutboundQuantity":7,"HttpProxyProfile":2,"HttpProxyMaxWindow":256,"HttpProxyCloseIdleMs":1234,"HttpProxyNewDestOnResume":true,"SocksProxyInboundLength":2,"SocksProxyOutboundLength":3,"SocksProxyInboundQuantity":4,"SocksProxyOutboundQuantity":5,"SocksProxyProfile":2,"SocksProxyMaxWindow":128,"SocksProxyCloseIdleMs":5678,"SocksProxyNewDestOnResume":true,"SharedDestInboundLength":2,"SharedDestOutboundLength":4,"SharedDestInboundQuantity":5,"SharedDestOutboundQuantity":6,"SharedDestProfile":1,"I2pControlEnabled":true,"I2pControlAddress":"127.0.0.9","I2pControlPort":7659,"I2pControlCert":"/tmp/control.crt.pem","I2pControlKey":"/tmp/control.key.pem","CertsDir":"/tmp/ghosts-certs","I2pControlPassword":"new-control-password","HttpProxyEnabled":true,"HttpProxyAddress":"127.0.0.5","HttpProxyPort":4445,"SocksProxyEnabled":true,"SocksProxyAddress":"127.0.0.6","SocksProxyPort":4448,"HttpEnabled":true,"HttpAddress":"127.0.0.7","HttpPort":7071,"HttpAuth":true,"HttpPassword":"new-console-password","HttpUser":"console-user","HttpStrictHeaders":false,"HttpHostname":"console.local","HttpWebroot":"/console","HttpLang":"german","HttpShowTotalTcsr":true,"HttpTheme":"dark"}}"#,
     );
     assert!(
         restart_apply.contains(r#""Accepted":true"#),
@@ -5226,9 +5264,32 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
         config.contains(r#""I2pControlPasswordSet":true"#),
         "{config}"
     );
+    assert!(config.contains(r#""Nat":true"#), "{config}");
+    assert!(config.contains("\"Host\":\"\""), "{config}");
+    assert!(config.contains(r#""UpnpEnabled":false"#), "{config}");
+    assert!(config.contains(r#""Ssu2Port":0"#), "{config}");
     assert!(!config.contains("new-console-password"), "{config}");
     assert!(!config.contains("new-control-password"), "{config}");
     let saved = std::fs::read_to_string(&config_path).unwrap();
+    assert!(saved.contains("nat=false"), "{saved}");
+    assert!(saved.contains("upnp.enabled=false"), "{saved}");
+    assert!(saved.contains("upnp.name=Ghosts Test"), "{saved}");
+    assert!(saved.contains("host=8.8.8.8"), "{saved}");
+    assert!(saved.contains("ntcp2.port=14567"), "{saved}");
+    assert!(saved.contains("ssu2.enabled=false"), "{saved}");
+    assert!(saved.contains("ssu2.published=false"), "{saved}");
+    assert!(saved.contains("ssu2.port=14568"), "{saved}");
+    assert!(saved.contains("addressbook.enabled=false"), "{saved}");
+    assert!(saved.contains("sam.enabled=true"), "{saved}");
+    assert!(saved.contains("sam.address=127.0.0.2"), "{saved}");
+    assert!(saved.contains("sam.port=7657"), "{saved}");
+    assert!(saved.contains("sam.portudp=7658"), "{saved}");
+    assert!(saved.contains("bob.enabled=true"), "{saved}");
+    assert!(saved.contains("bob.address=127.0.0.3"), "{saved}");
+    assert!(saved.contains("bob.port=2828"), "{saved}");
+    assert!(saved.contains("i2cp.enabled=true"), "{saved}");
+    assert!(saved.contains("i2cp.address=127.0.0.4"), "{saved}");
+    assert!(saved.contains("i2cp.port=7655"), "{saved}");
     assert!(saved.contains("port=7654"), "{saved}");
     assert!(saved.contains("ipv6=true"), "{saved}");
     assert!(saved.contains("limits.transittunnels=32"), "{saved}");
@@ -5464,7 +5525,7 @@ fn live_node_snapshot_reports_full_service_listener_details() {
 fn live_ssu2_node(tmp: &Fixture, name: &str, public_last: u8) -> LiveNode {
     let config = RouterConfig {
         network_id: 2,
-        ..RouterConfig::default()
+        ..test_config()
     };
     let router = ghosts::router::Router::initialize(
         DataDir::create(tmp.path(), name).unwrap(),
@@ -5695,7 +5756,7 @@ fn live_ssu2_outbound_proxy_udp_associate_and_data() {
     let config = RouterConfig {
         network_id: 2,
         ssu2_proxy: Some(format!("socks5://{}", proxy.tcp_addr)),
-        ..RouterConfig::default()
+        ..test_config()
     };
     let router = ghosts::router::Router::initialize(
         DataDir::create(tmp.path(), "ssu2-proxy-a").unwrap(),
@@ -5961,7 +6022,7 @@ fn live_node_loads_offline_geoip_without_blocking_routing() {
     let make = |name: &str, geoip_dir: Option<std::path::PathBuf>| -> LiveNode {
         let config = RouterConfig {
             network_id: 2,
-            ..RouterConfig::default()
+            ..test_config()
         };
         let router = ghosts::router::Router::initialize(
             DataDir::create(tmp.path(), name).unwrap(),
@@ -7404,7 +7465,7 @@ fn live_floodfill_capability_activation_refresh_and_transit_coexistence() {
     let config = RouterConfig {
         network_id: 2,
         floodfill: true,
-        ..RouterConfig::default()
+        ..test_config()
     };
     let router = ghosts::router::Router::initialize(
         DataDir::create(tmp.path(), "floodfill-cap").unwrap(),
@@ -7500,7 +7561,7 @@ fn live_floodfill_stores_forwards_serves_and_hints_all_record_types() {
         let config = RouterConfig {
             network_id: 2,
             floodfill,
-            ..RouterConfig::default()
+            ..test_config()
         };
         let router = ghosts::router::Router::initialize(
             DataDir::create(tmp.path(), name).unwrap(),
@@ -7971,7 +8032,7 @@ fn live_family_claim_activation_refresh_and_negative_admission() {
     let config = RouterConfig {
         network_id: 2,
         family: "alpha".to_owned(),
-        ..RouterConfig::default()
+        ..test_config()
     };
     let router = ghosts::router::Router::initialize(
         DataDir::create(tmp.path(), "family-node").unwrap(),
@@ -8061,7 +8122,7 @@ fn live_family_claim_activation_refresh_and_negative_admission() {
     let missing_cert_config = RouterConfig {
         network_id: 2,
         family: "alpha".to_owned(),
-        ..RouterConfig::default()
+        ..test_config()
     };
     let router = ghosts::router::Router::initialize(
         DataDir::create(tmp.path(), "family-missing-cert").unwrap(),
@@ -8138,7 +8199,7 @@ fn live_trust_family_restricts_peers_and_allows_member_sessions() {
         network_id: 2,
         trust_enabled: true,
         trust_family: "TrustedFamily".to_owned(),
-        ..RouterConfig::default()
+        ..test_config()
     };
     let router_a = ghosts::router::Router::initialize(
         DataDir::create(tmp.path(), "family-trust-a").unwrap(),
@@ -8165,7 +8226,7 @@ fn live_trust_family_restricts_peers_and_allows_member_sessions() {
     let config_b = RouterConfig {
         network_id: 2,
         family: "trustedfamily".to_owned(),
-        ..RouterConfig::default()
+        ..test_config()
     };
     let router_b = ghosts::router::Router::initialize(
         DataDir::create(tmp.path(), "family-trust-b").unwrap(),
@@ -8251,7 +8312,7 @@ fn live_trust_family_restricts_peers_and_allows_member_sessions() {
         network_id: 2,
         trust_enabled: true,
         trust_family: "missingfamily".to_owned(),
-        ..RouterConfig::default()
+        ..test_config()
     };
     let router = ghosts::router::Router::initialize(
         DataDir::create(tmp.path(), "family-trust-missing").unwrap(),
@@ -8977,7 +9038,7 @@ fn web_console_serves_translated_pages_services_peers_logs_and_config() {
         http_show_total_tcsr: true,
         http_theme: "dark".to_owned(),
         log_level: ghosts_core::config::LogLevel::Info,
-        ..RouterConfig::default()
+        ..test_config()
     };
     let router = ghosts::router::Router::initialize(
         DataDir::create(tmp.path(), "web-console-pages").unwrap(),
@@ -9800,7 +9861,7 @@ fn live_yggdrasil_mesh_address_coexists_with_clearnet_ntcp2() {
         network_id: 2,
         meshnets_yggdrasil: true,
         meshnets_yggaddress: Some("324:71e:281a:9ed3::ace".parse().unwrap()),
-        ..RouterConfig::default()
+        ..test_config()
     };
     let router = ghosts::router::Router::initialize(
         DataDir::create(tmp.path(), "ygg-mesh").unwrap(),
@@ -9845,7 +9906,7 @@ fn live_yggdrasil_mesh_address_coexists_with_clearnet_ntcp2() {
         network_id: 2,
         meshnets_yggdrasil: true,
         meshnets_yggaddress: Some("301:65b9:c7cd:9a36::1".parse().unwrap()),
-        ..RouterConfig::default()
+        ..test_config()
     };
     let router = ghosts::router::Router::initialize(
         DataDir::create(tmp.path(), "ygg-only").unwrap(),
@@ -9888,7 +9949,7 @@ fn live_post_quantum_ntcp2_and_ssu2_loopback_handshakes() {
             network_id: 2,
             ntcp2_version: 4,
             ssu2_version: 4,
-            ..RouterConfig::default()
+            ..test_config()
         };
         let router = ghosts::router::Router::initialize(
             DataDir::create(tmp.path(), name).unwrap(),
@@ -9996,7 +10057,7 @@ fn live_node_edits_tunconf_sections_and_preserves_existing_content() {
     let config = RouterConfig {
         network_id: 2,
         tun_conf: Some(tun_path.clone()),
-        ..RouterConfig::default()
+        ..test_config()
     };
     let router = ghosts::router::Router::initialize(
         DataDir::create(tmp.path(), "tunconf-edit").unwrap(),

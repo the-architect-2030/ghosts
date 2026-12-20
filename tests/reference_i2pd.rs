@@ -67,7 +67,7 @@ fn start_i2pd() -> I2pd {
 fn make_node(tmp: &std::path::Path, name: &str) -> LiveNode {
     let config = RouterConfig {
         network_id: 2,
-        ..RouterConfig::default()
+        ..test_config()
     };
     let router = ghosts::router::Router::initialize(
         DataDir::create(tmp, name).unwrap(),
@@ -88,6 +88,20 @@ fn make_node(tmp: &std::path::Path, name: &str) -> LiveNode {
         None,
     )
     .unwrap()
+}
+
+fn test_config() -> RouterConfig {
+    RouterConfig {
+        http_enabled: false,
+        httpproxy_enabled: false,
+        socksproxy_enabled: false,
+        sam_enabled: false,
+        ssu2_enabled: false,
+        upnp_enabled: false,
+        addressbook_default_url: None,
+        addressbook_subscriptions: Vec::new(),
+        ..Default::default()
+    }
 }
 
 #[test]

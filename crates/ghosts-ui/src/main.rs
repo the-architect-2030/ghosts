@@ -120,6 +120,27 @@ struct ViewData {
     editor_port: String,
     editor_ipv4: String,
     editor_ipv6: String,
+    editor_nat: String,
+    editor_upnp_enabled: String,
+    editor_upnp_name: String,
+    editor_host: String,
+    editor_ntcp2_enabled: String,
+    editor_ntcp2_published: String,
+    editor_ntcp2_port: String,
+    editor_ssu2_enabled: String,
+    editor_ssu2_published: String,
+    editor_ssu2_port: String,
+    editor_addressbook_enabled: String,
+    editor_sam_enabled: String,
+    editor_sam_address: String,
+    editor_sam_port: String,
+    editor_sam_udp_port: String,
+    editor_bob_enabled: String,
+    editor_bob_address: String,
+    editor_bob_port: String,
+    editor_i2cp_enabled: String,
+    editor_i2cp_address: String,
+    editor_i2cp_port: String,
     editor_persist_profiles: String,
     editor_persist_addressbook: String,
     editor_persist_netdb_interval: String,
@@ -241,6 +262,27 @@ impl ViewData {
             editor_port: "0".into(),
             editor_ipv4: "true".into(),
             editor_ipv6: "false".into(),
+            editor_nat: "true".into(),
+            editor_upnp_enabled: "true".into(),
+            editor_upnp_name: "I2Pd".into(),
+            editor_host: "".into(),
+            editor_ntcp2_enabled: "true".into(),
+            editor_ntcp2_published: "true".into(),
+            editor_ntcp2_port: "0".into(),
+            editor_ssu2_enabled: "true".into(),
+            editor_ssu2_published: "true".into(),
+            editor_ssu2_port: "0".into(),
+            editor_addressbook_enabled: "true".into(),
+            editor_sam_enabled: "true".into(),
+            editor_sam_address: "127.0.0.1".into(),
+            editor_sam_port: "7656".into(),
+            editor_sam_udp_port: "0".into(),
+            editor_bob_enabled: "false".into(),
+            editor_bob_address: "127.0.0.1".into(),
+            editor_bob_port: "2827".into(),
+            editor_i2cp_enabled: "false".into(),
+            editor_i2cp_address: "127.0.0.1".into(),
+            editor_i2cp_port: "7654".into(),
             editor_persist_profiles: "true".into(),
             editor_persist_addressbook: "true".into(),
             editor_persist_netdb_interval: "60".into(),
@@ -391,6 +433,47 @@ impl ViewData {
             editor_port: config.port.to_string(),
             editor_ipv4: if config.ipv4 { "true" } else { "false" }.into(),
             editor_ipv6: if config.ipv6 { "true" } else { "false" }.into(),
+            editor_nat: if config.nat { "true" } else { "false" }.into(),
+            editor_upnp_enabled: if config.upnp_enabled { "true" } else { "false" }.into(),
+            editor_upnp_name: config.upnp_name.clone(),
+            editor_host: config.host.clone(),
+            editor_ntcp2_enabled: if config.ntcp2_enabled {
+                "true"
+            } else {
+                "false"
+            }
+            .into(),
+            editor_ntcp2_published: if config.ntcp2_published {
+                "true"
+            } else {
+                "false"
+            }
+            .into(),
+            editor_ntcp2_port: config.ntcp2_port.to_string(),
+            editor_ssu2_enabled: if config.ssu2_enabled { "true" } else { "false" }.into(),
+            editor_ssu2_published: if config.ssu2_published {
+                "true"
+            } else {
+                "false"
+            }
+            .into(),
+            editor_ssu2_port: config.ssu2_port.to_string(),
+            editor_addressbook_enabled: if config.addressbook_enabled {
+                "true"
+            } else {
+                "false"
+            }
+            .into(),
+            editor_sam_enabled: if config.sam_enabled { "true" } else { "false" }.into(),
+            editor_sam_address: config.sam_address.clone(),
+            editor_sam_port: config.sam_port.to_string(),
+            editor_sam_udp_port: config.sam_udp_port.to_string(),
+            editor_bob_enabled: if config.bob_enabled { "true" } else { "false" }.into(),
+            editor_bob_address: config.bob_address.clone(),
+            editor_bob_port: config.bob_port.to_string(),
+            editor_i2cp_enabled: if config.i2cp_enabled { "true" } else { "false" }.into(),
+            editor_i2cp_address: config.i2cp_address.clone(),
+            editor_i2cp_port: config.i2cp_port.to_string(),
             editor_persist_profiles: if config.persist_profiles {
                 "true"
             } else {
@@ -564,6 +647,27 @@ fn publish(dashboard: &Dashboard, view: ViewData, init_editor: bool) {
         dashboard.set_cfg_port_input(view.editor_port.into());
         dashboard.set_cfg_ipv4_input(view.editor_ipv4.into());
         dashboard.set_cfg_ipv6_input(view.editor_ipv6.into());
+        dashboard.set_cfg_nat_input(view.editor_nat.into());
+        dashboard.set_cfg_upnp_enabled_input(view.editor_upnp_enabled.into());
+        dashboard.set_cfg_upnp_name_input(view.editor_upnp_name.into());
+        dashboard.set_cfg_host_input(view.editor_host.into());
+        dashboard.set_cfg_ntcp2_enabled_input(view.editor_ntcp2_enabled.into());
+        dashboard.set_cfg_ntcp2_published_input(view.editor_ntcp2_published.into());
+        dashboard.set_cfg_ntcp2_port_input(view.editor_ntcp2_port.into());
+        dashboard.set_cfg_ssu2_enabled_input(view.editor_ssu2_enabled.into());
+        dashboard.set_cfg_ssu2_published_input(view.editor_ssu2_published.into());
+        dashboard.set_cfg_ssu2_port_input(view.editor_ssu2_port.into());
+        dashboard.set_cfg_addressbook_enabled_input(view.editor_addressbook_enabled.into());
+        dashboard.set_cfg_sam_enabled_input(view.editor_sam_enabled.into());
+        dashboard.set_cfg_sam_address_input(view.editor_sam_address.into());
+        dashboard.set_cfg_sam_port_input(view.editor_sam_port.into());
+        dashboard.set_cfg_sam_udp_port_input(view.editor_sam_udp_port.into());
+        dashboard.set_cfg_bob_enabled_input(view.editor_bob_enabled.into());
+        dashboard.set_cfg_bob_address_input(view.editor_bob_address.into());
+        dashboard.set_cfg_bob_port_input(view.editor_bob_port.into());
+        dashboard.set_cfg_i2cp_enabled_input(view.editor_i2cp_enabled.into());
+        dashboard.set_cfg_i2cp_address_input(view.editor_i2cp_address.into());
+        dashboard.set_cfg_i2cp_port_input(view.editor_i2cp_port.into());
         dashboard.set_cfg_persist_profiles_input(view.editor_persist_profiles.into());
         dashboard.set_cfg_persist_addressbook_input(view.editor_persist_addressbook.into());
         dashboard.set_cfg_persist_netdb_interval_input(view.editor_persist_netdb_interval.into());
@@ -1198,6 +1302,86 @@ fn read_config_editor(dashboard: &Dashboard) -> Result<ConfigEditorValues, Strin
         "Reseed certificate directory",
         true,
     )?;
+    let nat = bool_input(dashboard.get_cfg_nat_input().to_string(), "NAT")?;
+    let upnp_enabled = bool_input(
+        dashboard.get_cfg_upnp_enabled_input().to_string(),
+        "UPnP enabled",
+    )?;
+    let upnp_name = dashboard.get_cfg_upnp_name_input().trim().to_owned();
+    if upnp_name.is_empty()
+        || upnp_name.len() > 64
+        || !upnp_name
+            .bytes()
+            .all(|byte| byte.is_ascii_graphic() || byte == b' ')
+    {
+        return Err("UPnP name must be 1..64 printable characters".to_owned());
+    }
+    let host = dashboard.get_cfg_host_input().trim().to_owned();
+    let host = if host.is_empty() {
+        String::new()
+    } else {
+        host.parse::<std::net::IpAddr>()
+            .map_err(|_| "Host must be empty or an IP address".to_owned())?
+            .to_string()
+    };
+    let ntcp2_enabled = bool_input(
+        dashboard.get_cfg_ntcp2_enabled_input().to_string(),
+        "NTCP2 enabled",
+    )?;
+    let ntcp2_published = bool_input(
+        dashboard.get_cfg_ntcp2_published_input().to_string(),
+        "NTCP2 published",
+    )?;
+    let ntcp2_port = parse_listen_port(
+        dashboard.get_cfg_ntcp2_port_input().to_string(),
+        "NTCP2 port",
+    )?;
+    let ssu2_enabled = bool_input(
+        dashboard.get_cfg_ssu2_enabled_input().to_string(),
+        "SSU2 enabled",
+    )?;
+    let ssu2_published = bool_input(
+        dashboard.get_cfg_ssu2_published_input().to_string(),
+        "SSU2 published",
+    )?;
+    let ssu2_port =
+        parse_listen_port(dashboard.get_cfg_ssu2_port_input().to_string(), "SSU2 port")?;
+    let addressbook_enabled = bool_input(
+        dashboard.get_cfg_addressbook_enabled_input().to_string(),
+        "Address book enabled",
+    )?;
+    let sam_enabled = bool_input(
+        dashboard.get_cfg_sam_enabled_input().to_string(),
+        "SAM enabled",
+    )?;
+    let sam_address = parse_listen_ip(
+        dashboard.get_cfg_sam_address_input().to_string(),
+        "SAM address",
+    )?;
+    let sam_port = parse_listen_port(dashboard.get_cfg_sam_port_input().to_string(), "SAM port")?;
+    let sam_udp_port = parse_listen_port(
+        dashboard.get_cfg_sam_udp_port_input().to_string(),
+        "SAM UDP port",
+    )?;
+    let bob_enabled = bool_input(
+        dashboard.get_cfg_bob_enabled_input().to_string(),
+        "BOB enabled",
+    )?;
+    let bob_address = parse_listen_ip(
+        dashboard.get_cfg_bob_address_input().to_string(),
+        "BOB address",
+    )?;
+    let bob_port = parse_listen_port(dashboard.get_cfg_bob_port_input().to_string(), "BOB port")?;
+    let i2cp_enabled = bool_input(
+        dashboard.get_cfg_i2cp_enabled_input().to_string(),
+        "I2CP enabled",
+    )?;
+    let i2cp_address = parse_listen_ip(
+        dashboard.get_cfg_i2cp_address_input().to_string(),
+        "I2CP address",
+    )?;
+    let i2cp_port =
+        parse_listen_port(dashboard.get_cfg_i2cp_port_input().to_string(), "I2CP port")?;
     Ok(ConfigEditorValues {
         log_level,
         bandwidth,
@@ -1208,6 +1392,27 @@ fn read_config_editor(dashboard: &Dashboard) -> Result<ConfigEditorValues, Strin
         port,
         ipv4,
         ipv6,
+        nat,
+        upnp_enabled,
+        upnp_name,
+        host,
+        ntcp2_enabled,
+        ntcp2_published,
+        ntcp2_port,
+        ssu2_enabled,
+        ssu2_published,
+        ssu2_port,
+        addressbook_enabled,
+        sam_enabled,
+        sam_address,
+        sam_port,
+        sam_udp_port,
+        bob_enabled,
+        bob_address,
+        bob_port,
+        i2cp_enabled,
+        i2cp_address,
+        i2cp_port,
         persist_profiles,
         persist_addressbook,
         persist_netdb_interval_seconds,
@@ -1282,6 +1487,27 @@ fn config_update(values: &ConfigEditorValues) -> ConfigUpdate {
         port: values.port,
         ipv4: values.ipv4,
         ipv6: values.ipv6,
+        nat: values.nat,
+        upnp_enabled: values.upnp_enabled,
+        upnp_name: values.upnp_name.clone(),
+        host: values.host.clone(),
+        ntcp2_enabled: values.ntcp2_enabled,
+        ntcp2_published: values.ntcp2_published,
+        ntcp2_port: values.ntcp2_port,
+        ssu2_enabled: values.ssu2_enabled,
+        ssu2_published: values.ssu2_published,
+        ssu2_port: values.ssu2_port,
+        addressbook_enabled: values.addressbook_enabled,
+        sam_enabled: values.sam_enabled,
+        sam_address: values.sam_address.clone(),
+        sam_port: values.sam_port,
+        sam_udp_port: values.sam_udp_port,
+        bob_enabled: values.bob_enabled,
+        bob_address: values.bob_address.clone(),
+        bob_port: values.bob_port,
+        i2cp_enabled: values.i2cp_enabled,
+        i2cp_address: values.i2cp_address.clone(),
+        i2cp_port: values.i2cp_port,
         persist_profiles: values.persist_profiles,
         persist_addressbook: values.persist_addressbook,
         persist_netdb_interval_seconds: values.persist_netdb_interval_seconds,

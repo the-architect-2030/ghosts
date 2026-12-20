@@ -115,13 +115,15 @@ signature/signer CN is trusted when supplying custom material.
 ## Port bind failures or public reachability
 
 The default port is `4567`; use a non-privileged loopback port for local
-development (for example `14567`). For public operation, the packaged/per-user
-`upnp.enabled=true` template maps the TCP listener and auto-publishes a public
-external IPv4 as the NTCP2 host when no explicit `--advertise`/`host` is set.
-Without UPnP, forward TCP/UDP ports at the firewall/NAT and advertise the
-reachable address with `--advertise`/`host=`. Loopback/private addresses are not
-published as public transport addresses under the default `reservedrange=true`
-policy unless auto-mapped; SSU2 UDP port mapping remains manual.
+development (for example `14567`) and disable default local listeners in the
+config if they conflict with ports in use. For public operation, defaults enable
+UPnP discovery/mapping and automatic NAT-PMP fallback, map both TCP and UDP
+listeners, and auto-publish a public external IPv4 for NTCP2 and SSU2 when no
+explicit `--advertise`/`host` is set. Without a gateway, forward TCP/UDP ports
+at the firewall/NAT and advertise the reachable address via `--advertise`/`host=`
+or the Settings UI (`Nat`, `UpnpEnabled`, `Host`, `Ntcp2*`, `Ssu2*`).
+Loopback/private addresses are not published as public transport addresses
+under the default `reservedrange=true` policy unless auto-mapped.
 
 ## Package or UI issues
 

@@ -79,3 +79,33 @@ pub fn validate_port(port: u16) -> Result<u16, NatError> {
         Ok(port)
     }
 }
+
+/// Parse a Linux `/proc/net/route` table and return the IPv4 default-route
+/// gateway when it is a private/link-local gateway suitable for NAT-PMP.
+/// Pure Rust file parsing; malformed or absent routes return `None`.
+pub fn parse_default_ipv4_gateway(table: &str) -> Option<std::net::Ipv4Addr> {
+    for line in table.lines().skip(1) {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() < 8 || fields[1] != "00000000" || fields[7] != "00000000" {
+            continue;
+        }
+        let flags = u32::from_str_radix(fields[3], 16).ok()?;
+        if flags & 1 == 0 {
+            continue;
+        }
+        let raw = u32::from_str_radix(fields[2], 16).ok()?;
+        let address = std::net::Ipv4Addr::from(raw.to_le_bytes());
+        if address.is_unspecified() || !is_private_gateway_ip(std::net::IpAddr::V4(address)) {
+            continue;
+        }
+        return Some(address);
+    }
+    None
+}
+
+/// Best-effort read of the Linux IPv4 default-route gateway for automatic
+/// NAT-PMP fallback when UPnP discovery is unavailable. Never panics.
+pub fn default_ipv4_gateway() -> Option<std::net::Ipv4Addr> {
+    let table = std::fs::read_to_string("/proc/net/route").ok()?;
+    parse_default_ipv4_gateway(&table)
+}

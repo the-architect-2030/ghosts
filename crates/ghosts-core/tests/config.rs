@@ -24,7 +24,13 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
         (2, 0, 100)
     );
     assert!(defaults.ipv4 && !defaults.ipv6);
-    assert!(defaults.ntp_servers.is_empty());
+    assert_eq!(
+        defaults.ntp_servers,
+        DEFAULT_NTP_SERVERS
+            .iter()
+            .map(|server| (*server).to_owned())
+            .collect::<Vec<_>>()
+    );
     assert!(defaults.persist_profiles && defaults.persist_addressbook);
     assert_eq!(defaults.persist_netdb_interval_seconds, 60);
     assert!(!defaults.trust_enabled);
@@ -60,13 +66,22 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(defaults.log_file.is_none());
     assert!(!defaults.log_clftime);
     assert!(defaults.pid_file.is_none());
-    assert!(!defaults.upnp_enabled);
+    assert!(defaults.upnp_enabled);
     assert_eq!(defaults.upnp_name, "I2Pd");
     assert!(defaults.addressbook_enabled);
-    assert!(defaults.addressbook_default_url.is_none());
-    assert!(defaults.addressbook_subscriptions.is_empty());
+    assert_eq!(
+        defaults.addressbook_default_url.as_deref(),
+        Some(DEFAULT_ADDRESSBOOK_URL)
+    );
+    assert_eq!(
+        defaults.addressbook_subscriptions,
+        DEFAULT_ADDRESSBOOK_SUBSCRIPTIONS
+            .iter()
+            .map(|url| (*url).to_owned())
+            .collect::<Vec<_>>()
+    );
     assert!(defaults.addressbook_hostsfile.is_none());
-    assert!(!defaults.sam_enabled);
+    assert!(defaults.sam_enabled);
     assert_eq!(defaults.sam_address.to_string(), "127.0.0.1");
     assert_eq!((defaults.sam_port, defaults.sam_udp_port), (7656, 0));
     assert!(!defaults.i2cp_enabled);
@@ -89,7 +104,7 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
         defaults.i2pcontrol_key,
         std::path::PathBuf::from("i2pcontrol.key.pem")
     );
-    assert!(!defaults.http_enabled && !defaults.http_auth);
+    assert!(defaults.http_enabled && !defaults.http_auth);
     assert_eq!(defaults.http_address.to_string(), "127.0.0.1");
     assert_eq!(defaults.http_port, 7070);
     assert_eq!(defaults.http_user, "i2pd");
@@ -170,7 +185,7 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(defaults.httpproxy_addresshelper);
     assert!(!defaults.httpproxy_senduseragent);
     assert!(defaults.socksproxy_lease_set_priv_key.is_empty());
-    assert!(!defaults.httpproxy_enabled && !defaults.socksproxy_enabled);
+    assert!(defaults.httpproxy_enabled && defaults.socksproxy_enabled);
     assert_eq!(defaults.httpproxy_address.to_string(), "127.0.0.1");
     assert_eq!(defaults.httpproxy_port, 4444);
     assert_eq!(defaults.socksproxy_address.to_string(), "127.0.0.1");
@@ -181,7 +196,7 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert_eq!(defaults.ntcp2_version, 2);
     assert!(defaults.ntcp2_proxy.is_none());
     assert!(defaults.ssu2_proxy.is_none());
-    assert!(!defaults.ssu2_enabled && defaults.ssu2_published);
+    assert!(defaults.ssu2_enabled && defaults.ssu2_published);
     assert_eq!(
         (defaults.ssu2_port, defaults.ssu2_mtu4, defaults.ssu2_mtu6),
         (0, 0, 0)
@@ -744,8 +759,15 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         load("i2cp.singlethread=false", &[]).unwrap_err(),
         ConfigError::UnsupportedOption
     );
+    let ntp_defaults = load("nettime.enabled=true", &[]).unwrap();
+    assert!(ntp_defaults.ntp_enabled);
+    assert_eq!(ntp_defaults.ntp_servers, DEFAULT_NTP_SERVERS);
     assert_eq!(
-        load("nettime.enabled=true", &[]).unwrap_err(),
+        load(
+            "nettime.enabled=true\nnettime.ntpservers=a.example,b.example",
+            &[]
+        )
+        .unwrap_err(),
         ConfigError::InvalidValue
     );
     assert!(load("nettime.frompeers=true", &[]).unwrap().ntp_from_peers);
@@ -1310,8 +1332,8 @@ fn bandwidth_values_and_reload_classification_are_typed() {
         "openbsd.unveil_enabled=false",
         "socksproxy.outproxy=proxy.example",
         "socksproxy.outproxyport=1080",
-        "addressbook.defaulturl=http://reg.i2p/hosts.txt",
-        "addressbook.subscriptions=http://reg.i2p/hosts.txt",
+        "addressbook.defaulturl=http://other.i2p/hosts.txt",
+        "addressbook.subscriptions=http://reg.i2p/hosts.txt,http://other.i2p/hosts.txt",
     ] {
         assert!(old.reload_requires_restart(&load(text, &[]).unwrap()));
     }

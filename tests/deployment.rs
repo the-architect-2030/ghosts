@@ -24,7 +24,7 @@ fn wait_for(path: &Path, child: &mut Child) {
 
 fn write_offline_reseed_config(tmp: &support::Fixture, name: &str) -> std::path::PathBuf {
     let path = tmp.path().join(name);
-    std::fs::write(&path, "reseed.urls=\nreseed.yggurls=\n").unwrap();
+    std::fs::write(&path, "reseed.urls=\nreseed.yggurls=\nhttp.enabled=false\nhttpproxy.enabled=false\nsocksproxy.enabled=false\nsam.enabled=false\nssu2.enabled=false\nupnp.enabled=false\naddressbook.defaulturl=\naddressbook.subscriptions=\n").unwrap();
     path
 }
 
@@ -198,12 +198,28 @@ fn install_user_writes_xdg_assets_and_initializes_store_idempotently() {
             .is_file()
     );
     let template = std::fs::read_to_string(&report.config_path).unwrap();
-    assert!(template.contains("upnp.enabled=true"));
+    assert!(template.contains("# upnp.enabled=false"));
     assert!(template.contains("i2pd reseed mirrors"));
+    assert!(template.contains("address4=127.0.0.1\n"));
+    assert!(template.contains("port=14567\n"));
+    assert!(template.contains("host=8.8.8.8\n"));
+    let parsed = ghosts_core::config::RouterConfig::load(
+        &template,
+        &[],
+        ghosts_core::config::ParseLimits::default(),
+    )
+    .unwrap();
+    assert_eq!(parsed.address4, Some(std::net::Ipv4Addr::new(127, 0, 0, 1)));
+    assert_eq!(parsed.port, 14567);
+    assert_eq!(
+        parsed.host,
+        Some(std::net::IpAddr::V4(std::net::Ipv4Addr::new(8, 8, 8, 8)))
+    );
     let unit = std::fs::read_to_string(&report.unit_path).unwrap();
     assert!(unit.contains("ExecStart=/opt/ghosts/bin/ghosts --daemon-live"));
-    assert!(unit.contains("--listen 127.0.0.1:14567"));
-    assert!(unit.contains("--advertise 8.8.8.8:14567"));
+    assert!(unit.contains(&format!("--config {}", report.config_path.display())));
+    assert!(!unit.contains("--listen"));
+    assert!(!unit.contains("--advertise"));
     assert!(unit.contains(&format!("--geoip {}", geoip.display())));
     assert!(unit.contains("ExecStop=/opt/ghosts/bin/ghosts --stop"));
     assert!(unit.contains("Restart=on-failure"));
@@ -302,7 +318,7 @@ fn prepared_store_starts_and_stops_packaged_live_daemon() {
         .unwrap();
     assert!(prepared.status.success(), "{prepared:?}");
     assert!(String::from_utf8_lossy(&prepared.stdout).contains("prepared"));
-    std::fs::write(&config, "reseed.urls=\nreseed.yggurls=\n").unwrap();
+    std::fs::write(&config, "reseed.urls=\nreseed.yggurls=\nhttp.enabled=false\nhttpproxy.enabled=false\nsocksproxy.enabled=false\nsam.enabled=false\nssu2.enabled=false\nupnp.enabled=false\naddressbook.defaulturl=\naddressbook.subscriptions=\n").unwrap();
     let mut daemon = Command::new(env!("CARGO_BIN_EXE_ghosts"))
         .args([
             "--daemon-live",

@@ -1770,19 +1770,34 @@ fn main() -> ExitCode {
                         return ExitCode::FAILURE;
                     }
                 }
-                if let Some(gateway) = nat_pmp
-                    && let Err(error) = node.enable_nat_pmp_udp(gateway, 3600)
-                {
-                    node.shutdown();
-                    let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
-                    return ExitCode::FAILURE;
+                let mut upnp_ready = false;
+                if config.upnp_enabled {
+                    match node.enable_upnp_discovered(&config.upnp_name, 3600) {
+                        Ok(()) => upnp_ready = true,
+                        Err(error) => {
+                            let _ = writeln!(
+                                io::stderr().lock(),
+                                "ghosts: UPnP unavailable ({error}); trying NAT-PMP/continuing without port mapping"
+                            );
+                        }
+                    }
                 }
-                if config.upnp_enabled
-                    && let Err(error) = node.enable_upnp_discovered(&config.upnp_name, 3600)
+                if let Some(gateway) = nat_pmp {
+                    if let Err(error) = node.enable_nat_pmp_udp(gateway, 3600) {
+                        let _ = writeln!(
+                            io::stderr().lock(),
+                            "ghosts: NAT-PMP unavailable ({error}); continuing without port mapping"
+                        );
+                    }
+                } else if config.nat
+                    && config.upnp_enabled
+                    && !upnp_ready
+                    && let Some(gateway) = ghosts::nat::default_ipv4_gateway()
+                    && let Err(error) = node.enable_nat_pmp_udp(gateway, 3600)
                 {
                     let _ = writeln!(
                         io::stderr().lock(),
-                        "ghosts: UPnP unavailable ({error}); continuing without port mapping"
+                        "ghosts: automatic NAT-PMP unavailable ({error}); continuing without port mapping"
                     );
                 }
                 let should_reseed = node.router_count() < usize::from(config.reseed_threshold);

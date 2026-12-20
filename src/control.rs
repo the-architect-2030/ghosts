@@ -408,6 +408,27 @@ pub struct ConfigProposal {
     pub port: u16,
     pub ipv4: bool,
     pub ipv6: bool,
+    pub nat: bool,
+    pub upnp_enabled: bool,
+    pub upnp_name: String,
+    pub host: String,
+    pub ntcp2_enabled: bool,
+    pub ntcp2_published: bool,
+    pub ntcp2_port: u16,
+    pub ssu2_enabled: bool,
+    pub ssu2_published: bool,
+    pub ssu2_port: u16,
+    pub addressbook_enabled: bool,
+    pub sam_enabled: bool,
+    pub sam_address: String,
+    pub sam_port: u16,
+    pub sam_udp_port: u16,
+    pub bob_enabled: bool,
+    pub bob_address: String,
+    pub bob_port: u16,
+    pub i2cp_enabled: bool,
+    pub i2cp_address: String,
+    pub i2cp_port: u16,
     pub i2pcontrol_enabled: bool,
     pub i2pcontrol_address: String,
     pub i2pcontrol_port: u16,
@@ -569,6 +590,16 @@ pub struct ConfigView {
     pub port: u16,
     pub ipv4: bool,
     pub ipv6: bool,
+    pub nat: bool,
+    pub upnp_enabled: bool,
+    pub upnp_name: String,
+    pub host: String,
+    pub ntcp2_enabled: bool,
+    pub ntcp2_published: bool,
+    pub ntcp2_port: u16,
+    pub ssu2_enabled: bool,
+    pub ssu2_published: bool,
+    pub ssu2_port: u16,
     pub ntp_from_peers: bool,
     pub addressbook_enabled: bool,
     pub httpproxy_enabled: bool,
@@ -591,7 +622,15 @@ pub struct ConfigView {
     pub http_password_set: bool,
     pub i2pcontrol_password_set: bool,
     pub sam_enabled: bool,
+    pub sam_address: String,
+    pub sam_port: u16,
+    pub sam_udp_port: u16,
+    pub bob_enabled: bool,
+    pub bob_address: String,
+    pub bob_port: u16,
     pub i2cp_enabled: bool,
+    pub i2cp_address: String,
+    pub i2cp_port: u16,
     pub i2pcontrol_enabled: bool,
     pub i2pcontrol_address: String,
     pub i2pcontrol_port: u16,
@@ -1997,6 +2036,52 @@ impl Control {
         if !ipv4 && !ipv6 {
             return Err("At least one address family is required".to_owned());
         }
+        let nat = parse_bool_text("Nat", self.config_snapshot.nat)?;
+        let upnp_enabled = parse_bool_text("UpnpEnabled", self.config_snapshot.upnp_enabled)?;
+        let upnp_name = match params.get("UpnpName") {
+            None | Some(Value::Null) => self.config_snapshot.upnp_name.clone(),
+            Some(Value::String(value))
+                if !value.is_empty()
+                    && value.len() <= 64
+                    && value
+                        .bytes()
+                        .all(|byte| byte.is_ascii_graphic() || byte == b' ') =>
+            {
+                value.clone()
+            }
+            _ => return Err("Invalid UpnpName".to_owned()),
+        };
+        let host = match params.get("Host") {
+            None | Some(Value::Null) => self.config_snapshot.host.clone(),
+            Some(Value::String(value)) if value.is_empty() => String::new(),
+            Some(Value::String(value)) => value
+                .trim()
+                .parse::<std::net::IpAddr>()
+                .map(|address| address.to_string())
+                .map_err(|_| "Invalid Host".to_owned())?,
+            _ => return Err("Invalid Host".to_owned()),
+        };
+        let ntcp2_enabled = parse_bool_text("Ntcp2Enabled", self.config_snapshot.ntcp2_enabled)?;
+        let ntcp2_published =
+            parse_bool_text("Ntcp2Published", self.config_snapshot.ntcp2_published)?;
+        let ntcp2_port = parse_port_text("Ntcp2Port", self.config_snapshot.ntcp2_port)?;
+        let ssu2_enabled = parse_bool_text("Ssu2Enabled", self.config_snapshot.ssu2_enabled)?;
+        let ssu2_published = parse_bool_text("Ssu2Published", self.config_snapshot.ssu2_published)?;
+        let ssu2_port = parse_port_text("Ssu2Port", self.config_snapshot.ssu2_port)?;
+        let addressbook_enabled = parse_bool_text(
+            "AddressbookEnabled",
+            self.config_snapshot.addressbook_enabled,
+        )?;
+        let sam_enabled = parse_bool_text("SamEnabled", self.config_snapshot.sam_enabled)?;
+        let sam_address = parse_ip_text("SamAddress", &self.config_snapshot.sam_address)?;
+        let sam_port = parse_port_text("SamPort", self.config_snapshot.sam_port)?;
+        let sam_udp_port = parse_port_text("SamPortUdp", self.config_snapshot.sam_udp_port)?;
+        let bob_enabled = parse_bool_text("BobEnabled", self.config_snapshot.bob_enabled)?;
+        let bob_address = parse_ip_text("BobAddress", &self.config_snapshot.bob_address)?;
+        let bob_port = parse_port_text("BobPort", self.config_snapshot.bob_port)?;
+        let i2cp_enabled = parse_bool_text("I2cpEnabled", self.config_snapshot.i2cp_enabled)?;
+        let i2cp_address = parse_ip_text("I2cpAddress", &self.config_snapshot.i2cp_address)?;
+        let i2cp_port = parse_port_text("I2cpPort", self.config_snapshot.i2cp_port)?;
         Ok(ConfigProposal {
             bandwidth_kbps,
             log_level,
@@ -2017,6 +2102,27 @@ impl Control {
             port,
             ipv4,
             ipv6,
+            nat,
+            upnp_enabled,
+            upnp_name,
+            host,
+            ntcp2_enabled,
+            ntcp2_published,
+            ntcp2_port,
+            ssu2_enabled,
+            ssu2_published,
+            ssu2_port,
+            addressbook_enabled,
+            sam_enabled,
+            sam_address,
+            sam_port,
+            sam_udp_port,
+            bob_enabled,
+            bob_address,
+            bob_port,
+            i2cp_enabled,
+            i2cp_address,
+            i2cp_port,
             i2pcontrol_enabled,
             i2pcontrol_address,
             i2pcontrol_port,
@@ -2293,6 +2399,69 @@ impl Control {
         if self.config_snapshot.ipv6 != proposal.ipv6 {
             changed.push("ipv6");
         }
+        if self.config_snapshot.nat != proposal.nat {
+            changed.push("nat");
+        }
+        if self.config_snapshot.upnp_enabled != proposal.upnp_enabled {
+            changed.push("upnp_enabled");
+        }
+        if self.config_snapshot.upnp_name != proposal.upnp_name {
+            changed.push("upnp_name");
+        }
+        if self.config_snapshot.host != proposal.host {
+            changed.push("host");
+        }
+        if self.config_snapshot.ntcp2_enabled != proposal.ntcp2_enabled {
+            changed.push("ntcp2_enabled");
+        }
+        if self.config_snapshot.ntcp2_published != proposal.ntcp2_published {
+            changed.push("ntcp2_published");
+        }
+        if self.config_snapshot.ntcp2_port != proposal.ntcp2_port {
+            changed.push("ntcp2_port");
+        }
+        if self.config_snapshot.ssu2_enabled != proposal.ssu2_enabled {
+            changed.push("ssu2_enabled");
+        }
+        if self.config_snapshot.ssu2_published != proposal.ssu2_published {
+            changed.push("ssu2_published");
+        }
+        if self.config_snapshot.ssu2_port != proposal.ssu2_port {
+            changed.push("ssu2_port");
+        }
+        if self.config_snapshot.addressbook_enabled != proposal.addressbook_enabled {
+            changed.push("addressbook_enabled");
+        }
+        if self.config_snapshot.sam_enabled != proposal.sam_enabled {
+            changed.push("sam_enabled");
+        }
+        if self.config_snapshot.sam_address != proposal.sam_address {
+            changed.push("sam_address");
+        }
+        if self.config_snapshot.sam_port != proposal.sam_port {
+            changed.push("sam_port");
+        }
+        if self.config_snapshot.sam_udp_port != proposal.sam_udp_port {
+            changed.push("sam_portudp");
+        }
+        if self.config_snapshot.bob_enabled != proposal.bob_enabled {
+            changed.push("bob_enabled");
+        }
+        if self.config_snapshot.bob_address != proposal.bob_address {
+            changed.push("bob_address");
+        }
+        if self.config_snapshot.bob_port != proposal.bob_port {
+            changed.push("bob_port");
+        }
+        if self.config_snapshot.i2cp_enabled != proposal.i2cp_enabled {
+            changed.push("i2cp_enabled");
+        }
+        if self.config_snapshot.i2cp_address != proposal.i2cp_address {
+            changed.push("i2cp_address");
+        }
+        if self.config_snapshot.i2cp_port != proposal.i2cp_port {
+            changed.push("i2cp_port");
+        }
         changed
     }
     pub fn take_reload_request(&mut self) -> bool {
@@ -2352,7 +2521,7 @@ impl Control {
             None => ("null".to_owned(), "\"\"".to_owned()),
         };
         format!(
-            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"PersistProfiles\":{},\"PersistAddressbook\":{},\"PersistNetdbIntervalSeconds\":{},\"TrustEnabled\":{},\"TrustHidden\":{},\"TrustRouters\":[{trust_routers}],\"Family\":{},\"TrustFamily\":{},\"Notransit\":{},\"MaxTransitTunnels\":{},\"ExploratoryOutboundLength\":{},\"ExploratoryOutboundQuantity\":{},\"ExploratoryInboundLength\":{},\"ExploratoryInboundQuantity\":{},\"HttpProxyInboundLength\":{},\"HttpProxyOutboundLength\":{},\"HttpProxyInboundQuantity\":{},\"HttpProxyOutboundQuantity\":{},\"HttpProxyProfile\":{},\"HttpProxyMaxWindow\":{},\"HttpProxyCloseIdleMs\":{},\"HttpProxyNewDestOnResume\":{},\"SocksProxyInboundLength\":{},\"SocksProxyOutboundLength\":{},\"SocksProxyInboundQuantity\":{},\"SocksProxyOutboundQuantity\":{},\"SocksProxyProfile\":{},\"SocksProxyMaxWindow\":{},\"SocksProxyCloseIdleMs\":{},\"SocksProxyNewDestOnResume\":{},\"SharedDestInboundLength\":{},\"SharedDestOutboundLength\":{},\"SharedDestInboundQuantity\":{},\"SharedDestOutboundQuantity\":{},\"SharedDestProfile\":{},\"ConfigPathConfigured\":{},\"Port\":{},\"Ipv4\":{},\"Ipv6\":{},\"NtpFromPeers\":{},\"AddressbookEnabled\":{},\"HttpProxyEnabled\":{},\"HttpProxyAddress\":{},\"HttpProxyPort\":{},\"SocksProxyEnabled\":{},\"SocksProxyAddress\":{},\"SocksProxyPort\":{},\"HttpEnabled\":{},\"HttpAddress\":{},\"HttpPort\":{},\"HttpAuth\":{},\"HttpUser\":{},\"HttpStrictHeaders\":{},\"HttpHostname\":{},\"HttpWebroot\":{},\"HttpLang\":{},\"HttpShowTotalTcsr\":{},\"HttpTheme\":{},\"HttpPasswordSet\":{},\"SamEnabled\":{},\"I2cpEnabled\":{},\"I2pControlEnabled\":{},\"I2pControlAddress\":{},\"I2pControlPort\":{},\"I2pControlCert\":{},\"I2pControlKey\":{},\"I2pControlPasswordSet\":{},\"CertsDir\":{},\"PrecomputationElgamal\":{},\"Floodfill\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
+            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"PersistProfiles\":{},\"PersistAddressbook\":{},\"PersistNetdbIntervalSeconds\":{},\"TrustEnabled\":{},\"TrustHidden\":{},\"TrustRouters\":[{trust_routers}],\"Family\":{},\"TrustFamily\":{},\"Notransit\":{},\"MaxTransitTunnels\":{},\"ExploratoryOutboundLength\":{},\"ExploratoryOutboundQuantity\":{},\"ExploratoryInboundLength\":{},\"ExploratoryInboundQuantity\":{},\"HttpProxyInboundLength\":{},\"HttpProxyOutboundLength\":{},\"HttpProxyInboundQuantity\":{},\"HttpProxyOutboundQuantity\":{},\"HttpProxyProfile\":{},\"HttpProxyMaxWindow\":{},\"HttpProxyCloseIdleMs\":{},\"HttpProxyNewDestOnResume\":{},\"SocksProxyInboundLength\":{},\"SocksProxyOutboundLength\":{},\"SocksProxyInboundQuantity\":{},\"SocksProxyOutboundQuantity\":{},\"SocksProxyProfile\":{},\"SocksProxyMaxWindow\":{},\"SocksProxyCloseIdleMs\":{},\"SocksProxyNewDestOnResume\":{},\"SharedDestInboundLength\":{},\"SharedDestOutboundLength\":{},\"SharedDestInboundQuantity\":{},\"SharedDestOutboundQuantity\":{},\"SharedDestProfile\":{},\"ConfigPathConfigured\":{},\"Port\":{},\"Ipv4\":{},\"Ipv6\":{},\"Nat\":{},\"UpnpEnabled\":{},\"UpnpName\":{},\"Host\":{},\"Ntcp2Enabled\":{},\"Ntcp2Published\":{},\"Ntcp2Port\":{},\"Ssu2Enabled\":{},\"Ssu2Published\":{},\"Ssu2Port\":{},\"NtpFromPeers\":{},\"AddressbookEnabled\":{},\"HttpProxyEnabled\":{},\"HttpProxyAddress\":{},\"HttpProxyPort\":{},\"SocksProxyEnabled\":{},\"SocksProxyAddress\":{},\"SocksProxyPort\":{},\"HttpEnabled\":{},\"HttpAddress\":{},\"HttpPort\":{},\"HttpAuth\":{},\"HttpUser\":{},\"HttpStrictHeaders\":{},\"HttpHostname\":{},\"HttpWebroot\":{},\"HttpLang\":{},\"HttpShowTotalTcsr\":{},\"HttpTheme\":{},\"HttpPasswordSet\":{},\"SamEnabled\":{},\"SamAddress\":{},\"SamPort\":{},\"SamPortUdp\":{},\"BobEnabled\":{},\"BobAddress\":{},\"BobPort\":{},\"I2cpEnabled\":{},\"I2cpAddress\":{},\"I2cpPort\":{},\"I2pControlEnabled\":{},\"I2pControlAddress\":{},\"I2pControlPort\":{},\"I2pControlCert\":{},\"I2pControlKey\":{},\"I2pControlPasswordSet\":{},\"CertsDir\":{},\"PrecomputationElgamal\":{},\"Floodfill\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
             self.config_snapshot.bandwidth_kbps,
             string_json(&self.config_snapshot.log_level),
             self.config_snapshot.share,
@@ -2396,6 +2565,16 @@ impl Control {
             self.config_snapshot.port,
             self.config_snapshot.ipv4,
             self.config_snapshot.ipv6,
+            self.config_snapshot.nat,
+            self.config_snapshot.upnp_enabled,
+            string_json(&self.config_snapshot.upnp_name),
+            string_json(&self.config_snapshot.host),
+            self.config_snapshot.ntcp2_enabled,
+            self.config_snapshot.ntcp2_published,
+            self.config_snapshot.ntcp2_port,
+            self.config_snapshot.ssu2_enabled,
+            self.config_snapshot.ssu2_published,
+            self.config_snapshot.ssu2_port,
             self.config_snapshot.ntp_from_peers,
             self.config_snapshot.addressbook_enabled,
             self.config_snapshot.httpproxy_enabled,
@@ -2417,7 +2596,15 @@ impl Control {
             string_json(&self.config_snapshot.http_theme),
             self.config_snapshot.http_password_set,
             self.config_snapshot.sam_enabled,
+            string_json(&self.config_snapshot.sam_address),
+            self.config_snapshot.sam_port,
+            self.config_snapshot.sam_udp_port,
+            self.config_snapshot.bob_enabled,
+            string_json(&self.config_snapshot.bob_address),
+            self.config_snapshot.bob_port,
             self.config_snapshot.i2cp_enabled,
+            string_json(&self.config_snapshot.i2cp_address),
+            self.config_snapshot.i2cp_port,
             self.config_snapshot.i2pcontrol_enabled,
             string_json(&self.config_snapshot.i2pcontrol_address),
             self.config_snapshot.i2pcontrol_port,
@@ -3597,6 +3784,27 @@ impl Control {
                             "port"
                                 | "ipv4"
                                 | "ipv6"
+                                | "nat"
+                                | "upnp_enabled"
+                                | "upnp_name"
+                                | "host"
+                                | "ntcp2_enabled"
+                                | "ntcp2_published"
+                                | "ntcp2_port"
+                                | "ssu2_enabled"
+                                | "ssu2_published"
+                                | "ssu2_port"
+                                | "addressbook_enabled"
+                                | "sam_enabled"
+                                | "sam_address"
+                                | "sam_port"
+                                | "sam_portudp"
+                                | "bob_enabled"
+                                | "bob_address"
+                                | "bob_port"
+                                | "i2cp_enabled"
+                                | "i2cp_address"
+                                | "i2cp_port"
                                 | "trust_enabled"
                                 | "trust_routers"
                                 | "trust_hidden"

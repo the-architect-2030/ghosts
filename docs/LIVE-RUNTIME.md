@@ -223,20 +223,23 @@ and serves bounded Unix control requests inside the poll loop.
   delete the mapping on shutdown; CLI accepts `--nat-pmp GATEWAY_IPV4`.
 - UPnP runtime: `enable_upnp` consumes a validated SSDP response, probes the
   IGD description via the injected transport, refreshes the external address,
-  adds the listener TCP mapping, renews on the poll loop and deletes cleanup
-  mappings on shutdown. `discover_upnp` provides bounded UDP SSDP discovery and
+  adds the listener TCP and SSU2 UDP mappings, renews on the poll loop and
+  deletes cleanup mappings on shutdown. `discover_upnp` provides bounded UDP SSDP discovery and
   `enable_upnp_discovered` (enabled by `upnp.enabled`, description `upnp.name`)
   selects the local gateway-facing IPv4 address and uses `TcpUpnpTransport`.
   Startup discovery/mapping errors warn and continue without UPnP.
 - NAT external-address publication: both NAT-PMP and UPnP feed
   `apply_nat_external_ip`; when `nat=true` and no explicit `--advertise`/`host`
-  is set, a discovered public IPv4 is published as the local NTCP2 RouterInfo
-  host (preserving the persistent IV, mesh/other addresses and properties),
-  changes refresh and republish the record to established peers, and private or
-  reserved external addresses are ignored under `reservedrange=true`. Explicit
-  advertised endpoints take precedence. The per-user/package config template
-  enables `upnp.enabled=true` for zero-config bootstrap; without a gateway the
-  daemon still starts unpublished/local unless `--advertise`/`host=` is set.
+  is set, a discovered public IPv4 is published as both the local NTCP2 and
+  SSU2 RouterInfo hosts (preserving persistent IV/intro keys, mesh/other
+  addresses and properties), changes refresh and republish the record to
+  established peers, and private or reserved external addresses are ignored
+  under `reservedrange=true`. Explicit advertised endpoints take precedence.
+  UPnP and NAT-PMP map both the NTCP2 TCP and SSU2 UDP listener ports;
+  `upnp.enabled` defaults true and automatic NAT-PMP fallback uses the private
+  default-route gateway from `/proc/net/route` when UPnP is unavailable. Without
+  a gateway the daemon still starts unpublished/local unless
+  `--advertise`/`host=`/the Settings UI supplies an endpoint.
 
 ## Live SSU2 UDP loopback adapter
 
@@ -354,10 +357,11 @@ and serves bounded Unix control requests inside the poll loop.
   `firewalled6`/`version` control listener startup, local RouterInfo address
   publication, SSU2 MTU limits/advertisements and forced-firewalled reporting;
   disabled or unpublished transports are omitted from the signed descriptor.
-- CLI `--ssu2-listen` / `--ssu2-advertise` enable optional SSU2 in the live
-  daemon (advertise requires listen). PeerTest/Relay NAT flows are implemented
-  and loopback-tested (see live SSU2 section); public-network probing remains an
-  external validation gate.
+- CLI `--ssu2-listen` / `--ssu2-advertise` configure SSU2 in the live daemon
+  (advertise requires listen); SSU2 is enabled by default via `ssu2.enabled`
+  matching i2pd. PeerTest/Relay NAT flows are implemented and loopback-tested
+  (see live SSU2 section); public-network probing remains an external validation
+  gate.
 
 ## Per-destination tunnel pools and idle rebuild
 

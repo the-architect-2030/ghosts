@@ -200,6 +200,16 @@ pub struct ConfigSnapshot {
     pub port: u16,
     pub ipv4: bool,
     pub ipv6: bool,
+    pub nat: bool,
+    pub upnp_enabled: bool,
+    pub upnp_name: String,
+    pub host: String,
+    pub ntcp2_enabled: bool,
+    pub ntcp2_published: bool,
+    pub ntcp2_port: u16,
+    pub ssu2_enabled: bool,
+    pub ssu2_published: bool,
+    pub ssu2_port: u16,
     pub persist_profiles: bool,
     pub persist_addressbook: bool,
     pub persist_netdb_interval_seconds: u32,
@@ -232,7 +242,15 @@ pub struct ConfigSnapshot {
     pub http_password_set: bool,
     pub i2pcontrol_password_set: bool,
     pub sam_enabled: bool,
+    pub sam_address: String,
+    pub sam_port: u16,
+    pub sam_udp_port: u16,
+    pub bob_enabled: bool,
+    pub bob_address: String,
+    pub bob_port: u16,
     pub i2cp_enabled: bool,
+    pub i2cp_address: String,
+    pub i2cp_port: u16,
     pub i2pcontrol_enabled: bool,
     pub i2pcontrol_address: String,
     pub i2pcontrol_port: u16,
@@ -288,6 +306,27 @@ pub struct ConfigUpdate {
     pub port: u16,
     pub ipv4: bool,
     pub ipv6: bool,
+    pub nat: bool,
+    pub upnp_enabled: bool,
+    pub upnp_name: String,
+    pub host: String,
+    pub ntcp2_enabled: bool,
+    pub ntcp2_published: bool,
+    pub ntcp2_port: u16,
+    pub ssu2_enabled: bool,
+    pub ssu2_published: bool,
+    pub ssu2_port: u16,
+    pub addressbook_enabled: bool,
+    pub sam_enabled: bool,
+    pub sam_address: String,
+    pub sam_port: u16,
+    pub sam_udp_port: u16,
+    pub bob_enabled: bool,
+    pub bob_address: String,
+    pub bob_port: u16,
+    pub i2cp_enabled: bool,
+    pub i2cp_address: String,
+    pub i2cp_port: u16,
     pub persist_profiles: bool,
     pub persist_addressbook: bool,
     pub persist_netdb_interval_seconds: u32,
@@ -826,6 +865,27 @@ impl DaemonClient {
         let port = update.port;
         let ipv4 = update.ipv4;
         let ipv6 = update.ipv6;
+        let nat = update.nat;
+        let upnp_enabled = update.upnp_enabled;
+        let upnp_name = json_string(&update.upnp_name)?;
+        let host = json_string(&update.host)?;
+        let ntcp2_enabled = update.ntcp2_enabled;
+        let ntcp2_published = update.ntcp2_published;
+        let ntcp2_port = update.ntcp2_port;
+        let ssu2_enabled = update.ssu2_enabled;
+        let ssu2_published = update.ssu2_published;
+        let ssu2_port = update.ssu2_port;
+        let addressbook_enabled = update.addressbook_enabled;
+        let sam_enabled = update.sam_enabled;
+        let sam_address = json_string(&update.sam_address)?;
+        let sam_port = update.sam_port;
+        let sam_udp_port = update.sam_udp_port;
+        let bob_enabled = update.bob_enabled;
+        let bob_address = json_string(&update.bob_address)?;
+        let bob_port = update.bob_port;
+        let i2cp_enabled = update.i2cp_enabled;
+        let i2cp_address = json_string(&update.i2cp_address)?;
+        let i2cp_port = update.i2cp_port;
         let persist_profiles = update.persist_profiles;
         let persist_addressbook = update.persist_addressbook;
         let persist_netdb_interval_seconds = update.persist_netdb_interval_seconds;
@@ -884,7 +944,7 @@ impl DaemonClient {
         let shareddest_outbound_quantity = update.shareddest_outbound_quantity;
         let shareddest_profile = update.shareddest_profile;
         let request = format!(
-            "{{\"id\":{id},\"method\":\"{method}\",\"params\":{{\"BandwidthKbps\":{bandwidth_kbps},\"LogLevel\":{log_level},\"Share\":{share},\"NtpEnabled\":{ntp_enabled},\"NtpIntervalHours\":{ntp_interval_hours},\"NtpServers\":[{servers}],\"Port\":{port},\"Ipv4\":{ipv4},\"Ipv6\":{ipv6},\"PersistProfiles\":{persist_profiles},\"PersistAddressbook\":{persist_addressbook},\"PersistNetdbIntervalSeconds\":{persist_netdb_interval_seconds},\"TrustEnabled\":{trust_enabled},\"TrustHidden\":{trust_hidden},\"TrustRouters\":[{routers}],\"Family\":{family},\"TrustFamily\":{trust_family},\"Notransit\":{notransit},\"MaxTransitTunnels\":{max_transit_tunnels},\"I2pControlEnabled\":{i2pcontrol_enabled},\"I2pControlAddress\":{i2pcontrol_address},\"I2pControlPort\":{i2pcontrol_port},\"I2pControlCert\":{i2pcontrol_cert},\"I2pControlKey\":{i2pcontrol_key},\"CertsDir\":{certs_dir},\"HttpProxyEnabled\":{httpproxy_enabled},\"HttpProxyAddress\":{httpproxy_address},\"HttpProxyPort\":{httpproxy_port},\"SocksProxyEnabled\":{socksproxy_enabled},\"SocksProxyAddress\":{socksproxy_address},\"SocksProxyPort\":{socksproxy_port},\"HttpEnabled\":{http_enabled},\"HttpAddress\":{http_address},\"HttpPort\":{http_port},\"HttpAuth\":{http_auth},\"HttpUser\":{http_user},\"HttpStrictHeaders\":{http_strict_headers},\"HttpHostname\":{http_hostname},\"HttpWebroot\":{http_webroot},\"HttpLang\":{http_lang},\"HttpShowTotalTcsr\":{http_show_total_tcsr},\"HttpTheme\":{http_theme},\"HttpPassword\":{http_password},\"I2pControlPassword\":{i2pcontrol_password},\"ExploratoryOutboundLength\":{exploratory_outbound_length},\"ExploratoryOutboundQuantity\":{exploratory_outbound_quantity},\"ExploratoryInboundLength\":{exploratory_inbound_length},\"ExploratoryInboundQuantity\":{exploratory_inbound_quantity},\"HttpProxyInboundLength\":{httpproxy_inbound_length},\"HttpProxyOutboundLength\":{httpproxy_outbound_length},\"HttpProxyInboundQuantity\":{httpproxy_inbound_quantity},\"HttpProxyOutboundQuantity\":{httpproxy_outbound_quantity},\"HttpProxyProfile\":{httpproxy_profile},\"HttpProxyMaxWindow\":{httpproxy_max_window},\"HttpProxyCloseIdleMs\":{httpproxy_close_idle_ms},\"HttpProxyNewDestOnResume\":{httpproxy_new_dest_on_resume},\"SocksProxyInboundLength\":{socksproxy_inbound_length},\"SocksProxyOutboundLength\":{socksproxy_outbound_length},\"SocksProxyInboundQuantity\":{socksproxy_inbound_quantity},\"SocksProxyOutboundQuantity\":{socksproxy_outbound_quantity},\"SocksProxyProfile\":{socksproxy_profile},\"SocksProxyMaxWindow\":{socksproxy_max_window},\"SocksProxyCloseIdleMs\":{socksproxy_close_idle_ms},\"SocksProxyNewDestOnResume\":{socksproxy_new_dest_on_resume},\"SharedDestInboundLength\":{shareddest_inbound_length},\"SharedDestOutboundLength\":{shareddest_outbound_length},\"SharedDestInboundQuantity\":{shareddest_inbound_quantity},\"SharedDestOutboundQuantity\":{shareddest_outbound_quantity},\"SharedDestProfile\":{shareddest_profile}}}}}",
+            "{{\"id\":{id},\"method\":\"{method}\",\"params\":{{\"BandwidthKbps\":{bandwidth_kbps},\"LogLevel\":{log_level},\"Share\":{share},\"NtpEnabled\":{ntp_enabled},\"NtpIntervalHours\":{ntp_interval_hours},\"NtpServers\":[{servers}],\"Port\":{port},\"Ipv4\":{ipv4},\"Ipv6\":{ipv6},\"Nat\":{nat},\"UpnpEnabled\":{upnp_enabled},\"UpnpName\":{upnp_name},\"Host\":{host},\"Ntcp2Enabled\":{ntcp2_enabled},\"Ntcp2Published\":{ntcp2_published},\"Ntcp2Port\":{ntcp2_port},\"Ssu2Enabled\":{ssu2_enabled},\"Ssu2Published\":{ssu2_published},\"Ssu2Port\":{ssu2_port},\"AddressbookEnabled\":{addressbook_enabled},\"SamEnabled\":{sam_enabled},\"SamAddress\":{sam_address},\"SamPort\":{sam_port},\"SamPortUdp\":{sam_udp_port},\"BobEnabled\":{bob_enabled},\"BobAddress\":{bob_address},\"BobPort\":{bob_port},\"I2cpEnabled\":{i2cp_enabled},\"I2cpAddress\":{i2cp_address},\"I2cpPort\":{i2cp_port},\"PersistProfiles\":{persist_profiles},\"PersistAddressbook\":{persist_addressbook},\"PersistNetdbIntervalSeconds\":{persist_netdb_interval_seconds},\"TrustEnabled\":{trust_enabled},\"TrustHidden\":{trust_hidden},\"TrustRouters\":[{routers}],\"Family\":{family},\"TrustFamily\":{trust_family},\"Notransit\":{notransit},\"MaxTransitTunnels\":{max_transit_tunnels},\"I2pControlEnabled\":{i2pcontrol_enabled},\"I2pControlAddress\":{i2pcontrol_address},\"I2pControlPort\":{i2pcontrol_port},\"I2pControlCert\":{i2pcontrol_cert},\"I2pControlKey\":{i2pcontrol_key},\"CertsDir\":{certs_dir},\"HttpProxyEnabled\":{httpproxy_enabled},\"HttpProxyAddress\":{httpproxy_address},\"HttpProxyPort\":{httpproxy_port},\"SocksProxyEnabled\":{socksproxy_enabled},\"SocksProxyAddress\":{socksproxy_address},\"SocksProxyPort\":{socksproxy_port},\"HttpEnabled\":{http_enabled},\"HttpAddress\":{http_address},\"HttpPort\":{http_port},\"HttpAuth\":{http_auth},\"HttpUser\":{http_user},\"HttpStrictHeaders\":{http_strict_headers},\"HttpHostname\":{http_hostname},\"HttpWebroot\":{http_webroot},\"HttpLang\":{http_lang},\"HttpShowTotalTcsr\":{http_show_total_tcsr},\"HttpTheme\":{http_theme},\"HttpPassword\":{http_password},\"I2pControlPassword\":{i2pcontrol_password},\"ExploratoryOutboundLength\":{exploratory_outbound_length},\"ExploratoryOutboundQuantity\":{exploratory_outbound_quantity},\"ExploratoryInboundLength\":{exploratory_inbound_length},\"ExploratoryInboundQuantity\":{exploratory_inbound_quantity},\"HttpProxyInboundLength\":{httpproxy_inbound_length},\"HttpProxyOutboundLength\":{httpproxy_outbound_length},\"HttpProxyInboundQuantity\":{httpproxy_inbound_quantity},\"HttpProxyOutboundQuantity\":{httpproxy_outbound_quantity},\"HttpProxyProfile\":{httpproxy_profile},\"HttpProxyMaxWindow\":{httpproxy_max_window},\"HttpProxyCloseIdleMs\":{httpproxy_close_idle_ms},\"HttpProxyNewDestOnResume\":{httpproxy_new_dest_on_resume},\"SocksProxyInboundLength\":{socksproxy_inbound_length},\"SocksProxyOutboundLength\":{socksproxy_outbound_length},\"SocksProxyInboundQuantity\":{socksproxy_inbound_quantity},\"SocksProxyOutboundQuantity\":{socksproxy_outbound_quantity},\"SocksProxyProfile\":{socksproxy_profile},\"SocksProxyMaxWindow\":{socksproxy_max_window},\"SocksProxyCloseIdleMs\":{socksproxy_close_idle_ms},\"SocksProxyNewDestOnResume\":{socksproxy_new_dest_on_resume},\"SharedDestInboundLength\":{shareddest_inbound_length},\"SharedDestOutboundLength\":{shareddest_outbound_length},\"SharedDestInboundQuantity\":{shareddest_inbound_quantity},\"SharedDestOutboundQuantity\":{shareddest_outbound_quantity},\"SharedDestProfile\":{shareddest_profile}}}}}",
         );
         self.call(&request)
     }
@@ -1311,6 +1371,40 @@ fn parse_config_snapshot(response: &str) -> Result<ConfigSnapshot, Error> {
             true
         },
         ipv6: extract_bool(response, "\"Ipv6\":"),
+        nat: if response.contains("\"Nat\":") {
+            extract_bool(response, "\"Nat\":")
+        } else {
+            true
+        },
+        upnp_enabled: extract_bool(response, "\"UpnpEnabled\":"),
+        upnp_name: extract_string(response, "\"UpnpName\":").unwrap_or_else(|| "I2Pd".to_owned()),
+        host: extract_string(response, "\"Host\":").unwrap_or_default(),
+        ntcp2_enabled: if response.contains("\"Ntcp2Enabled\":") {
+            extract_bool(response, "\"Ntcp2Enabled\":")
+        } else {
+            true
+        },
+        ntcp2_published: if response.contains("\"Ntcp2Published\":") {
+            extract_bool(response, "\"Ntcp2Published\":")
+        } else {
+            true
+        },
+        ntcp2_port: extract_number(response, "\"Ntcp2Port\":")
+            .map(|value| value.min(65_535) as u16)
+            .unwrap_or(0),
+        ssu2_enabled: if response.contains("\"Ssu2Enabled\":") {
+            extract_bool(response, "\"Ssu2Enabled\":")
+        } else {
+            true
+        },
+        ssu2_published: if response.contains("\"Ssu2Published\":") {
+            extract_bool(response, "\"Ssu2Published\":")
+        } else {
+            true
+        },
+        ssu2_port: extract_number(response, "\"Ssu2Port\":")
+            .map(|value| value.min(65_535) as u16)
+            .unwrap_or(0),
         persist_profiles: if response.contains("\"PersistProfiles\":") {
             extract_bool(response, "\"PersistProfiles\":")
         } else {
@@ -1384,7 +1478,26 @@ fn parse_config_snapshot(response: &str) -> Result<ConfigSnapshot, Error> {
         http_password_set: extract_bool(response, "\"HttpPasswordSet\":"),
         i2pcontrol_password_set: extract_bool(response, "\"I2pControlPasswordSet\":"),
         sam_enabled: extract_bool(response, "\"SamEnabled\":"),
+        sam_address: extract_string(response, "\"SamAddress\":")
+            .unwrap_or_else(|| "127.0.0.1".to_owned()),
+        sam_port: extract_number(response, "\"SamPort\":")
+            .map(|value| value.min(65_535) as u16)
+            .unwrap_or(7656),
+        sam_udp_port: extract_number(response, "\"SamPortUdp\":")
+            .map(|value| value.min(65_535) as u16)
+            .unwrap_or(0),
+        bob_enabled: extract_bool(response, "\"BobEnabled\":"),
+        bob_address: extract_string(response, "\"BobAddress\":")
+            .unwrap_or_else(|| "127.0.0.1".to_owned()),
+        bob_port: extract_number(response, "\"BobPort\":")
+            .map(|value| value.min(65_535) as u16)
+            .unwrap_or(2827),
         i2cp_enabled: extract_bool(response, "\"I2cpEnabled\":"),
+        i2cp_address: extract_string(response, "\"I2cpAddress\":")
+            .unwrap_or_else(|| "127.0.0.1".to_owned()),
+        i2cp_port: extract_number(response, "\"I2cpPort\":")
+            .map(|value| value.min(65_535) as u16)
+            .unwrap_or(7654),
         i2pcontrol_enabled: extract_bool(response, "\"I2pControlEnabled\":"),
         i2pcontrol_address: extract_string(response, "\"I2pControlAddress\":")
             .unwrap_or_else(|| "127.0.0.1".to_owned()),

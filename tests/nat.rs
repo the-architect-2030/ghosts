@@ -5,6 +5,7 @@ use ghosts::nat::{
         OPCODE_MAP_TCP, OPCODE_MAP_UDP, encode_external_request, encode_map_request,
         parse_response,
     },
+    parse_default_ipv4_gateway,
     upnp::{
         HttpReply, MAX_DESCRIPTION, MappingSpec, TcpUpnpTransport, UpnpLocation, UpnpManager,
         UpnpTransport, build_add_port_mapping, build_delete_port_mapping, build_get_external_ip,
@@ -561,4 +562,23 @@ fn natpmp_client_lifecycle_epoch_reset_renewal_and_cleanup() {
     );
     assert_eq!(client.mappings().count(), 0);
     assert_eq!(client.external_ip(), None);
+}
+
+#[test]
+fn default_route_gateway_parser_is_bounded_and_private_only() {
+    let header =
+        "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n";
+    let table = format!(
+        "{header}eth0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\neth1\t0001A8C0\t0000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0\n"
+    );
+    assert_eq!(
+        parse_default_ipv4_gateway(&table),
+        Some(Ipv4Addr::new(192, 168, 1, 1))
+    );
+    let public_gateway =
+        format!("{header}eth0\t00000000\t08080808\t0003\t0\t0\t100\t00000000\t0\t0\t0\n");
+    assert_eq!(parse_default_ipv4_gateway(&public_gateway), None);
+    let down = format!("{header}eth0\t00000000\t0101A8C0\t0002\t0\t0\t100\t00000000\t0\t0\t0\n");
+    assert_eq!(parse_default_ipv4_gateway(&down), None);
+    assert_eq!(parse_default_ipv4_gateway("not a route table"), None);
 }

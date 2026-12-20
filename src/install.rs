@@ -15,7 +15,30 @@ use std::{
     process::Command,
 };
 
-const CONFIG_TEMPLATE: &str = "# Ghosts main configuration\n# Supported options only; see docs/M04.md.\n# Built-in i2pd reseed mirrors and bundled SU3 signer certificates are used by default.\n# UPnP port mapping and external-address discovery are enabled for zero-config bootstrap;\n# set upnp.enabled=false or pass --advertise/host= for manual NAT setups.\nloglevel=info\nbandwidth=64\nshare=100\nupnp.enabled=true\n";
+const CONFIG_TEMPLATE: &str = "# Ghosts main configuration (i2pd-compatible keys; see docs/M04.md)\n# Built-in defaults follow i2pd where applicable: HTTP/SOCKS proxies, web console,\n# SAM, NTCP2/SSU2, UPnP mapping/external-address discovery, i2pd reseed mirrors and\n# bundled SU3 signer certificates. No manual NAT or reseed setup is required.\n# Uncomment and edit supported options below as needed:\n# loglevel=info\n# bandwidth=O\n# port=4567\n# host=\n# nat=true\n# upnp.enabled=false\n# http.enabled=true\n# http.port=7070\n# httpproxy.enabled=true\n# socksproxy.enabled=true\n# sam.enabled=true\n# ssu2.enabled=true\n# reseed.urls=\n";
+fn install_config_text(listen: SocketAddr, advertise: Option<SocketAddr>) -> String {
+    let mut text = CONFIG_TEMPLATE.to_owned();
+    match listen.ip() {
+        std::net::IpAddr::V4(address) if !address.is_unspecified() => {
+            text.push_str(&format!("address4={address}\n"));
+        }
+        std::net::IpAddr::V6(address) => {
+            text.push_str("ipv4=false\nipv6=true\n");
+            if !address.is_unspecified() {
+                text.push_str(&format!("address6={address}\n"));
+            }
+        }
+        _ => {}
+    }
+    if listen.port() != 0 {
+        text.push_str(&format!("port={}\n", listen.port()));
+    }
+    if let Some(advertise) = advertise {
+        text.push_str(&format!("host={}\n", advertise.ip()));
+    }
+    text
+}
+
 const ICON_SVG: &[u8] = include_bytes!("../ui/tray-icon.svg");
 const ICON_PNG: &[u8] = include_bytes!("../ui/tray-icon.png");
 const ICON_SCALABLE_SIZE: &str = "scalable";
@@ -194,8 +217,15 @@ pub fn install_user(options: &InstallOptions) -> Result<InstallReport, Error> {
     }
     let config_path = config_dir.join("ghosts.conf");
     let store_path = data_dir.join("router");
+    let advertise_needs_cli = options.advertise.is_some_and(|advertise| {
+        advertise.port() != 0 && advertise.port() != options.listen.port()
+    });
     if !config_path.exists() {
-        fs::write(&config_path, CONFIG_TEMPLATE).map_err(|error| Error::Io(error.kind()))?;
+        fs::write(
+            &config_path,
+            install_config_text(options.listen, options.advertise),
+        )
+        .map_err(|error| Error::Io(error.kind()))?;
         let _ = fs::set_permissions(&config_path, fs::Permissions::from_mode(0o600));
     }
     let text = fs::read_to_string(&config_path).map_err(|error| Error::Io(error.kind()))?;
@@ -252,13 +282,12 @@ pub fn install_user(options: &InstallOptions) -> Result<InstallReport, Error> {
     fs::write(&icon_png_path, ICON_PNG).map_err(|error| Error::Io(error.kind()))?;
 
     let mut exec = format!(
-        "{} --daemon-live {} --listen {} --config {}",
+        "{} --daemon-live {} --config {}",
         quote_exec(&daemon)?,
         quote_exec(&store_path)?,
-        options.listen,
         quote_exec(&config_path)?
     );
-    if let Some(advertise) = options.advertise {
+    if advertise_needs_cli && let Some(advertise) = options.advertise {
         exec.push_str(&format!(" --advertise {advertise}"));
     }
     if let Some(geoip) = &geoip {

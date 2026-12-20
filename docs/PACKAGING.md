@@ -76,9 +76,8 @@ All native packages install the same payload under `/usr`:
 - `/usr/bin/ghosts-ui` — Slint desktop client (`--minimized`, tray aware).
 - `/usr/lib/systemd/user/ghosts.service`:
   - `ExecStartPre=/usr/bin/ghosts --prepare-live %h/.local/share/ghosts/router --config %h/.config/ghosts/ghosts.conf`
-    creates the 0600 config template (with built-in i2pd reseed mirrors,
-    bundled certificates and `upnp.enabled=true`) and private identity store on
-    first use;
+    creates the commented 0600 config template (leaving i2pd-aligned built-in
+    defaults active) and private identity store on first use;
   - `ExecStart=/usr/bin/ghosts --daemon-live ... --config ...` runs the router;
   - `ExecStop=/usr/bin/ghosts --stop` requests graceful shutdown;
   - `Restart=on-failure`, `RestartSec=2`.
@@ -115,22 +114,24 @@ ghosts-ui
 
 - **First start:** `--prepare-live` creates `~/.config/ghosts/ghosts.conf`
   (0600) and initializes `~/.local/share/ghosts/router`. No identity is created
-  at package-install time. Built-in i2pd reseed mirror URLs and bundled SU3
-  signer certificates work automatically, so no manual `--certs`/`reseed.urls`
-  setup is needed for bootstrap (manual config remains available for overrides
-  or offline-only mode via `reseed.urls=`).
-- **Default mode:** the created config template enables `upnp.enabled=true` with
-  `nat=true` (the parser default), so on networks with a UPnP IGD the daemon
-  maps its TCP listener and publishes the discovered public IPv4 as its NTCP2
-  address automatically; no manual `--advertise` flag is needed. The router
-  stays reachable by the local UI over `$XDG_RUNTIME_DIR/ghosts/control.sock`.
-- **Without UPnP or for manual NAT/GeoIP:** if discovery fails, startup logs a
-  warning and continues unpublished/local rather than exiting. Use
-  `systemctl --user edit ghosts.service` and override `ExecStart` (an empty
-  `ExecStart=` first) to add `--advertise PUBLIC_IP:4567` and/or
-  `--geoip %h/.local/share/ghosts/geoip`, or edit
-  `~/.config/ghosts/ghosts.conf` (`host=`, `upnp.enabled=false`), then
-  `systemctl --user daemon-reload && systemctl --user restart ghosts.service`.
+  at package-install time. Built-in defaults follow i2pd: HTTP/SOCKS proxies,
+  web console, SAM, NTCP2/SSU2, NTP/address-book defaults, reseed mirrors and
+  bundled SU3 signer certificates work automatically, so no manual
+  `--certs`/`reseed.urls` setup is needed for bootstrap.
+- **Default mode:** UPnP discovery/mapping is enabled by default on Linux (a
+  Ghosts improvement over i2pd) with `nat=true`, mapping both TCP and UDP and
+  publishing a discovered public IPv4 for NTCP2 and SSU2 automatically; if UPnP
+  is unavailable Ghosts attempts NAT-PMP on the private default-route gateway.
+  No manual `--advertise` flag is needed. The router stays reachable by the
+  local UI over `$XDG_RUNTIME_DIR/ghosts/control.sock`, and the Settings UI
+  edits network/NAT/transport/client-listener/web-console settings through the
+  daemon config API.
+- **Without a gateway or for manual NAT/GeoIP:** if automatic mapping fails,
+  startup logs a warning and continues unpublished/local rather than exiting.
+  Edit `~/.config/ghosts/ghosts.conf` or use the Settings UI (`host=`,
+  `nat`, `upnp.enabled`, transport/client-listener fields) and restart the user
+  unit; add `--geoip` through `systemctl --user edit ghosts.service` if needed,
+  then `systemctl --user daemon-reload && systemctl --user restart ghosts.service`.
 - **Updates** keep user config and identity. **Uninstall** removes packaged
   files only; user config, identity and optional GeoIP data are intentionally
   not owned by the package manager.
@@ -155,9 +156,9 @@ systemctl --user enable --now ghosts.service
 The tarball layout is `bin/`, `share/` and top-level README/LICENSE/THIRD_PARTY_LICENSES.md; it works on
 any glibc x86_64 Linux with the desktop runtime libraries (fontconfig/X11/
 Wayland/GL family) installed, independent of package manager. Without
-`--advertise`, the generated template enables UPnP discovery/mapping and
-auto-publishes a discovered public IPv4, falling back to unpublished/local-UI
-mode when no gateway is available.
+`--advertise`, defaults enable UPnP discovery/mapping with NAT-PMP fallback and
+auto-publish a discovered public IPv4 for NTCP2/SSU2, falling back to
+unpublished/local-UI mode when no gateway is available.
 
 ## Per-user installer (alternative to packages)
 
@@ -170,10 +171,14 @@ ghosts --install-user [--listen ADDR] [--advertise ADDR] [--geoip DIR] [--no-ena
 It writes per-user XDG files from the running binary and initializes the store
 if missing:
 
-- `~/.config/ghosts/ghosts.conf` (kept if present, 0600),
+- `~/.config/ghosts/ghosts.conf` (kept if present, 0600; first creation
+  includes supplied `--listen`/`--advertise` values as `address4`/`ipv4`/
+  `ipv6`/`address6`, `port` and `host` keys),
 - `~/.local/share/ghosts/router` locked identity store (kept if present),
 - `~/.config/systemd/user/ghosts.service` with absolute ExecStart/ExecStop paths
-  and `Restart=on-failure`,
+  and `Restart=on-failure`; endpoint options live in the config file rather than
+  being hard-coded as CLI overrides (a distinct advertise port keeps an explicit
+  `--advertise` fallback),
 - `~/.local/share/applications/ghosts-ui.desktop` and
   `~/.config/autostart/ghosts-ui.desktop`,
 - `~/.local/share/icons/hicolor/scalable/apps/ghosts.svg` (canonical vector UI

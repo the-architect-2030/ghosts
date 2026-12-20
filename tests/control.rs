@@ -313,6 +313,16 @@ fn control_config_snapshot_and_reload_request_are_bounded() {
         port: 4567,
         ipv4: true,
         ipv6: false,
+        nat: true,
+        upnp_enabled: true,
+        upnp_name: "I2Pd".into(),
+        host: String::new(),
+        ntcp2_enabled: true,
+        ntcp2_published: true,
+        ntcp2_port: 0,
+        ssu2_enabled: true,
+        ssu2_published: true,
+        ssu2_port: 0,
         persist_profiles: true,
         persist_addressbook: true,
         persist_netdb_interval_seconds: 60,
@@ -329,7 +339,15 @@ fn control_config_snapshot_and_reload_request_are_bounded() {
         socksproxy_enabled: false,
         http_enabled: false,
         sam_enabled: true,
+        sam_address: "127.0.0.1".into(),
+        sam_port: 7656,
+        sam_udp_port: 0,
+        bob_enabled: false,
+        bob_address: "127.0.0.1".into(),
+        bob_port: 2827,
         i2cp_enabled: false,
+        i2cp_address: "127.0.0.1".into(),
+        i2cp_port: 7654,
         i2pcontrol_enabled: true,
         precomputation_elgamal: false,
         floodfill: true,
@@ -524,6 +542,16 @@ fn control_state_snapshot_revision_sections_and_bounds() {
         port: 4567,
         ipv4: true,
         ipv6: false,
+        nat: true,
+        upnp_enabled: true,
+        upnp_name: "I2Pd".into(),
+        host: String::new(),
+        ntcp2_enabled: true,
+        ntcp2_published: true,
+        ntcp2_port: 0,
+        ssu2_enabled: true,
+        ssu2_published: true,
+        ssu2_port: 0,
         persist_profiles: true,
         persist_addressbook: true,
         persist_netdb_interval_seconds: 60,
@@ -540,7 +568,15 @@ fn control_state_snapshot_revision_sections_and_bounds() {
         socksproxy_enabled: false,
         http_enabled: false,
         sam_enabled: false,
+        sam_address: "127.0.0.1".into(),
+        sam_port: 7656,
+        sam_udp_port: 0,
+        bob_enabled: false,
+        bob_address: "127.0.0.1".into(),
+        bob_port: 2827,
         i2cp_enabled: false,
+        i2cp_address: "127.0.0.1".into(),
+        i2cp_port: 7654,
         i2pcontrol_enabled: false,
         precomputation_elgamal: false,
         floodfill: false,
@@ -894,6 +930,16 @@ fn control_config_validate_and_apply_queue() {
         port: 4567,
         ipv4: true,
         ipv6: false,
+        nat: true,
+        upnp_enabled: true,
+        upnp_name: "I2Pd".into(),
+        host: String::new(),
+        ntcp2_enabled: true,
+        ntcp2_published: true,
+        ntcp2_port: 0,
+        ssu2_enabled: true,
+        ssu2_published: true,
+        ssu2_port: 0,
         persist_profiles: true,
         persist_addressbook: true,
         persist_netdb_interval_seconds: 60,
@@ -910,7 +956,15 @@ fn control_config_validate_and_apply_queue() {
         socksproxy_enabled: false,
         http_enabled: false,
         sam_enabled: false,
+        sam_address: "127.0.0.1".into(),
+        sam_port: 7656,
+        sam_udp_port: 0,
+        bob_enabled: false,
+        bob_address: "127.0.0.1".into(),
+        bob_port: 2827,
         i2cp_enabled: false,
+        i2cp_address: "127.0.0.1".into(),
+        i2cp_port: 7654,
         i2pcontrol_enabled: false,
         precomputation_elgamal: false,
         floodfill: false,
@@ -1009,6 +1063,27 @@ fn control_config_validate_and_apply_queue() {
             port: 4567,
             ipv4: true,
             ipv6: false,
+            nat: true,
+            upnp_enabled: true,
+            upnp_name: "I2Pd".into(),
+            host: String::new(),
+            ntcp2_enabled: true,
+            ntcp2_published: true,
+            ntcp2_port: 0,
+            ssu2_enabled: true,
+            ssu2_published: true,
+            ssu2_port: 0,
+            addressbook_enabled: false,
+            sam_enabled: false,
+            sam_address: "127.0.0.1".into(),
+            sam_port: 7656,
+            sam_udp_port: 0,
+            bob_enabled: false,
+            bob_address: "127.0.0.1".into(),
+            bob_port: 2827,
+            i2cp_enabled: false,
+            i2cp_address: "127.0.0.1".into(),
+            i2cp_port: 7654,
             exploratory_outbound_length: 2,
             exploratory_outbound_quantity: 3,
             exploratory_inbound_length: 2,
@@ -1144,6 +1219,16 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
         port: 4567,
         ipv4: true,
         ipv6: false,
+        nat: true,
+        upnp_enabled: true,
+        upnp_name: "I2Pd".into(),
+        host: String::new(),
+        ntcp2_enabled: true,
+        ntcp2_published: true,
+        ntcp2_port: 0,
+        ssu2_enabled: true,
+        ssu2_published: true,
+        ssu2_port: 0,
         persist_profiles: true,
         persist_addressbook: true,
         persist_netdb_interval_seconds: 60,
@@ -1160,7 +1245,15 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
         socksproxy_enabled: false,
         http_enabled: false,
         sam_enabled: false,
+        sam_address: "127.0.0.1".into(),
+        sam_port: 7656,
+        sam_udp_port: 0,
+        bob_enabled: false,
+        bob_address: "127.0.0.1".into(),
+        bob_port: 2827,
         i2cp_enabled: false,
+        i2cp_address: "127.0.0.1".into(),
+        i2cp_port: 7654,
         i2pcontrol_enabled: false,
         precomputation_elgamal: false,
         floodfill: false,
@@ -1511,6 +1604,131 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn control_config_validate_network_transport_and_listener_fields() {
+    use ghosts::control::{ConfigView, Control};
+    let mut control = Control::local();
+    control.set_config_snapshot(ConfigView {
+        bandwidth_kbps: 64,
+        log_level: "warn".into(),
+        ntp_servers: vec![],
+        ipv4: true,
+        ipv6: false,
+        nat: true,
+        upnp_enabled: true,
+        upnp_name: "I2Pd".into(),
+        host: String::new(),
+        ntcp2_enabled: true,
+        ntcp2_published: true,
+        ntcp2_port: 0,
+        ssu2_enabled: true,
+        ssu2_published: true,
+        ssu2_port: 0,
+        addressbook_enabled: true,
+        sam_enabled: false,
+        sam_address: "127.0.0.1".into(),
+        sam_port: 7656,
+        sam_udp_port: 0,
+        bob_enabled: false,
+        bob_address: "127.0.0.1".into(),
+        bob_port: 2827,
+        i2cp_enabled: false,
+        i2cp_address: "127.0.0.1".into(),
+        i2cp_port: 7654,
+        i2pcontrol_address: "127.0.0.1".into(),
+        i2pcontrol_cert: "i2pcontrol.crt.pem".into(),
+        i2pcontrol_key: "i2pcontrol.key.pem".into(),
+        httpproxy_address: "127.0.0.1".into(),
+        socksproxy_address: "127.0.0.1".into(),
+        http_address: "127.0.0.1".into(),
+        http_user: "i2pd".into(),
+        http_hostname: "localhost".into(),
+        http_webroot: "/".into(),
+        http_lang: "english".into(),
+        http_theme: "light".into(),
+        ..Default::default()
+    });
+    let validate = String::from_utf8(control.handle(
+        br#"{"id":1,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Nat":false,"UpnpEnabled":false,"UpnpName":"Ghosts Router","Host":"8.8.8.8","Ntcp2Enabled":true,"Ntcp2Published":true,"Ntcp2Port":14567,"Ssu2Enabled":false,"Ssu2Published":false,"Ssu2Port":14568,"AddressbookEnabled":false,"SamEnabled":true,"SamAddress":"127.0.0.2","SamPort":7657,"SamPortUdp":7658,"BobEnabled":true,"BobAddress":"127.0.0.3","BobPort":2828,"I2cpEnabled":true,"I2cpAddress":"127.0.0.4","I2cpPort":7655}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(validate.contains(r#""Valid":true"#), "{validate}");
+    assert!(validate.contains(r#""RestartRequired":true"#), "{validate}");
+    for field in [
+        "nat",
+        "upnp_enabled",
+        "upnp_name",
+        "host",
+        "ntcp2_port",
+        "ssu2_enabled",
+        "ssu2_published",
+        "ssu2_port",
+        "addressbook_enabled",
+        "sam_enabled",
+        "sam_address",
+        "sam_port",
+        "sam_portudp",
+        "bob_enabled",
+        "bob_address",
+        "bob_port",
+        "i2cp_enabled",
+        "i2cp_address",
+        "i2cp_port",
+    ] {
+        assert!(
+            validate.contains(&format!(r#""{field}""#)),
+            "{field}: {validate}"
+        );
+    }
+    for (id, payload, expected) in [
+        (
+            2,
+            r#"{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Host":"not-an-ip"}"#,
+            "Invalid Host",
+        ),
+        (
+            3,
+            r#"{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"UpnpName":""}"#,
+            "Invalid UpnpName",
+        ),
+        (
+            4,
+            r#"{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"SamAddress":"bad"}"#,
+            "Invalid SamAddress",
+        ),
+    ] {
+        let request = format!(r#"{{"id":{id},"method":"ConfigValidate","params":{payload}}}"#);
+        let response = String::from_utf8(control.handle(request.as_bytes(), 10)).unwrap();
+        assert!(response.contains(r#""Valid":false"#), "{response}");
+        assert!(response.contains(expected), "{response}");
+    }
+    let apply = String::from_utf8(control.handle(
+        br#"{"id":5,"method":"ConfigApply","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Nat":false,"UpnpEnabled":false,"UpnpName":"Ghosts Router","Host":"8.8.8.8","Ntcp2Enabled":true,"Ntcp2Published":true,"Ntcp2Port":14567,"Ssu2Enabled":false,"Ssu2Published":false,"Ssu2Port":14568,"AddressbookEnabled":false,"SamEnabled":true,"SamAddress":"127.0.0.2","SamPort":7657,"SamPortUdp":7658,"BobEnabled":true,"BobAddress":"127.0.0.3","BobPort":2828,"I2cpEnabled":true,"I2cpAddress":"127.0.0.4","I2cpPort":7655}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(apply.contains(r#""Accepted":true"#), "{apply}");
+    let proposal = control.take_config_proposal().unwrap();
+    assert!(!proposal.nat);
+    assert!(!proposal.upnp_enabled);
+    assert_eq!(proposal.upnp_name, "Ghosts Router");
+    assert_eq!(proposal.host, "8.8.8.8");
+    assert_eq!(proposal.ntcp2_port, 14567);
+    assert!(!proposal.ssu2_enabled && !proposal.ssu2_published);
+    assert_eq!(proposal.ssu2_port, 14568);
+    assert!(!proposal.addressbook_enabled);
+    assert!(proposal.sam_enabled && proposal.bob_enabled && proposal.i2cp_enabled);
+    assert_eq!(proposal.sam_address, "127.0.0.2");
+    assert_eq!(proposal.sam_port, 7657);
+    assert_eq!(proposal.sam_udp_port, 7658);
+    assert_eq!(proposal.bob_address, "127.0.0.3");
+    assert_eq!(proposal.bob_port, 2828);
+    assert_eq!(proposal.i2cp_address, "127.0.0.4");
+    assert_eq!(proposal.i2cp_port, 7655);
+}
+
 #[test]
 fn control_destination_actions_validate_and_queue() {
     use ghosts::control::{Control, DestinationAction};

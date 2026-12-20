@@ -481,7 +481,7 @@ export component Dashboard inherits Window {
     in property <string> config-apply-note: "";
     in property <string> runtime-policy-text: "No daemon snapshot loaded.";
     in property <string> credential-status-text: "No daemon snapshot loaded.";
-    in property <string> config-editor-note: "Edit supported settings; Port/IPv4/IPv6/Trust/Family require restart. Validate before Apply.";
+    in property <string> config-editor-note: "Edit supported settings; network/NAT/transports/listeners/trust require restart. Validate before Apply.";
     in property <string> config-diff-text: "Modify fields and choose Preview changes.";
     in property <string> control-note: "";
     in property <bool> toast-show: false;
@@ -497,6 +497,27 @@ export component Dashboard inherits Window {
     in-out property <string> cfg-port-input: "0";
     in-out property <string> cfg-ipv4-input: "true";
     in-out property <string> cfg-ipv6-input: "false";
+    in-out property <string> cfg-nat-input: "true";
+    in-out property <string> cfg-upnp-enabled-input: "true";
+    in-out property <string> cfg-upnp-name-input: "I2Pd";
+    in-out property <string> cfg-host-input: "";
+    in-out property <string> cfg-ntcp2-enabled-input: "true";
+    in-out property <string> cfg-ntcp2-published-input: "true";
+    in-out property <string> cfg-ntcp2-port-input: "0";
+    in-out property <string> cfg-ssu2-enabled-input: "true";
+    in-out property <string> cfg-ssu2-published-input: "true";
+    in-out property <string> cfg-ssu2-port-input: "0";
+    in-out property <string> cfg-addressbook-enabled-input: "true";
+    in-out property <string> cfg-sam-enabled-input: "true";
+    in-out property <string> cfg-sam-address-input: "127.0.0.1";
+    in-out property <string> cfg-sam-port-input: "7656";
+    in-out property <string> cfg-sam-udp-port-input: "0";
+    in-out property <string> cfg-bob-enabled-input: "false";
+    in-out property <string> cfg-bob-address-input: "127.0.0.1";
+    in-out property <string> cfg-bob-port-input: "2827";
+    in-out property <string> cfg-i2cp-enabled-input: "false";
+    in-out property <string> cfg-i2cp-address-input: "127.0.0.1";
+    in-out property <string> cfg-i2cp-port-input: "7654";
     in-out property <string> cfg-persist-profiles-input: "true";
     in-out property <string> cfg-persist-addressbook-input: "true";
     in-out property <string> cfg-persist-netdb-interval-input: "60";
@@ -968,7 +989,7 @@ export component Dashboard inherits Window {
             accessible-role: region;
             accessible-label: "Settings configuration form";
             content-width: settings-flick.width;
-            content-height: max(settings-flick.height, 2656px);
+            content-height: max(settings-flick.height, 3120px);
             Card {
                 x: 0px; y: 0px; width: settings-flick.width - 8px; height: 412px; heading: "Configuration editor"; tip: "Edit daemon-owned main configuration; live fields apply with rollback, network/trust fields persist for restart. Presets fill only throughput, transit and tunnel-policy fields for preview.";
                 hint: "Daemon-owned config: live fields apply with rollback; port/address families/trust/family require restart; presets fill policy fields only";
@@ -1191,6 +1212,59 @@ export component Dashboard inherits Window {
                     root.confirm-show = true;
                 } }
             }
+            Card {
+                x: 0px; y: 2624px; width: settings-flick.width - 8px; height: 216px; heading: "Network, NAT & transports"; tip: "Restart-required NAT, UPnP discovery/mapping, manual host override, NTCP2/SSU2 transports and local web console listener settings; i2pd-compatible defaults are enabled unless overridden."; hint: "Restart-required network, NAT/UPnP, NTCP2/SSU2 and web console listener settings";
+                Text { x: 20px; y: 54px; text: "NAT enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                BoolField { x: 20px; y: 68px; width: 184px; label: "Config NAT enabled"; value <=> root.cfg-nat-input; }
+                Text { x: 212px; y: 54px; text: "UPnP enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                BoolField { x: 212px; y: 68px; width: 184px; label: "Config UPnP enabled"; value <=> root.cfg-upnp-enabled-input; }
+                Text { x: 404px; y: 54px; text: "UPnP mapping name"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 404px; y: 68px; width: 184px; label: "Config UPnP mapping name"; placeholder: "I2Pd"; text <=> root.cfg-upnp-name-input; }
+                Text { x: 596px; y: 54px; text: "Manual public host (blank = auto)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 596px; y: 68px; width: 184px; label: "Config manual public host"; placeholder: "blank or public IP"; text <=> root.cfg-host-input; }
+                Text { x: 20px; y: 94px; text: "NTCP2 enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                BoolField { x: 20px; y: 108px; width: 184px; label: "Config NTCP2 enabled"; value <=> root.cfg-ntcp2-enabled-input; }
+                Text { x: 212px; y: 94px; text: "NTCP2 published"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                BoolField { x: 212px; y: 108px; width: 184px; label: "Config NTCP2 published"; value <=> root.cfg-ntcp2-published-input; }
+                Text { x: 404px; y: 94px; text: "NTCP2 port (0 = default)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 404px; y: 108px; width: 184px; label: "Config NTCP2 port"; placeholder: "0"; text <=> root.cfg-ntcp2-port-input; }
+                Text { x: 596px; y: 94px; text: "SSU2 enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                BoolField { x: 596px; y: 108px; width: 184px; label: "Config SSU2 enabled"; value <=> root.cfg-ssu2-enabled-input; }
+                Text { x: 20px; y: 134px; text: "SSU2 published"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                BoolField { x: 20px; y: 148px; width: 184px; label: "Config SSU2 published"; value <=> root.cfg-ssu2-published-input; }
+                Text { x: 212px; y: 134px; text: "SSU2 port (0 = default)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 212px; y: 148px; width: 184px; label: "Config SSU2 port"; placeholder: "0"; text <=> root.cfg-ssu2-port-input; }
+                Text { x: 404px; y: 134px; text: "Web console address"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 404px; y: 148px; width: 184px; label: "Config web console address"; placeholder: "127.0.0.1"; text <=> root.cfg-http-address-input; }
+                Text { x: 596px; y: 134px; text: "Web console port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 596px; y: 148px; width: 184px; label: "Config web console port"; placeholder: "7070"; text <=> root.cfg-http-port-input; }
+            }
+            Card {
+                x: 0px; y: 2852px; width: settings-flick.width - 8px; height: 216px; heading: "Client listeners & address book"; tip: "Restart-required local SAM/BOB/I2CP listener endpoints and address-book enable flag; proxies and web console are configured above."; hint: "Restart-required client listener endpoints and address-book toggle";
+                Text { x: 20px; y: 54px; text: "SAM enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                BoolField { x: 20px; y: 68px; width: 184px; label: "Config SAM enabled"; value <=> root.cfg-sam-enabled-input; }
+                Text { x: 212px; y: 54px; text: "SAM address"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 212px; y: 68px; width: 184px; label: "Config SAM address"; placeholder: "127.0.0.1"; text <=> root.cfg-sam-address-input; }
+                Text { x: 404px; y: 54px; text: "SAM TCP port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 404px; y: 68px; width: 184px; label: "Config SAM TCP port"; placeholder: "7656"; text <=> root.cfg-sam-port-input; }
+                Text { x: 596px; y: 54px; text: "SAM UDP port (0 = off)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 596px; y: 68px; width: 184px; label: "Config SAM UDP port"; placeholder: "0"; text <=> root.cfg-sam-udp-port-input; }
+                Text { x: 20px; y: 94px; text: "BOB enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                BoolField { x: 20px; y: 108px; width: 184px; label: "Config BOB enabled"; value <=> root.cfg-bob-enabled-input; }
+                Text { x: 212px; y: 94px; text: "BOB address"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 212px; y: 108px; width: 184px; label: "Config BOB address"; placeholder: "127.0.0.1"; text <=> root.cfg-bob-address-input; }
+                Text { x: 404px; y: 94px; text: "BOB port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 404px; y: 108px; width: 184px; label: "Config BOB port"; placeholder: "2827"; text <=> root.cfg-bob-port-input; }
+                Text { x: 596px; y: 94px; text: "Address book enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                BoolField { x: 596px; y: 108px; width: 184px; label: "Config address book enabled"; value <=> root.cfg-addressbook-enabled-input; }
+                Text { x: 20px; y: 134px; text: "I2CP enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                BoolField { x: 20px; y: 148px; width: 184px; label: "Config I2CP enabled"; value <=> root.cfg-i2cp-enabled-input; }
+                Text { x: 212px; y: 134px; text: "I2CP address"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 212px; y: 148px; width: 184px; label: "Config I2CP address"; placeholder: "127.0.0.1"; text <=> root.cfg-i2cp-address-input; }
+                Text { x: 404px; y: 134px; text: "I2CP port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 404px; y: 148px; width: 184px; label: "Config I2CP port"; placeholder: "7654"; text <=> root.cfg-i2cp-port-input; }
+            }
+
         }
         if settings-flick.content-height > settings-flick.height: Rectangle {
             x: parent.width - 5px;

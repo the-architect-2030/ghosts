@@ -502,6 +502,16 @@ fn config_view(config: &RouterConfig, path_configured: bool) -> Result<ConfigVie
         port: config.port,
         ipv4: config.ipv4,
         ipv6: config.ipv6,
+        nat: config.nat,
+        upnp_enabled: config.upnp_enabled,
+        upnp_name: config.upnp_name.clone(),
+        host: config.host.map(|host| host.to_string()).unwrap_or_default(),
+        ntcp2_enabled: config.ntcp2_enabled,
+        ntcp2_published: config.ntcp2_published,
+        ntcp2_port: config.ntcp2_port,
+        ssu2_enabled: config.ssu2_enabled,
+        ssu2_published: config.ssu2_published,
+        ssu2_port: config.ssu2_port,
         ntp_from_peers: config.ntp_from_peers,
         addressbook_enabled: config.addressbook_enabled,
         httpproxy_enabled: config.httpproxy_enabled,
@@ -524,7 +534,15 @@ fn config_view(config: &RouterConfig, path_configured: bool) -> Result<ConfigVie
         http_password_set: !config.http_pass.is_empty(),
         i2pcontrol_password_set: !config.i2pcontrol_password.is_empty(),
         sam_enabled: config.sam_enabled,
+        sam_address: config.sam_address.to_string(),
+        sam_port: config.sam_port,
+        sam_udp_port: config.sam_udp_port,
+        bob_enabled: config.bob_enabled,
+        bob_address: config.bob_address.to_string(),
+        bob_port: config.bob_port,
         i2cp_enabled: config.i2cp_enabled,
+        i2cp_address: config.i2cp_address.to_string(),
+        i2cp_port: config.i2cp_port,
         i2pcontrol_enabled: config.i2pcontrol_enabled,
         i2pcontrol_address: config.i2pcontrol_address.to_string(),
         i2pcontrol_port: config.i2pcontrol_port,
@@ -776,15 +794,14 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
         "addressbook.enabled={}\n",
         config.addressbook_enabled
     ));
-    if let Some(url) = &config.addressbook_default_url {
-        out.push_str(&format!("addressbook.defaulturl={url}\n"));
-    }
-    if !config.addressbook_subscriptions.is_empty() {
-        out.push_str(&format!(
-            "addressbook.subscriptions={}\n",
-            config.addressbook_subscriptions.join(",")
-        ));
-    }
+    out.push_str(&format!(
+        "addressbook.defaulturl={}\n",
+        config.addressbook_default_url.as_deref().unwrap_or("")
+    ));
+    out.push_str(&format!(
+        "addressbook.subscriptions={}\n",
+        config.addressbook_subscriptions.join(",")
+    ));
     if let Some(path) = &config.addressbook_hostsfile {
         out.push_str(&format!("addressbook.hostsfile={}\n", path.to_str()?));
     }
@@ -1053,15 +1070,11 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
         "reseed.followredirect={}\n",
         config.reseed_follow_redirects
     ));
-    if !config.reseed_urls.is_empty() {
-        out.push_str(&format!("reseed.urls={}\n", config.reseed_urls.join(",")));
-    }
-    if !config.reseed_ygg_urls.is_empty() {
-        out.push_str(&format!(
-            "reseed.yggurls={}\n",
-            config.reseed_ygg_urls.join(",")
-        ));
-    }
+    out.push_str(&format!("reseed.urls={}\n", config.reseed_urls.join(",")));
+    out.push_str(&format!(
+        "reseed.yggurls={}\n",
+        config.reseed_ygg_urls.join(",")
+    ));
     out.push_str(&format!("persist.profiles={}\n", config.persist_profiles));
     out.push_str(&format!(
         "persist.addressbook={}\n",
@@ -1094,12 +1107,10 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     }
     out.push_str(&format!("nettime.enabled={}\n", config.ntp_enabled));
     out.push_str(&format!("nettime.frompeers={}\n", config.ntp_from_peers));
-    if !config.ntp_servers.is_empty() {
-        out.push_str(&format!(
-            "nettime.ntpservers={}\n",
-            config.ntp_servers.join(",")
-        ));
-    }
+    out.push_str(&format!(
+        "nettime.ntpservers={}\n",
+        config.ntp_servers.join(",")
+    ));
     out.push_str(&format!(
         "nettime.ntpsyncinterval={}\n",
         config.ntp_interval_hours
@@ -2660,6 +2671,10 @@ impl LiveNode {
         if ssu2_enabled || !ntcp_published || mesh_ntcp.is_some() {
             let descriptor = router.descriptor()?.to_vec();
             let info = RouterInfo::parse(&descriptor)?;
+            let unpublished_for_nat = info.addresses().is_empty()
+                && info.options().get("caps").copied() == Some("U")
+                && settings.advertised.is_none()
+                && settings.ssu2_advertised.is_none();
             let s_b64 = encode_b64(&static_key)?;
             let ntcp_endpoint = if ntcp_published {
                 if let Some(advertised) = settings.advertised {
@@ -2680,6 +2695,8 @@ impl LiveNode {
                     ))
                 } else if let Some(mesh) = mesh_ntcp {
                     Some((IpAddr::V6(mesh), listen_addr.port()))
+                } else if unpublished_for_nat {
+                    None
                 } else {
                     return Err(LiveError::MissingAddress);
                 }
@@ -2704,12 +2721,9 @@ impl LiveNode {
                         },
                         mtu,
                     ))
-                } else {
-                    let Some((host, port, _)) =
-                        existing_live_address(&info, true, &s_b64, wall, config.reservedrange)
-                    else {
-                        return Err(LiveError::MissingAddress);
-                    };
+                } else if let Some((host, port, _)) =
+                    existing_live_address(&info, true, &s_b64, wall, config.reservedrange)
+                {
                     let ip = host.parse::<IpAddr>().map_err(|_| LiveError::Address)?;
                     let mtu = if ip.is_ipv6() {
                         settings.ssu2_mtu6.unwrap_or(0)
@@ -2721,6 +2735,10 @@ impl LiveNode {
                         port.parse::<u16>().map_err(|_| LiveError::Address)?,
                         mtu,
                     ))
+                } else if unpublished_for_nat {
+                    None
+                } else {
+                    return Err(LiveError::MissingAddress);
                 }
             } else {
                 None
@@ -8183,11 +8201,14 @@ impl LiveNode {
     /// republish the new RouterInfo to established peers, and ignore private,
     /// loopback or otherwise non-public addresses under the default policy.
     pub fn apply_nat_external_ip(&mut self, address: Ipv4Addr) -> Result<bool, LiveError> {
-        if !self.config.nat
-            || self.settings.advertised.is_some()
-            || !self.settings.ntcp_enabled
-            || !self.settings.ntcp_published
-        {
+        let ntcp_auto = self.settings.ntcp_enabled
+            && self.settings.ntcp_published
+            && self.settings.advertised.is_none();
+        let ssu2_port = (self.settings.ssu2_published && self.settings.ssu2_advertised.is_none())
+            .then(|| self.ssu2_listener_addr().map(|address| address.port()))
+            .flatten();
+        let ssu2_auto = ssu2_port.is_some();
+        if !self.config.nat || (!ntcp_auto && !ssu2_auto) {
             return Ok(false);
         }
         let ip = IpAddr::V4(address);
@@ -8220,8 +8241,11 @@ impl LiveNode {
             .collect();
         let mut changed = false;
         let mut has_clearnet_ntcp2 = false;
+        let mut has_clearnet_ssu2 = false;
         for entry in &mut entries {
-            if entry.transport != "NTCP2"
+            let update_ntcp = entry.transport == "NTCP2" && ntcp_auto;
+            let update_ssu2 = entry.transport == "SSU2" && ssu2_auto;
+            if !update_ntcp && !update_ssu2
                 || entry
                     .options
                     .iter()
@@ -8241,7 +8265,12 @@ impl LiveNode {
             if host.parse::<Ipv4Addr>().is_err() {
                 continue;
             }
-            has_clearnet_ntcp2 = true;
+            if update_ntcp {
+                has_clearnet_ntcp2 = true;
+            }
+            if update_ssu2 {
+                has_clearnet_ssu2 = true;
+            }
             if host != host_text {
                 if let Some((_, value)) = entry.options.iter_mut().find(|(key, _)| key == "host") {
                     *value = host_text.clone();
@@ -8249,11 +8278,10 @@ impl LiveNode {
                 changed = true;
             }
         }
-        if has_clearnet_ntcp2 {
-            if !changed {
-                return Ok(false);
-            }
-        } else {
+        if (!ntcp_auto || has_clearnet_ntcp2) && !changed && (!ssu2_auto || has_clearnet_ssu2) {
+            return Ok(false);
+        }
+        if ntcp_auto && !has_clearnet_ntcp2 {
             let existing_iv = entries.iter().find_map(|entry| {
                 if entry.transport != "NTCP2"
                     || entry
@@ -8280,16 +8308,66 @@ impl LiveNode {
             };
             let port_text = self.listen_addr.port().to_string();
             let options = vec![
-                ("host".to_owned(), host_text),
+                ("host".to_owned(), host_text.clone()),
                 ("i".to_owned(), i_b64),
                 ("port".to_owned(), port_text),
-                ("s".to_owned(), s_b64),
+                ("s".to_owned(), s_b64.clone()),
                 ("v".to_owned(), "2".to_owned()),
             ];
             entries.push(NatAddressEntry {
                 cost: 3,
                 expires: Timestamp::from_millis(0),
                 transport: "NTCP2".to_owned(),
+                options,
+            });
+            changed = true;
+        }
+        if ssu2_auto && !has_clearnet_ssu2 {
+            let existing_intro = entries.iter().find_map(|entry| {
+                if entry.transport != "SSU2"
+                    || entry
+                        .options
+                        .iter()
+                        .find(|(key, _)| key == "s")
+                        .is_none_or(|(_, value)| value != &s_b64)
+                {
+                    return None;
+                }
+                entry
+                    .options
+                    .iter()
+                    .find(|(key, _)| key == "i")
+                    .map(|(_, value)| value.clone())
+            });
+            let i_b64 = match existing_intro {
+                Some(key) => key,
+                None => {
+                    let intro: [u8; 32] = ghosts_crypto::modern::rng::random_array()
+                        .map_err(|_| LiveError::Address)?;
+                    encode_b64(&intro)?
+                }
+            };
+            let port_text = ssu2_port.unwrap_or_default().to_string();
+            let mtu_text = self
+                .settings
+                .ssu2_mtu4
+                .filter(|mtu| *mtu != 0)
+                .map(|mtu| mtu.to_string());
+            let mut options = vec![
+                ("caps".to_owned(), "BC".to_owned()),
+                ("host".to_owned(), host_text),
+                ("i".to_owned(), i_b64),
+                ("port".to_owned(), port_text),
+                ("s".to_owned(), s_b64),
+                ("v".to_owned(), "2".to_owned()),
+            ];
+            if let Some(mtu) = mtu_text {
+                options.push(("mtu".to_owned(), mtu));
+            }
+            entries.push(NatAddressEntry {
+                cost: 3,
+                expires: Timestamp::from_millis(0),
+                transport: "SSU2".to_owned(),
                 options,
             });
             changed = true;
@@ -8355,8 +8433,9 @@ impl LiveNode {
         Ok(true)
     }
 
-    /// Discover the gateway, map the live listener TCP port and retain the
-    /// renewal/cleanup lifecycle on the injected NAT-PMP transport.
+    /// Discover the gateway, map the live NTCP2 TCP and SSU2 UDP listener
+    /// ports and retain the renewal/cleanup lifecycle on the injected NAT-PMP
+    /// transport.
     pub fn enable_nat_pmp(
         &mut self,
         gateway: std::net::Ipv4Addr,
@@ -8375,6 +8454,16 @@ impl LiveNode {
             lifetime_secs,
             now_ms,
         )?;
+        if let Some(ssu2_port) = self.ssu2_listener_addr().map(|address| address.port()) {
+            let _ = client.add_mapping(
+                &mut *transport,
+                PortProtocol::Udp,
+                ssu2_port,
+                ssu2_port,
+                lifetime_secs,
+                now_ms,
+            );
+        }
         let external = client.external_ip();
         self.nat_pmp = Some(NatPmpRuntime {
             client,
@@ -8401,10 +8490,7 @@ impl LiveNode {
     }
 
     /// Probe an already-discovered UPnP IGD endpoint, refresh external address,
-    /// map the live TCP port and retain renewal/cleanup state.
-    /// Discover a UPnP IGD over SSDP, determine the local IPv4 address facing
-    /// that private gateway, and map the live TCP listener through the
-    /// pure-Rust HTTP/SOAP transport.
+    /// map the live TCP/UDP listener ports and retain renewal/cleanup state.
     pub fn enable_upnp_discovered(
         &mut self,
         description: &str,
@@ -8457,6 +8543,17 @@ impl LiveNode {
             lease_secs: max_lease,
         };
         manager.ensure_mapping(&mut *transport, spec, wall.millis())?;
+        if let Some(ssu2_port) = self.ssu2_listener_addr().map(|address| address.port()) {
+            let spec = MappingSpec {
+                external_port: ssu2_port,
+                internal_client,
+                internal_port: ssu2_port,
+                protocol: PortProtocol::Udp,
+                description: description.to_owned(),
+                lease_secs: max_lease,
+            };
+            let _ = manager.ensure_mapping(&mut *transport, spec, wall.millis());
+        }
         self.upnp = Some(UpnpRuntime {
             manager,
             transport,
@@ -9906,6 +10003,54 @@ impl LiveNode {
         if !next.ipv4 && !next.ipv6 {
             return Err("at least one address family is required".to_owned());
         }
+        if proposal.upnp_name.is_empty()
+            || proposal.upnp_name.len() > 64
+            || !proposal
+                .upnp_name
+                .bytes()
+                .all(|byte| byte.is_ascii_graphic() || byte == b' ')
+        {
+            return Err("invalid UPnP name".to_owned());
+        }
+        next.nat = proposal.nat;
+        next.upnp_enabled = proposal.upnp_enabled;
+        next.upnp_name = proposal.upnp_name;
+        next.host = if proposal.host.is_empty() {
+            None
+        } else {
+            Some(
+                proposal
+                    .host
+                    .parse::<std::net::IpAddr>()
+                    .map_err(|_| "invalid host".to_owned())?,
+            )
+        };
+        next.ntcp2_enabled = proposal.ntcp2_enabled;
+        next.ntcp2_published = proposal.ntcp2_published;
+        next.ntcp2_port = proposal.ntcp2_port;
+        next.ssu2_enabled = proposal.ssu2_enabled;
+        next.ssu2_published = proposal.ssu2_published;
+        next.ssu2_port = proposal.ssu2_port;
+        next.addressbook_enabled = proposal.addressbook_enabled;
+        next.sam_enabled = proposal.sam_enabled;
+        next.sam_address = proposal
+            .sam_address
+            .parse::<std::net::IpAddr>()
+            .map_err(|_| "invalid SAM address".to_owned())?;
+        next.sam_port = proposal.sam_port;
+        next.sam_udp_port = proposal.sam_udp_port;
+        next.bob_enabled = proposal.bob_enabled;
+        next.bob_address = proposal
+            .bob_address
+            .parse::<std::net::IpAddr>()
+            .map_err(|_| "invalid BOB address".to_owned())?;
+        next.bob_port = proposal.bob_port;
+        next.i2cp_enabled = proposal.i2cp_enabled;
+        next.i2cp_address = proposal
+            .i2cp_address
+            .parse::<std::net::IpAddr>()
+            .map_err(|_| "invalid I2CP address".to_owned())?;
+        next.i2cp_port = proposal.i2cp_port;
         Ok(next)
     }
 

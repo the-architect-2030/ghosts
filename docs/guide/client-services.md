@@ -72,9 +72,10 @@ local entries; Ghosts does not perform external DNS lookups or silently query
 public name services. Direct `.b33.i2p` blinded names resolve through M65
 encrypted-LeaseSet lookup/decryption and live SOCKS/HTTP/SAM resolution.
 
-`addressbook.defaulturl` and `addressbook.subscriptions` configure optional
+`addressbook.defaulturl` and `addressbook.subscriptions` configure
 `http://*.i2p[:port]/path` hosts subscription URLs (up to 16 unique
-subscriptions; defaults are unset in Ghosts). The live loop fetches them
+subscriptions; defaults follow i2pd: its b32 hosts URL and
+`http://reg.i2p/hosts.txt`; explicit empty values clear them). The live loop fetches them
 sequentially over the shared persistent local destination using I2P streaming,
 accepts only HTTP 200/304, supports Content-Length/chunked/close framing and
 gzip/`x-i2p-gzip`, caps raw responses at 2 MiB and host text at 1 MiB, and

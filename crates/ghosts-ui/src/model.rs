@@ -152,6 +152,27 @@ pub struct ConfigEditorValues {
     pub port: u16,
     pub ipv4: bool,
     pub ipv6: bool,
+    pub nat: bool,
+    pub upnp_enabled: bool,
+    pub upnp_name: String,
+    pub host: String,
+    pub ntcp2_enabled: bool,
+    pub ntcp2_published: bool,
+    pub ntcp2_port: u16,
+    pub ssu2_enabled: bool,
+    pub ssu2_published: bool,
+    pub ssu2_port: u16,
+    pub addressbook_enabled: bool,
+    pub sam_enabled: bool,
+    pub sam_address: String,
+    pub sam_port: u16,
+    pub sam_udp_port: u16,
+    pub bob_enabled: bool,
+    pub bob_address: String,
+    pub bob_port: u16,
+    pub i2cp_enabled: bool,
+    pub i2cp_address: String,
+    pub i2cp_port: u16,
     pub persist_profiles: bool,
     pub persist_addressbook: bool,
     pub persist_netdb_interval_seconds: u32,
@@ -494,6 +515,136 @@ pub fn config_diff_text(snapshot: &ConfigSnapshot, draft: &ConfigEditorValues) -
         changes.push(format!(
             "ipv6: {} -> {} (restart)",
             snapshot.ipv6, draft.ipv6
+        ));
+    }
+    if snapshot.nat != draft.nat {
+        changes.push(format!("nat: {} -> {} (restart)", snapshot.nat, draft.nat));
+    }
+    if snapshot.upnp_enabled != draft.upnp_enabled {
+        changes.push(format!(
+            "upnpEnabled: {} -> {} (restart)",
+            snapshot.upnp_enabled, draft.upnp_enabled
+        ));
+    }
+    if snapshot.upnp_name != draft.upnp_name {
+        changes.push(format!(
+            "upnpName: {} -> {} (restart)",
+            snapshot.upnp_name, draft.upnp_name
+        ));
+    }
+    if snapshot.host != draft.host {
+        let old = if snapshot.host.is_empty() {
+            "(none)"
+        } else {
+            snapshot.host.as_str()
+        };
+        let new = if draft.host.is_empty() {
+            "(none)"
+        } else {
+            draft.host.as_str()
+        };
+        changes.push(format!("host: {old} -> {new} (restart)"));
+    }
+    if snapshot.ntcp2_enabled != draft.ntcp2_enabled {
+        changes.push(format!(
+            "ntcp2Enabled: {} -> {} (restart)",
+            snapshot.ntcp2_enabled, draft.ntcp2_enabled
+        ));
+    }
+    if snapshot.ntcp2_published != draft.ntcp2_published {
+        changes.push(format!(
+            "ntcp2Published: {} -> {} (restart)",
+            snapshot.ntcp2_published, draft.ntcp2_published
+        ));
+    }
+    if snapshot.ntcp2_port != draft.ntcp2_port {
+        changes.push(format!(
+            "ntcp2Port: {} -> {} (restart)",
+            snapshot.ntcp2_port, draft.ntcp2_port
+        ));
+    }
+    if snapshot.ssu2_enabled != draft.ssu2_enabled {
+        changes.push(format!(
+            "ssu2Enabled: {} -> {} (restart)",
+            snapshot.ssu2_enabled, draft.ssu2_enabled
+        ));
+    }
+    if snapshot.ssu2_published != draft.ssu2_published {
+        changes.push(format!(
+            "ssu2Published: {} -> {} (restart)",
+            snapshot.ssu2_published, draft.ssu2_published
+        ));
+    }
+    if snapshot.ssu2_port != draft.ssu2_port {
+        changes.push(format!(
+            "ssu2Port: {} -> {} (restart)",
+            snapshot.ssu2_port, draft.ssu2_port
+        ));
+    }
+    if snapshot.addressbook_enabled != draft.addressbook_enabled {
+        changes.push(format!(
+            "addressbookEnabled: {} -> {} (restart)",
+            snapshot.addressbook_enabled, draft.addressbook_enabled
+        ));
+    }
+    if snapshot.sam_enabled != draft.sam_enabled {
+        changes.push(format!(
+            "samEnabled: {} -> {} (restart)",
+            snapshot.sam_enabled, draft.sam_enabled
+        ));
+    }
+    if snapshot.sam_address != draft.sam_address {
+        changes.push(format!(
+            "samAddress: {} -> {} (restart)",
+            snapshot.sam_address, draft.sam_address
+        ));
+    }
+    if snapshot.sam_port != draft.sam_port {
+        changes.push(format!(
+            "samPort: {} -> {} (restart)",
+            snapshot.sam_port, draft.sam_port
+        ));
+    }
+    if snapshot.sam_udp_port != draft.sam_udp_port {
+        changes.push(format!(
+            "samPortUdp: {} -> {} (restart)",
+            snapshot.sam_udp_port, draft.sam_udp_port
+        ));
+    }
+    if snapshot.bob_enabled != draft.bob_enabled {
+        changes.push(format!(
+            "bobEnabled: {} -> {} (restart)",
+            snapshot.bob_enabled, draft.bob_enabled
+        ));
+    }
+    if snapshot.bob_address != draft.bob_address {
+        changes.push(format!(
+            "bobAddress: {} -> {} (restart)",
+            snapshot.bob_address, draft.bob_address
+        ));
+    }
+    if snapshot.bob_port != draft.bob_port {
+        changes.push(format!(
+            "bobPort: {} -> {} (restart)",
+            snapshot.bob_port, draft.bob_port
+        ));
+    }
+    if snapshot.i2cp_enabled != draft.i2cp_enabled {
+        changes.push(format!(
+            "i2cpEnabled: {} -> {} (restart)",
+            snapshot.i2cp_enabled, draft.i2cp_enabled
+        ));
+    }
+    if snapshot.i2cp_address != draft.i2cp_address {
+        changes.push(format!(
+            "i2cpAddress: {} -> {} (restart)",
+            snapshot.i2cp_address, draft.i2cp_address
+        ));
+    }
+    if snapshot.i2cp_port != draft.i2cp_port {
+        changes.push(format!(
+            "i2cpPort: {} -> {} (restart)",
+            snapshot.i2cp_port, draft.i2cp_port
         ));
     }
     if snapshot.persist_profiles != draft.persist_profiles {
@@ -2099,6 +2250,24 @@ fn benchmark_snapshot(peers: u64) -> StateSnapshot {
             port: 4567,
             ipv4: true,
             ipv6: false,
+            nat: true,
+            upnp_enabled: true,
+            upnp_name: "I2Pd".into(),
+            host: String::new(),
+            ntcp2_enabled: true,
+            ntcp2_published: true,
+            ntcp2_port: 0,
+            ssu2_enabled: true,
+            ssu2_published: true,
+            ssu2_port: 0,
+            sam_address: "127.0.0.1".into(),
+            sam_port: 7656,
+            sam_udp_port: 0,
+            bob_enabled: false,
+            bob_address: "127.0.0.1".into(),
+            bob_port: 2827,
+            i2cp_address: "127.0.0.1".into(),
+            i2cp_port: 7654,
             persist_profiles: true,
             persist_addressbook: true,
             persist_netdb_interval_seconds: 60,
@@ -2387,6 +2556,24 @@ mod tests {
                 port: 4567,
                 ipv4: true,
                 ipv6: false,
+                nat: true,
+                upnp_enabled: true,
+                upnp_name: "I2Pd".into(),
+                host: String::new(),
+                ntcp2_enabled: true,
+                ntcp2_published: true,
+                ntcp2_port: 0,
+                ssu2_enabled: true,
+                ssu2_published: true,
+                ssu2_port: 0,
+                sam_address: "127.0.0.1".into(),
+                sam_port: 7656,
+                sam_udp_port: 0,
+                bob_enabled: false,
+                bob_address: "127.0.0.1".into(),
+                bob_port: 2827,
+                i2cp_address: "127.0.0.1".into(),
+                i2cp_port: 7654,
                 persist_profiles: true,
                 persist_addressbook: true,
                 persist_netdb_interval_seconds: 60,
@@ -2914,6 +3101,27 @@ mod ui_polish_tests {
             port: 4567,
             ipv4: true,
             ipv6: false,
+            nat: true,
+            upnp_enabled: true,
+            upnp_name: "I2Pd".into(),
+            host: String::new(),
+            ntcp2_enabled: true,
+            ntcp2_published: true,
+            ntcp2_port: 0,
+            ssu2_enabled: true,
+            ssu2_published: true,
+            ssu2_port: 0,
+            addressbook_enabled: true,
+            sam_enabled: true,
+            sam_address: "127.0.0.1".into(),
+            sam_port: 7656,
+            sam_udp_port: 0,
+            bob_enabled: false,
+            bob_address: "127.0.0.1".into(),
+            bob_port: 2827,
+            i2cp_enabled: false,
+            i2cp_address: "127.0.0.1".into(),
+            i2cp_port: 7654,
             persist_profiles: true,
             persist_addressbook: true,
             persist_netdb_interval_seconds: 60,
@@ -3061,6 +3269,26 @@ mod ui_polish_tests {
         changed.port = 0;
         changed.ipv4 = false;
         changed.ipv6 = true;
+        changed.nat = false;
+        changed.upnp_enabled = false;
+        changed.upnp_name = "Ghosts Router".into();
+        changed.host = "8.8.8.8".into();
+        changed.ntcp2_published = false;
+        changed.ntcp2_port = 14567;
+        changed.ssu2_enabled = false;
+        changed.ssu2_published = false;
+        changed.ssu2_port = 14568;
+        changed.addressbook_enabled = false;
+        changed.sam_enabled = false;
+        changed.sam_address = "127.0.0.2".into();
+        changed.sam_port = 7657;
+        changed.sam_udp_port = 7658;
+        changed.bob_enabled = true;
+        changed.bob_address = "127.0.0.3".into();
+        changed.bob_port = 2828;
+        changed.i2cp_enabled = true;
+        changed.i2cp_address = "127.0.0.4".into();
+        changed.i2cp_port = 7655;
         changed.persist_profiles = false;
         changed.persist_addressbook = false;
         changed.persist_netdb_interval_seconds = 30;
@@ -3125,6 +3353,26 @@ mod ui_polish_tests {
             "port: 4567 -> 0 (restart)",
             "ipv4: true -> false (restart)",
             "ipv6: false -> true (restart)",
+            "nat: true -> false (restart)",
+            "upnpEnabled: true -> false (restart)",
+            "upnpName: I2Pd -> Ghosts Router (restart)",
+            "host: (none) -> 8.8.8.8 (restart)",
+            "ntcp2Published: true -> false (restart)",
+            "ntcp2Port: 0 -> 14567 (restart)",
+            "ssu2Enabled: true -> false (restart)",
+            "ssu2Published: true -> false (restart)",
+            "ssu2Port: 0 -> 14568 (restart)",
+            "addressbookEnabled: true -> false (restart)",
+            "samEnabled: true -> false (restart)",
+            "samAddress: 127.0.0.1 -> 127.0.0.2 (restart)",
+            "samPort: 7656 -> 7657 (restart)",
+            "samPortUdp: 0 -> 7658 (restart)",
+            "bobEnabled: false -> true (restart)",
+            "bobAddress: 127.0.0.1 -> 127.0.0.3 (restart)",
+            "bobPort: 2827 -> 2828 (restart)",
+            "i2cpEnabled: false -> true (restart)",
+            "i2cpAddress: 127.0.0.1 -> 127.0.0.4 (restart)",
+            "i2cpPort: 7654 -> 7655 (restart)",
             "persistProfiles: true -> false",
             "persistAddressbook: true -> false",
             "persistNetdbInterval: 60 -> 30",

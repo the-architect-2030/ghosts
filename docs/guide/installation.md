@@ -27,16 +27,19 @@ The release binary can install itself for the current user:
 
 ```bash
 ./target/release/ghosts --install-user \
-  [--advertise PUBLIC_IP:4567] [--geoip DIR] [--no-enable]
+  [--listen ADDR] [--advertise PUBLIC_IP:4567] [--geoip DIR] [--no-enable]
 ```
 
 This prepares the user config/store and desktop/systemd user integration files.
-The config template enables built-in i2pd reseed mirrors/certificates and UPnP
-discovery/mapping with `nat=true`, so a UPnP IGD auto-publishes the discovered
-public IPv4 as the NTCP2 address; without UPnP the router falls back to
-unpublished/local-UI mode. Supply `--advertise` for manual public endpoints or
-`--geoip` for offline country attribution. Use `--no-enable` if you want the
-files installed without enabling the user service.
+Built-in defaults follow i2pd (HTTP/SOCKS proxies, web console, SAM, NTCP2/SSU2,
+reseed mirrors/certificates) and enable UPnP discovery/mapping with `nat=true`
+plus automatic NAT-PMP fallback; a gateway maps TCP+UDP and auto-publishes the
+discovered public IPv4 for NTCP2/SSU2. Without a gateway the router falls back
+to unpublished/local-UI mode. Supplied `--listen`/`--advertise` options are
+written into the config file on first install instead of being hard-coded as
+systemd CLI overrides, so config/UI edits stay authoritative. `--geoip` selects
+an offline country dataset. Use `--no-enable` if you want the files installed
+without enabling the user service.
 
 ## Native packages
 

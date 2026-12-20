@@ -47,7 +47,7 @@ The current supported set (177 keys) is grouped by purpose:
 
 Key behavior:
 
-- `http.enabled=true` (default false) starts the bounded local status console
+- `http.enabled=true` (default true, matching i2pd) starts the bounded local status console
   at `http.address:http.port` (default `127.0.0.1:7070`). `http.auth=true`
   requires a nonempty `http.pass` and enables Basic authentication with
   `http.user`. `http.strictheaders`/`http.hostname` enforce Host checking, and
@@ -84,7 +84,7 @@ Key behavior:
   `signaturetype=7`, `i2cp.leaseSetType=3`, `i2cp.leaseSetEncType` containing
   only `0`/`4` and at least `4`, and empty `i2cp.leaseSetPrivKey`; other values
   fail with `UnsupportedOption`.
-- `httpproxy.enabled=true` / `socksproxy.enabled=true` (default false) start the
+- `httpproxy.enabled=true` / `socksproxy.enabled=true` (default true, matching i2pd) start the
   local HTTP/SOCKS proxy listeners at the configured address/port; CLI
   `--http`/`--socks` override these endpoints. `socksproxy.outproxy.enabled=true`
   relays clearnet SOCKS4a/5 CONNECT requests through the configured local
@@ -160,7 +160,7 @@ Key behavior:
   the local RouterInfo; `ntcp2.port` overrides `port` for NTCP2.
   `ntcp2.addressv6` replaces the advertised IPv6 host literal, and
   `ntcp2.version` accepts only standard version 2 (PQ 3–5 fail closed).
-- `ssu2.enabled=true` (default false; explicit opt-in) starts SSU2 UDP using
+- `ssu2.enabled=true` (default true, matching i2pd) starts SSU2 UDP using
   `ssu2.port` or the standard port fallback. `ssu2.published=false` suppresses
   its advertised address. `ssu2.mtu4`/`ssu2.mtu6` accept 0 (built-in 1200) or
   1280–1500 and are advertised/used for datagram limits.
@@ -170,7 +170,7 @@ Key behavior:
   live runtime performs SOCKS5 UDP ASSOCIATE and relays SSU2 datagrams through
   the proxy, reconnecting the association on loss. HTTP and other schemes fail
   validation.
-- `sam.enabled=true` (default false; explicit opt-in) configures the SAM
+- `sam.enabled=true` (default true, matching i2pd) configures the SAM
   TCP/UDP listener; `i2cp.enabled=true` (default false) configures I2CP.
   `sam.singlethread`/`i2cp.singlethread` accept only `true` in Ghosts'
   single-event-loop runtime; `false` fails closed. `i2cp.inboundlimit` and
@@ -185,19 +185,22 @@ Key behavior:
 - `addressbook.enabled=false` keeps the local address book empty (b32/literal
   destinations still work); `addressbook.hostsfile` loads a bounded local hosts
   file at live startup unless `--hosts` is given. `addressbook.defaulturl`
-  (optional) and `addressbook.subscriptions` (up to 16 unique comma-separated
-  `http://*.i2p[:port]/path` URLs) schedule bounded I2P-streaming HTTP fetches
-  over the shared persistent destination; responses are parsed as untrusted
-  hosts updates (1 MiB host text max, gzip/chunked supported), persist when
-  `persist.addressbook=true`, retry after failed attempts and refresh hourly.
-- `upnp.enabled=true` runs bounded SSDP discovery, maps the TCP listener
-  through a validated private UPnP gateway and, when `nat=true` with no
-  explicit `--advertise`/`host`, publishes the discovered public IPv4 as the
-  NTCP2 host (refreshing/republishing when it changes; explicit advertised
-  endpoints take precedence and non-public addresses are ignored). `upnp.name`
-  sets the mapping description (default `I2Pd`). The packaged/per-user config
-  template enables UPnP for zero-config bootstrap; discovery failure logs a
-  warning and startup continues unpublished/local.
+  and `addressbook.subscriptions` (up to 16 unique comma-separated
+  `http://*.i2p[:port]/path` URLs) default to the i2pd b32 hosts URL and
+  `http://reg.i2p/hosts.txt` (explicit empty values clear them) and schedule
+  bounded I2P-streaming HTTP fetches over the shared persistent destination;
+  responses are parsed as untrusted hosts updates (1 MiB host text max,
+  gzip/chunked supported), persist when `persist.addressbook=true`, retry after
+  failed attempts and refresh hourly.
+- `upnp.enabled=true` (default true, an intentional improvement over i2pd's
+  Linux default) runs bounded SSDP discovery, maps the NTCP2 TCP and SSU2 UDP
+  listeners through a validated private UPnP gateway and, when `nat=true` with
+  no explicit `--advertise`/`host`, publishes the discovered public IPv4 for
+  both NTCP2 and SSU2 (refreshing/republishing when it changes; explicit
+  advertised endpoints take precedence and non-public addresses are ignored).
+  `upnp.name` sets the mapping description (default `I2Pd`). If UPnP discovery
+  fails, Ghosts attempts NAT-PMP automatically on a private IPv4 default-route
+  gateway; failures log a warning and startup continues unpublished/local.
 - `limits.coresize` (KB) and `limits.openfiles` set daemon process soft
   limits when nonzero; values above the existing hard limit fail startup instead
   of being silently clamped. `limits.zombies` accepts 0..=100 percent (up to six
@@ -207,7 +210,10 @@ Key behavior:
 - `share` controls transit participation; `share=0` or `notransit=true`
   disables transit. `limits.transittunnels` bounds active transit tunnels
   (default 25000, range `2..=25000`).
-- `reseed.verify=false` is rejected as an unsafe security downgrade.
+- `nettime.ntpservers` defaults to i2pd's `0..3.pool.ntp.org` list; an explicit
+  empty value clears it. `nettime.enabled=true` requires at least three servers.
+- `reseed.verify=false` is rejected as an unsafe security downgrade (stricter
+  than i2pd's raw `Config.cpp` default).
 - `certsdir` optionally overrides trusted SU3 signer certificates; when unset
   the bundled 19 i2pd signer certificates are used. `reseed.file` may be a local
   signed SU3 path or an `https://` URL and is imported during live startup when
@@ -258,6 +264,21 @@ Key behavior:
   stored without fetching while mesh transport is disabled.
 - `exploratory.*` lengths/hops and quantities are bounded; default exploratory
   pools use two hops and three tunnels per direction.
+
+## Configuring through the UI
+
+The Slint Settings editor validates and applies the daemon-owned main config
+through `ConfigValidate`/`ConfigApply`, with rollback, a diff preview and
+write-only passwords. It covers log/bandwidth/share, NTP, persistence and
+transit limits, trust/family, I2PControl/TLS/certsdir/GeoIP, proxy and web
+console listeners (including web-console address/port), NAT/UPnP and manual
+public host, NTCP2/SSU2 enable/publish/port settings, client-listener
+enable/address/port for SAM/BOB/I2CP, address-book enable, write-only
+credentials, tunnel/client policy and managed `tunconf` sections. Live-editable
+fields apply immediately; network, NAT, transport, listener, trust, password
+and tunnel-policy changes are persisted atomically for restart and reported as
+restart-required. The initial `/etc`/XDG config template is commented so
+i2pd-aligned built-in defaults remain active until explicitly overridden.
 
 ## Reload versus restart
 
