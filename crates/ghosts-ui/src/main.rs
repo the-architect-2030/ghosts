@@ -3386,6 +3386,8 @@ mod tests {
             "options: [\"custom\", \"low bandwidth\", \"balanced\", \"high throughput\"]",
             "callback apply-config-preset();",
             "root.apply-config-preset();",
+            "destinations-scroll.copy-all();",
+            "services-scroll.copy-all();",
         ] {
             assert!(
                 markup.contains(expected),

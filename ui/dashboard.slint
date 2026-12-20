@@ -841,7 +841,8 @@ export component Dashboard inherits Window {
         Card {
             x: 0px; y: 218px; width: 100%; height: parent.height - 218px; heading: "Destinations, leases & streams"; tip: "Public destination addresses, active LeaseSets and stream byte counters.";
             hint: "Public addresses and counters from the daemon snapshot";
-            ScrollText {
+            ActionButton { x: parent.width - 166px; y: 12px; width: 146px; label: "Copy destinations"; tip: "Copy public destination addresses, LeaseSets and stream counters; private keys are never included"; secondary: true; activate => { destinations-scroll.copy-all(); } }
+            destinations-scroll := ScrollText {
                 x: 20px; y: 64px; width: parent.width - 40px; height: parent.height - 84px;
                 text: root.destinations-list-text; font-size: 12px;
                 label: "Local destinations, leases and streams";
@@ -888,7 +889,8 @@ export component Dashboard inherits Window {
         Card {
             x: 0px; y: 298px; width: 100%; height: parent.height - 298px; heading: "Services & forwarders (running or stopped)"; tip: "Running and dormant client-service listener details, bound destinations and ACL summaries.";
             hint: "Live listener addresses, bound destinations, targets and ACL summaries from the daemon snapshot";
-            ScrollText {
+            ActionButton { x: parent.width - 140px; y: 12px; width: 120px; label: "Copy services"; tip: "Copy listener addresses, bound destinations, targets and ACL summaries to the clipboard"; secondary: true; activate => { services-scroll.copy-all(); } }
+            services-scroll := ScrollText {
                 x: 20px; y: 64px; width: parent.width - 40px; height: parent.height - 84px;
                 text: root.services-list-text; font-size: 12px;
                 label: "Client services and forwarders";

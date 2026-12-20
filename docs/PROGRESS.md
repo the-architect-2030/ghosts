@@ -4820,6 +4820,25 @@ environments/network authorization.
   vector-map polish, remaining UI-03 polish and UI-07 benchmarks/deployment
   validation.
 
+## 2026-12-20 — M69 UI-03 destination/service public-detail copy controls slice
+
+- Added **Copy destinations** and **Copy services** buttons to the Destinations
+  and Client services list cards, wired to the existing `ScrollText.copy-all()`
+  clipboard helper. The buttons copy only rendered public destination
+  addresses/LeaseSets/stream counters and service listener/target/bound
+  destination/ACL summaries; tooltips explicitly state private keys are never
+  included.
+- Extended Settings/UI markup assertions for both scroll bindings and verified
+  both pages at 1080×760 screenshots. Updated UI architecture docs; no backend
+  or dependency changes.
+- Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
+  ui/dashboard.slint`; workspace all-targets tests (770 passed, 3 ignored);
+  workspace doctests (14); strict Clippy; release workspace build;
+  `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
+  `git diff --check` all pass. M69 remains partial; remaining work is UI-05
+  vector-map polish, remaining UI-03 polish and UI-07 benchmarks/deployment
+  validation.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

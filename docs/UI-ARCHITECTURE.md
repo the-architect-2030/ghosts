@@ -521,6 +521,14 @@ list wording so it no longer claims transient identities are persisted; tests
 cover control JSON/info status, client parsing, live persistent-versus-transient
 snapshot flags and model warnings. No dependency or backend-crypto changes.
 
+**UI-03 public detail copy controls progress (2026-12-20):** Destinations and
+Client services cards now expose **Copy destinations** and **Copy services**
+actions that copy their rendered public addresses, LeaseSets, stream counters,
+listener endpoints, targets, bound destinations and ACL summaries through the
+existing `ScrollText.copy-all()` clipboard helper. Tooltips state that private
+keys are never included; markup tests cover both button-to-scroll bindings and
+both pages were checked at 1080×760 screenshots.
+
 Remaining UI slices: remaining service/destination polish (UI-03), remaining
 peer/tunnel/GeoIP UI-05 polish (optional offline vector map and true
 virtualization if lists outgrow bounded text rendering), and perf/packaging/GUI
