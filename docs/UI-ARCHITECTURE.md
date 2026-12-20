@@ -529,11 +529,25 @@ existing `ScrollText.copy-all()` clipboard helper. Tooltips state that private
 keys are never included; markup tests cover both button-to-scroll bindings and
 both pages were checked at 1080×760 screenshots.
 
-Remaining UI slices: remaining service/destination polish (UI-03), remaining
-peer/tunnel/GeoIP UI-05 polish (optional offline vector map and true
-virtualization if lists outgrow bounded text rendering), and perf/packaging/GUI
-benchmarks plus external real-display/screen-reader/tray validation (UI-07).
-UI-04 is complete within software scope.
+**UI-05 offline country map progress (2026-12-20):** the Network page right
+column now shows an offline stylized vector world map with bounded country
+markers above the text heat list. A pure model projection maps common ISO
+alpha-2 country codes to approximate local positions and builds at most eight
+diamond marker Path commands plus a short caption from the already-filtered
+peer rows; unknown, private, reserved, unmapped and non-matching peer rows are
+skipped on the map and remain in the text country summary. No network lookup,
+new dependency or external map asset is used; the land geometry and grid are
+authored directly in Slint, and `CountryMap` exposes an accessible image label.
+Tests cover projection bounds, filtered/offline marker counts, unknown/unmapped
+handling, markup bindings and a 1080×760 Network screenshot with markers.
+UI-05 is complete within software scope (bounded single-text lists avoid row
+virtualization while caps stay bounded).
+
+Remaining UI slices: remaining service/destination polish (UI-03), true
+row-widget virtualization only if UI-05 lists outgrow bounded single-text
+rendering, and perf/packaging/GUI benchmarks plus external
+real-display/screen-reader/tray validation (UI-07). UI-04 and UI-05 are
+complete within software scope.
 See `docs/PACKAGING.md` for the CachyOS/Arch packaging plan.
 
 ## Full-control desktop product workstream (user decision, 2026-12-17)

@@ -61,6 +61,86 @@ pub fn country_flag(code: &str) -> String {
     out
 }
 
+/// Bounded offline country-map output: Slint Path marker commands plus a
+/// short caption. Both are derived locally from already-filtered peer rows.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CountryMapView {
+    pub commands: String,
+    pub note: String,
+}
+
+/// Approximate ISO 3166-1 alpha-2 country centroids projected into the Slint
+/// world-map viewbox (1000×500 equirectangular). Unknown/unmapped codes return
+/// `None` and remain represented in the text country summary only.
+fn country_map_position(iso: &str) -> Option<(f32, f32)> {
+    let project = |lat: f32, lon: f32| {
+        (
+            ((lon + 180.0) / 360.0 * 1000.0).round(),
+            ((90.0 - lat) / 180.0 * 500.0).round(),
+        )
+    };
+    match iso {
+        "US" => Some(project(39.8, -98.6)),
+        "CA" => Some(project(56.1, -106.3)),
+        "MX" => Some(project(23.6, -102.6)),
+        "BR" => Some(project(-14.2, -51.9)),
+        "AR" => Some(project(-38.4, -63.6)),
+        "CL" => Some(project(-35.7, -71.5)),
+        "CO" => Some(project(4.6, -74.3)),
+        "PE" => Some(project(-9.2, -75.0)),
+        "GB" => Some(project(55.4, -3.4)),
+        "IE" => Some(project(53.4, -8.2)),
+        "FR" => Some(project(46.2, 2.2)),
+        "DE" => Some(project(51.2, 10.5)),
+        "NL" => Some(project(52.1, 5.3)),
+        "BE" => Some(project(50.5, 4.5)),
+        "CH" => Some(project(46.8, 8.2)),
+        "AT" => Some(project(47.5, 14.6)),
+        "IT" => Some(project(41.9, 12.6)),
+        "ES" => Some(project(40.5, -3.7)),
+        "PT" => Some(project(39.4, -8.2)),
+        "SE" => Some(project(60.1, 18.6)),
+        "NO" => Some(project(60.5, 8.5)),
+        "FI" => Some(project(61.9, 25.7)),
+        "DK" => Some(project(56.3, 9.5)),
+        "PL" => Some(project(51.9, 19.1)),
+        "CZ" => Some(project(49.8, 15.5)),
+        "RO" => Some(project(45.9, 25.0)),
+        "GR" => Some(project(39.1, 21.8)),
+        "UA" => Some(project(48.4, 31.2)),
+        "RU" => Some(project(61.5, 105.3)),
+        "TR" => Some(project(38.9, 35.2)),
+        "IL" => Some(project(31.0, 34.8)),
+        "SA" => Some(project(23.9, 45.1)),
+        "AE" => Some(project(23.4, 53.8)),
+        "EG" => Some(project(26.8, 30.8)),
+        "ZA" => Some(project(-30.6, 22.9)),
+        "NG" => Some(project(9.1, 8.7)),
+        "KE" => Some(project(-0.0, 37.9)),
+        "MA" => Some(project(31.8, -7.1)),
+        "IN" => Some(project(20.6, 79.0)),
+        "PK" => Some(project(30.4, 69.3)),
+        "BD" => Some(project(23.7, 90.4)),
+        "CN" => Some(project(35.9, 104.2)),
+        "JP" => Some(project(36.2, 138.3)),
+        "KR" => Some(project(35.9, 127.8)),
+        "TW" => Some(project(23.7, 120.9)),
+        "HK" => Some(project(22.3, 114.2)),
+        "SG" => Some(project(1.4, 103.8)),
+        "MY" => Some(project(4.2, 101.9)),
+        "ID" => Some(project(-0.8, 113.9)),
+        "TH" => Some(project(15.9, 100.0)),
+        "VN" => Some(project(14.1, 108.3)),
+        "PH" => Some(project(12.9, 121.8)),
+        "AU" => Some(project(-25.3, 133.8)),
+        "NZ" => Some(project(-40.9, 174.9)),
+        "IR" => Some(project(32.4, 53.7)),
+        "IQ" => Some(project(33.2, 43.7)),
+        "KZ" => Some(project(48.0, 66.9)),
+        _ => None,
+    }
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct ConfigEditorValues {
     pub log_level: String,
@@ -1446,6 +1526,87 @@ impl DashboardModel {
         }
     }
 
+    /// Build bounded offline map markers and a caption for the current peer
+    /// filter. All positions are approximate, local-only and never consult a
+    /// network service; unknown/unmapped countries remain in the text summary.
+    pub fn country_map_view_filtered(&self, query: &str, transport: &str) -> CountryMapView {
+        let Some(snapshot) = &self.snapshot else {
+            return CountryMapView {
+                commands: String::new(),
+                note: "Offline map: no daemon snapshot".to_owned(),
+            };
+        };
+        if snapshot.peers.is_empty() {
+            return CountryMapView {
+                commands: String::new(),
+                note: "Offline map: no active peers".to_owned(),
+            };
+        }
+        let peers = self.matching_peers(query, transport).unwrap_or_default();
+        if peers.is_empty() {
+            return CountryMapView {
+                commands: String::new(),
+                note: "Offline map: no peers match filter".to_owned(),
+            };
+        }
+        let mut counts: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
+        for peer in peers {
+            let iso = peer.country.trim().to_ascii_uppercase();
+            if country_map_position(&iso).is_some() {
+                *counts.entry(iso).or_default() += 1;
+            }
+        }
+        let mut ranked: Vec<(String, u64)> = counts.into_iter().collect();
+        ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        if ranked.is_empty() {
+            return CountryMapView {
+                commands: String::new(),
+                note: "Offline map: no mappable countries".to_owned(),
+            };
+        }
+        let max_count = ranked.first().map_or(1, |(_, count)| (*count).max(1));
+        let markers: Vec<(String, u64, f32, f32, f32)> = ranked
+            .iter()
+            .take(8)
+            .filter_map(|(iso, count)| {
+                let (x, y) = country_map_position(iso)?;
+                let radius = 12.0 + ((*count as f64 / max_count as f64) * 10.0).round() as f32;
+                Some((iso.clone(), *count, x, y, radius))
+            })
+            .collect();
+        let commands = markers
+            .iter()
+            .map(|(_, _, x, y, radius)| {
+                format!(
+                    "M {:.0} {:.0} L {:.0} {:.0} L {:.0} {:.0} L {:.0} {:.0} Z",
+                    x,
+                    y - radius,
+                    x + radius,
+                    y,
+                    x,
+                    y + radius,
+                    x - radius,
+                    y
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        let top = markers
+            .iter()
+            .take(3)
+            .map(|(iso, count, _, _, _)| format!("{iso} {count}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        CountryMapView {
+            commands,
+            note: format!(
+                "Offline map: {} marker{} · top {top}",
+                markers.len(),
+                if markers.len() == 1 { "" } else { "s" }
+            ),
+        }
+    }
+
     pub fn country_summary_text(&self) -> String {
         self.country_summary_text_filtered("", "")
     }
@@ -2823,6 +2984,47 @@ mod ui_polish_tests {
         assert!(summary.contains("🇺🇸 US"), "{summary}");
         let peers = model.peers_list_text();
         assert!(peers.contains("🇺🇸 US"), "{peers}");
+    }
+
+    #[test]
+    fn country_map_projection_markers_and_filters_are_offline_bounded() {
+        let empty = DashboardModel::default().country_map_view_filtered("", "");
+        assert!(empty.commands.is_empty());
+        assert!(empty.note.contains("no daemon snapshot"), "{}", empty.note);
+
+        let mut model = DashboardModel::default();
+        model.apply_snapshot(benchmark_snapshot(8));
+        let all = model.country_map_view_filtered("", "");
+        assert_eq!(all.commands.matches("M ").count(), 3);
+        assert!(all.note.contains("3 markers"), "{}", all.note);
+        assert!(all.note.contains("top "), "{}", all.note);
+        assert!(!all.note.contains("Unknown"), "{}", all.note);
+        for country in ["US", "DE", "JP"] {
+            assert!(all.note.contains(country), "{} {}", country, all.note);
+        }
+
+        let us = model.country_map_view_filtered("US", "");
+        assert_eq!(us.commands.matches("M ").count(), 1);
+        assert!(us.note.contains("1 marker"), "{}", us.note);
+        assert!(us.note.contains("US"), "{}", us.note);
+
+        let transport = model.country_map_view_filtered("", "ntcp2");
+        assert_eq!(transport.commands.matches("M ").count(), 1);
+        assert!(transport.note.contains("1 marker"), "{}", transport.note);
+        assert!(transport.note.contains("DE 2"), "{}", transport.note);
+        let no_match = model.country_map_view_filtered("does-not-exist", "");
+        assert!(no_match.commands.is_empty());
+        assert!(
+            no_match.note.contains("no peers match filter"),
+            "{}",
+            no_match.note
+        );
+
+        let us_pos = country_map_position("US").unwrap();
+        let jp_pos = country_map_position("JP").unwrap();
+        assert!(us_pos.0 < jp_pos.0 && us_pos.1 < 250.0);
+        assert!(country_map_position("Unknown").is_none());
+        assert!(country_map_position("ZZ").is_none());
     }
 
     #[test]

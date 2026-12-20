@@ -263,6 +263,35 @@ component BoolField inherits Rectangle {
     }
 }
 
+component CountryMap inherits Rectangle {
+    in property <string> markers: "";
+    in property <string> caption: "Offline map: no daemon snapshot";
+    accessible-role: image;
+    accessible-label: root.caption;
+    background: #101622;
+    border-color: Theme.border; border-width: 1px; border-radius: 10px; clip: true;
+    for i in [1, 2, 3]: Rectangle {
+        x: parent.width * i / 4; y: 0px; width: 1px; height: 100%; background: #1a2234;
+    }
+    Rectangle { x: 0px; y: parent.height / 2; width: 100%; height: 1px; background: #1a2234; }
+    Path {
+        x: 0px; y: 0px; width: parent.width; height: parent.height - 16px;
+        viewbox-width: 1000; viewbox-height: 500;
+        commands: "M 33 69 L 69 53 L 139 56 L 222 47 L 278 61 L 333 97 L 347 117 L 319 128 L 306 153 L 278 178 L 250 194 L 208 194 L 178 167 L 153 133 L 125 94 L 83 83 Z M 244 200 L 267 208 L 283 228 L 269 228 L 250 214 L 208 200 L 228 197 Z M 278 222 L 306 217 L 333 233 L 361 250 L 403 267 L 389 311 L 367 333 L 339 356 L 319 403 L 300 394 L 300 306 L 283 264 L 278 236 Z M 356 83 L 433 61 L 439 22 L 367 19 L 328 42 L 339 67 Z M 475 150 L 472 89 L 511 56 L 569 56 L 639 61 L 708 42 L 792 36 L 889 50 L 972 67 L 953 94 L 894 106 L 878 153 L 839 183 L 811 222 L 786 247 L 767 222 L 717 194 L 672 181 L 633 167 L 597 139 L 578 136 L 542 144 L 506 150 L 478 144 Z M 453 153 L 528 147 L 589 167 L 619 217 L 642 219 L 625 278 L 611 319 L 569 347 L 542 347 L 522 264 L 500 236 L 472 236 L 453 194 Z M 817 311 L 861 283 L 903 283 L 928 319 L 906 358 L 875 347 L 819 347 Z M 861 164 L 892 142 L 903 128 L 886 131 L 869 153 Z M 481 111 L 489 89 L 497 92 L 503 108 L 492 111 Z M 619 283 L 639 294 L 631 319 L 622 311 Z M 767 236 L 794 267 L 819 272 L 856 272 L 892 261 L 872 250 L 833 256 L 806 253 L 783 247 Z M 961 378 L 981 364 L 994 356 L 983 347 L 967 372 Z";
+        fill: #2a3348; stroke: #465577; stroke-width: 1.5px;
+    }
+    Path {
+        x: 0px; y: 0px; width: parent.width; height: parent.height - 16px;
+        viewbox-width: 1000; viewbox-height: 500;
+        commands: root.markers;
+        fill: Theme.accent; stroke: #f4efff; stroke-width: 2px;
+    }
+    Text {
+        x: 8px; y: parent.height - 20px; width: parent.width - 16px; height: 14px;
+        text: root.caption; color: Theme.muted; font-size: 9px; vertical-alignment: center; overflow: elide;
+    }
+}
+
 component KeyValue inherits Rectangle {
     in property <string> label;
     in property <string> value;
@@ -435,6 +464,8 @@ export component Dashboard inherits Window {
     in property <string> bandwidth-current: "—";
     in property <string> country-text: "Unknown";
     in property <string> country-summary-text: "";
+    in property <string> country-map-commands: "";
+    in property <string> country-map-note: "Offline map: no daemon snapshot";
     in property <string> peers-spark: "M 0 26 L 100 26";
     in property <string> netdb-spark: "M 0 26 L 100 26";
     in property <string> tunnels-spark: "M 0 26 L 100 26";
@@ -777,8 +808,12 @@ export component Dashboard inherits Window {
                 text: root.peers-list-text; font-size: 10px; label: "Peer details";
             }
             Rectangle { x: parent.width * 0.58 + 10px; y: 152px; width: 1px; height: parent.height - 172px; background: Theme.border; }
+            CountryMap {
+                x: parent.width * 0.58 + 22px; y: 152px; width: parent.width * 0.42 - 42px; height: 120px;
+                markers: root.country-map-commands; caption: root.country-map-note;
+            }
             ScrollText {
-                x: parent.width * 0.58 + 22px; y: 152px; width: parent.width * 0.42 - 42px; height: parent.height - 172px;
+                x: parent.width * 0.58 + 22px; y: 282px; width: parent.width * 0.42 - 42px; height: parent.height - 302px;
                 text: root.country-summary-text; text-color: Theme.muted; font-size: 11px; mono: false;
                 label: "Country summary";
             }

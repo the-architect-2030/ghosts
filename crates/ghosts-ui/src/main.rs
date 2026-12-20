@@ -90,6 +90,8 @@ struct ViewData {
     bandwidth: String,
     country: String,
     country_summary: String,
+    country_map_commands: String,
+    country_map_note: String,
     peers_spark: String,
     netdb_spark: String,
     tunnels_spark: String,
@@ -209,6 +211,8 @@ impl ViewData {
             bandwidth: "—".into(),
             country: "Unknown".into(),
             country_summary: "No daemon snapshot loaded.".into(),
+            country_map_commands: String::new(),
+            country_map_note: "Offline map: no daemon snapshot".into(),
             peers_spark: "M 0 24 L 100 24".into(),
             netdb_spark: "M 0 24 L 100 24".into(),
             tunnels_spark: "M 0 24 L 100 24".into(),
@@ -304,6 +308,7 @@ impl ViewData {
         let snapshot = model.snapshot.as_ref()?;
         let runtime = &snapshot.runtime;
         let config = &snapshot.config;
+        let country_map = model.country_map_view_filtered(peer_query, peer_transport);
         Some(Self {
             live: true,
             loaded: true,
@@ -345,6 +350,8 @@ impl ViewData {
             bandwidth: format!("{} KiB/s", runtime.bandwidth_kbps),
             country: model.country_badge_text(),
             country_summary: model.country_summary_text_filtered(peer_query, peer_transport),
+            country_map_commands: country_map.commands,
+            country_map_note: country_map.note,
             peers_spark: model.sparkline(Series::Peers),
             netdb_spark: model.sparkline(Series::NetDb),
             tunnels_spark: model.sparkline(Series::Tunnels),
@@ -526,6 +533,8 @@ fn publish(dashboard: &Dashboard, view: ViewData, init_editor: bool) {
     dashboard.set_bandwidth_current(view.bandwidth.into());
     dashboard.set_country_text(view.country.into());
     dashboard.set_country_summary_text(view.country_summary.into());
+    dashboard.set_country_map_commands(view.country_map_commands.into());
+    dashboard.set_country_map_note(view.country_map_note.into());
     dashboard.set_peers_spark(view.peers_spark.into());
     dashboard.set_netdb_spark(view.netdb_spark.into());
     dashboard.set_tunnels_spark(view.tunnels_spark.into());
@@ -3388,6 +3397,9 @@ mod tests {
             "root.apply-config-preset();",
             "destinations-scroll.copy-all();",
             "services-scroll.copy-all();",
+            "markers: root.country-map-commands;",
+            "caption: root.country-map-note;",
+            "Offline map: no daemon snapshot",
         ] {
             assert!(
                 markup.contains(expected),

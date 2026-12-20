@@ -4839,6 +4839,31 @@ environments/network authorization.
   vector-map polish, remaining UI-03 polish and UI-07 benchmarks/deployment
   validation.
 
+## 2026-12-20 — M69 UI-05 offline country map slice
+
+- Added pure model `CountryMapView`, approximate common-ISO projection and
+  `country_map_view_filtered`: at most eight count-scaled diamond Path marker
+  commands plus a concise caption derived from already-filtered public peer
+  rows. Unknown/private/reserved/unmapped/non-matching rows are omitted from
+  the map and remain in the existing country text summary; no DNS, clearnet
+  lookup, new dependency or external map asset is introduced.
+- Added a Slint `CountryMap` component with authored offline land-vector
+  geometry, grid, marker Path overlay, accessible image label and caption.
+  Network-page `ViewData` publishes map commands/caption on live/filter updates
+  and offline defaults; the map sits above the existing country heat list.
+- Added model tests for projection bounds, offline filter marker counts,
+  unknown/unmapped handling and no-match states, plus UI markup assertions for
+  map props/caption; verified the Network page at 1080×760 with rendered
+  markers. Updated UI architecture docs marking UI-05 complete within software
+  scope; M69 remains partial pending remaining UI-03 polish and external UI-07
+  validation.
+- Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
+  ui/dashboard.slint`; workspace all-targets tests (771 passed, 3 ignored);
+  workspace doctests (14); strict Clippy; release workspace build;
+  `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
+  `git diff --check` all pass. M69 remains partial; remaining work is remaining
+  UI-03 polish and UI-07 benchmarks/deployment validation.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:
