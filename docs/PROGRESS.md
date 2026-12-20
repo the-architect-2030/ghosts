@@ -31,16 +31,16 @@
   ZIP safety, with signature trust in restored M25; M09 is the reviewed
   symmetric/Noise transcript foundation.
 - **Full-parity expansion modules (added 2026-12-19):** **M54–M69 — 16
-  modules: 13 complete (M54–M61, M62, M64, M65, M66, M68), 0 partial, 2
-  blocked, 1 unstarted/deferred.** M54–M68 are router/daemon full-parity work;
-  M69 is the deferred Slint UI track. Combined ledger: **65 modules — 62
-  complete, 0 partial, 2 blocked, 1 unstarted/deferred; remaining 3/65 = 4.6%
-  by module count; started 62/65 = 95.4%; complete 62/65 = 95.4%.** See `docs/MODULES.md`
+  modules: 13 complete (M54–M61, M62, M64, M65, M66, M68), 1 partial (M69),
+  2 blocked, 0 unstarted/deferred.** M54–M68 are router/daemon full-parity work;
+  M69 is active Slint UI polish. Combined ledger: **65 modules — 62 complete, 1
+  partial, 2 blocked, 0 unstarted/deferred; remaining 3/65 = 4.6% by module
+  count; started 63/65 = 96.9%; complete 62/65 = 95.4%.** See `docs/MODULES.md`
   and `docs/FULL-PARITY.md`.
 - **Partial/blocked modules:** none in the documented modern Linux core scope;
   the full-parity expansion adds 2 provider-blocked modules (M63/M67).
   Remaining full-parity work is tracked in `docs/FULL-PARITY.md` (GOST/PQ,
-  legacy crypto, M63/M67 provider-blocked modules and deferred M69 UI). Public-network reseed/interoperability and live
+  legacy crypto, M63/M67 provider-blocked modules and M69 UI polish). Public-network reseed/interoperability and live
   controlled-gateway validation remain external deployment gates. All active
   modern logic is implemented, including live SNTP, SAM datagram/raw,
   config-driven forwarders, expanded I2PControl, the first UI-01 revisioned
@@ -114,7 +114,7 @@
   the BOB command service, configuration and live tunnel/proxy bridges; M66
   activates Yggdrasil mesh address publication and bounded mesh reseed (see
   the latest ledger entry).
-- **Tests:** **740 passed, 3 ignored + 6 doctests**; three intentionally ignored
+- **Tests:** **742 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 193 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -212,10 +212,10 @@ are implemented.
 
 ## Next two-module batch
 
-Next immediately ready task: none in the router/daemon expansion scope —
-M54–M61, M62, M64, M65, M66 and M68 are complete; M63/M67 remain
-provider-blocked; M69 UI work stays deferred until the blocked provider work
-and external validation gates are resolved. Actual systemd/KDE user-session
+Next immediately ready task: **M69 Slint UI polish** (partial — offline flags
+and config diff preview landed). M54–M61, M62, M64, M65, M66 and M68 are
+complete; M63/M67 remain provider-blocked with external validation gates
+pending explicit environments/network authorization. Actual systemd/KDE user-session
 installation, public-network interop (including running the M59 probe against
 `stats.i2p`) and Java I2P comparison remain external gates pending explicit
 environments/network authorization.
@@ -4296,6 +4296,19 @@ environments/network authorization.
   including deferred M69 **13 complete, 0 partial, 2 blocked, 1 deferred**;
   combined **65 modules: 62 complete, 0 partial, 2 blocked, 1 unstarted/
   deferred; remaining 3/65 = 4.6%; complete 62/65 = 95.4%.**
+
+## 2026-12-20 — M69 UI polish: offline flags and config diff preview
+
+- Added `country_flag` regional-indicator flags to peer rows and country
+  summary bars (neutral white flag for unknown/invalid codes), plus a Settings
+  **Preview changes** action/client-side diff comparing editor values against
+  the worker's latest loaded ConfigSnapshot with live vs restart markers.
+- Added two ghost-ui model tests for flags and config diffs; workspace tests
+  now **742 passed, 3 ignored + 6 doctests**. M69 is now **partial** (active UI
+  polish): M54–M68 remain 13 complete / 0 partial / 2 blocked; including M69
+  **13 complete, 1 partial, 2 blocked, 0 unstarted/deferred**; combined **65
+  modules: 62 complete, 1 partial, 2 blocked, 0 unstarted/deferred; remaining
+  3/65 = 4.6%; started 63/65 = 96.9%; complete 62/65 = 95.4%.**
 
 ## Future session template
 

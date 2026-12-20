@@ -738,12 +738,12 @@ implementation can proceed; **unstarted** = no scoped implementation yet.
 | **M66 — Yggdrasil mesh transport and reseed** | Active `meshnets.yggdrasil`, mesh `yggaddress`/interface selection, NTCP2 mesh RouterInfo publication/validation coexistence, plain-HTTP mesh reseed fetching and tests — complete, see [M66](M66.md) | complete | M04/M25/M26/M53 | 96–192 h |
 | **M67 — GOST and post-quantum providers** | Reviewed pure-Rust GOST and PQ algorithms/provider integration, dependency records, identity/negotiation integration and vectors | blocked | M09/M10 + provider review | 96–192 h |
 | **M68 — Client option matrices and I2PControl detail** | SAM version/option validation, transient destinations, DEST GENERATE material, SILENT and live process-wide master/subsession sharing; I2CP Mapping/typed Destination.h option matrix, reliability/expires, HOST/DEST lookup; HTTP/SOCKS edge matrices; control destination/service info and ConfigGet details — complete, see [M68](M68.md) | complete | M43/M44/M45/M48/M52 | 64–128 h |
-| **M69 — Deferred Slint UI completion** | Deferred UI-03..UI-07 polish: service/destination editing, schema config editor, map/flags/virtualization, logs/accessibility, package/deploy validation | partial (deferred) | M50/M52/UI core | 80–160 h |
+| **M69 — Deferred Slint UI completion** | Active UI-03..UI-07 polish: offline country flags and config diff preview landed; service/destination editing depth, schema config editor, vector map/virtualization, logs/accessibility polish, deployment validation remain | partial | M50/M52/UI core | 80–160 h |
 
 **Expansion module counts (module-count percentages, not effort):**
 - Router/daemon full-parity modules M54–M68: **15 total — 13 complete (M54–M61, M62, M64, M65, M66, M68), 0 partial, 2 blocked, 0 unstarted; remaining 2/15 = 13.3% (complete 13/15 = 86.7%; started 13/15 = 86.7% under the ledger convention).**
-- Including deferred UI module M69: **16 total — 13 complete, 0 partial, 2 blocked, 1 unstarted/deferred; remaining 3/16 = 18.8% (complete 13/16 = 81.3%; started 13/16 = 81.3%).**
-- Combined with the 49 complete modern-core modules: **65 total — 62 complete, 0 partial, 2 blocked, 1 unstarted/deferred; remaining = 3/65 = 4.6% by module count; started = 62/65 = 95.4%; complete = 62/65 = 95.4%.**
+- Including UI module M69: **16 total — 13 complete, 1 partial, 2 blocked, 0 unstarted/deferred; remaining 3/16 = 18.8% (complete 13/16 = 81.3%; started 14/16 = 87.5%).**
+- Combined with the 49 complete modern-core modules: **65 total — 62 complete, 1 partial, 2 blocked, 0 unstarted/deferred; remaining = 3/65 = 4.6% by module count; started = 63/65 = 96.9%; complete = 62/65 = 95.4%.**
 - Preliminary base engineering estimate for M54–M69: **1,064–2,128 hours** (M54–M68: 984–1,968 h; M69: 80–160 h), before the 35–50% system reserve. These are planning ranges, not commitments; provider availability and upstream feature scope may move them.
 
 **External validation/deployment gates (not counted as modules):** public Java

@@ -30,10 +30,10 @@ until implemented those keys remain fail-closed (`UnsupportedOption`).
 
 The remaining full-parity work is decomposed as **M54–M69** with status and
 planning estimates (16 modules total: M54–M68 router/daemon parity plus M69
-deferred UI completion). M54–M61, M62, M64, M65, M66 and M68 are complete;
-the combined ledger is **65 modules: 62 complete, 0 partial, 2 blocked, 1
-unstarted/deferred; remaining 3/65 = 4.6% by module count** (started 62/65 =
-95.4%; complete 62/65 = 95.4%).
+Slint UI polish). M54–M61, M62, M64, M65, M66 and M68 are complete and
+M69 is partially implemented; the combined ledger is **65 modules: 62
+complete, 1 partial, 2 blocked, 0 unstarted/deferred; remaining 3/65 = 4.6%
+by module count** (started 63/65 = 96.9%; complete 62/65 = 95.4%).
 The full table, dependency notes and exit scope live in
 [MODULES.md](MODULES.md#full-parity-expansion-modules--planning-m54m69).
 

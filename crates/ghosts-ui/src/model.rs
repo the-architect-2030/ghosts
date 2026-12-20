@@ -20,6 +20,99 @@ pub fn next_reconnect_backoff(current_ms: u64, max_ms: u64) -> u64 {
     current_ms.saturating_mul(2).clamp(200, max_ms.max(200))
 }
 
+/// Offline Unicode regional-indicator flag for an ISO 3166-1 alpha-2 country
+/// code. Unknown/private/reserved labels use a neutral white flag.
+pub fn country_flag(code: &str) -> String {
+    let bytes = code.as_bytes();
+    if bytes.len() != 2 || !bytes.iter().all(u8::is_ascii_alphabetic) {
+        return "🏳".to_owned();
+    }
+    let mut out = String::with_capacity(8);
+    for byte in bytes {
+        let upper = byte.to_ascii_uppercase();
+        if let Some(ch) = char::from_u32(0x1F1E6 + u32::from(upper - b'A')) {
+            out.push(ch);
+        } else {
+            return "🏳".to_owned();
+        }
+    }
+    out
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigEditorValues {
+    pub log_level: String,
+    pub bandwidth: u64,
+    pub share: u64,
+    pub ntp_enabled: bool,
+    pub ntp_interval: u64,
+    pub servers: Vec<String>,
+    pub port: u16,
+    pub ipv4: bool,
+    pub ipv6: bool,
+}
+
+/// Human-readable client-side diff preview between the loaded configuration
+/// snapshot and editor values, flagging restart-only network fields.
+pub fn config_diff_text(snapshot: &ConfigSnapshot, draft: &ConfigEditorValues) -> String {
+    let mut changes = Vec::new();
+    if snapshot.log_level != draft.log_level {
+        changes.push(format!(
+            "logLevel: {} -> {}",
+            snapshot.log_level, draft.log_level
+        ));
+    }
+    if snapshot.bandwidth_kbps != draft.bandwidth {
+        changes.push(format!(
+            "bandwidthKbps: {} -> {}",
+            snapshot.bandwidth_kbps, draft.bandwidth
+        ));
+    }
+    if snapshot.share != draft.share {
+        changes.push(format!("share: {} -> {}", snapshot.share, draft.share));
+    }
+    if snapshot.ntp_enabled != draft.ntp_enabled {
+        changes.push(format!(
+            "ntpEnabled: {} -> {}",
+            snapshot.ntp_enabled, draft.ntp_enabled
+        ));
+    }
+    if snapshot.ntp_interval_hours != draft.ntp_interval {
+        changes.push(format!(
+            "ntpIntervalHours: {} -> {}",
+            snapshot.ntp_interval_hours, draft.ntp_interval
+        ));
+    }
+    let old_servers = snapshot.ntp_servers.join(", ");
+    let new_servers = draft.servers.join(", ");
+    if old_servers != new_servers {
+        changes.push(format!("ntpServers: {old_servers} -> {new_servers}"));
+    }
+    if snapshot.port != draft.port {
+        changes.push(format!(
+            "port: {} -> {} (restart)",
+            snapshot.port, draft.port
+        ));
+    }
+    if snapshot.ipv4 != draft.ipv4 {
+        changes.push(format!(
+            "ipv4: {} -> {} (restart)",
+            snapshot.ipv4, draft.ipv4
+        ));
+    }
+    if snapshot.ipv6 != draft.ipv6 {
+        changes.push(format!(
+            "ipv6: {} -> {} (restart)",
+            snapshot.ipv6, draft.ipv6
+        ));
+    }
+    if changes.is_empty() {
+        "No changes against the loaded configuration.".to_owned()
+    } else {
+        format!("Pending changes: {}", changes.join(" · "))
+    }
+}
+
 /// Write a bounded diagnostics report with a private 0600 file and 0700 parent
 /// directory under the caller-provided XDG state root.
 pub fn write_diagnostics_file(
@@ -456,9 +549,14 @@ impl DashboardModel {
             let country = if peer.country == "Unknown" || peer.country.is_empty() {
                 "Unknown".to_owned()
             } else if peer.country_name == "Unknown" || peer.country_name.is_empty() {
-                peer.country.clone()
+                format!("{} {}", country_flag(&peer.country), peer.country)
             } else {
-                format!("{} · {}", peer.country, peer.country_name)
+                format!(
+                    "{} {} · {}",
+                    country_flag(&peer.country),
+                    peer.country,
+                    peer.country_name
+                )
             };
             lines.push(format!(
                 "{:<6} {:<22} {:<14} {:<4} {}",
@@ -556,7 +654,8 @@ impl DashboardModel {
             let filled = ((*count * 10).div_ceil(max_count) as usize).clamp(1, 10);
             let bar = format!("{}{}", "█".repeat(filled), "░".repeat(10 - filled));
             lines.push(format!(
-                "{iso:<3}{name:<22}{bar} {count} peer{}",
+                "{} {iso:<2}{name:<22}{bar} {count} peer{}",
+                country_flag(iso),
                 if *count == 1 { "" } else { "s" }
             ));
         }
@@ -1222,6 +1321,85 @@ mod backoff_tests {
         for expected in [400, 800, 1600, 3200, 5000, 5000] {
             delay = next_reconnect_backoff(delay, 5_000);
             assert_eq!(delay, expected);
+        }
+    }
+}
+
+#[cfg(test)]
+mod ui_polish_tests {
+    use super::*;
+
+    fn draft() -> ConfigEditorValues {
+        ConfigEditorValues {
+            log_level: "info".to_owned(),
+            bandwidth: 256,
+            share: 80,
+            ntp_enabled: true,
+            ntp_interval: 72,
+            servers: vec!["127.0.0.2:123".to_owned(), "127.0.0.3:123".to_owned()],
+            port: 4567,
+            ipv4: true,
+            ipv6: false,
+        }
+    }
+
+    #[test]
+    fn country_flags_map_iso_codes_and_neutral_fallback() {
+        assert_eq!(country_flag("US"), "🇺🇸");
+        assert_eq!(country_flag("de"), "🇩🇪");
+        assert_eq!(country_flag("Unknown"), "🏳");
+        assert_eq!(country_flag("U1"), "🏳");
+        assert_eq!(country_flag(""), "🏳");
+        let mut model = DashboardModel::default();
+        model.apply_snapshot(benchmark_snapshot(3));
+        let summary = model.country_summary_text();
+        assert!(summary.contains("🇺🇸 US"), "{summary}");
+        let peers = model.peers_list_text();
+        assert!(peers.contains("🇺🇸 US"), "{peers}");
+    }
+
+    #[test]
+    fn config_diff_preview_reports_live_and_restart_changes() {
+        let snapshot = benchmark_snapshot(2);
+        let current = draft();
+        let snapshot_config = snapshot.config.clone();
+        let unchanged = ConfigSnapshot {
+            bandwidth_kbps: 256,
+            log_level: "info".into(),
+            share: 80,
+            ntp_enabled: true,
+            ntp_interval_hours: 72,
+            ntp_servers: vec!["127.0.0.2:123".into(), "127.0.0.3:123".into()],
+            ..snapshot_config
+        };
+        assert_eq!(
+            config_diff_text(&unchanged, &current),
+            "No changes against the loaded configuration."
+        );
+        let mut changed = current;
+        changed.log_level = "debug".into();
+        changed.bandwidth = 512;
+        changed.share = 50;
+        changed.ntp_enabled = false;
+        changed.ntp_interval = 24;
+        changed.servers = vec!["time.example:123".into()];
+        changed.port = 0;
+        changed.ipv4 = false;
+        changed.ipv6 = true;
+        let text = config_diff_text(&unchanged, &changed);
+        assert!(text.starts_with("Pending changes: "), "{text}");
+        for expected in [
+            "logLevel: info -> debug",
+            "bandwidthKbps: 256 -> 512",
+            "share: 80 -> 50",
+            "ntpEnabled: true -> false",
+            "ntpIntervalHours: 72 -> 24",
+            "ntpServers: 127.0.0.2:123, 127.0.0.3:123 -> time.example:123",
+            "port: 4567 -> 0 (restart)",
+            "ipv4: true -> false (restart)",
+            "ipv6: false -> true (restart)",
+        ] {
+            assert!(text.contains(expected), "missing {expected}: {text}");
         }
     }
 }

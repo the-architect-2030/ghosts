@@ -25,7 +25,7 @@ cargo clippy --locked --offline --workspace --all-targets -- -D warnings
 cargo build --locked --offline --release --workspace
 ```
 
-The current ledger records **740 passed, 3 ignored** workspace tests and
+The current ledger records **742 passed, 3 ignored** workspace tests and
 **6 doctests**, with strict Clippy, formatting and release build passing.
 
 ### Test layers

@@ -282,9 +282,20 @@ component (single bound text element with content height from text layout) so
 long bounded lists scroll with mouse wheel, touchpad or drag instead of being
 clipped. Remaining UI-05: flags/vector map; true row-widget virtualization is
 unnecessary while each list renders as one bounded text element.
+**UI-05 offline flags progress (2026-12-20):** peers and country summary rows
+now include offline Unicode regional-indicator flags derived from ISO alpha-2
+codes (neutral white flag for Unknown/private/reserved labels), with pure model
+tests and no network or asset lookup.
+**UI-04 diff preview progress (2026-12-20):** the Settings editor adds a
+**Preview changes** action that compares current editor values against the
+worker's latest loaded configuration snapshot and displays live-field changes
+and restart-required port/address-family changes in a dedicated preview line;
+pure model tests cover unchanged and live+restart diffs.
+
 Remaining UI slices: full service/destination actions (UI-03), schema config
-editor (UI-04), remaining peer/tunnel/GeoIP UI-05, logs
-filtering/accessibility polish (UI-06), and perf/packaging benchmarks (UI-07).
+editor (UI-04), remaining peer/tunnel/GeoIP UI-05 (vector map and true
+virtualization), logs/accessibility polish (UI-06), and perf/packaging/GUI
+benchmarks (UI-07).
 See `docs/PACKAGING.md` for the CachyOS/Arch packaging plan.
 
 ## Full-control desktop product workstream (user decision, 2026-12-17)

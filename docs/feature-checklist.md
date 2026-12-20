@@ -13,17 +13,17 @@ and [full-parity roadmap](FULL-PARITY.md).
 - **Modules:** **49 / 49** Linux modern-core modules implementation-complete
   within their documented scopes.
 - **Full-parity expansion (M54–M69):** 16 planning modules — 13 complete
-  (M54–M61, M62, M64, M65, M66, M68), 0 partial, 2 blocked, 1
+  (M54–M61, M62, M64, M65, M66, M68), 1 partial (M69), 2 blocked, 0
   unstarted/deferred; remaining 3/16 = 18.8% (complete 13/16 = 81.3%; started
-  13/16 = 81.3% under the ledger convention). Combined with the modern core: 65
-  modules — 62 complete, 0 partial, 2 blocked, 1 unstarted/deferred; remaining
-  3/65 = 4.6% by module count; started 62/65 = 95.4%; complete 62/65 = 95.4%. M54–M68 are
-  router/daemon parity; M69 is deferred Slint UI work.
+  14/16 = 87.5% under the ledger convention). Combined with the modern core: 65
+  modules — 62 complete, 1 partial, 2 blocked, 0 unstarted/deferred; remaining
+  3/65 = 4.6% by module count; started 63/65 = 96.9%; complete 62/65 = 95.4%.
+  M54–M68 are router/daemon parity; M69 is active Slint UI polish.
   See [MODULES.md](MODULES.md#full-parity-expansion-modules--planning-m54m69)
   and [FULL-PARITY.md](FULL-PARITY.md).
 - **Configuration catalog:** **193 names** classified as **177 supported /
   0 deferred / 16 rejected legacy or deprecated aliases**.
-- **Tests:** **740 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
+- **Tests:** **742 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
   formatting, release build and `mdbook build .` pass.
 - **Not claimed:** production anonymity, full public-network interoperability,
   independent security review, real systemd/KDE installation or package signing.
@@ -106,7 +106,7 @@ remain complete within their documented scopes.
 | `[x]` | **M66** | Yggdrasil mesh transport and reseed | complete — [M66.md](M66.md) | Host-interface/daemon and public mesh interop external |
 | `[ ]` | **M67** | GOST and post-quantum providers | blocked | Provider/dependency decision |
 | `[x]` | **M68** | Client option matrices and I2PControl detail | complete — [M68.md](M68.md) | SAM `STREAM FORWARD` and public interop external |
-| `[ ]` | **M69** | Deferred Slint UI completion | partial (deferred) | Remaining UI-03..UI-07 polish |
+| `[ ]` | **M69** | Slint UI completion | partial | Offline country flags and config diff preview landed; remaining UI-03..UI-07 polish |
 
 ## Implemented feature checklist
 

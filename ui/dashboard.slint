@@ -293,6 +293,7 @@ export component Dashboard inherits Window {
     in property <string> config-note: "";
     in property <string> config-apply-note: "";
     in property <string> config-editor-note: "Edit supported settings; Port/IPv4/IPv6 require restart. Validate before Apply.";
+    in property <string> config-diff-text: "Modify fields and choose Preview changes.";
     in property <string> control-note: "";
     in property <bool> toast-show: false;
     in property <string> toast-text: "";
@@ -353,6 +354,7 @@ export component Dashboard inherits Window {
     callback save-diagnostics();
     callback validate-config();
     callback apply-config();
+    callback preview-config();
     callback create-destination();
     callback publish-destination();
     callback withdraw-destination();
@@ -644,7 +646,7 @@ export component Dashboard inherits Window {
     if root.page == 6: Rectangle {
         x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
         Card {
-            width: 100%; height: 320px; heading: "Configuration editor"; tip: "Edit daemon-owned main configuration; live fields apply with rollback, network fields persist for restart.";
+            width: 100%; height: 358px; heading: "Configuration editor"; tip: "Edit daemon-owned main configuration; live fields apply with rollback, network fields persist for restart.";
             hint: "Daemon-owned config: live fields apply with rollback; port/address families require restart";
             Text { x: 20px; y: 54px; text: "Log level"; color: Theme.dim; font-size: 10px; font-weight: 700; }
             FieldInput { x: 20px; y: 68px; width: 86px; label: "Config log level"; text <=> root.cfg-log-level-input; }
@@ -665,15 +667,17 @@ export component Dashboard inherits Window {
             Text { x: 176px; y: 100px; text: "NTP servers (comma separated)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
             FieldInput { x: 176px; y: 114px; width: 306px; label: "Config NTP servers"; placeholder: "pool.ntp.org, time.example"; text <=> root.cfg-ntp-servers-input; }
             Text { x: 20px; y: 158px; text: "Config file: \{root.config-path} · \{root.config-ntp} · \{root.config-network}"; color: Theme.muted; font-size: 11px; }
-            ActionButton { x: 20px; y: 184px; width: 84px; label: "Validate"; secondary: true; activate => { root.validate-config(); } }
-            ActionButton { x: 112px; y: 184px; width: 82px; label: "Apply"; activate => { root.apply-config(); } }
-            ActionButton { x: 202px; y: 184px; width: 140px; label: "Reload config file"; secondary: true; activate => { root.reload-config(); } }
-            Text { x: 20px; y: 226px; width: parent.width - 40px; text: root.config-editor-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
-            Text { x: 20px; y: 250px; width: parent.width - 40px; text: root.config-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
-            Text { x: 20px; y: 272px; width: parent.width - 40px; text: root.config-apply-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+            ActionButton { x: 20px; y: 184px; width: 92px; label: "Preview changes"; secondary: true; activate => { root.preview-config(); } }
+            ActionButton { x: 120px; y: 184px; width: 84px; label: "Validate"; secondary: true; activate => { root.validate-config(); } }
+            ActionButton { x: 212px; y: 184px; width: 82px; label: "Apply"; activate => { root.apply-config(); } }
+            ActionButton { x: 302px; y: 184px; width: 140px; label: "Reload config file"; secondary: true; activate => { root.reload-config(); } }
+            Text { x: 20px; y: 226px; width: parent.width - 40px; text: root.config-diff-text; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+            Text { x: 20px; y: 252px; width: parent.width - 40px; text: root.config-editor-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+            Text { x: 20px; y: 278px; width: parent.width - 40px; text: root.config-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+            Text { x: 20px; y: 302px; width: parent.width - 40px; text: root.config-apply-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
         }
         Card {
-            y: 332px; width: 100%; height: parent.height - 332px; heading: "Daemon controls"; tip: "Quick bandwidth update, signed SU3 reseed import, and explicit restart/shutdown controls.";
+            y: 370px; width: 100%; height: parent.height - 370px; heading: "Daemon controls"; tip: "Quick bandwidth update, signed SU3 reseed import, and explicit restart/shutdown controls.";
             hint: "Commands run in a worker thread; reseed requires daemon --certs DIR";
             Text { x: 20px; y: 60px; text: "Quick bandwidth limit (KiB/s)"; color: Theme.muted; font-size: 12px; }
             FieldInput { x: 210px; y: 54px; width: 84px; label: "Quick bandwidth limit KiB/s"; text <=> root.bandwidth-input; }

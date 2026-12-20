@@ -5,8 +5,10 @@ slint::include_modules!();
 
 mod model;
 
-use ghosts_client::daemon_client::DaemonClient;
-use model::{DashboardModel, Series, next_reconnect_backoff, write_diagnostics_file};
+use ghosts_client::daemon_client::{ConfigSnapshot, DaemonClient};
+use model::{
+    ConfigEditorValues, DashboardModel, Series, next_reconnect_backoff, write_diagnostics_file,
+};
 use std::{
     path::{Path, PathBuf},
     sync::{
@@ -302,18 +304,6 @@ fn publish(dashboard: &Dashboard, view: ViewData, init_editor: bool) {
     }
 }
 
-struct ConfigEditorValues {
-    log_level: String,
-    bandwidth: u64,
-    share: u64,
-    ntp_enabled: bool,
-    ntp_interval: u64,
-    servers: Vec<String>,
-    port: u16,
-    ipv4: bool,
-    ipv6: bool,
-}
-
 fn read_config_editor(dashboard: &Dashboard) -> Result<ConfigEditorValues, String> {
     let log_level = dashboard.get_cfg_log_level_input().trim().to_owned();
     if !matches!(
@@ -558,6 +548,27 @@ fn main() {
         .unwrap_or_else(|| "No runtime socket".to_owned());
     dashboard.set_socket_text(socket_text.into());
     dashboard.set_control_note("Ready. Commands run in a background thread.".into());
+    let latest_config = Arc::new(Mutex::new(None::<ConfigSnapshot>));
+    let preview_weak = dashboard.as_weak();
+    let preview_config = latest_config.clone();
+    dashboard.on_preview_config(move || {
+        let Some(dashboard) = preview_weak.upgrade() else {
+            return;
+        };
+        let values = match read_config_editor(&dashboard) {
+            Ok(values) => values,
+            Err(note) => {
+                dashboard.set_config_editor_note(note.into());
+                return;
+            }
+        };
+        let snapshot = preview_config.lock().ok().and_then(|value| value.clone());
+        let text = match snapshot {
+            Some(snapshot) => model::config_diff_text(&snapshot, &values),
+            None => "No loaded configuration snapshot available.".to_owned(),
+        };
+        dashboard.set_config_diff_text(text.into());
+    });
     let toast_state = Arc::new(Mutex::new((dashboard.get_control_note().to_string(), 0u8)));
     let toast_timer = slint::Timer::default();
     {
@@ -1485,6 +1496,7 @@ fn main() {
     let worker_filter = log_filter.clone();
     let worker_peer_filter = peer_filter.clone();
     let worker_visible = visible.clone();
+    let worker_latest_config = latest_config.clone();
     let client = socket.map(DaemonClient::new);
     thread::spawn(move || {
         let mut revision = None;
@@ -1534,6 +1546,9 @@ fn main() {
                             Ok(Some(snapshot)) => {
                                 revision = Some(snapshot.revision);
                                 model.apply_snapshot(snapshot);
+                                if let Ok(mut latest) = worker_latest_config.lock() {
+                                    *latest = model.config().cloned();
+                                }
                                 Some(Some(true))
                             }
                             Ok(None) => {
@@ -1543,11 +1558,17 @@ fn main() {
                             Err(_) => {
                                 revision = None;
                                 model.set_offline();
+                                if let Ok(mut latest) = worker_latest_config.lock() {
+                                    *latest = None;
+                                }
                                 Some(Some(false))
                             }
                         },
                         None => {
                             model.set_offline();
+                            if let Ok(mut latest) = worker_latest_config.lock() {
+                                *latest = None;
+                            }
                             Some(Some(false))
                         }
                     };
