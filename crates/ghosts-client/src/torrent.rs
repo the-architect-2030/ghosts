@@ -1274,6 +1274,9 @@ impl MetadataTransfer {
     pub fn complete(&self) -> bool {
         self.received.iter().all(|received| *received)
     }
+    pub fn received_piece_count(&self) -> usize {
+        self.received.iter().filter(|received| **received).count()
+    }
     /// Assemble the complete metadata bytes, returning `None` while incomplete.
     pub fn assemble(&self) -> Option<Vec<u8>> {
         if !self.complete() {
@@ -1349,6 +1352,19 @@ pub struct PendingTorrent {
     pub info_hash: [u8; 20],
     pub name: Option<String>,
     pub trackers: Vec<String>,
+    pub peers: Vec<[u8; 32]>,
+}
+impl PendingTorrent {
+    pub fn apply_tracker(&mut self, response: &TrackerResponse) {
+        if response.error.is_some() {
+            return;
+        }
+        for peer in &response.peers {
+            if !self.peers.contains(peer) && self.peers.len() < MAX_TRACKER_PEERS {
+                self.peers.push(*peer);
+            }
+        }
+    }
 }
 
 /// Bounded offline torrent registry mirroring the i2pd torrent list lifecycle
@@ -1412,6 +1428,7 @@ impl TorrentRegistry {
                     info_hash,
                     name,
                     trackers,
+                    peers: Vec::new(),
                 },
             ),
         );
@@ -1451,6 +1468,12 @@ impl TorrentRegistry {
     pub fn get_pending(&self, id: u32) -> Option<&PendingTorrent> {
         self.pending
             .values()
+            .find(|(current, _)| *current == id)
+            .map(|(_, pending)| pending)
+    }
+    pub fn get_pending_mut(&mut self, id: u32) -> Option<&mut PendingTorrent> {
+        self.pending
+            .values_mut()
             .find(|(current, _)| *current == id)
             .map(|(_, pending)| pending)
     }

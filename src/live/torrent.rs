@@ -5,10 +5,12 @@ use super::*;
 use ghosts_client::torrent::{AnnounceEvent, TrackerRequest};
 use ghosts_client::torrent::{MAX_TRACKER_PEERS, PeerMessage, encode_peer_message};
 use ghosts_client::torrent_http::{TorrentHttpResponse, TorrentHttpRouter};
+use ghosts_client::torrent_magnet::{MetadataPeer, MetadataPeerEvent};
 use ghosts_client::torrent_peer::{PeerEvent, PeerTransfer};
 use ghosts_client::torrent_rpc::{MAX_RPC_REQUEST, TorrentRpcHandler};
 use ghosts_client::torrent_storage::{
-    initialize_torrent_files, load_torrent_directory, read_torrent_piece, write_torrent_piece,
+    initialize_torrent_files, load_torrent_directory, read_torrent_piece, save_torrent_metadata,
+    write_torrent_piece,
 };
 use ghosts_client::torrent_tracker::{
     MAX_TRACKER_HEADER_BYTES, MAX_TRACKER_RESPONSE_BYTES, TrackerHttpRequest,
@@ -27,6 +29,8 @@ const TORRENT_TRACKER_RETRY: Duration = Duration::from_secs(30);
 const MAX_TORRENT_TRACKER_TASKS: usize = 1024;
 const MAX_TORRENT_PEER_TASKS: usize = 256;
 const MAX_TORRENT_INBOUND_TASKS: usize = 64;
+const MAX_TORRENT_MAGNET_TASKS: usize = 128;
+const MAX_MAGNET_PEERS_PER_TORRENT: usize = 16;
 const TORRENT_PEER_TIMEOUT: Duration = Duration::from_secs(120);
 const TORRENT_PEER_RETRY: Duration = Duration::from_secs(30);
 const MAX_PEERS_PER_TORRENT: usize = 32;
@@ -74,6 +78,18 @@ pub(super) struct PeerTask {
     target: Hash32,
     stream_id: Option<u32>,
     transfer: Option<PeerTransfer>,
+    initial_sent: bool,
+    deadline: Instant,
+    next_attempt: Instant,
+}
+
+pub(super) struct MagnetPeerTask {
+    tunnel_index: usize,
+    info_hash: [u8; 20],
+    peer_hash: [u8; 32],
+    target: Hash32,
+    stream_id: Option<u32>,
+    session: Option<MetadataPeer>,
     initial_sent: bool,
     deadline: Instant,
     next_attempt: Instant,
@@ -552,6 +568,22 @@ impl LiveNode {
                     desired.push((tunnel_index, state.meta.info_hash, url));
                 }
             }
+            for pending in handler
+                .registry()
+                .pending_entries()
+                .into_iter()
+                .map(|(_, pending)| pending)
+            {
+                let mut urls: Vec<String> = pending.trackers.clone();
+                for tracker in handler.trackers() {
+                    if !urls.iter().any(|existing| existing == tracker) {
+                        urls.push(tracker.clone());
+                    }
+                }
+                for url in urls {
+                    desired.push((tunnel_index, pending.info_hash, url));
+                }
+            }
         }
         if desired.len() > MAX_TORRENT_TRACKER_TASKS {
             desired.truncate(MAX_TORRENT_TRACKER_TASKS);
@@ -636,19 +668,23 @@ impl LiveNode {
         let Some(id) = handler.registry().find_id(&task.info_hash) else {
             return false;
         };
-        let Some(torrent_state) = handler.registry().get(id) else {
-            return false;
-        };
-        if torrent_state.status == ghosts_client::torrent::TorrentStatus::Stopped {
-            return true;
-        }
-        let uploaded = torrent_state.uploaded;
-        let downloaded = torrent_state.downloaded;
-        let left = torrent_state
-            .meta
-            .total_length
-            .saturating_sub(torrent_state.downloaded);
-        let done = torrent_state.is_complete();
+        let (uploaded, downloaded, left, done) =
+            if let Some(torrent_state) = handler.registry().get(id) {
+                if torrent_state.status == ghosts_client::torrent::TorrentStatus::Stopped {
+                    return true;
+                }
+                let uploaded = torrent_state.uploaded;
+                let downloaded = torrent_state.downloaded;
+                let left = torrent_state
+                    .meta
+                    .total_length
+                    .saturating_sub(torrent_state.downloaded);
+                (uploaded, downloaded, left, torrent_state.is_complete())
+            } else if handler.registry().get_pending(id).is_some() {
+                (0, 0, 1, false)
+            } else {
+                return false;
+            };
         if task.stream_id.is_none() {
             if now < task.next_attempt {
                 return true;
@@ -739,10 +775,12 @@ impl LiveNode {
         if task.request_sent || !task.buffer.is_empty() {
             match parse_tracker_http_response(&task.buffer, closed) {
                 Ok(Some(response)) => {
-                    if let Some(handler) = self.torrent_handler_mut(task.tunnel_index)
-                        && let Some(state) = handler.registry_mut().get_mut(id)
-                    {
-                        state.apply_tracker(&response);
+                    if let Some(handler) = self.torrent_handler_mut(task.tunnel_index) {
+                        if let Some(state) = handler.registry_mut().get_mut(id) {
+                            state.apply_tracker(&response);
+                        } else if let Some(pending) = handler.registry_mut().get_pending_mut(id) {
+                            pending.apply_tracker(&response);
+                        }
                     }
                     let interval = Duration::from_millis(response.interval_ms.max(15_000));
                     if let Some(stream_id) = task.stream_id.take() {
@@ -1309,8 +1347,237 @@ impl LiveNode {
         }
         self.sync_peer_tasks();
         self.process_peer_tasks();
+        self.sync_magnet_tasks();
+        self.process_magnet_tasks();
         self.accept_torrent_streams();
         self.process_inbound_tasks();
+    }
+
+    pub fn torrent_magnet_task_count(&self) -> usize {
+        self.torrent_magnet_tasks.len()
+    }
+
+    fn sync_magnet_tasks(&mut self) {
+        let mut desired: Vec<(usize, [u8; 20], [u8; 32])> = Vec::new();
+        for tunnel_index in 0..self.torrent_tunnels.len() {
+            let local_destination = self.torrent_tunnels[tunnel_index].local_destination;
+            let Some(handler) = self.torrent_handler(tunnel_index) else {
+                continue;
+            };
+            for pending in handler
+                .registry()
+                .pending_entries()
+                .into_iter()
+                .map(|(_, pending)| pending)
+            {
+                let mut count = 0usize;
+                for peer in &pending.peers {
+                    if peer[6..].iter().all(|byte| *byte == 0) {
+                        continue;
+                    }
+                    let target = Hash32::from_bytes(*peer);
+                    if target == local_destination
+                        || desired.iter().any(|(tunnel, hash, existing)| {
+                            *tunnel == tunnel_index
+                                && *hash == pending.info_hash
+                                && existing == peer
+                        })
+                    {
+                        continue;
+                    }
+                    desired.push((tunnel_index, pending.info_hash, *peer));
+                    count += 1;
+                    if count >= MAX_MAGNET_PEERS_PER_TORRENT {
+                        break;
+                    }
+                }
+            }
+        }
+        if desired.len() > MAX_TORRENT_MAGNET_TASKS {
+            desired.truncate(MAX_TORRENT_MAGNET_TASKS);
+        }
+        let mut retained = Vec::new();
+        for task in std::mem::take(&mut self.torrent_magnet_tasks) {
+            if desired.iter().any(|(tunnel, hash, peer)| {
+                *tunnel == task.tunnel_index && *hash == task.info_hash && *peer == task.peer_hash
+            }) {
+                retained.push(task);
+            } else if let Some(stream_id) = task.stream_id {
+                if self.stream_state(stream_id) == Some(StreamState::Established) {
+                    let _ = self.stream_close(stream_id);
+                }
+                self.remove_stream(stream_id);
+            }
+        }
+        self.torrent_magnet_tasks = retained;
+        for (tunnel_index, info_hash, peer_hash) in desired {
+            if self.torrent_magnet_tasks.len() >= MAX_TORRENT_MAGNET_TASKS {
+                break;
+            }
+            if self.torrent_magnet_tasks.iter().any(|task| {
+                task.tunnel_index == tunnel_index
+                    && task.info_hash == info_hash
+                    && task.peer_hash == peer_hash
+            }) {
+                continue;
+            }
+            let now = Instant::now();
+            self.torrent_magnet_tasks.push(MagnetPeerTask {
+                tunnel_index,
+                info_hash,
+                peer_hash,
+                target: Hash32::from_bytes(peer_hash),
+                stream_id: None,
+                session: None,
+                initial_sent: false,
+                deadline: now,
+                next_attempt: now,
+            });
+        }
+    }
+
+    fn cleanup_magnet_task(&mut self, task: &mut MagnetPeerTask, retry: Duration) {
+        if let Some(stream_id) = task.stream_id.take() {
+            if self.stream_state(stream_id) == Some(StreamState::Established) {
+                let _ = self.stream_close(stream_id);
+            }
+            self.remove_stream(stream_id);
+        }
+        task.session = None;
+        task.initial_sent = false;
+        task.deadline = Instant::now();
+        task.next_attempt = Instant::now() + retry;
+    }
+
+    fn advance_magnet_task(&mut self, task: &mut MagnetPeerTask) -> bool {
+        let now = Instant::now();
+        let Some(local_destination) = self
+            .torrent_tunnels
+            .get(task.tunnel_index)
+            .map(|tunnel| tunnel.local_destination)
+        else {
+            return false;
+        };
+        let dht = self.torrent_tunnels[task.tunnel_index].dht;
+        let torrents_dir = self.torrent_tunnels[task.tunnel_index].torrents_dir.clone();
+        let Some(handler) = self.torrent_handler(task.tunnel_index) else {
+            return false;
+        };
+        let Some(id) = handler.registry().find_id(&task.info_hash) else {
+            return false;
+        };
+        if handler.registry().get_pending(id).is_none() {
+            return false;
+        }
+        if task.session.is_none() {
+            let mut session = MetadataPeer::new(
+                task.info_hash,
+                Self::torrent_peer_id_bytes(local_destination),
+            );
+            session.set_dht_enabled(dht);
+            task.session = Some(session);
+        }
+        if task.stream_id.is_none() {
+            if now < task.next_attempt {
+                return true;
+            }
+            if task.deadline <= now {
+                task.deadline = now + TORRENT_PEER_TIMEOUT;
+            }
+            if !self.remote_destinations.contains_key(&task.target) {
+                let _ = self.lookup_leaseset_for(local_destination, task.target);
+                if now >= task.deadline {
+                    self.cleanup_magnet_task(task, TORRENT_PEER_RETRY);
+                }
+                return true;
+            }
+            match self.stream_connect(local_destination, task.target) {
+                Ok(stream_id) => task.stream_id = Some(stream_id),
+                Err(LiveError::NoTunnel) => {
+                    if now >= task.deadline {
+                        self.cleanup_magnet_task(task, TORRENT_PEER_RETRY);
+                    }
+                    return true;
+                }
+                Err(_) => {
+                    self.cleanup_magnet_task(task, TORRENT_PEER_RETRY);
+                    return true;
+                }
+            }
+        }
+        let stream_id = task.stream_id.expect("magnet stream");
+        let stream_state = self.stream_state(stream_id);
+        if stream_state == Some(StreamState::Established) && !task.initial_sent {
+            let messages = match task.session.as_mut().map(MetadataPeer::queue_initial) {
+                Some(Ok(messages)) => messages,
+                _ => {
+                    self.cleanup_magnet_task(task, TORRENT_PEER_RETRY);
+                    return true;
+                }
+            };
+            for message in messages {
+                if self.stream_write(stream_id, &message).is_err() {
+                    self.cleanup_magnet_task(task, TORRENT_PEER_RETRY);
+                    return true;
+                }
+            }
+            task.initial_sent = true;
+            task.deadline = Instant::now() + TORRENT_PEER_TIMEOUT;
+        }
+        let data = self.stream_read(stream_id).unwrap_or_default();
+        if !data.is_empty() {
+            let batch = match task.session.as_mut().map(|session| session.receive(&data)) {
+                Some(Ok(batch)) => batch,
+                _ => {
+                    self.cleanup_magnet_task(task, TORRENT_PEER_RETRY);
+                    return true;
+                }
+            };
+            let mut complete_meta = None;
+            for event in batch.events {
+                match event {
+                    MetadataPeerEvent::MetadataComplete { meta } => complete_meta = Some(meta),
+                    MetadataPeerEvent::MetadataRejected { .. } => {
+                        self.cleanup_magnet_task(task, TORRENT_PEER_RETRY);
+                        return true;
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(meta) = complete_meta {
+                let dir = std::path::Path::new(&torrents_dir);
+                if let Some(handler) = self.torrent_handler_mut(task.tunnel_index)
+                    && let Ok((id, _)) = handler.registry_mut().add(meta.clone())
+                {
+                    let _ = save_torrent_metadata(dir, &meta);
+                    if let Some(state) = handler.registry_mut().get_mut(id) {
+                        let _ = initialize_torrent_files(dir, state);
+                    }
+                }
+                self.cleanup_magnet_task(task, Duration::ZERO);
+                return false;
+            }
+            for message in batch.outgoing {
+                if self.stream_write(stream_id, &message).is_err() {
+                    self.cleanup_magnet_task(task, TORRENT_PEER_RETRY);
+                    return true;
+                }
+            }
+        }
+        let closed = self.stream_state(stream_id) != Some(StreamState::Established);
+        if closed || now >= task.deadline {
+            self.cleanup_magnet_task(task, TORRENT_PEER_RETRY);
+        }
+        true
+    }
+
+    fn process_magnet_tasks(&mut self) {
+        let tasks = std::mem::take(&mut self.torrent_magnet_tasks);
+        for mut task in tasks {
+            if self.advance_magnet_task(&mut task) {
+                self.torrent_magnet_tasks.push(task);
+            }
+        }
     }
 
     pub(super) fn collect_torrent_service_statuses(&self) -> Vec<ServiceStatus> {

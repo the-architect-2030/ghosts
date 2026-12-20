@@ -13,6 +13,7 @@ pub mod torrent_datagram;
 pub mod torrent_dht;
 pub mod torrent_extensions;
 pub mod torrent_http;
+pub mod torrent_magnet;
 pub mod torrent_peer;
 pub mod torrent_rpc;
 pub mod torrent_storage;

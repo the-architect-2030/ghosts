@@ -254,6 +254,11 @@ fn torrent_tunnel_serves_live_rpc_and_web_with_directory_activation() {
         let torrent =
             bencode_encode(&Bencode::Dict(BTreeMap::from([(b"info".to_vec(), info)]))).unwrap();
         std::fs::write(torrents_dir.join("live.torrent"), torrent).unwrap();
+        std::fs::write(
+            torrents_dir.join("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.magnet"),
+            b"dn=Magnet File\n",
+        )
+        .unwrap();
     }
     let probe = std::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0))).unwrap();
     let port = probe.local_addr().unwrap().port();
@@ -268,8 +273,9 @@ fn torrent_tunnel_serves_live_rpc_and_web_with_directory_activation() {
     assert_eq!(node.enable_torrent_specs(&specs).unwrap(), 1);
     assert_eq!(node.torrent_tunnel_count(), 1);
     node.poll_once(Duration::from_millis(1)).unwrap();
-    assert_eq!(node.torrent_tracker_task_count(), 1);
+    assert_eq!(node.torrent_tracker_task_count(), 2);
     assert_eq!(node.torrent_peer_task_count(), 0);
+    assert_eq!(node.torrent_magnet_task_count(), 0);
     let addrs = node.torrent_rpc_server_addrs();
     assert_eq!(addrs.len(), 1);
     assert_eq!(addrs[0].ip(), IpAddr::V4(Ipv4Addr::LOCALHOST));

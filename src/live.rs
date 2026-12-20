@@ -2126,6 +2126,7 @@ pub struct LiveNode {
     torrent_tracker_tasks: Vec<torrent::TrackerTask>,
     torrent_peer_tasks: Vec<torrent::PeerTask>,
     torrent_inbound_tasks: Vec<torrent::InboundPeerTask>,
+    torrent_magnet_tasks: Vec<torrent::MagnetPeerTask>,
     connections: BTreeMap<usize, Connection>,
     by_peer: BTreeMap<RouterHash, usize>,
     next_connection_id: usize,
@@ -2671,6 +2672,7 @@ impl LiveNode {
             torrent_tracker_tasks: Vec::new(),
             torrent_peer_tasks: Vec::new(),
             torrent_inbound_tasks: Vec::new(),
+            torrent_magnet_tasks: Vec::new(),
             connections: BTreeMap::new(),
             by_peer: BTreeMap::new(),
             next_connection_id: 0,
@@ -10586,6 +10588,7 @@ impl LiveNode {
         self.torrent_tracker_tasks.clear();
         self.torrent_peer_tasks.clear();
         self.torrent_inbound_tasks.clear();
+        self.torrent_magnet_tasks.clear();
         self.client_conns.clear();
         self.sam_sessions.clear();
         self.socks_listener = None;

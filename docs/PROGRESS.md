@@ -115,7 +115,7 @@
   the BOB command service, configuration and live tunnel/proxy bridges; M66
   activates Yggdrasil mesh address publication and bounded mesh reseed (see
   the latest ledger entry).
-- **Tests:** **737 passed, 3 ignored + 6 doctests**; three intentionally ignored
+- **Tests:** **739 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 193 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -4224,6 +4224,22 @@ environments/network authorization.
   release build, mdBook build and `git diff --check` pass. M61 remains partial;
   live magnet metadata download, datagram tracker/DHT live transport and DHT
   loop integration, detailed control actions and public interoperability remain.
+
+## 2026-12-20 — M61 magnet metadata peer and live pending-magnet slice
+
+- Added `ghosts_client::torrent_magnet` metadata-only peer session: BEP10
+  handshake/extended exchange, remote ut_metadata ID/size handling, sequential
+  piece requests, progress/reject/complete events and verified `TorrentMeta`
+  reassembly. Extended pending torrent entries with tracker peer retention and
+  live tracker announcements for pending magnets; added bounded live magnet
+  peer tasks that connect, download metadata, promote pending entries to full
+  torrents, save `.torrent` metadata and initialize files. Added two
+  `torrent_magnet` tests and updated the live torrent test for pending tracker
+  scheduling.
+- Workspace tests: **739 passed, 3 ignored + 6 doctests**; strict Clippy, fmt,
+  release build, mdBook build and `git diff --check` pass. M61 remains partial;
+  live datagram tracker/DHT transport and DHT loop integration, detailed
+  control actions and public interoperability remain.
 
 ## Future session template
 
