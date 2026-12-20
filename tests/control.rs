@@ -252,6 +252,7 @@ fn control_reference_method_matrix_and_live_bandwidth_update() {
     control.set_local_destinations(vec![ghosts::control::LocalDestinationStatus {
         address: "abcd.b32.i2p".into(),
         aliases: vec!["abcd.b32.i2p".into(), "site.i2p".into()],
+        transient: false,
         leasesets: vec![ghosts::control::LeaseSetStatus {
             address: "abcd.b32.i2p".into(),
             store_type: 3,
@@ -270,6 +271,7 @@ fn control_reference_method_matrix_and_live_bandwidth_update() {
     ))
     .unwrap();
     assert!(dest.contains(r#""destination":"abcd.b32.i2p""#), "{dest}");
+    assert!(dest.contains(r#""transient":false"#), "{dest}");
     assert!(
         dest.contains(r#""leasesets":[{"address":"abcd.b32.i2p","type":3,"encType":4}]"#),
         "{dest}"
@@ -592,6 +594,7 @@ fn control_state_snapshot_revision_sections_and_bounds() {
     control.set_local_destinations(vec![LocalDestinationStatus {
         address: "site.i2p".into(),
         aliases: vec!["site.i2p".into()],
+        transient: true,
         ..LocalDestinationStatus::default()
     }]);
     control.set_peer_statuses(vec![PeerStatus {
@@ -639,6 +642,7 @@ fn control_state_snapshot_revision_sections_and_bounds() {
         r#""Status":"live""#.to_owned(),
         r#""OutboundTunnelPending":1"#.to_owned(),
         r#""DestinationList":[{"address":"site.i2p""#.to_owned(),
+        r#""transient":true"#.to_owned(),
         r#""PeerList":[{"router":"aa","transport":"ssu2","endpoint":"192.0.2.1:1234","country":"US","countryName":"United States","caps":"R","version":"0.9.71","addresses":2}]"#.to_owned(),
         r#""ServiceList":[{"name":"SOCKS","kind":"socks","enabled":true,"listen":"127.0.0.1:4447","localDestination":"site.i2p","target":"","acl":"local service","maxConnections":0,"allowedPeers":[]}]"#.to_owned(),
         r#""TunnelList":{"Outbound":1,"OutboundPending":1,"Inbound":1,"InboundPending":0}"#.to_owned(),
@@ -1888,6 +1892,7 @@ fn control_destination_and_service_info_details() {
     control.set_local_destinations(vec![LocalDestinationStatus {
         address: "abcd.b32.i2p".into(),
         aliases: vec!["abcd.b32.i2p".into(), "site.i2p".into()],
+        transient: false,
         leasesets: vec![LeaseSetStatus {
             address: "abcd.b32.i2p".into(),
             store_type: 3,
@@ -1954,6 +1959,7 @@ fn control_destination_and_service_info_details() {
         dest_info.contains(r#""aliases":["abcd.b32.i2p","site.i2p"]"#),
         "{dest_info}"
     );
+    assert!(dest_info.contains(r#""transient":false"#), "{dest_info}");
     assert!(dest_info.contains(r#""leaseSetCount":1"#), "{dest_info}");
     assert!(dest_info.contains(r#""streamCount":1"#), "{dest_info}");
     let list = call(

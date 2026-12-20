@@ -1187,11 +1187,21 @@ impl DashboardModel {
     pub fn destinations_list_text(&self) -> String {
         let destinations = self.destinations();
         if destinations.is_empty() {
-            return "No local destinations yet. Create one to get a destination address; private keys stay inside the daemon.\n\nTransient/default destinations are persisted automatically and never exported to the UI.".to_owned();
+            return "No local destinations yet. Create one to get a destination address; private keys stay inside the daemon.\n\nPersistent destinations are saved by the daemon; transient identities are marked explicitly and never exported.".to_owned();
         }
         let mut lines = Vec::new();
         for destination in destinations {
-            lines.push(format!("▣ {}", destination.address));
+            lines.push(format!(
+                "{} {}",
+                if destination.transient { "⚠" } else { "▣" },
+                destination.address
+            ));
+            if destination.transient {
+                lines.push(
+                    "   TRANSIENT destination: not persisted; addresses and keys are lost on daemon restart."
+                        .to_owned(),
+                );
+            }
             if destination.aliases.len() > 1 {
                 lines.push(format!("   aliases: {}", destination.aliases.join(", ")));
             }
@@ -2058,6 +2068,7 @@ fn benchmark_snapshot(peers: u64) -> StateSnapshot {
             .map(|index| ghosts_client::daemon_client::DestinationSnapshot {
                 address: format!("site{index}.i2p"),
                 aliases: vec![format!("site{index}.i2p"), format!("{index:052x}.b32.i2p")],
+                transient: false,
                 leasesets: vec![ghosts_client::daemon_client::LeaseSetSnapshot {
                     address: format!("{index:052x}.b32.i2p"),
                     store_type: 3,
@@ -2313,6 +2324,7 @@ mod tests {
             destinations: vec![ghosts_client::daemon_client::DestinationSnapshot {
                 address: "site.i2p".into(),
                 aliases: vec!["site.i2p".into(), "abcdef.b32.i2p".into()],
+                transient: true,
                 leasesets: vec![ghosts_client::daemon_client::LeaseSetSnapshot {
                     address: "abcdef.b32.i2p".into(),
                     store_type: 3,
@@ -2394,6 +2406,10 @@ mod tests {
         assert!(model.services_list_text().contains("local service"));
         let destinations = model.destinations_list_text();
         assert!(destinations.contains("site.i2p"), "{destinations}");
+        assert!(
+            destinations.contains("TRANSIENT destination: not persisted"),
+            "{destinations}"
+        );
         assert!(destinations.contains("stream 7"), "{destinations}");
         assert!(destinations.contains("sent 10 / recv 20"), "{destinations}");
         assert!(

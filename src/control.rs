@@ -258,6 +258,7 @@ pub struct StreamStatus {
 pub struct LocalDestinationStatus {
     pub address: String,
     pub aliases: Vec<String>,
+    pub transient: bool,
     pub leasesets: Vec<LeaseSetStatus>,
     pub streams: Vec<StreamStatus>,
 }
@@ -2440,7 +2441,10 @@ impl Control {
             }
             out.push_str(&string_json(alias));
         }
-        out.push_str("],\"leasesets\":[");
+        out.push_str(&format!(
+            "],\"transient\":{},\"leasesets\":[",
+            destination.transient
+        ));
         for (i, lease) in destination.leasesets.iter().take(8).enumerate() {
             if i > 0 {
                 out.push(',');
@@ -2869,7 +2873,10 @@ impl Control {
                     }
                     body.push_str(&string_json(alias));
                 }
-                body.push_str("],\"leasesets\":[");
+                body.push_str(&format!(
+                    "],\"transient\":{},\"leasesets\":[",
+                    destination.transient
+                ));
                 for (index, lease) in destination.leasesets.iter().take(8).enumerate() {
                     if index > 0 {
                         body.push(',');

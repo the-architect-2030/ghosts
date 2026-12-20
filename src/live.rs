@@ -4716,6 +4716,10 @@ impl LiveNode {
                 LocalDestinationStatus {
                     address,
                     aliases,
+                    transient: self
+                        .local_destinations
+                        .get(hash)
+                        .is_some_and(|local| local.transient),
                     leasesets,
                     streams,
                 }

@@ -82,6 +82,7 @@ pub struct StreamSnapshot {
 pub struct DestinationSnapshot {
     pub address: String,
     pub aliases: Vec<String>,
+    pub transient: bool,
     pub leasesets: Vec<LeaseSetSnapshot>,
     pub streams: Vec<StreamSnapshot>,
 }
@@ -1122,6 +1123,7 @@ fn parse_destinations(response: &str) -> Result<Vec<DestinationSnapshot>, Error>
         destinations.push(DestinationSnapshot {
             address,
             aliases,
+            transient: extract_bool(&object, "\"transient\":"),
             leasesets,
             streams,
         });

@@ -6335,6 +6335,14 @@ fn live_node_creates_publishes_and_removes_destinations_via_control() {
         r#"{"id":23,"method":"LogsTail","params":{"Limit":8,"Level":"warn"}}"#,
     );
     assert!(logs.contains("destination already exists"), "{logs}");
+    let _ = node.create_transient_local_destination().unwrap();
+    let snapshot = call(
+        &mut node,
+        &socket,
+        r#"{"id":24,"method":"StateSnapshot","params":{}}"#,
+    );
+    assert!(snapshot.contains(r#""transient":false"#), "{snapshot}");
+    assert!(snapshot.contains(r#""transient":true"#), "{snapshot}");
     node.shutdown();
 }
 

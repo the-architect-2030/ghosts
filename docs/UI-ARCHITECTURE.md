@@ -508,6 +508,19 @@ through the same nickname/address-book/b32 lookup used by destination actions.
 Tests cover control validation/queueing, request encoding and live add/update
 binding snapshots; the Services layout was verified with a fresh screenshot.
 
+**UI-03 transient destination warning progress (2026-12-20):**
+`LocalDestinationStatus`, `StateSnapshot` destination entries and
+`LocalDestinationInfo` now include an explicit redacted `transient` boolean
+populated from daemon-owned local destination state (persistent destinations
+report `false`; transient service identities report `true`).
+`DaemonClient::DestinationSnapshot` parses the flag with a false default for
+older snapshots, and the Destinations list marks transient identities with a
+`⚠` marker plus a clear “not persisted; addresses and keys are lost on daemon
+restart” warning while persistent entries remain unchanged. Corrected the empty
+list wording so it no longer claims transient identities are persisted; tests
+cover control JSON/info status, client parsing, live persistent-versus-transient
+snapshot flags and model warnings. No dependency or backend-crypto changes.
+
 Remaining UI slices: remaining service/destination polish (UI-03), remaining
 peer/tunnel/GeoIP UI-05 polish (optional offline vector map and true
 virtualization if lists outgrow bounded text rendering), and perf/packaging/GUI

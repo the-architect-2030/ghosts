@@ -4797,6 +4797,29 @@ environments/network authorization.
   vector-map polish, remaining UI-03 polish and UI-07 benchmarks/deployment
   validation.
 
+## 2026-12-20 — M69 UI-03 transient destination warning slice
+
+- Added an explicit redacted `transient` flag to
+  `LocalDestinationStatus`, `StateSnapshot` destination JSON and
+  `LocalDestinationInfo`, populated from daemon local-destination state in live
+  detail collection. Extended `DaemonClient::DestinationSnapshot` parsing with
+  a false default for older snapshots, and updated the Destinations list to
+  show a `⚠` marker and explicit “TRANSIENT destination: not persisted;
+  addresses and keys are lost on daemon restart” warning for transient
+  identities while persistent entries keep their existing marker.
+- Corrected empty Destinations-page wording that previously implied transient
+  identities are persisted. Extended control JSON/info assertions, client
+  parsing checks, live persistent-versus-transient snapshot coverage and model
+  warning assertions; no dependency or backend-crypto changes. Updated UI
+  architecture docs.
+- Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
+  ui/dashboard.slint`; workspace all-targets tests (770 passed, 3 ignored);
+  workspace doctests (14); strict Clippy; release workspace build;
+  `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
+  `git diff --check` all pass. M69 remains partial; remaining work is UI-05
+  vector-map polish, remaining UI-03 polish and UI-07 benchmarks/deployment
+  validation.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:
