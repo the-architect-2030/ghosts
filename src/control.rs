@@ -386,7 +386,7 @@ pub enum DestinationAction {
     Remove { destination: String },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ConfigProposal {
     pub bandwidth_kbps: u64,
     pub log_level: String,
@@ -430,6 +430,8 @@ pub struct ConfigProposal {
     pub http_lang: String,
     pub http_show_total_tcsr: bool,
     pub http_theme: String,
+    pub http_password: String,
+    pub i2pcontrol_password: String,
     pub exploratory_outbound_length: u8,
     pub exploratory_outbound_quantity: u8,
     pub exploratory_inbound_length: u8,
@@ -455,6 +457,12 @@ pub struct ConfigProposal {
     pub shareddest_inbound_quantity: u8,
     pub shareddest_outbound_quantity: u8,
     pub shareddest_profile: u8,
+}
+
+impl std::fmt::Debug for ConfigProposal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ConfigProposal { values: <redacted> }")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -580,6 +588,7 @@ pub struct ConfigView {
     pub http_show_total_tcsr: bool,
     pub http_theme: String,
     pub http_password_set: bool,
+    pub i2pcontrol_password_set: bool,
     pub sam_enabled: bool,
     pub i2cp_enabled: bool,
     pub i2pcontrol_enabled: bool,
@@ -1878,9 +1887,6 @@ impl Control {
             parse_bool_text("SocksProxyEnabled", self.config_snapshot.socksproxy_enabled)?;
         let http_enabled = parse_bool_text("HttpEnabled", self.config_snapshot.http_enabled)?;
         let http_auth = parse_bool_text("HttpAuth", self.config_snapshot.http_auth)?;
-        if http_auth && !self.config_snapshot.http_password_set {
-            return Err("HTTP console authentication requires configured password".to_owned());
-        }
         let http_strict_headers = parse_bool_text(
             "HttpStrictHeaders",
             self.config_snapshot.http_strict_headers,
@@ -1947,6 +1953,31 @@ impl Control {
             }
             _ => return Err("Invalid HttpTheme".to_owned()),
         };
+        let http_password = match params.get("HttpPassword") {
+            None | Some(Value::Null) => String::new(),
+            Some(Value::String(value)) if value.is_empty() => String::new(),
+            Some(Value::String(value))
+                if value.len() <= 256 && !value.chars().any(char::is_control) =>
+            {
+                value.clone()
+            }
+            _ => return Err("Invalid HttpPassword".to_owned()),
+        };
+        let i2pcontrol_password = match params.get("I2pControlPassword") {
+            None | Some(Value::Null) => String::new(),
+            Some(Value::String(value)) if value.is_empty() => String::new(),
+            Some(Value::String(value))
+                if value.len() <= 256
+                    && value.trim() == value
+                    && !value.chars().any(char::is_control) =>
+            {
+                value.clone()
+            }
+            _ => return Err("Invalid I2pControlPassword".to_owned()),
+        };
+        if http_auth && !self.config_snapshot.http_password_set && http_password.is_empty() {
+            return Err("HTTP console authentication requires configured password".to_owned());
+        }
         let port = match params.get("Port") {
             None | Some(Value::Null) => self.config_snapshot.port,
             Some(Value::Number(value)) if (0..=65535).contains(value) => *value as u16,
@@ -2008,6 +2039,8 @@ impl Control {
             http_lang,
             http_show_total_tcsr,
             http_theme,
+            http_password,
+            i2pcontrol_password,
             exploratory_outbound_length,
             exploratory_outbound_quantity,
             exploratory_inbound_length,
@@ -2244,6 +2277,12 @@ impl Control {
         if self.config_snapshot.shareddest_profile != proposal.shareddest_profile {
             changed.push("shareddest_profile");
         }
+        if !proposal.http_password.is_empty() {
+            changed.push("http_password");
+        }
+        if !proposal.i2pcontrol_password.is_empty() {
+            changed.push("i2pcontrol_password");
+        }
         if self.config_snapshot.port != proposal.port {
             changed.push("port");
         }
@@ -2312,7 +2351,7 @@ impl Control {
             None => ("null".to_owned(), "\"\"".to_owned()),
         };
         format!(
-            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"PersistProfiles\":{},\"PersistAddressbook\":{},\"PersistNetdbIntervalSeconds\":{},\"TrustEnabled\":{},\"TrustHidden\":{},\"TrustRouters\":[{trust_routers}],\"Family\":{},\"TrustFamily\":{},\"Notransit\":{},\"MaxTransitTunnels\":{},\"ExploratoryOutboundLength\":{},\"ExploratoryOutboundQuantity\":{},\"ExploratoryInboundLength\":{},\"ExploratoryInboundQuantity\":{},\"HttpProxyInboundLength\":{},\"HttpProxyOutboundLength\":{},\"HttpProxyInboundQuantity\":{},\"HttpProxyOutboundQuantity\":{},\"HttpProxyProfile\":{},\"HttpProxyMaxWindow\":{},\"HttpProxyCloseIdleMs\":{},\"HttpProxyNewDestOnResume\":{},\"SocksProxyInboundLength\":{},\"SocksProxyOutboundLength\":{},\"SocksProxyInboundQuantity\":{},\"SocksProxyOutboundQuantity\":{},\"SocksProxyProfile\":{},\"SocksProxyMaxWindow\":{},\"SocksProxyCloseIdleMs\":{},\"SocksProxyNewDestOnResume\":{},\"SharedDestInboundLength\":{},\"SharedDestOutboundLength\":{},\"SharedDestInboundQuantity\":{},\"SharedDestOutboundQuantity\":{},\"SharedDestProfile\":{},\"ConfigPathConfigured\":{},\"Port\":{},\"Ipv4\":{},\"Ipv6\":{},\"NtpFromPeers\":{},\"AddressbookEnabled\":{},\"HttpProxyEnabled\":{},\"HttpProxyAddress\":{},\"HttpProxyPort\":{},\"SocksProxyEnabled\":{},\"SocksProxyAddress\":{},\"SocksProxyPort\":{},\"HttpEnabled\":{},\"HttpAddress\":{},\"HttpPort\":{},\"HttpAuth\":{},\"HttpUser\":{},\"HttpStrictHeaders\":{},\"HttpHostname\":{},\"HttpWebroot\":{},\"HttpLang\":{},\"HttpShowTotalTcsr\":{},\"HttpTheme\":{},\"HttpPasswordSet\":{},\"SamEnabled\":{},\"I2cpEnabled\":{},\"I2pControlEnabled\":{},\"I2pControlAddress\":{},\"I2pControlPort\":{},\"I2pControlCert\":{},\"I2pControlKey\":{},\"CertsDir\":{},\"PrecomputationElgamal\":{},\"Floodfill\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
+            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"PersistProfiles\":{},\"PersistAddressbook\":{},\"PersistNetdbIntervalSeconds\":{},\"TrustEnabled\":{},\"TrustHidden\":{},\"TrustRouters\":[{trust_routers}],\"Family\":{},\"TrustFamily\":{},\"Notransit\":{},\"MaxTransitTunnels\":{},\"ExploratoryOutboundLength\":{},\"ExploratoryOutboundQuantity\":{},\"ExploratoryInboundLength\":{},\"ExploratoryInboundQuantity\":{},\"HttpProxyInboundLength\":{},\"HttpProxyOutboundLength\":{},\"HttpProxyInboundQuantity\":{},\"HttpProxyOutboundQuantity\":{},\"HttpProxyProfile\":{},\"HttpProxyMaxWindow\":{},\"HttpProxyCloseIdleMs\":{},\"HttpProxyNewDestOnResume\":{},\"SocksProxyInboundLength\":{},\"SocksProxyOutboundLength\":{},\"SocksProxyInboundQuantity\":{},\"SocksProxyOutboundQuantity\":{},\"SocksProxyProfile\":{},\"SocksProxyMaxWindow\":{},\"SocksProxyCloseIdleMs\":{},\"SocksProxyNewDestOnResume\":{},\"SharedDestInboundLength\":{},\"SharedDestOutboundLength\":{},\"SharedDestInboundQuantity\":{},\"SharedDestOutboundQuantity\":{},\"SharedDestProfile\":{},\"ConfigPathConfigured\":{},\"Port\":{},\"Ipv4\":{},\"Ipv6\":{},\"NtpFromPeers\":{},\"AddressbookEnabled\":{},\"HttpProxyEnabled\":{},\"HttpProxyAddress\":{},\"HttpProxyPort\":{},\"SocksProxyEnabled\":{},\"SocksProxyAddress\":{},\"SocksProxyPort\":{},\"HttpEnabled\":{},\"HttpAddress\":{},\"HttpPort\":{},\"HttpAuth\":{},\"HttpUser\":{},\"HttpStrictHeaders\":{},\"HttpHostname\":{},\"HttpWebroot\":{},\"HttpLang\":{},\"HttpShowTotalTcsr\":{},\"HttpTheme\":{},\"HttpPasswordSet\":{},\"SamEnabled\":{},\"I2cpEnabled\":{},\"I2pControlEnabled\":{},\"I2pControlAddress\":{},\"I2pControlPort\":{},\"I2pControlCert\":{},\"I2pControlKey\":{},\"I2pControlPasswordSet\":{},\"CertsDir\":{},\"PrecomputationElgamal\":{},\"Floodfill\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
             self.config_snapshot.bandwidth_kbps,
             string_json(&self.config_snapshot.log_level),
             self.config_snapshot.share,
@@ -2383,6 +2422,7 @@ impl Control {
             self.config_snapshot.i2pcontrol_port,
             string_json(&self.config_snapshot.i2pcontrol_cert),
             string_json(&self.config_snapshot.i2pcontrol_key),
+            self.config_snapshot.i2pcontrol_password_set,
             string_json(&self.config_snapshot.certs_dir),
             self.config_snapshot.precomputation_elgamal,
             self.config_snapshot.floodfill,
@@ -3560,7 +3600,9 @@ impl Control {
                                 | "i2pcontrol_port"
                                 | "i2pcontrol_cert"
                                 | "i2pcontrol_key"
+                                | "i2pcontrol_password"
                                 | "certs_dir"
+                                | "http_password"
                                 | "httpproxy_enabled"
                                 | "httpproxy_address"
                                 | "httpproxy_port"

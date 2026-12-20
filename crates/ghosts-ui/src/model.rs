@@ -61,7 +61,7 @@ pub fn country_flag(code: &str) -> String {
     out
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ConfigEditorValues {
     pub log_level: String,
     pub bandwidth: u64,
@@ -87,6 +87,7 @@ pub struct ConfigEditorValues {
     pub i2pcontrol_port: u16,
     pub i2pcontrol_cert: String,
     pub i2pcontrol_key: String,
+    pub i2pcontrol_password: String,
     pub certs_dir: String,
     pub httpproxy_enabled: bool,
     pub httpproxy_address: String,
@@ -105,6 +106,7 @@ pub struct ConfigEditorValues {
     pub http_lang: String,
     pub http_show_total_tcsr: bool,
     pub http_theme: String,
+    pub http_password: String,
     pub exploratory_outbound_length: u8,
     pub exploratory_outbound_quantity: u8,
     pub exploratory_inbound_length: u8,
@@ -130,6 +132,12 @@ pub struct ConfigEditorValues {
     pub shareddest_inbound_quantity: u8,
     pub shareddest_outbound_quantity: u8,
     pub shareddest_profile: u8,
+}
+
+impl std::fmt::Debug for ConfigEditorValues {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ConfigEditorValues { values: <redacted> }")
+    }
 }
 
 /// Human-readable client-side diff preview between the loaded configuration
@@ -277,6 +285,9 @@ pub fn config_diff_text(snapshot: &ConfigSnapshot, draft: &ConfigEditorValues) -
             snapshot.i2pcontrol_key, draft.i2pcontrol_key
         ));
     }
+    if !draft.i2pcontrol_password.is_empty() {
+        changes.push("i2pControlPassword: (write-only) set (restart)".to_owned());
+    }
     if snapshot.certs_dir != draft.certs_dir {
         changes.push(format!(
             "certsDir: {} -> {} (restart)",
@@ -384,6 +395,9 @@ pub fn config_diff_text(snapshot: &ConfigSnapshot, draft: &ConfigEditorValues) -
             "httpTheme: {} -> {} (restart)",
             snapshot.http_theme, draft.http_theme
         ));
+    }
+    if !draft.http_password.is_empty() {
+        changes.push("httpPassword: (write-only) set (restart)".to_owned());
     }
     if snapshot.exploratory_outbound_length != draft.exploratory_outbound_length {
         changes.push(format!(
@@ -1408,6 +1422,10 @@ impl DashboardModel {
             !config.i2pcontrol_key.is_empty()
         ));
         out.push_str(&format!(
+            "i2pcontrol_password_set={}\n",
+            config.i2pcontrol_password_set
+        ));
+        out.push_str(&format!(
             "certs_dir_configured={}\n",
             !config.certs_dir.is_empty()
         ));
@@ -1620,6 +1638,27 @@ impl DashboardModel {
             }
         )
     }
+
+    /// Redacted status for the write-only listener password fields.
+    pub fn credential_status_text(&self) -> String {
+        let Some(snapshot) = &self.snapshot else {
+            return "No daemon snapshot loaded.".to_owned();
+        };
+        let config = &snapshot.config;
+        format!(
+            "Current state: web console password {} · I2PControl password {}. Entering a new value replaces it; blank keeps it unchanged. Secrets are never returned by ConfigGet, logs or diagnostics.",
+            if config.http_password_set {
+                "set"
+            } else {
+                "not set"
+            },
+            if config.i2pcontrol_password_set {
+                "set"
+            } else {
+                "not set"
+            }
+        )
+    }
 }
 
 fn benchmark_snapshot(peers: u64) -> StateSnapshot {
@@ -1697,6 +1736,7 @@ fn benchmark_snapshot(peers: u64) -> StateSnapshot {
             http_show_total_tcsr: false,
             http_theme: "light".into(),
             http_password_set: false,
+            i2pcontrol_password_set: false,
             sam_enabled: true,
             i2cp_enabled: false,
             i2pcontrol_enabled: false,
@@ -1978,6 +2018,7 @@ mod tests {
                 http_show_total_tcsr: false,
                 http_theme: "light".into(),
                 http_password_set: false,
+                i2pcontrol_password_set: false,
                 sam_enabled: true,
                 i2cp_enabled: false,
                 i2pcontrol_enabled: false,
@@ -2146,6 +2187,15 @@ mod tests {
             "Apply OK · configuration applied and saved"
         );
         let policy = model.runtime_policy_text();
+        let credentials = model.credential_status_text();
+        assert!(
+            credentials.contains("web console password not set"),
+            "{credentials}"
+        );
+        assert!(
+            credentials.contains("I2PControl password not set"),
+            "{credentials}"
+        );
         assert!(policy.contains("HTTP proxy enabled"), "{policy}");
         assert!(policy.contains("SOCKS proxy enabled"), "{policy}");
         assert!(policy.contains("Web console disabled"), "{policy}");
@@ -2404,6 +2454,7 @@ mod tests {
             "i2pcontrol_cert_configured=true",
             "http_address=127.0.0.1",
             "http_password_set=false",
+            "i2pcontrol_password_set=false",
             "httpproxy_inbound_length=3",
             "shareddest_profile=2",
             "site.i2p",
@@ -2473,6 +2524,7 @@ mod ui_polish_tests {
             i2pcontrol_port: 7650,
             i2pcontrol_cert: "i2pcontrol.crt.pem".into(),
             i2pcontrol_key: "i2pcontrol.key.pem".into(),
+            i2pcontrol_password: String::new(),
             certs_dir: String::new(),
             httpproxy_enabled: true,
             httpproxy_address: "127.0.0.1".into(),
@@ -2491,6 +2543,7 @@ mod ui_polish_tests {
             http_lang: "english".into(),
             http_show_total_tcsr: false,
             http_theme: "light".into(),
+            http_password: String::new(),
             exploratory_outbound_length: 2,
             exploratory_outbound_quantity: 3,
             exploratory_inbound_length: 2,
@@ -2577,6 +2630,7 @@ mod ui_polish_tests {
         changed.i2pcontrol_port = 7651;
         changed.i2pcontrol_cert = "control.crt.pem".into();
         changed.i2pcontrol_key = "control.key.pem".into();
+        changed.i2pcontrol_password = "test-control-secret".into();
         changed.certs_dir = "/etc/ghosts/certs".into();
         changed.httpproxy_enabled = false;
         changed.httpproxy_address = "127.0.0.5".into();
@@ -2595,6 +2649,7 @@ mod ui_polish_tests {
         changed.http_lang = "german".into();
         changed.http_show_total_tcsr = true;
         changed.http_theme = "dark".into();
+        changed.http_password = "test-http-secret".into();
         changed.exploratory_outbound_length = 3;
         changed.exploratory_outbound_quantity = 4;
         changed.httpproxy_inbound_length = 2;
@@ -2639,6 +2694,7 @@ mod ui_polish_tests {
             "i2pControlPort: 7650 -> 7651 (restart)",
             "i2pControlCert: i2pcontrol.crt.pem -> control.crt.pem (restart)",
             "i2pControlKey: i2pcontrol.key.pem -> control.key.pem (restart)",
+            "i2pControlPassword: (write-only) set (restart)",
             "certsDir:  -> /etc/ghosts/certs (restart)",
             "httpProxyEnabled: true -> false (restart)",
             "httpProxyAddress: 127.0.0.1 -> 127.0.0.5 (restart)",
@@ -2657,6 +2713,7 @@ mod ui_polish_tests {
             "httpLang: english -> german (restart)",
             "httpShowTotalTcsr: false -> true (restart)",
             "httpTheme: light -> dark (restart)",
+            "httpPassword: (write-only) set (restart)",
             "exploratoryOutboundLength: 2 -> 3 (restart)",
             "exploratoryOutboundQuantity: 3 -> 4 (restart)",
             "httpProxyInboundLength: 3 -> 2 (restart)",
@@ -2677,5 +2734,11 @@ mod ui_polish_tests {
         ] {
             assert!(text.contains(expected), "missing {expected}: {text}");
         }
+        assert!(!text.contains("test-control-secret"), "{text}");
+        assert!(!text.contains("test-http-secret"), "{text}");
+        let debug = format!("{changed:?}");
+        assert!(debug.contains("<redacted>"), "{debug}");
+        assert!(!debug.contains("test-control-secret"), "{debug}");
+        assert!(!debug.contains("test-http-secret"), "{debug}");
     }
 }

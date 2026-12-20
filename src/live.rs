@@ -522,6 +522,7 @@ fn config_view(config: &RouterConfig, path_configured: bool) -> Result<ConfigVie
         http_show_total_tcsr: config.http_show_total_tcsr,
         http_theme: config.http_theme.clone(),
         http_password_set: !config.http_pass.is_empty(),
+        i2pcontrol_password_set: !config.i2pcontrol_password.is_empty(),
         sam_enabled: config.sam_enabled,
         i2cp_enabled: config.i2cp_enabled,
         i2pcontrol_enabled: config.i2pcontrol_enabled,
@@ -9608,6 +9609,23 @@ impl LiveNode {
         }
         if !matches!(proposal.http_theme.as_str(), "light" | "dark") {
             return Err("invalid web console theme".to_owned());
+        }
+        if !proposal.http_password.is_empty() {
+            if proposal.http_password.len() > 256
+                || proposal.http_password.chars().any(char::is_control)
+            {
+                return Err("invalid web console password".to_owned());
+            }
+            next.http_pass = proposal.http_password.clone();
+        }
+        if !proposal.i2pcontrol_password.is_empty() {
+            if proposal.i2pcontrol_password.len() > 256
+                || proposal.i2pcontrol_password.trim() != proposal.i2pcontrol_password
+                || proposal.i2pcontrol_password.chars().any(char::is_control)
+            {
+                return Err("invalid I2pControl password".to_owned());
+            }
+            next.i2pcontrol_password = proposal.i2pcontrol_password.clone();
         }
         if proposal.http_auth && next.http_pass.is_empty() {
             return Err("HTTP console authentication requires configured password".to_owned());

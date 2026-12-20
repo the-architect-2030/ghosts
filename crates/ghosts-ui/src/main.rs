@@ -107,6 +107,7 @@ struct ViewData {
     config_note: String,
     config_apply_note: String,
     runtime_policy: String,
+    credential_status: String,
     tunnel_config: String,
     editor_log_level: String,
     editor_bandwidth: String,
@@ -127,6 +128,7 @@ struct ViewData {
     editor_i2pcontrol_port: String,
     editor_i2pcontrol_cert: String,
     editor_i2pcontrol_key: String,
+    editor_i2pcontrol_password: String,
     editor_certs_dir: String,
     editor_httpproxy_enabled: String,
     editor_httpproxy_address: String,
@@ -145,6 +147,7 @@ struct ViewData {
     editor_http_lang: String,
     editor_http_show_total_tcsr: String,
     editor_http_theme: String,
+    editor_http_password: String,
     editor_trust_enabled: String,
     editor_trust_hidden: String,
     editor_family: String,
@@ -223,6 +226,7 @@ impl ViewData {
             config_note: String::new(),
             config_apply_note: String::new(),
             runtime_policy: "No daemon snapshot loaded.".into(),
+            credential_status: "No daemon snapshot loaded.".into(),
             tunnel_config: "No daemon snapshot loaded.".into(),
             editor_log_level: "info".into(),
             editor_bandwidth: "32".into(),
@@ -243,6 +247,7 @@ impl ViewData {
             editor_i2pcontrol_port: "7650".into(),
             editor_i2pcontrol_cert: "i2pcontrol.crt.pem".into(),
             editor_i2pcontrol_key: "i2pcontrol.key.pem".into(),
+            editor_i2pcontrol_password: String::new(),
             editor_certs_dir: String::new(),
             editor_httpproxy_enabled: "false".into(),
             editor_httpproxy_address: "127.0.0.1".into(),
@@ -261,6 +266,7 @@ impl ViewData {
             editor_http_lang: "english".into(),
             editor_http_show_total_tcsr: "false".into(),
             editor_http_theme: "light".into(),
+            editor_http_password: String::new(),
             editor_trust_enabled: "false".into(),
             editor_trust_hidden: "false".into(),
             editor_family: String::new(),
@@ -367,6 +373,7 @@ impl ViewData {
             config_note: model.config_reload_note(),
             config_apply_note: model.config_apply_note(),
             runtime_policy: model.runtime_policy_text(),
+            credential_status: model.credential_status_text(),
             tunnel_config: model.tunnel_config_text(),
             editor_log_level: config.log_level.clone(),
             editor_bandwidth: config.bandwidth_kbps.to_string(),
@@ -402,6 +409,8 @@ impl ViewData {
             editor_i2pcontrol_port: config.i2pcontrol_port.to_string(),
             editor_i2pcontrol_cert: config.i2pcontrol_cert.clone(),
             editor_i2pcontrol_key: config.i2pcontrol_key.clone(),
+            // Write-only secrets are never loaded back from a snapshot.
+            editor_i2pcontrol_password: String::new(),
             editor_certs_dir: config.certs_dir.clone(),
             editor_httpproxy_enabled: if config.httpproxy_enabled {
                 "true"
@@ -440,6 +449,7 @@ impl ViewData {
             }
             .into(),
             editor_http_theme: config.http_theme.clone(),
+            editor_http_password: String::new(),
             editor_trust_enabled: if config.trust_enabled {
                 "true"
             } else {
@@ -533,6 +543,7 @@ fn publish(dashboard: &Dashboard, view: ViewData, init_editor: bool) {
     dashboard.set_config_note(view.config_note.into());
     dashboard.set_config_apply_note(view.config_apply_note.into());
     dashboard.set_runtime_policy_text(view.runtime_policy.into());
+    dashboard.set_credential_status_text(view.credential_status.into());
     dashboard.set_tf_list_text(view.tunnel_config.into());
     if init_editor {
         dashboard.set_cfg_log_level_input(view.editor_log_level.into());
@@ -559,6 +570,7 @@ fn publish(dashboard: &Dashboard, view: ViewData, init_editor: bool) {
         dashboard.set_cfg_i2pcontrol_port_input(view.editor_i2pcontrol_port.into());
         dashboard.set_cfg_i2pcontrol_cert_input(view.editor_i2pcontrol_cert.into());
         dashboard.set_cfg_i2pcontrol_key_input(view.editor_i2pcontrol_key.into());
+        dashboard.set_cfg_i2pcontrol_password_input(view.editor_i2pcontrol_password.into());
         dashboard.set_cfg_certs_dir_input(view.editor_certs_dir.into());
         dashboard.set_cfg_httpproxy_enabled_input(view.editor_httpproxy_enabled.into());
         dashboard.set_cfg_httpproxy_address_input(view.editor_httpproxy_address.into());
@@ -577,6 +589,7 @@ fn publish(dashboard: &Dashboard, view: ViewData, init_editor: bool) {
         dashboard.set_cfg_http_lang_input(view.editor_http_lang.into());
         dashboard.set_cfg_http_show_total_tcsr_input(view.editor_http_show_total_tcsr.into());
         dashboard.set_cfg_http_theme_input(view.editor_http_theme.into());
+        dashboard.set_cfg_http_password_input(view.editor_http_password.into());
         dashboard.set_cfg_exploratory_outbound_length_input(
             view.editor_exploratory_outbound_length.into(),
         );
@@ -1036,6 +1049,13 @@ fn read_config_editor(dashboard: &Dashboard) -> Result<ConfigEditorValues, Strin
     if !matches!(http_theme.as_str(), "light" | "dark") {
         return Err("Web console theme must be light or dark".to_owned());
     }
+    let http_password = dashboard.get_cfg_http_password_input().to_string();
+    if http_password.len() > 256 || http_password.chars().any(char::is_control) {
+        return Err(
+            "Web console password must be at most 256 characters without control characters"
+                .to_owned(),
+        );
+    }
     let i2pcontrol_enabled = bool_input(
         dashboard.get_cfg_i2pcontrol_enabled_input().to_string(),
         "I2PControl enabled",
@@ -1071,6 +1091,17 @@ fn read_config_editor(dashboard: &Dashboard) -> Result<ConfigEditorValues, Strin
         "I2PControl key path",
         false,
     )?;
+    let i2pcontrol_password = dashboard.get_cfg_i2pcontrol_password_input().to_string();
+    if !i2pcontrol_password.is_empty()
+        && (i2pcontrol_password.len() > 256
+            || i2pcontrol_password.trim() != i2pcontrol_password
+            || i2pcontrol_password.chars().any(char::is_control))
+    {
+        return Err(
+            "I2PControl password must be 1..256 trimmed characters without control characters"
+                .to_owned(),
+        );
+    }
     let certs_dir = parse_path(
         dashboard.get_cfg_certs_dir_input().to_string(),
         "Reseed certificate directory",
@@ -1101,6 +1132,7 @@ fn read_config_editor(dashboard: &Dashboard) -> Result<ConfigEditorValues, Strin
         i2pcontrol_port,
         i2pcontrol_cert,
         i2pcontrol_key,
+        i2pcontrol_password,
         certs_dir,
         httpproxy_enabled,
         httpproxy_address,
@@ -1119,6 +1151,7 @@ fn read_config_editor(dashboard: &Dashboard) -> Result<ConfigEditorValues, Strin
         http_lang,
         http_show_total_tcsr,
         http_theme,
+        http_password,
         exploratory_outbound_length,
         exploratory_outbound_quantity,
         exploratory_inbound_length,
@@ -1191,6 +1224,8 @@ fn config_update(values: &ConfigEditorValues) -> ConfigUpdate {
         http_lang: values.http_lang.clone(),
         http_show_total_tcsr: values.http_show_total_tcsr,
         http_theme: values.http_theme.clone(),
+        http_password: values.http_password.clone(),
+        i2pcontrol_password: values.i2pcontrol_password.clone(),
         exploratory_outbound_length: values.exploratory_outbound_length,
         exploratory_outbound_quantity: values.exploratory_outbound_quantity,
         exploratory_inbound_length: values.exploratory_inbound_length,
@@ -3244,6 +3279,10 @@ mod tests {
             "options: [\"debug\", \"info\", \"warn\", \"error\", \"critical\", \"none\"]",
             "value <=> root.cfg-ipv4-input;",
             "value <=> root.tf-new-dest-input;",
+            "text <=> root.cfg-http-password-input;",
+            "text <=> root.cfg-i2pcontrol-password-input;",
+            "input-type: root.password ? InputType.password : InputType.text;",
+            "accessible-value: root.password ? \"\" : root.text;",
         ] {
             assert!(
                 markup.contains(expected),

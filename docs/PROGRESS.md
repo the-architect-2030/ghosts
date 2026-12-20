@@ -4741,6 +4741,38 @@ environments/network authorization.
   `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
   `git diff --check` all pass.
 
+## 2026-12-20 — M69 UI-04 write-only password updates slice
+
+- Added optional write-only `HttpPassword`/`I2pControlPassword` handling to
+  `ConfigProposal`/`ConfigValidate`/`ConfigApply`: blank or omitted keeps the
+  stored password unchanged, bounded validation rejects control characters and
+  invalid I2PControl whitespace, changes are reported as restart-required, and
+  enabling web-console auth with a new password is accepted while auth without
+  any password is still rejected. `ConfigGet`/snapshots expose read-only
+  `HttpPasswordSet`/`I2pControlPasswordSet` redacted flags. Live apply persists
+  updated `http.pass`/`i2pcontrol.password` atomically for restart without
+  changing live listeners or returning secrets.
+- Extended `DaemonClient` update encoding/snapshot parsing, redacted `Debug`
+  for `ConfigProposal`/`ConfigUpdate`/`ConfigEditorValues`, write-only diff
+  preview lines (never printing secret values), and redacted diagnostics with
+  the I2PControl password-set flag. Settings adds a **Write-only credentials**
+  card with masked `FieldInput` password mode (password input type, no raw
+  accessible value) and live set/not-set status; password values are never
+  loaded from snapshots and are cleared on fresh live initialization.
+- Extended control, client, live, model and markup tests for blank-means-
+  unchanged, validation/auth rejection, changed/restart classification,
+  encoding/parsing and Debug/diff/diagnostics redaction, saved-config
+  persistence/restart isolation, and password markup; verified Settings at
+  1080×760 and full-height 1080×2702 screenshots. Updated UI architecture docs;
+  no backend/dependency additions beyond the existing config schema.
+- Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
+  ui/dashboard.slint`; workspace all-targets tests (769 passed, 3 ignored);
+  workspace doctests (14); strict Clippy; release workspace build;
+  `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
+  `git diff --check` all pass. M69 remains partial; remaining work is UI-04
+  config-preset polish, UI-05 vector-map polish, remaining UI-03 polish and
+  UI-07 benchmarks/deployment validation.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

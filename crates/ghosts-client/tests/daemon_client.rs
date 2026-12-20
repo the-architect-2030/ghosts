@@ -130,7 +130,7 @@ fn daemon_client_parses_config_snapshot_and_reload() {
             if input.contains("ConfigGet") {
                 stream
                     .write_all(
-                        br#"{"id":5,"result":{"BandwidthKbps":128,"LogLevel":"warn","Share":50,"NtpEnabled":true,"NtpIntervalHours":24,"NtpServers":["127.0.0.2:123"],"ConfigPathConfigured":true,"Port":4567,"Ipv4":true,"Ipv6":false,"PersistProfiles":false,"PersistAddressbook":true,"PersistNetdbIntervalSeconds":45,"TrustEnabled":true,"TrustHidden":false,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"Family":"myfamily","TrustFamily":"family-a, family-b","Notransit":true,"MaxTransitTunnels":64,"NtpFromPeers":true,"AddressbookEnabled":true,"HttpProxyEnabled":true,"HttpProxyAddress":"127.0.0.5","HttpProxyPort":4445,"SocksProxyEnabled":true,"SocksProxyAddress":"127.0.0.6","SocksProxyPort":4448,"HttpEnabled":true,"HttpAddress":"127.0.0.7","HttpPort":7071,"HttpAuth":false,"HttpUser":"console-user","HttpStrictHeaders":true,"HttpHostname":"console.local","HttpWebroot":"/console","HttpLang":"english","HttpShowTotalTcsr":true,"HttpTheme":"dark","HttpPasswordSet":true,"SamEnabled":true,"I2cpEnabled":false,"I2pControlEnabled":true,"I2pControlAddress":"127.0.0.9","I2pControlPort":7659,"I2pControlCert":"control.crt.pem","I2pControlKey":"control.key.pem","CertsDir":"/etc/ghosts/certs","PrecomputationElgamal":false,"Floodfill":false,"ExploratoryOutboundLength":4,"ExploratoryOutboundQuantity":6,"ExploratoryInboundLength":5,"ExploratoryInboundQuantity":7,"HttpProxyInboundLength":2,"HttpProxyOutboundLength":4,"HttpProxyInboundQuantity":6,"HttpProxyOutboundQuantity":8,"HttpProxyProfile":2,"HttpProxyMaxWindow":256,"HttpProxyCloseIdleMs":1234,"HttpProxyNewDestOnResume":true,"SocksProxyInboundLength":1,"SocksProxyOutboundLength":5,"SocksProxyInboundQuantity":7,"SocksProxyOutboundQuantity":9,"SocksProxyProfile":2,"SocksProxyMaxWindow":128,"SocksProxyCloseIdleMs":5678,"SocksProxyNewDestOnResume":false,"SharedDestInboundLength":2,"SharedDestOutboundLength":4,"SharedDestInboundQuantity":5,"SharedDestOutboundQuantity":6,"SharedDestProfile":2,"ReloadRequested":false,"LastReload":{"ok":true,"message":"configuration applied"}},"error":null}"#,
+                        br#"{"id":5,"result":{"BandwidthKbps":128,"LogLevel":"warn","Share":50,"NtpEnabled":true,"NtpIntervalHours":24,"NtpServers":["127.0.0.2:123"],"ConfigPathConfigured":true,"Port":4567,"Ipv4":true,"Ipv6":false,"PersistProfiles":false,"PersistAddressbook":true,"PersistNetdbIntervalSeconds":45,"TrustEnabled":true,"TrustHidden":false,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"Family":"myfamily","TrustFamily":"family-a, family-b","Notransit":true,"MaxTransitTunnels":64,"NtpFromPeers":true,"AddressbookEnabled":true,"HttpProxyEnabled":true,"HttpProxyAddress":"127.0.0.5","HttpProxyPort":4445,"SocksProxyEnabled":true,"SocksProxyAddress":"127.0.0.6","SocksProxyPort":4448,"HttpEnabled":true,"HttpAddress":"127.0.0.7","HttpPort":7071,"HttpAuth":false,"HttpUser":"console-user","HttpStrictHeaders":true,"HttpHostname":"console.local","HttpWebroot":"/console","HttpLang":"english","HttpShowTotalTcsr":true,"HttpTheme":"dark","HttpPasswordSet":true,"I2pControlPasswordSet":true,"SamEnabled":true,"I2cpEnabled":false,"I2pControlEnabled":true,"I2pControlAddress":"127.0.0.9","I2pControlPort":7659,"I2pControlCert":"control.crt.pem","I2pControlKey":"control.key.pem","CertsDir":"/etc/ghosts/certs","PrecomputationElgamal":false,"Floodfill":false,"ExploratoryOutboundLength":4,"ExploratoryOutboundQuantity":6,"ExploratoryInboundLength":5,"ExploratoryInboundQuantity":7,"HttpProxyInboundLength":2,"HttpProxyOutboundLength":4,"HttpProxyInboundQuantity":6,"HttpProxyOutboundQuantity":8,"HttpProxyProfile":2,"HttpProxyMaxWindow":256,"HttpProxyCloseIdleMs":1234,"HttpProxyNewDestOnResume":true,"SocksProxyInboundLength":1,"SocksProxyOutboundLength":5,"SocksProxyInboundQuantity":7,"SocksProxyOutboundQuantity":9,"SocksProxyProfile":2,"SocksProxyMaxWindow":128,"SocksProxyCloseIdleMs":5678,"SocksProxyNewDestOnResume":false,"SharedDestInboundLength":2,"SharedDestOutboundLength":4,"SharedDestInboundQuantity":5,"SharedDestOutboundQuantity":6,"SharedDestProfile":2,"ReloadRequested":false,"LastReload":{"ok":true,"message":"configuration applied"}},"error":null}"#,
                     )
                     .unwrap();
             } else {
@@ -186,6 +186,7 @@ fn daemon_client_parses_config_snapshot_and_reload() {
     assert!(config.http_show_total_tcsr);
     assert_eq!(config.http_theme, "dark");
     assert!(config.http_password_set);
+    assert!(config.i2pcontrol_password_set);
     assert!(config.sam_enabled);
     assert!(!config.i2cp_enabled);
     assert!(config.i2pcontrol_enabled);
@@ -509,6 +510,8 @@ fn daemon_client_validates_and_applies_config_changes() {
         http_lang: "english".into(),
         http_show_total_tcsr: false,
         http_theme: "light".into(),
+        http_password: "console-secret".into(),
+        i2pcontrol_password: "control-secret".into(),
         exploratory_outbound_length: 2,
         exploratory_outbound_quantity: 3,
         exploratory_inbound_length: 2,
@@ -535,6 +538,10 @@ fn daemon_client_validates_and_applies_config_changes() {
         shareddest_outbound_quantity: 3,
         shareddest_profile: 2,
     };
+    let debug = format!("{update:?}");
+    assert!(debug.contains("<redacted>"), "{debug}");
+    assert!(!debug.contains("console-secret"), "{debug}");
+    assert!(!debug.contains("control-secret"), "{debug}");
     let validation = client.config_validate(&update).unwrap();
     assert!(validation.valid);
     assert!(!validation.restart_required);
@@ -590,6 +597,8 @@ fn daemon_client_validates_and_applies_config_changes() {
         r#""HttpLang":"english""#,
         r#""HttpShowTotalTcsr":false"#,
         r#""HttpTheme":"light""#,
+        r#""HttpPassword":"console-secret""#,
+        r#""I2pControlPassword":"control-secret""#,
         r#""ExploratoryOutboundLength":2"#,
         r#""ExploratoryOutboundQuantity":3"#,
         r#""ExploratoryInboundLength":2"#,

@@ -376,6 +376,7 @@ fn control_config_snapshot_and_reload_request_are_bounded() {
         http_show_total_tcsr: false,
         http_theme: "light".into(),
         http_password_set: false,
+        i2pcontrol_password_set: false,
     });
     let out =
         String::from_utf8(control.handle(br#"{"id":1,"method":"ConfigGet","params":{}}"#, 10))
@@ -586,6 +587,7 @@ fn control_state_snapshot_revision_sections_and_bounds() {
         http_show_total_tcsr: false,
         http_theme: "light".into(),
         http_password_set: false,
+        i2pcontrol_password_set: false,
     });
     control.set_local_destinations(vec![LocalDestinationStatus {
         address: "site.i2p".into(),
@@ -953,6 +955,7 @@ fn control_config_validate_and_apply_queue() {
         http_show_total_tcsr: false,
         http_theme: "light".into(),
         http_password_set: false,
+        i2pcontrol_password_set: false,
     });
     let valid = String::from_utf8(control.handle(
         br#"{"id":1,"method":"ConfigValidate","params":{"BandwidthKbps":128,"LogLevel":"debug","Share":50,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[]}}"#,
@@ -1050,6 +1053,8 @@ fn control_config_validate_and_apply_queue() {
             http_lang: "english".into(),
             http_show_total_tcsr: false,
             http_theme: "light".into(),
+            http_password: String::new(),
+            i2pcontrol_password: String::new(),
         })
     );
     let _ = String::from_utf8(control.handle(
@@ -1200,6 +1205,7 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
         http_show_total_tcsr: false,
         http_theme: "light".into(),
         http_password_set: false,
+        i2pcontrol_password_set: false,
     });
     let validate = String::from_utf8(control.handle(
         br#"{"id":1,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Port":7654,"Ipv4":true,"Ipv6":true}}"#,
@@ -1211,6 +1217,8 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
     assert!(validate.contains(r#""port""#), "{validate}");
     assert!(validate.contains(r#""ipv6""#), "{validate}");
     assert!(validate.contains("restart required"), "{validate}");
+    assert!(!validate.contains(r#""http_password""#), "{validate}");
+    assert!(!validate.contains(r#""i2pcontrol_password""#), "{validate}");
     let trust = String::from_utf8(control.handle(
         br#"{"id":4,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"TrustEnabled":true,"TrustHidden":true,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"Port":4567,"Ipv4":true,"Ipv6":false}}"#,
         10,
@@ -1393,7 +1401,7 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
         "{control_bad_cert}"
     );
     let web_console = String::from_utf8(control.handle(
-        br#"{"id":22,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"HttpProxyEnabled":true,"HttpProxyAddress":"127.0.0.5","HttpProxyPort":4445,"SocksProxyEnabled":true,"SocksProxyAddress":"127.0.0.6","SocksProxyPort":4448,"HttpEnabled":true,"HttpAddress":"127.0.0.7","HttpPort":7071,"HttpAuth":false,"HttpUser":"console-user","HttpStrictHeaders":false,"HttpHostname":"console.local","HttpWebroot":"/console","HttpLang":"german","HttpShowTotalTcsr":true,"HttpTheme":"dark"}}"#,
+        br#"{"id":22,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"HttpProxyEnabled":true,"HttpProxyAddress":"127.0.0.5","HttpProxyPort":4445,"SocksProxyEnabled":true,"SocksProxyAddress":"127.0.0.6","SocksProxyPort":4448,"HttpEnabled":true,"HttpAddress":"127.0.0.7","HttpPort":7071,"HttpAuth":true,"HttpPassword":"console-secret","I2pControlPassword":"control-secret","HttpUser":"console-user","HttpStrictHeaders":false,"HttpHostname":"console.local","HttpWebroot":"/console","HttpLang":"german","HttpShowTotalTcsr":true,"HttpTheme":"dark"}}"#,
         10,
     ))
     .unwrap();
@@ -1419,6 +1427,8 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
         r#""http_lang""#,
         r#""http_show_total_tcsr""#,
         r#""http_theme""#,
+        r#""http_password""#,
+        r#""i2pcontrol_password""#,
     ] {
         assert!(
             web_console.contains(expected),
@@ -1438,8 +1448,26 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
         web_auth_no_pass.contains("requires configured password"),
         "{web_auth_no_pass}"
     );
+    let bad_http_password = String::from_utf8(control.handle(
+        br#"{"id":24,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"HttpPassword":"bad\npass"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        bad_http_password.contains("Invalid HttpPassword"),
+        "{bad_http_password}"
+    );
+    let bad_control_password = String::from_utf8(control.handle(
+        br#"{"id":25,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"I2pControlPassword":" leading"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        bad_control_password.contains("Invalid I2pControlPassword"),
+        "{bad_control_password}"
+    );
     let apply = String::from_utf8(control.handle(
-        br#"{"id":3,"method":"ConfigApply","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Port":7654,"I2pControlEnabled":true,"I2pControlAddress":"127.0.0.9","I2pControlPort":7659,"I2pControlCert":"control.crt.pem","I2pControlKey":"control.key.pem","CertsDir":"/tmp/ghosts-certs","HttpProxyEnabled":true,"HttpProxyAddress":"127.0.0.5","HttpProxyPort":4445,"HttpEnabled":true,"HttpAddress":"127.0.0.7","HttpPort":7071,"HttpUser":"console-user","HttpStrictHeaders":false,"HttpHostname":"console.local","HttpWebroot":"/console","HttpLang":"german","HttpShowTotalTcsr":true,"HttpTheme":"dark"}}"#,
+        br#"{"id":3,"method":"ConfigApply","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Port":7654,"I2pControlEnabled":true,"I2pControlAddress":"127.0.0.9","I2pControlPort":7659,"I2pControlCert":"control.crt.pem","I2pControlKey":"control.key.pem","I2pControlPassword":"control-secret","CertsDir":"/tmp/ghosts-certs","HttpProxyEnabled":true,"HttpProxyAddress":"127.0.0.5","HttpProxyPort":4445,"HttpEnabled":true,"HttpAddress":"127.0.0.7","HttpPort":7071,"HttpAuth":true,"HttpPassword":"console-secret","HttpUser":"console-user","HttpStrictHeaders":false,"HttpHostname":"console.local","HttpWebroot":"/console","HttpLang":"german","HttpShowTotalTcsr":true,"HttpTheme":"dark"}}"#,
         10,
     ))
     .unwrap();
@@ -1469,6 +1497,13 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
     assert_eq!(proposal.http_lang, "german");
     assert!(proposal.http_show_total_tcsr);
     assert_eq!(proposal.http_theme, "dark");
+    assert!(proposal.http_auth);
+    assert_eq!(proposal.http_password, "console-secret");
+    assert_eq!(proposal.i2pcontrol_password, "control-secret");
+    let debug = format!("{proposal:?}");
+    assert!(debug.contains("<redacted>"), "{debug}");
+    assert!(!debug.contains("console-secret"), "{debug}");
+    assert!(!debug.contains("control-secret"), "{debug}");
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

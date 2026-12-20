@@ -405,6 +405,27 @@ request encoding/parsing, saved-config persistence/restart isolation, diff text
 and diagnostics; Settings was checked at 1080×760 and full-height 1080×2540.
 Remaining UI-04 work is write-only password updates and richer advanced presets.
 
+**UI-04 write-only password updates progress (2026-12-20):**
+`ConfigValidate`/`ConfigApply` accept optional write-only `HttpPassword` and
+`I2pControlPassword` values (empty/omitted leaves the stored secret unchanged),
+validate length/control/trim rules, report `http_password`/`i2pcontrol_password`
+as restart-required changes, and `ConfigGet`/snapshots expose only
+`HttpPasswordSet`/`I2pControlPasswordSet` booleans. Live apply writes updated
+values into daemon-owned `http.pass`/`i2pcontrol.password` atomically for
+restart, while enabling web-console auth with a new password is allowed and
+still rejected without one. `ConfigProposal`, `ConfigUpdate` and UI editor
+values use redacted `Debug`; password diff preview lines contain only
+"(write-only) set" and never the secret. Settings adds a **Write-only
+credentials** card with masked `FieldInput` password mode (password input type
+and no raw accessible value) and live current-set status from the redacted
+snapshot flags; editor values are never loaded back from snapshots and are
+cleared on fresh live initialization. Tests cover control validation/rejection
+(auth without password, control characters, leading whitespace), changed/
+restart classification, client encoding/parsing and Debug redaction, live
+saved-config persistence/redaction/restart isolation, diff/diagnostic redaction
+and markup password bindings; Settings was checked at 1080×760 and full-height
+1080×2702. Remaining UI-04 work is richer advanced-option/config presets.
+
 **UI-06 log source filter progress (2026-12-20):** the Logs page adds a
 separate Source filter beside level and message search, with Clear resetting all
 three fields; the pure model filters level/source/message independently,
@@ -475,7 +496,7 @@ Tests cover control validation/queueing, request encoding and live add/update
 binding snapshots; the Services layout was verified with a fresh screenshot.
 
 Remaining UI slices: remaining service/destination polish (UI-03), remaining
-write-only password/config-preset polish (UI-04), remaining
+config-preset polish (UI-04), remaining
 peer/tunnel/GeoIP UI-05 (vector map and true virtualization), and
 perf/packaging/GUI benchmarks plus external real-display/screen-reader/tray
 validation (UI-07).

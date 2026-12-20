@@ -229,6 +229,7 @@ pub struct ConfigSnapshot {
     pub http_show_total_tcsr: bool,
     pub http_theme: String,
     pub http_password_set: bool,
+    pub i2pcontrol_password_set: bool,
     pub sam_enabled: bool,
     pub i2cp_enabled: bool,
     pub i2pcontrol_enabled: bool,
@@ -275,7 +276,7 @@ pub struct ConfigSnapshot {
 /// Mirrors the daemon's supported proposal schema; the daemon performs
 /// authoritative range, trust/family and restart-required validation. The
 /// daemon client only enforces JSON encoding and bounded string lengths.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ConfigUpdate {
     pub bandwidth_kbps: u64,
     pub log_level: String,
@@ -319,6 +320,8 @@ pub struct ConfigUpdate {
     pub http_lang: String,
     pub http_show_total_tcsr: bool,
     pub http_theme: String,
+    pub http_password: String,
+    pub i2pcontrol_password: String,
     pub exploratory_outbound_length: u8,
     pub exploratory_outbound_quantity: u8,
     pub exploratory_inbound_length: u8,
@@ -344,6 +347,12 @@ pub struct ConfigUpdate {
     pub shareddest_inbound_quantity: u8,
     pub shareddest_outbound_quantity: u8,
     pub shareddest_profile: u8,
+}
+
+impl std::fmt::Debug for ConfigUpdate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ConfigUpdate { values: <redacted> }")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -846,6 +855,8 @@ impl DaemonClient {
         let http_lang = json_string(&update.http_lang)?;
         let http_show_total_tcsr = update.http_show_total_tcsr;
         let http_theme = json_string(&update.http_theme)?;
+        let http_password = json_string(&update.http_password)?;
+        let i2pcontrol_password = json_string(&update.i2pcontrol_password)?;
         let exploratory_outbound_length = update.exploratory_outbound_length;
         let exploratory_outbound_quantity = update.exploratory_outbound_quantity;
         let exploratory_inbound_length = update.exploratory_inbound_length;
@@ -872,7 +883,7 @@ impl DaemonClient {
         let shareddest_outbound_quantity = update.shareddest_outbound_quantity;
         let shareddest_profile = update.shareddest_profile;
         let request = format!(
-            "{{\"id\":{id},\"method\":\"{method}\",\"params\":{{\"BandwidthKbps\":{bandwidth_kbps},\"LogLevel\":{log_level},\"Share\":{share},\"NtpEnabled\":{ntp_enabled},\"NtpIntervalHours\":{ntp_interval_hours},\"NtpServers\":[{servers}],\"Port\":{port},\"Ipv4\":{ipv4},\"Ipv6\":{ipv6},\"PersistProfiles\":{persist_profiles},\"PersistAddressbook\":{persist_addressbook},\"PersistNetdbIntervalSeconds\":{persist_netdb_interval_seconds},\"TrustEnabled\":{trust_enabled},\"TrustHidden\":{trust_hidden},\"TrustRouters\":[{routers}],\"Family\":{family},\"TrustFamily\":{trust_family},\"Notransit\":{notransit},\"MaxTransitTunnels\":{max_transit_tunnels},\"I2pControlEnabled\":{i2pcontrol_enabled},\"I2pControlAddress\":{i2pcontrol_address},\"I2pControlPort\":{i2pcontrol_port},\"I2pControlCert\":{i2pcontrol_cert},\"I2pControlKey\":{i2pcontrol_key},\"CertsDir\":{certs_dir},\"HttpProxyEnabled\":{httpproxy_enabled},\"HttpProxyAddress\":{httpproxy_address},\"HttpProxyPort\":{httpproxy_port},\"SocksProxyEnabled\":{socksproxy_enabled},\"SocksProxyAddress\":{socksproxy_address},\"SocksProxyPort\":{socksproxy_port},\"HttpEnabled\":{http_enabled},\"HttpAddress\":{http_address},\"HttpPort\":{http_port},\"HttpAuth\":{http_auth},\"HttpUser\":{http_user},\"HttpStrictHeaders\":{http_strict_headers},\"HttpHostname\":{http_hostname},\"HttpWebroot\":{http_webroot},\"HttpLang\":{http_lang},\"HttpShowTotalTcsr\":{http_show_total_tcsr},\"HttpTheme\":{http_theme},\"ExploratoryOutboundLength\":{exploratory_outbound_length},\"ExploratoryOutboundQuantity\":{exploratory_outbound_quantity},\"ExploratoryInboundLength\":{exploratory_inbound_length},\"ExploratoryInboundQuantity\":{exploratory_inbound_quantity},\"HttpProxyInboundLength\":{httpproxy_inbound_length},\"HttpProxyOutboundLength\":{httpproxy_outbound_length},\"HttpProxyInboundQuantity\":{httpproxy_inbound_quantity},\"HttpProxyOutboundQuantity\":{httpproxy_outbound_quantity},\"HttpProxyProfile\":{httpproxy_profile},\"HttpProxyMaxWindow\":{httpproxy_max_window},\"HttpProxyCloseIdleMs\":{httpproxy_close_idle_ms},\"HttpProxyNewDestOnResume\":{httpproxy_new_dest_on_resume},\"SocksProxyInboundLength\":{socksproxy_inbound_length},\"SocksProxyOutboundLength\":{socksproxy_outbound_length},\"SocksProxyInboundQuantity\":{socksproxy_inbound_quantity},\"SocksProxyOutboundQuantity\":{socksproxy_outbound_quantity},\"SocksProxyProfile\":{socksproxy_profile},\"SocksProxyMaxWindow\":{socksproxy_max_window},\"SocksProxyCloseIdleMs\":{socksproxy_close_idle_ms},\"SocksProxyNewDestOnResume\":{socksproxy_new_dest_on_resume},\"SharedDestInboundLength\":{shareddest_inbound_length},\"SharedDestOutboundLength\":{shareddest_outbound_length},\"SharedDestInboundQuantity\":{shareddest_inbound_quantity},\"SharedDestOutboundQuantity\":{shareddest_outbound_quantity},\"SharedDestProfile\":{shareddest_profile}}}}}",
+            "{{\"id\":{id},\"method\":\"{method}\",\"params\":{{\"BandwidthKbps\":{bandwidth_kbps},\"LogLevel\":{log_level},\"Share\":{share},\"NtpEnabled\":{ntp_enabled},\"NtpIntervalHours\":{ntp_interval_hours},\"NtpServers\":[{servers}],\"Port\":{port},\"Ipv4\":{ipv4},\"Ipv6\":{ipv6},\"PersistProfiles\":{persist_profiles},\"PersistAddressbook\":{persist_addressbook},\"PersistNetdbIntervalSeconds\":{persist_netdb_interval_seconds},\"TrustEnabled\":{trust_enabled},\"TrustHidden\":{trust_hidden},\"TrustRouters\":[{routers}],\"Family\":{family},\"TrustFamily\":{trust_family},\"Notransit\":{notransit},\"MaxTransitTunnels\":{max_transit_tunnels},\"I2pControlEnabled\":{i2pcontrol_enabled},\"I2pControlAddress\":{i2pcontrol_address},\"I2pControlPort\":{i2pcontrol_port},\"I2pControlCert\":{i2pcontrol_cert},\"I2pControlKey\":{i2pcontrol_key},\"CertsDir\":{certs_dir},\"HttpProxyEnabled\":{httpproxy_enabled},\"HttpProxyAddress\":{httpproxy_address},\"HttpProxyPort\":{httpproxy_port},\"SocksProxyEnabled\":{socksproxy_enabled},\"SocksProxyAddress\":{socksproxy_address},\"SocksProxyPort\":{socksproxy_port},\"HttpEnabled\":{http_enabled},\"HttpAddress\":{http_address},\"HttpPort\":{http_port},\"HttpAuth\":{http_auth},\"HttpUser\":{http_user},\"HttpStrictHeaders\":{http_strict_headers},\"HttpHostname\":{http_hostname},\"HttpWebroot\":{http_webroot},\"HttpLang\":{http_lang},\"HttpShowTotalTcsr\":{http_show_total_tcsr},\"HttpTheme\":{http_theme},\"HttpPassword\":{http_password},\"I2pControlPassword\":{i2pcontrol_password},\"ExploratoryOutboundLength\":{exploratory_outbound_length},\"ExploratoryOutboundQuantity\":{exploratory_outbound_quantity},\"ExploratoryInboundLength\":{exploratory_inbound_length},\"ExploratoryInboundQuantity\":{exploratory_inbound_quantity},\"HttpProxyInboundLength\":{httpproxy_inbound_length},\"HttpProxyOutboundLength\":{httpproxy_outbound_length},\"HttpProxyInboundQuantity\":{httpproxy_inbound_quantity},\"HttpProxyOutboundQuantity\":{httpproxy_outbound_quantity},\"HttpProxyProfile\":{httpproxy_profile},\"HttpProxyMaxWindow\":{httpproxy_max_window},\"HttpProxyCloseIdleMs\":{httpproxy_close_idle_ms},\"HttpProxyNewDestOnResume\":{httpproxy_new_dest_on_resume},\"SocksProxyInboundLength\":{socksproxy_inbound_length},\"SocksProxyOutboundLength\":{socksproxy_outbound_length},\"SocksProxyInboundQuantity\":{socksproxy_inbound_quantity},\"SocksProxyOutboundQuantity\":{socksproxy_outbound_quantity},\"SocksProxyProfile\":{socksproxy_profile},\"SocksProxyMaxWindow\":{socksproxy_max_window},\"SocksProxyCloseIdleMs\":{socksproxy_close_idle_ms},\"SocksProxyNewDestOnResume\":{socksproxy_new_dest_on_resume},\"SharedDestInboundLength\":{shareddest_inbound_length},\"SharedDestOutboundLength\":{shareddest_outbound_length},\"SharedDestInboundQuantity\":{shareddest_inbound_quantity},\"SharedDestOutboundQuantity\":{shareddest_outbound_quantity},\"SharedDestProfile\":{shareddest_profile}}}}}",
         );
         self.call(&request)
     }
@@ -1369,6 +1380,7 @@ fn parse_config_snapshot(response: &str) -> Result<ConfigSnapshot, Error> {
         http_theme: extract_string(response, "\"HttpTheme\":")
             .unwrap_or_else(|| "light".to_owned()),
         http_password_set: extract_bool(response, "\"HttpPasswordSet\":"),
+        i2pcontrol_password_set: extract_bool(response, "\"I2pControlPasswordSet\":"),
         sam_enabled: extract_bool(response, "\"SamEnabled\":"),
         i2cp_enabled: extract_bool(response, "\"I2cpEnabled\":"),
         i2pcontrol_enabled: extract_bool(response, "\"I2pControlEnabled\":"),
