@@ -390,6 +390,21 @@ combobox/checkbox roles and option lists; verified Settings and Services
 layouts at 1080×760 and full-height 1080×2290 screenshots. No backend or
 dependency changes.
 
+**UI-04 proxy listeners and web console settings progress (2026-12-20):**
+Settings adds a **Proxy listeners & web console** card exposing restart-required
+HTTP/SOCKS proxy listener enabled/address/port fields and web console
+enabled/address/port/auth/user/strict-Host-header/hostname/webroot/language/theme/
+show-total-TCSR fields. `ConfigUpdate`/snapshot/diff-preview models and
+diagnostics carry the fields; control validates addresses, ports, paths,
+hostnames, webroot, language/theme and rejects enabling web-console auth when
+the daemon config has no nonempty `http.pass` (`HttpPasswordSet` is exposed as a
+read-only redacted flag). `ConfigApply` persists values atomically for restart
+without changing live listeners; proxy/web-console controls use the existing
+selector/toggle components. Tests cover control validation/auth rejection,
+request encoding/parsing, saved-config persistence/restart isolation, diff text
+and diagnostics; Settings was checked at 1080×760 and full-height 1080×2540.
+Remaining UI-04 work is write-only password updates and richer advanced presets.
+
 **UI-06 log source filter progress (2026-12-20):** the Logs page adds a
 separate Source filter beside level and message search, with Clear resetting all
 three fields; the pure model filters level/source/message independently,
@@ -455,7 +470,7 @@ Tests cover control validation/queueing, request encoding and live add/update
 binding snapshots; the Services layout was verified with a fresh screenshot.
 
 Remaining UI slices: remaining service/destination polish (UI-03), remaining
-proxy/web-console/password-write-only config polish (UI-04), remaining
+write-only password/config-preset polish (UI-04), remaining
 peer/tunnel/GeoIP UI-05 (vector map and true virtualization), and
 perf/packaging/GUI benchmarks plus external real-display/screen-reader/tray
 validation (UI-07).

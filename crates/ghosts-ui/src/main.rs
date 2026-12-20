@@ -128,6 +128,23 @@ struct ViewData {
     editor_i2pcontrol_cert: String,
     editor_i2pcontrol_key: String,
     editor_certs_dir: String,
+    editor_httpproxy_enabled: String,
+    editor_httpproxy_address: String,
+    editor_httpproxy_port: String,
+    editor_socksproxy_enabled: String,
+    editor_socksproxy_address: String,
+    editor_socksproxy_port: String,
+    editor_http_enabled: String,
+    editor_http_address: String,
+    editor_http_port: String,
+    editor_http_auth: String,
+    editor_http_user: String,
+    editor_http_strict_headers: String,
+    editor_http_hostname: String,
+    editor_http_webroot: String,
+    editor_http_lang: String,
+    editor_http_show_total_tcsr: String,
+    editor_http_theme: String,
     editor_trust_enabled: String,
     editor_trust_hidden: String,
     editor_family: String,
@@ -227,6 +244,23 @@ impl ViewData {
             editor_i2pcontrol_cert: "i2pcontrol.crt.pem".into(),
             editor_i2pcontrol_key: "i2pcontrol.key.pem".into(),
             editor_certs_dir: String::new(),
+            editor_httpproxy_enabled: "false".into(),
+            editor_httpproxy_address: "127.0.0.1".into(),
+            editor_httpproxy_port: "4444".into(),
+            editor_socksproxy_enabled: "false".into(),
+            editor_socksproxy_address: "127.0.0.1".into(),
+            editor_socksproxy_port: "4447".into(),
+            editor_http_enabled: "false".into(),
+            editor_http_address: "127.0.0.1".into(),
+            editor_http_port: "7070".into(),
+            editor_http_auth: "false".into(),
+            editor_http_user: "i2pd".into(),
+            editor_http_strict_headers: "true".into(),
+            editor_http_hostname: "localhost".into(),
+            editor_http_webroot: "/".into(),
+            editor_http_lang: "english".into(),
+            editor_http_show_total_tcsr: "false".into(),
+            editor_http_theme: "light".into(),
             editor_trust_enabled: "false".into(),
             editor_trust_hidden: "false".into(),
             editor_family: String::new(),
@@ -369,6 +403,43 @@ impl ViewData {
             editor_i2pcontrol_cert: config.i2pcontrol_cert.clone(),
             editor_i2pcontrol_key: config.i2pcontrol_key.clone(),
             editor_certs_dir: config.certs_dir.clone(),
+            editor_httpproxy_enabled: if config.httpproxy_enabled {
+                "true"
+            } else {
+                "false"
+            }
+            .into(),
+            editor_httpproxy_address: config.httpproxy_address.clone(),
+            editor_httpproxy_port: config.httpproxy_port.to_string(),
+            editor_socksproxy_enabled: if config.socksproxy_enabled {
+                "true"
+            } else {
+                "false"
+            }
+            .into(),
+            editor_socksproxy_address: config.socksproxy_address.clone(),
+            editor_socksproxy_port: config.socksproxy_port.to_string(),
+            editor_http_enabled: if config.http_enabled { "true" } else { "false" }.into(),
+            editor_http_address: config.http_address.clone(),
+            editor_http_port: config.http_port.to_string(),
+            editor_http_auth: if config.http_auth { "true" } else { "false" }.into(),
+            editor_http_user: config.http_user.clone(),
+            editor_http_strict_headers: if config.http_strict_headers {
+                "true"
+            } else {
+                "false"
+            }
+            .into(),
+            editor_http_hostname: config.http_hostname.clone(),
+            editor_http_webroot: config.http_webroot.clone(),
+            editor_http_lang: config.http_lang.clone(),
+            editor_http_show_total_tcsr: if config.http_show_total_tcsr {
+                "true"
+            } else {
+                "false"
+            }
+            .into(),
+            editor_http_theme: config.http_theme.clone(),
             editor_trust_enabled: if config.trust_enabled {
                 "true"
             } else {
@@ -489,6 +560,23 @@ fn publish(dashboard: &Dashboard, view: ViewData, init_editor: bool) {
         dashboard.set_cfg_i2pcontrol_cert_input(view.editor_i2pcontrol_cert.into());
         dashboard.set_cfg_i2pcontrol_key_input(view.editor_i2pcontrol_key.into());
         dashboard.set_cfg_certs_dir_input(view.editor_certs_dir.into());
+        dashboard.set_cfg_httpproxy_enabled_input(view.editor_httpproxy_enabled.into());
+        dashboard.set_cfg_httpproxy_address_input(view.editor_httpproxy_address.into());
+        dashboard.set_cfg_httpproxy_port_input(view.editor_httpproxy_port.into());
+        dashboard.set_cfg_socksproxy_enabled_input(view.editor_socksproxy_enabled.into());
+        dashboard.set_cfg_socksproxy_address_input(view.editor_socksproxy_address.into());
+        dashboard.set_cfg_socksproxy_port_input(view.editor_socksproxy_port.into());
+        dashboard.set_cfg_http_enabled_input(view.editor_http_enabled.into());
+        dashboard.set_cfg_http_address_input(view.editor_http_address.into());
+        dashboard.set_cfg_http_port_input(view.editor_http_port.into());
+        dashboard.set_cfg_http_auth_input(view.editor_http_auth.into());
+        dashboard.set_cfg_http_user_input(view.editor_http_user.into());
+        dashboard.set_cfg_http_strict_headers_input(view.editor_http_strict_headers.into());
+        dashboard.set_cfg_http_hostname_input(view.editor_http_hostname.into());
+        dashboard.set_cfg_http_webroot_input(view.editor_http_webroot.into());
+        dashboard.set_cfg_http_lang_input(view.editor_http_lang.into());
+        dashboard.set_cfg_http_show_total_tcsr_input(view.editor_http_show_total_tcsr.into());
+        dashboard.set_cfg_http_theme_input(view.editor_http_theme.into());
         dashboard.set_cfg_exploratory_outbound_length_input(
             view.editor_exploratory_outbound_length.into(),
         );
@@ -854,6 +942,100 @@ fn read_config_editor(dashboard: &Dashboard) -> Result<ConfigEditorValues, Strin
     if socksproxy_new_dest_on_resume && socksproxy_close_idle_ms == 0 {
         return Err("SOCKS proxy newDestOnResume requires nonzero closeIdleTime".to_owned());
     }
+    let httpproxy_enabled = bool_input(
+        dashboard.get_cfg_httpproxy_enabled_input().to_string(),
+        "HTTP proxy enabled",
+    )?;
+    let parse_listen_ip = |text: String, label: &str| -> Result<String, String> {
+        text.trim()
+            .parse::<std::net::IpAddr>()
+            .map(|address| address.to_string())
+            .map_err(|_| format!("{label} must be an IP address"))
+    };
+    let parse_listen_port = |text: String, label: &str| -> Result<u16, String> {
+        text.trim()
+            .parse::<u16>()
+            .map_err(|_| format!("{label} must be 0..65535"))
+    };
+    let httpproxy_address = parse_listen_ip(
+        dashboard.get_cfg_httpproxy_address_input().to_string(),
+        "HTTP proxy address",
+    )?;
+    let httpproxy_port = parse_listen_port(
+        dashboard.get_cfg_httpproxy_port_input().to_string(),
+        "HTTP proxy port",
+    )?;
+    let socksproxy_enabled = bool_input(
+        dashboard.get_cfg_socksproxy_enabled_input().to_string(),
+        "SOCKS proxy enabled",
+    )?;
+    let socksproxy_address = parse_listen_ip(
+        dashboard.get_cfg_socksproxy_address_input().to_string(),
+        "SOCKS proxy address",
+    )?;
+    let socksproxy_port = parse_listen_port(
+        dashboard.get_cfg_socksproxy_port_input().to_string(),
+        "SOCKS proxy port",
+    )?;
+    let http_enabled = bool_input(
+        dashboard.get_cfg_http_enabled_input().to_string(),
+        "Web console enabled",
+    )?;
+    let http_address = parse_listen_ip(
+        dashboard.get_cfg_http_address_input().to_string(),
+        "Web console address",
+    )?;
+    let http_port = parse_listen_port(
+        dashboard.get_cfg_http_port_input().to_string(),
+        "Web console port",
+    )?;
+    let http_auth = bool_input(
+        dashboard.get_cfg_http_auth_input().to_string(),
+        "Web console auth",
+    )?;
+    let http_strict_headers = bool_input(
+        dashboard.get_cfg_http_strict_headers_input().to_string(),
+        "Web console strict headers",
+    )?;
+    let http_show_total_tcsr = bool_input(
+        dashboard.get_cfg_http_show_total_tcsr_input().to_string(),
+        "Web console show total TCSR",
+    )?;
+    let http_user = dashboard.get_cfg_http_user_input().trim().to_owned();
+    if http_user.is_empty() || http_user.len() > 128 || http_user.chars().any(char::is_control) {
+        return Err("Web console user must be 1..128 non-control characters".to_owned());
+    }
+    let http_hostname = dashboard.get_cfg_http_hostname_input().trim().to_owned();
+    if http_hostname.is_empty()
+        || http_hostname.len() > 253
+        || http_hostname
+            .bytes()
+            .any(|byte| !byte.is_ascii_graphic() || byte == b'/' || byte == b'@')
+    {
+        return Err("Web console hostname must be a bounded ASCII host".to_owned());
+    }
+    let http_webroot = dashboard.get_cfg_http_webroot_input().trim().to_owned();
+    if http_webroot.is_empty()
+        || http_webroot.len() > 128
+        || !http_webroot.starts_with('/')
+        || http_webroot
+            .bytes()
+            .any(|byte| byte.is_ascii_control() || byte == b' ')
+        || http_webroot.split('/').any(|part| part == "..")
+    {
+        return Err("Web console webroot must start with / and contain no spaces or ..".to_owned());
+    }
+    let http_lang = dashboard.get_cfg_http_lang_input().trim().to_owned();
+    if !matches!(
+        http_lang.as_str(),
+        "english" | "german" | "spanish" | "french" | "italian" | "russian"
+    ) {
+        return Err("Web console language is not supported".to_owned());
+    }
+    let http_theme = dashboard.get_cfg_http_theme_input().trim().to_owned();
+    if !matches!(http_theme.as_str(), "light" | "dark") {
+        return Err("Web console theme must be light or dark".to_owned());
+    }
     let i2pcontrol_enabled = bool_input(
         dashboard.get_cfg_i2pcontrol_enabled_input().to_string(),
         "I2PControl enabled",
@@ -920,6 +1102,23 @@ fn read_config_editor(dashboard: &Dashboard) -> Result<ConfigEditorValues, Strin
         i2pcontrol_cert,
         i2pcontrol_key,
         certs_dir,
+        httpproxy_enabled,
+        httpproxy_address,
+        httpproxy_port,
+        socksproxy_enabled,
+        socksproxy_address,
+        socksproxy_port,
+        http_enabled,
+        http_address,
+        http_port,
+        http_auth,
+        http_user,
+        http_strict_headers,
+        http_hostname,
+        http_webroot,
+        http_lang,
+        http_show_total_tcsr,
+        http_theme,
         exploratory_outbound_length,
         exploratory_outbound_quantity,
         exploratory_inbound_length,
@@ -975,6 +1174,23 @@ fn config_update(values: &ConfigEditorValues) -> ConfigUpdate {
         i2pcontrol_cert: values.i2pcontrol_cert.clone(),
         i2pcontrol_key: values.i2pcontrol_key.clone(),
         certs_dir: values.certs_dir.clone(),
+        httpproxy_enabled: values.httpproxy_enabled,
+        httpproxy_address: values.httpproxy_address.clone(),
+        httpproxy_port: values.httpproxy_port,
+        socksproxy_enabled: values.socksproxy_enabled,
+        socksproxy_address: values.socksproxy_address.clone(),
+        socksproxy_port: values.socksproxy_port,
+        http_enabled: values.http_enabled,
+        http_address: values.http_address.clone(),
+        http_port: values.http_port,
+        http_auth: values.http_auth,
+        http_user: values.http_user.clone(),
+        http_strict_headers: values.http_strict_headers,
+        http_hostname: values.http_hostname.clone(),
+        http_webroot: values.http_webroot.clone(),
+        http_lang: values.http_lang.clone(),
+        http_show_total_tcsr: values.http_show_total_tcsr,
+        http_theme: values.http_theme.clone(),
         exploratory_outbound_length: values.exploratory_outbound_length,
         exploratory_outbound_quantity: values.exploratory_outbound_quantity,
         exploratory_inbound_length: values.exploratory_inbound_length,

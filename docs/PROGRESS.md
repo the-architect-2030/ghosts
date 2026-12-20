@@ -4682,6 +4682,32 @@ environments/network authorization.
   proxy/web-console/password-write-only polish, UI-05 vector-map polish,
   remaining UI-03 polish and UI-07 benchmarks/deployment validation.
 
+## 2026-12-20 — M69 UI-04 proxy listener and web console settings slice
+
+- Added restart-required proxy/web-console listener fields to
+  `ConfigProposal`/`ConfigView`/`ConfigGet`/`ConfigValidate`/`ConfigApply`:
+  HTTP/SOCKS proxy enabled/address/port and web console enabled/address/port/
+  auth/user/strict-Host-header/hostname/webroot/language/theme/show-total-TCSR,
+  plus read-only `HttpPasswordSet` redacted status. Control validates bounded
+  addresses/ports/hostnames/webroot/language/theme and rejects enabling console
+  auth without a configured password; live apply validates and persists the
+  fields atomically for restart without mutating live listeners.
+- Extended `DaemonClient` snapshot parsing and update request encoding, Settings
+  with a **Proxy listeners & web console** card using selectors/toggles, pure
+  config diff preview, and redacted diagnostics with listener/console status.
+- Extended control, daemon-client, live and model tests for validation/auth
+  rejection, request encoding/parsing, saved-config/restart isolation, diff
+  text and diagnostics; verified Settings at 1080×760 and full-height 1080×2540.
+  Updated UI architecture docs; no backend/dependency additions beyond the
+  config schema.
+- Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
+  ui/dashboard.slint`; workspace all-targets tests (769 passed, 3 ignored);
+  workspace doctests (14); strict Clippy; release workspace build;
+  `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
+  `git diff --check` all pass. M69 remains partial; remaining work is UI-04
+  write-only password/config-preset polish, UI-05 vector-map polish,
+  remaining UI-03 polish and UI-07 benchmarks/deployment validation.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

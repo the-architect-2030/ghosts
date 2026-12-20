@@ -505,8 +505,23 @@ fn config_view(config: &RouterConfig, path_configured: bool) -> Result<ConfigVie
         ntp_from_peers: config.ntp_from_peers,
         addressbook_enabled: config.addressbook_enabled,
         httpproxy_enabled: config.httpproxy_enabled,
+        httpproxy_address: config.httpproxy_address.to_string(),
+        httpproxy_port: config.httpproxy_port,
         socksproxy_enabled: config.socksproxy_enabled,
+        socksproxy_address: config.socksproxy_address.to_string(),
+        socksproxy_port: config.socksproxy_port,
         http_enabled: config.http_enabled,
+        http_address: config.http_address.to_string(),
+        http_port: config.http_port,
+        http_auth: config.http_auth,
+        http_user: config.http_user.clone(),
+        http_strict_headers: config.http_strict_headers,
+        http_hostname: config.http_hostname.clone(),
+        http_webroot: config.http_webroot.clone(),
+        http_lang: config.http_lang.clone(),
+        http_show_total_tcsr: config.http_show_total_tcsr,
+        http_theme: config.http_theme.clone(),
+        http_password_set: !config.http_pass.is_empty(),
         sam_enabled: config.sam_enabled,
         i2cp_enabled: config.i2cp_enabled,
         i2pcontrol_enabled: config.i2pcontrol_enabled,
@@ -9547,6 +9562,73 @@ impl LiveNode {
         next.shareddest_destination.inbound.quantity = proposal.shareddest_inbound_quantity;
         next.shareddest_destination.outbound.quantity = proposal.shareddest_outbound_quantity;
         next.shareddest_destination.profile = proposal.shareddest_profile;
+        let httpproxy_address = proposal
+            .httpproxy_address
+            .parse::<std::net::IpAddr>()
+            .map_err(|_| "invalid HTTP proxy address".to_owned())?;
+        let socksproxy_address = proposal
+            .socksproxy_address
+            .parse::<std::net::IpAddr>()
+            .map_err(|_| "invalid SOCKS proxy address".to_owned())?;
+        let http_address = proposal
+            .http_address
+            .parse::<std::net::IpAddr>()
+            .map_err(|_| "invalid web console address".to_owned())?;
+        if proposal.http_user.is_empty()
+            || proposal.http_user.len() > 128
+            || proposal.http_user.chars().any(char::is_control)
+        {
+            return Err("invalid web console user".to_owned());
+        }
+        if proposal.http_hostname.is_empty()
+            || proposal.http_hostname.len() > 253
+            || proposal
+                .http_hostname
+                .bytes()
+                .any(|byte| !byte.is_ascii_graphic() || byte == b'/' || byte == b'@')
+        {
+            return Err("invalid web console hostname".to_owned());
+        }
+        if proposal.http_webroot.is_empty()
+            || proposal.http_webroot.len() > 128
+            || !proposal.http_webroot.starts_with('/')
+            || proposal
+                .http_webroot
+                .bytes()
+                .any(|byte| byte.is_ascii_control() || byte == b' ')
+            || proposal.http_webroot.split('/').any(|part| part == "..")
+        {
+            return Err("invalid web console webroot".to_owned());
+        }
+        if !matches!(
+            proposal.http_lang.as_str(),
+            "english" | "german" | "spanish" | "french" | "italian" | "russian"
+        ) {
+            return Err("invalid web console language".to_owned());
+        }
+        if !matches!(proposal.http_theme.as_str(), "light" | "dark") {
+            return Err("invalid web console theme".to_owned());
+        }
+        if proposal.http_auth && next.http_pass.is_empty() {
+            return Err("HTTP console authentication requires configured password".to_owned());
+        }
+        next.httpproxy_enabled = proposal.httpproxy_enabled;
+        next.httpproxy_address = httpproxy_address;
+        next.httpproxy_port = proposal.httpproxy_port;
+        next.socksproxy_enabled = proposal.socksproxy_enabled;
+        next.socksproxy_address = socksproxy_address;
+        next.socksproxy_port = proposal.socksproxy_port;
+        next.http_enabled = proposal.http_enabled;
+        next.http_address = http_address;
+        next.http_port = proposal.http_port;
+        next.http_auth = proposal.http_auth;
+        next.http_user = proposal.http_user;
+        next.http_strict_headers = proposal.http_strict_headers;
+        next.http_hostname = proposal.http_hostname;
+        next.http_webroot = proposal.http_webroot;
+        next.http_lang = proposal.http_lang;
+        next.http_show_total_tcsr = proposal.http_show_total_tcsr;
+        next.http_theme = proposal.http_theme;
         let i2pcontrol_address = proposal
             .i2pcontrol_address
             .parse::<std::net::IpAddr>()

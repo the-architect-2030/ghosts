@@ -361,6 +361,21 @@ fn control_config_snapshot_and_reload_request_are_bounded() {
         i2pcontrol_cert: "i2pcontrol.crt.pem".into(),
         i2pcontrol_key: "i2pcontrol.key.pem".into(),
         certs_dir: String::new(),
+        httpproxy_address: "127.0.0.1".into(),
+        httpproxy_port: 4444,
+        socksproxy_address: "127.0.0.1".into(),
+        socksproxy_port: 4447,
+        http_address: "127.0.0.1".into(),
+        http_port: 7070,
+        http_auth: false,
+        http_user: "i2pd".into(),
+        http_strict_headers: true,
+        http_hostname: "localhost".into(),
+        http_webroot: "/".into(),
+        http_lang: "english".into(),
+        http_show_total_tcsr: false,
+        http_theme: "light".into(),
+        http_password_set: false,
     });
     let out =
         String::from_utf8(control.handle(br#"{"id":1,"method":"ConfigGet","params":{}}"#, 10))
@@ -556,6 +571,21 @@ fn control_state_snapshot_revision_sections_and_bounds() {
         i2pcontrol_cert: "i2pcontrol.crt.pem".into(),
         i2pcontrol_key: "i2pcontrol.key.pem".into(),
         certs_dir: String::new(),
+        httpproxy_address: "127.0.0.1".into(),
+        httpproxy_port: 4444,
+        socksproxy_address: "127.0.0.1".into(),
+        socksproxy_port: 4447,
+        http_address: "127.0.0.1".into(),
+        http_port: 7070,
+        http_auth: false,
+        http_user: "i2pd".into(),
+        http_strict_headers: true,
+        http_hostname: "localhost".into(),
+        http_webroot: "/".into(),
+        http_lang: "english".into(),
+        http_show_total_tcsr: false,
+        http_theme: "light".into(),
+        http_password_set: false,
     });
     control.set_local_destinations(vec![LocalDestinationStatus {
         address: "site.i2p".into(),
@@ -908,6 +938,21 @@ fn control_config_validate_and_apply_queue() {
         i2pcontrol_cert: "i2pcontrol.crt.pem".into(),
         i2pcontrol_key: "i2pcontrol.key.pem".into(),
         certs_dir: String::new(),
+        httpproxy_address: "127.0.0.1".into(),
+        httpproxy_port: 4444,
+        socksproxy_address: "127.0.0.1".into(),
+        socksproxy_port: 4447,
+        http_address: "127.0.0.1".into(),
+        http_port: 7070,
+        http_auth: false,
+        http_user: "i2pd".into(),
+        http_strict_headers: true,
+        http_hostname: "localhost".into(),
+        http_webroot: "/".into(),
+        http_lang: "english".into(),
+        http_show_total_tcsr: false,
+        http_theme: "light".into(),
+        http_password_set: false,
     });
     let valid = String::from_utf8(control.handle(
         br#"{"id":1,"method":"ConfigValidate","params":{"BandwidthKbps":128,"LogLevel":"debug","Share":50,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[]}}"#,
@@ -988,6 +1033,23 @@ fn control_config_validate_and_apply_queue() {
             i2pcontrol_cert: "i2pcontrol.crt.pem".into(),
             i2pcontrol_key: "i2pcontrol.key.pem".into(),
             certs_dir: String::new(),
+            httpproxy_enabled: false,
+            httpproxy_address: "127.0.0.1".into(),
+            httpproxy_port: 4444,
+            socksproxy_enabled: false,
+            socksproxy_address: "127.0.0.1".into(),
+            socksproxy_port: 4447,
+            http_enabled: false,
+            http_address: "127.0.0.1".into(),
+            http_port: 7070,
+            http_auth: false,
+            http_user: "i2pd".into(),
+            http_strict_headers: true,
+            http_hostname: "localhost".into(),
+            http_webroot: "/".into(),
+            http_lang: "english".into(),
+            http_show_total_tcsr: false,
+            http_theme: "light".into(),
         })
     );
     let _ = String::from_utf8(control.handle(
@@ -1123,6 +1185,21 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
         i2pcontrol_cert: "i2pcontrol.crt.pem".into(),
         i2pcontrol_key: "i2pcontrol.key.pem".into(),
         certs_dir: String::new(),
+        httpproxy_address: "127.0.0.1".into(),
+        httpproxy_port: 4444,
+        socksproxy_address: "127.0.0.1".into(),
+        socksproxy_port: 4447,
+        http_address: "127.0.0.1".into(),
+        http_port: 7070,
+        http_auth: false,
+        http_user: "i2pd".into(),
+        http_strict_headers: true,
+        http_hostname: "localhost".into(),
+        http_webroot: "/".into(),
+        http_lang: "english".into(),
+        http_show_total_tcsr: false,
+        http_theme: "light".into(),
+        http_password_set: false,
     });
     let validate = String::from_utf8(control.handle(
         br#"{"id":1,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Port":7654,"Ipv4":true,"Ipv6":true}}"#,
@@ -1315,8 +1392,54 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
         control_bad_cert.contains("Invalid I2pControlCert"),
         "{control_bad_cert}"
     );
+    let web_console = String::from_utf8(control.handle(
+        br#"{"id":22,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"HttpProxyEnabled":true,"HttpProxyAddress":"127.0.0.5","HttpProxyPort":4445,"SocksProxyEnabled":true,"SocksProxyAddress":"127.0.0.6","SocksProxyPort":4448,"HttpEnabled":true,"HttpAddress":"127.0.0.7","HttpPort":7071,"HttpAuth":false,"HttpUser":"console-user","HttpStrictHeaders":false,"HttpHostname":"console.local","HttpWebroot":"/console","HttpLang":"german","HttpShowTotalTcsr":true,"HttpTheme":"dark"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(web_console.contains(r#""Valid":true"#), "{web_console}");
+    assert!(
+        web_console.contains(r#""RestartRequired":true"#),
+        "{web_console}"
+    );
+    for expected in [
+        r#""httpproxy_enabled""#,
+        r#""httpproxy_address""#,
+        r#""httpproxy_port""#,
+        r#""socksproxy_enabled""#,
+        r#""socksproxy_address""#,
+        r#""socksproxy_port""#,
+        r#""http_enabled""#,
+        r#""http_address""#,
+        r#""http_port""#,
+        r#""http_user""#,
+        r#""http_strict_headers""#,
+        r#""http_hostname""#,
+        r#""http_webroot""#,
+        r#""http_lang""#,
+        r#""http_show_total_tcsr""#,
+        r#""http_theme""#,
+    ] {
+        assert!(
+            web_console.contains(expected),
+            "missing {expected} in {web_console}"
+        );
+    }
+    let web_auth_no_pass = String::from_utf8(control.handle(
+        br#"{"id":23,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"HttpAuth":true}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        web_auth_no_pass.contains(r#""Valid":false"#),
+        "{web_auth_no_pass}"
+    );
+    assert!(
+        web_auth_no_pass.contains("requires configured password"),
+        "{web_auth_no_pass}"
+    );
     let apply = String::from_utf8(control.handle(
-        br#"{"id":3,"method":"ConfigApply","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Port":7654,"I2pControlEnabled":true,"I2pControlAddress":"127.0.0.9","I2pControlPort":7659,"I2pControlCert":"control.crt.pem","I2pControlKey":"control.key.pem","CertsDir":"/tmp/ghosts-certs"}}"#,
+        br#"{"id":3,"method":"ConfigApply","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Port":7654,"I2pControlEnabled":true,"I2pControlAddress":"127.0.0.9","I2pControlPort":7659,"I2pControlCert":"control.crt.pem","I2pControlKey":"control.key.pem","CertsDir":"/tmp/ghosts-certs","HttpProxyEnabled":true,"HttpProxyAddress":"127.0.0.5","HttpProxyPort":4445,"HttpEnabled":true,"HttpAddress":"127.0.0.7","HttpPort":7071,"HttpUser":"console-user","HttpStrictHeaders":false,"HttpHostname":"console.local","HttpWebroot":"/console","HttpLang":"german","HttpShowTotalTcsr":true,"HttpTheme":"dark"}}"#,
         10,
     ))
     .unwrap();
@@ -1333,6 +1456,19 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
     assert_eq!(proposal.i2pcontrol_cert, "control.crt.pem");
     assert_eq!(proposal.i2pcontrol_key, "control.key.pem");
     assert_eq!(proposal.certs_dir, "/tmp/ghosts-certs");
+    assert!(proposal.httpproxy_enabled);
+    assert_eq!(proposal.httpproxy_address, "127.0.0.5");
+    assert_eq!(proposal.httpproxy_port, 4445);
+    assert!(proposal.http_enabled);
+    assert_eq!(proposal.http_address, "127.0.0.7");
+    assert_eq!(proposal.http_port, 7071);
+    assert_eq!(proposal.http_user, "console-user");
+    assert!(!proposal.http_strict_headers);
+    assert_eq!(proposal.http_hostname, "console.local");
+    assert_eq!(proposal.http_webroot, "/console");
+    assert_eq!(proposal.http_lang, "german");
+    assert!(proposal.http_show_total_tcsr);
+    assert_eq!(proposal.http_theme, "dark");
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

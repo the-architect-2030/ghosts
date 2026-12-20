@@ -477,6 +477,23 @@ export component Dashboard inherits Window {
     in-out property <string> cfg-i2pcontrol-cert-input: "i2pcontrol.crt.pem";
     in-out property <string> cfg-i2pcontrol-key-input: "i2pcontrol.key.pem";
     in-out property <string> cfg-certs-dir-input: "";
+    in-out property <string> cfg-httpproxy-enabled-input: "false";
+    in-out property <string> cfg-httpproxy-address-input: "127.0.0.1";
+    in-out property <string> cfg-httpproxy-port-input: "4444";
+    in-out property <string> cfg-socksproxy-enabled-input: "false";
+    in-out property <string> cfg-socksproxy-address-input: "127.0.0.1";
+    in-out property <string> cfg-socksproxy-port-input: "4447";
+    in-out property <string> cfg-http-enabled-input: "false";
+    in-out property <string> cfg-http-address-input: "127.0.0.1";
+    in-out property <string> cfg-http-port-input: "7070";
+    in-out property <string> cfg-http-auth-input: "false";
+    in-out property <string> cfg-http-user-input: "i2pd";
+    in-out property <string> cfg-http-strict-headers-input: "true";
+    in-out property <string> cfg-http-hostname-input: "localhost";
+    in-out property <string> cfg-http-webroot-input: "/";
+    in-out property <string> cfg-http-lang-input: "english";
+    in-out property <string> cfg-http-show-total-tcsr-input: "false";
+    in-out property <string> cfg-http-theme-input: "light";
     in-out property <string> geoip-path-input: "";
     in property <string> control-cert-note: "I2PControl listener/certificate changes require restart; offline GeoIP loads only a daemon-local directory.";
     in-out property <string> cfg-exploratory-outbound-length-input: "2";
@@ -906,7 +923,7 @@ export component Dashboard inherits Window {
             accessible-role: region;
             accessible-label: "Settings configuration form";
             content-width: settings-flick.width;
-            content-height: max(settings-flick.height, 2180px);
+            content-height: max(settings-flick.height, 2440px);
             Card {
                 x: 0px; y: 0px; width: settings-flick.width - 8px; height: 358px; heading: "Configuration editor"; tip: "Edit daemon-owned main configuration; live fields apply with rollback, network/trust fields persist for restart.";
                 hint: "Daemon-owned config: live fields apply with rollback; port/address families/trust/family require restart";
@@ -980,7 +997,26 @@ export component Dashboard inherits Window {
                 Text { x: 574px; y: 146px; width: parent.width - 594px; height: 34px; text: root.control-cert-note; color: Theme.muted; font-size: 11px; vertical-alignment: center; overflow: elide; }
             }
             Card {
-                x: 0px; y: 926px; width: settings-flick.width - 8px; height: 384px; heading: "Tunnel & client policy"; tip: "Restart-required exploratory, HTTP/SOCKS proxy and shared-destination tunnel, streaming and idle policy; persisted by the daemon.";
+                x: 0px; y: 926px; width: settings-flick.width - 8px; height: 244px; heading: "Proxy listeners & web console"; tip: "Restart-required local HTTP/SOCKS proxy listener endpoints and local web console listener/auth/host/theme settings; passwords stay in the daemon-owned config file."; hint: "Restart-required local proxy listeners and web console settings; auth uses existing http.pass";
+                Text { x: 20px; y: 54px; text: "HTTP proxy enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; } BoolField { x: 20px; y: 68px; width: 184px; label: "HTTP proxy enabled"; value <=> root.cfg-httpproxy-enabled-input; }
+                Text { x: 212px; y: 54px; text: "HTTP proxy address"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 212px; y: 68px; width: 184px; label: "HTTP proxy listen address"; placeholder: "127.0.0.1"; text <=> root.cfg-httpproxy-address-input; }
+                Text { x: 404px; y: 54px; text: "HTTP proxy port"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 404px; y: 68px; width: 184px; label: "HTTP proxy listen port"; placeholder: "4444"; text <=> root.cfg-httpproxy-port-input; }
+                Text { x: 596px; y: 54px; text: "SOCKS proxy enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; } BoolField { x: 596px; y: 68px; width: 184px; label: "SOCKS proxy enabled"; value <=> root.cfg-socksproxy-enabled-input; }
+                Text { x: 20px; y: 94px; text: "SOCKS proxy address"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 108px; width: 184px; label: "SOCKS proxy listen address"; placeholder: "127.0.0.1"; text <=> root.cfg-socksproxy-address-input; }
+                Text { x: 212px; y: 94px; text: "SOCKS proxy port"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 212px; y: 108px; width: 184px; label: "SOCKS proxy listen port"; placeholder: "4447"; text <=> root.cfg-socksproxy-port-input; }
+                Text { x: 404px; y: 94px; text: "Web console enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; } BoolField { x: 404px; y: 108px; width: 184px; label: "Web console enabled"; value <=> root.cfg-http-enabled-input; }
+                Text { x: 596px; y: 94px; text: "Web console auth"; color: Theme.dim; font-size: 10px; font-weight: 700; } BoolField { x: 596px; y: 108px; width: 184px; label: "Web console authentication"; value <=> root.cfg-http-auth-input; }
+                Text { x: 20px; y: 134px; text: "Console user"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 148px; width: 184px; label: "Web console user"; placeholder: "i2pd"; text <=> root.cfg-http-user-input; }
+                Text { x: 212px; y: 134px; text: "Strict Host header"; color: Theme.dim; font-size: 10px; font-weight: 700; } BoolField { x: 212px; y: 148px; width: 184px; label: "Web console strict headers"; value <=> root.cfg-http-strict-headers-input; }
+                Text { x: 404px; y: 134px; text: "Console hostname"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 404px; y: 148px; width: 184px; label: "Web console hostname"; placeholder: "localhost"; text <=> root.cfg-http-hostname-input; }
+                Text { x: 596px; y: 134px; text: "Console webroot"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 596px; y: 148px; width: 184px; label: "Web console webroot"; placeholder: "/"; text <=> root.cfg-http-webroot-input; }
+                Text { x: 20px; y: 174px; text: "Console language"; color: Theme.dim; font-size: 10px; font-weight: 700; } SelectField { x: 20px; y: 188px; width: 184px; label: "Web console language"; options: ["english", "german", "spanish", "french", "italian", "russian"]; value <=> root.cfg-http-lang-input; }
+                Text { x: 212px; y: 174px; text: "Console theme"; color: Theme.dim; font-size: 10px; font-weight: 700; } SelectField { x: 212px; y: 188px; width: 184px; label: "Web console theme"; options: ["light", "dark"]; value <=> root.cfg-http-theme-input; }
+                Text { x: 404px; y: 174px; text: "Show total TCSR"; color: Theme.dim; font-size: 10px; font-weight: 700; } BoolField { x: 404px; y: 188px; width: 184px; label: "Web console show total TCSR"; value <=> root.cfg-http-show-total-tcsr-input; }
+                Text { x: 596px; y: 188px; width: parent.width - 616px; height: 30px; text: "Auth requires configured http.pass in the daemon main config."; color: Theme.muted; font-size: 11px; vertical-alignment: center; wrap: word-wrap; }
+            }
+            Card {
+                x: 0px; y: 1182px; width: settings-flick.width - 8px; height: 384px; heading: "Tunnel & client policy"; tip: "Restart-required exploratory, HTTP/SOCKS proxy and shared-destination tunnel, streaming and idle policy; persisted by the daemon.";
                 hint: "Restart-required: exploratory/proxy/shared destination hop, quantity, profile, window and idle policy";
                 Text { x: 20px; y: 54px; text: "Exploratory Out len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
                 FieldInput { x: 20px; y: 68px; width: 184px; label: "Exploratory Out len"; placeholder: "2"; text <=> root.cfg-exploratory-outbound-length-input; }
@@ -1035,7 +1071,7 @@ export component Dashboard inherits Window {
                 Text { x: 212px; y: 326px; width: parent.width - 232px; text: "Edits save to daemon-owned main config and require daemon restart; live fields apply immediately."; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
             }
             Card {
-                x: 0px; y: 1322px; width: settings-flick.width - 8px; height: 438px; heading: "Tunnel & client file sections"; tip: "Add, replace or remove client/server sections in the daemon-owned tunconf file; daemon validates and saves for restart. Keys blank preserves existing on update."; hint: "Schema-driven tunconf editor: client/server forwarders; restart required; torrents sections are listed read-only"; Text { x: 20px; y: 56px; text: "Section name"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 70px; width: 184px; label: "Tunnel section name"; placeholder: "web"; text <=> root.tf-name-input; } Text { x: 212px; y: 56px; text: "Kind"; color: Theme.dim; font-size: 10px; font-weight: 700; } SelectField { x: 212px; y: 70px; width: 184px; label: "Tunnel section kind"; options: ["client", "server"]; value <=> root.tf-kind-input; value-changed(value) => { if value == "server" { root.tf-new-dest-input = "false"; root.tf-accesslist-input = ""; } } } Text { x: 404px; y: 56px; text: "Listen address"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 404px; y: 70px; width: 184px; label: "Tunnel listen address"; placeholder: "127.0.0.1"; text <=> root.tf-address-input; } Text { x: 596px; y: 56px; text: "Listen / inport"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 596px; y: 70px; width: 184px; label: "Tunnel listen port"; placeholder: "16668"; text <=> root.tf-listen-port-input; }
+                x: 0px; y: 1578px; width: settings-flick.width - 8px; height: 438px; heading: "Tunnel & client file sections"; tip: "Add, replace or remove client/server sections in the daemon-owned tunconf file; daemon validates and saves for restart. Keys blank preserves existing on update."; hint: "Schema-driven tunconf editor: client/server forwarders; restart required; torrents sections are listed read-only"; Text { x: 20px; y: 56px; text: "Section name"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 70px; width: 184px; label: "Tunnel section name"; placeholder: "web"; text <=> root.tf-name-input; } Text { x: 212px; y: 56px; text: "Kind"; color: Theme.dim; font-size: 10px; font-weight: 700; } SelectField { x: 212px; y: 70px; width: 184px; label: "Tunnel section kind"; options: ["client", "server"]; value <=> root.tf-kind-input; value-changed(value) => { if value == "server" { root.tf-new-dest-input = "false"; root.tf-accesslist-input = ""; } } } Text { x: 404px; y: 56px; text: "Listen address"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 404px; y: 70px; width: 184px; label: "Tunnel listen address"; placeholder: "127.0.0.1"; text <=> root.tf-address-input; } Text { x: 596px; y: 56px; text: "Listen / inport"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 596px; y: 70px; width: 184px; label: "Tunnel listen port"; placeholder: "16668"; text <=> root.tf-listen-port-input; }
                 Text { x: 20px; y: 94px; text: root.tf-kind-input == "server" ? "Host (local TCP target)" : "Destination (I2P endpoint)"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 108px; width: 260px; label: "Tunnel endpoint destination or host"; placeholder: root.tf-kind-input == "server" ? "127.0.0.1 or localhost" : "example.i2p"; text <=> root.tf-endpoint-input; } Text { x: 288px; y: 94px; text: "Endpoint port"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 288px; y: 108px; width: 84px; label: "Tunnel endpoint port"; placeholder: "80"; text <=> root.tf-endpoint-port-input; } Text { x: 380px; y: 94px; text: root.tf-kind-input == "server" ? "Keys (key path, required)" : "Keys (blank = transient)"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 380px; y: 108px; width: parent.width - 400px; label: "Tunnel section keys"; placeholder: root.tf-kind-input == "server" ? "key file path" : "transient or key file path"; text <=> root.tf-keys-input; }
                 Text { x: 20px; y: 132px; text: "Inbound hops"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 146px; width: 184px; label: "Tunnel inbound length"; placeholder: "3"; text <=> root.tf-inbound-length-input; } Text { x: 212px; y: 132px; text: "Outbound hops"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 212px; y: 146px; width: 184px; label: "Tunnel outbound length"; placeholder: "3"; text <=> root.tf-outbound-length-input; } Text { x: 404px; y: 132px; text: "Inbound quantity"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 404px; y: 146px; width: 184px; label: "Tunnel inbound quantity"; placeholder: "5"; text <=> root.tf-inbound-quantity-input; } Text { x: 596px; y: 132px; text: "Outbound quantity"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 596px; y: 146px; width: 184px; label: "Tunnel outbound quantity"; placeholder: "5"; text <=> root.tf-outbound-quantity-input; }
                 Text { x: 20px; y: 170px; text: "Streaming profile"; color: Theme.dim; font-size: 10px; font-weight: 700; } SelectField { x: 20px; y: 184px; width: 184px; label: "Tunnel streaming profile"; options: ["1", "2"]; value <=> root.tf-profile-input; } Text { x: 212px; y: 170px; text: "Max window"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 212px; y: 184px; width: 184px; label: "Tunnel max window"; placeholder: "512"; text <=> root.tf-max-window-input; } Text { x: 404px; y: 170px; text: "Close idle ms"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 404px; y: 184px; width: 184px; label: "Tunnel close idle milliseconds"; placeholder: "0"; text <=> root.tf-close-idle-input; } Text { x: 596px; y: 170px; text: "New dest on resume"; color: Theme.dim; font-size: 10px; font-weight: 700; } if root.tf-kind-input == "client": BoolField { x: 596px; y: 184px; width: 184px; label: "Tunnel new destination on resume"; value <=> root.tf-new-dest-input; }
@@ -1057,7 +1093,7 @@ export component Dashboard inherits Window {
                 ScrollText { x: 20px; y: 310px; width: parent.width - 40px; height: 114px; text: root.tf-list-text; font-size: 11px; label: "Configured tunnel and client file sections"; }
             }
             Card {
-                x: 0px; y: 1772px; width: settings-flick.width - 8px; height: 136px; heading: "Runtime listeners & policy"; tip: "Read-only daemon listener flags, policy switches, offline GeoIP status and config path state from the current snapshot.";
+                x: 0px; y: 2028px; width: settings-flick.width - 8px; height: 136px; heading: "Runtime listeners & policy"; tip: "Read-only daemon listener flags, policy switches, offline GeoIP status and config path state from the current snapshot.";
                 hint: "Configured listener/policy flags and GeoIP availability from the daemon snapshot";
                 Text {
                     x: 20px; y: 58px; width: parent.width - 40px; height: parent.height - 72px;
@@ -1066,7 +1102,7 @@ export component Dashboard inherits Window {
                 }
             }
             Card {
-                x: 0px; y: 1920px; width: settings-flick.width - 8px; height: 220px; heading: "Daemon controls"; tip: "Quick bandwidth update, signed SU3 reseed import, and explicit restart/shutdown controls.";
+                x: 0px; y: 2176px; width: settings-flick.width - 8px; height: 220px; heading: "Daemon controls"; tip: "Quick bandwidth update, signed SU3 reseed import, and explicit restart/shutdown controls.";
                 hint: "Commands run in a worker thread; reseed requires daemon --certs DIR";
                 Text { x: 20px; y: 60px; text: "Quick bandwidth limit (KiB/s)"; color: Theme.muted; font-size: 12px; }
                 FieldInput { x: 210px; y: 54px; width: 84px; label: "Quick bandwidth limit KiB/s"; text <=> root.bandwidth-input; }

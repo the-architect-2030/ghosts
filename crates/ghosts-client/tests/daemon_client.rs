@@ -130,7 +130,7 @@ fn daemon_client_parses_config_snapshot_and_reload() {
             if input.contains("ConfigGet") {
                 stream
                     .write_all(
-                        br#"{"id":5,"result":{"BandwidthKbps":128,"LogLevel":"warn","Share":50,"NtpEnabled":true,"NtpIntervalHours":24,"NtpServers":["127.0.0.2:123"],"ConfigPathConfigured":true,"Port":4567,"Ipv4":true,"Ipv6":false,"PersistProfiles":false,"PersistAddressbook":true,"PersistNetdbIntervalSeconds":45,"TrustEnabled":true,"TrustHidden":false,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"Family":"myfamily","TrustFamily":"family-a, family-b","Notransit":true,"MaxTransitTunnels":64,"NtpFromPeers":true,"AddressbookEnabled":true,"HttpProxyEnabled":true,"SocksProxyEnabled":false,"HttpEnabled":false,"SamEnabled":true,"I2cpEnabled":false,"I2pControlEnabled":true,"I2pControlAddress":"127.0.0.9","I2pControlPort":7659,"I2pControlCert":"control.crt.pem","I2pControlKey":"control.key.pem","CertsDir":"/etc/ghosts/certs","PrecomputationElgamal":false,"Floodfill":false,"ExploratoryOutboundLength":4,"ExploratoryOutboundQuantity":6,"ExploratoryInboundLength":5,"ExploratoryInboundQuantity":7,"HttpProxyInboundLength":2,"HttpProxyOutboundLength":4,"HttpProxyInboundQuantity":6,"HttpProxyOutboundQuantity":8,"HttpProxyProfile":2,"HttpProxyMaxWindow":256,"HttpProxyCloseIdleMs":1234,"HttpProxyNewDestOnResume":true,"SocksProxyInboundLength":1,"SocksProxyOutboundLength":5,"SocksProxyInboundQuantity":7,"SocksProxyOutboundQuantity":9,"SocksProxyProfile":2,"SocksProxyMaxWindow":128,"SocksProxyCloseIdleMs":5678,"SocksProxyNewDestOnResume":false,"SharedDestInboundLength":2,"SharedDestOutboundLength":4,"SharedDestInboundQuantity":5,"SharedDestOutboundQuantity":6,"SharedDestProfile":2,"ReloadRequested":false,"LastReload":{"ok":true,"message":"configuration applied"}},"error":null}"#,
+                        br#"{"id":5,"result":{"BandwidthKbps":128,"LogLevel":"warn","Share":50,"NtpEnabled":true,"NtpIntervalHours":24,"NtpServers":["127.0.0.2:123"],"ConfigPathConfigured":true,"Port":4567,"Ipv4":true,"Ipv6":false,"PersistProfiles":false,"PersistAddressbook":true,"PersistNetdbIntervalSeconds":45,"TrustEnabled":true,"TrustHidden":false,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"Family":"myfamily","TrustFamily":"family-a, family-b","Notransit":true,"MaxTransitTunnels":64,"NtpFromPeers":true,"AddressbookEnabled":true,"HttpProxyEnabled":true,"HttpProxyAddress":"127.0.0.5","HttpProxyPort":4445,"SocksProxyEnabled":true,"SocksProxyAddress":"127.0.0.6","SocksProxyPort":4448,"HttpEnabled":true,"HttpAddress":"127.0.0.7","HttpPort":7071,"HttpAuth":false,"HttpUser":"console-user","HttpStrictHeaders":true,"HttpHostname":"console.local","HttpWebroot":"/console","HttpLang":"english","HttpShowTotalTcsr":true,"HttpTheme":"dark","HttpPasswordSet":true,"SamEnabled":true,"I2cpEnabled":false,"I2pControlEnabled":true,"I2pControlAddress":"127.0.0.9","I2pControlPort":7659,"I2pControlCert":"control.crt.pem","I2pControlKey":"control.key.pem","CertsDir":"/etc/ghosts/certs","PrecomputationElgamal":false,"Floodfill":false,"ExploratoryOutboundLength":4,"ExploratoryOutboundQuantity":6,"ExploratoryInboundLength":5,"ExploratoryInboundQuantity":7,"HttpProxyInboundLength":2,"HttpProxyOutboundLength":4,"HttpProxyInboundQuantity":6,"HttpProxyOutboundQuantity":8,"HttpProxyProfile":2,"HttpProxyMaxWindow":256,"HttpProxyCloseIdleMs":1234,"HttpProxyNewDestOnResume":true,"SocksProxyInboundLength":1,"SocksProxyOutboundLength":5,"SocksProxyInboundQuantity":7,"SocksProxyOutboundQuantity":9,"SocksProxyProfile":2,"SocksProxyMaxWindow":128,"SocksProxyCloseIdleMs":5678,"SocksProxyNewDestOnResume":false,"SharedDestInboundLength":2,"SharedDestOutboundLength":4,"SharedDestInboundQuantity":5,"SharedDestOutboundQuantity":6,"SharedDestProfile":2,"ReloadRequested":false,"LastReload":{"ok":true,"message":"configuration applied"}},"error":null}"#,
                     )
                     .unwrap();
             } else {
@@ -169,8 +169,23 @@ fn daemon_client_parses_config_snapshot_and_reload() {
     assert!(config.ntp_from_peers);
     assert!(config.addressbook_enabled);
     assert!(config.httpproxy_enabled);
-    assert!(!config.socksproxy_enabled);
-    assert!(!config.http_enabled);
+    assert_eq!(config.httpproxy_address, "127.0.0.5");
+    assert_eq!(config.httpproxy_port, 4445);
+    assert!(config.socksproxy_enabled);
+    assert_eq!(config.socksproxy_address, "127.0.0.6");
+    assert_eq!(config.socksproxy_port, 4448);
+    assert!(config.http_enabled);
+    assert_eq!(config.http_address, "127.0.0.7");
+    assert_eq!(config.http_port, 7071);
+    assert!(!config.http_auth);
+    assert_eq!(config.http_user, "console-user");
+    assert!(config.http_strict_headers);
+    assert_eq!(config.http_hostname, "console.local");
+    assert_eq!(config.http_webroot, "/console");
+    assert_eq!(config.http_lang, "english");
+    assert!(config.http_show_total_tcsr);
+    assert_eq!(config.http_theme, "dark");
+    assert!(config.http_password_set);
     assert!(config.sam_enabled);
     assert!(!config.i2cp_enabled);
     assert!(config.i2pcontrol_enabled);
@@ -477,6 +492,23 @@ fn daemon_client_validates_and_applies_config_changes() {
         i2pcontrol_cert: "i2pcontrol.crt.pem".into(),
         i2pcontrol_key: "i2pcontrol.key.pem".into(),
         certs_dir: String::new(),
+        httpproxy_enabled: false,
+        httpproxy_address: "127.0.0.1".into(),
+        httpproxy_port: 4444,
+        socksproxy_enabled: false,
+        socksproxy_address: "127.0.0.1".into(),
+        socksproxy_port: 4447,
+        http_enabled: false,
+        http_address: "127.0.0.1".into(),
+        http_port: 7070,
+        http_auth: false,
+        http_user: "i2pd".into(),
+        http_strict_headers: true,
+        http_hostname: "localhost".into(),
+        http_webroot: "/".into(),
+        http_lang: "english".into(),
+        http_show_total_tcsr: false,
+        http_theme: "light".into(),
         exploratory_outbound_length: 2,
         exploratory_outbound_quantity: 3,
         exploratory_inbound_length: 2,
@@ -541,6 +573,23 @@ fn daemon_client_validates_and_applies_config_changes() {
         r#""I2pControlCert":"i2pcontrol.crt.pem""#,
         r#""I2pControlKey":"i2pcontrol.key.pem""#,
         r#""CertsDir":"""#,
+        r#""HttpProxyEnabled":false"#,
+        r#""HttpProxyAddress":"127.0.0.1""#,
+        r#""HttpProxyPort":4444"#,
+        r#""SocksProxyEnabled":false"#,
+        r#""SocksProxyAddress":"127.0.0.1""#,
+        r#""SocksProxyPort":4447"#,
+        r#""HttpEnabled":false"#,
+        r#""HttpAddress":"127.0.0.1""#,
+        r#""HttpPort":7070"#,
+        r#""HttpAuth":false"#,
+        r#""HttpUser":"i2pd""#,
+        r#""HttpStrictHeaders":true"#,
+        r#""HttpHostname":"localhost""#,
+        r#""HttpWebroot":"/""#,
+        r#""HttpLang":"english""#,
+        r#""HttpShowTotalTcsr":false"#,
+        r#""HttpTheme":"light""#,
         r#""ExploratoryOutboundLength":2"#,
         r#""ExploratoryOutboundQuantity":3"#,
         r#""ExploratoryInboundLength":2"#,

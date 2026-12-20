@@ -5136,7 +5136,7 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     let restart_apply = call(
         &mut node,
         &socket,
-        r#"{"id":15,"method":"ConfigApply","params":{"BandwidthKbps":256,"LogLevel":"warn","Share":25,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[],"Port":7654,"Ipv4":true,"Ipv6":true,"TrustEnabled":true,"TrustHidden":true,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"Family":"MyFamily","TrustFamily":"FamilyA, family-b","ExploratoryOutboundLength":4,"ExploratoryOutboundQuantity":6,"ExploratoryInboundLength":3,"ExploratoryInboundQuantity":5,"HttpProxyInboundLength":2,"HttpProxyOutboundLength":4,"HttpProxyInboundQuantity":6,"HttpProxyOutboundQuantity":7,"HttpProxyProfile":2,"HttpProxyMaxWindow":256,"HttpProxyCloseIdleMs":1234,"HttpProxyNewDestOnResume":true,"SocksProxyInboundLength":2,"SocksProxyOutboundLength":3,"SocksProxyInboundQuantity":4,"SocksProxyOutboundQuantity":5,"SocksProxyProfile":2,"SocksProxyMaxWindow":128,"SocksProxyCloseIdleMs":5678,"SocksProxyNewDestOnResume":true,"SharedDestInboundLength":2,"SharedDestOutboundLength":4,"SharedDestInboundQuantity":5,"SharedDestOutboundQuantity":6,"SharedDestProfile":1,"I2pControlEnabled":true,"I2pControlAddress":"127.0.0.9","I2pControlPort":7659,"I2pControlCert":"/tmp/control.crt.pem","I2pControlKey":"/tmp/control.key.pem","CertsDir":"/tmp/ghosts-certs"}}"#,
+        r#"{"id":15,"method":"ConfigApply","params":{"BandwidthKbps":256,"LogLevel":"warn","Share":25,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[],"Port":7654,"Ipv4":true,"Ipv6":true,"TrustEnabled":true,"TrustHidden":true,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"Family":"MyFamily","TrustFamily":"FamilyA, family-b","ExploratoryOutboundLength":4,"ExploratoryOutboundQuantity":6,"ExploratoryInboundLength":3,"ExploratoryInboundQuantity":5,"HttpProxyInboundLength":2,"HttpProxyOutboundLength":4,"HttpProxyInboundQuantity":6,"HttpProxyOutboundQuantity":7,"HttpProxyProfile":2,"HttpProxyMaxWindow":256,"HttpProxyCloseIdleMs":1234,"HttpProxyNewDestOnResume":true,"SocksProxyInboundLength":2,"SocksProxyOutboundLength":3,"SocksProxyInboundQuantity":4,"SocksProxyOutboundQuantity":5,"SocksProxyProfile":2,"SocksProxyMaxWindow":128,"SocksProxyCloseIdleMs":5678,"SocksProxyNewDestOnResume":true,"SharedDestInboundLength":2,"SharedDestOutboundLength":4,"SharedDestInboundQuantity":5,"SharedDestOutboundQuantity":6,"SharedDestProfile":1,"I2pControlEnabled":true,"I2pControlAddress":"127.0.0.9","I2pControlPort":7659,"I2pControlCert":"/tmp/control.crt.pem","I2pControlKey":"/tmp/control.key.pem","CertsDir":"/tmp/ghosts-certs","HttpProxyEnabled":true,"HttpProxyAddress":"127.0.0.5","HttpProxyPort":4445,"SocksProxyEnabled":true,"SocksProxyAddress":"127.0.0.6","SocksProxyPort":4448,"HttpEnabled":true,"HttpAddress":"127.0.0.7","HttpPort":7071,"HttpAuth":false,"HttpUser":"console-user","HttpStrictHeaders":false,"HttpHostname":"console.local","HttpWebroot":"/console","HttpLang":"german","HttpShowTotalTcsr":true,"HttpTheme":"dark"}}"#,
     );
     assert!(
         restart_apply.contains(r#""Accepted":true"#),
@@ -5199,6 +5199,23 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
         "i2pcontrol.cert=/tmp/control.crt.pem",
         "i2pcontrol.key=/tmp/control.key.pem",
         "certsdir=/tmp/ghosts-certs",
+        "httpproxy.enabled=true",
+        "httpproxy.address=127.0.0.5",
+        "httpproxy.port=4445",
+        "socksproxy.enabled=true",
+        "socksproxy.address=127.0.0.6",
+        "socksproxy.port=4448",
+        "http.enabled=true",
+        "http.address=127.0.0.7",
+        "http.port=7071",
+        "http.auth=false",
+        "http.user=console-user",
+        "http.strictheaders=false",
+        "http.hostname=console.local",
+        "http.webroot=/console",
+        "http.lang=german",
+        "http.showTotalTCSR=true",
+        "http.theme=dark",
     ] {
         assert!(saved.contains(expected), "missing {expected} in {saved}");
     }
@@ -5209,6 +5226,13 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
         "{config}"
     );
     assert!(config.contains(r#""CertsDir":"""#), "{config}");
+    assert!(
+        config.contains(r#""HttpProxyAddress":"127.0.0.1""#),
+        "{config}"
+    );
+    assert!(config.contains(r#""SocksProxyPort":4447"#), "{config}");
+    assert!(config.contains(r#""HttpAddress":"127.0.0.1""#), "{config}");
+    assert!(config.contains(r#""HttpTheme":"light""#), "{config}");
     assert!(
         config.contains(r#""ExploratoryOutboundLength":2"#),
         "{config}"

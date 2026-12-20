@@ -88,6 +88,23 @@ pub struct ConfigEditorValues {
     pub i2pcontrol_cert: String,
     pub i2pcontrol_key: String,
     pub certs_dir: String,
+    pub httpproxy_enabled: bool,
+    pub httpproxy_address: String,
+    pub httpproxy_port: u16,
+    pub socksproxy_enabled: bool,
+    pub socksproxy_address: String,
+    pub socksproxy_port: u16,
+    pub http_enabled: bool,
+    pub http_address: String,
+    pub http_port: u16,
+    pub http_auth: bool,
+    pub http_user: String,
+    pub http_strict_headers: bool,
+    pub http_hostname: String,
+    pub http_webroot: String,
+    pub http_lang: String,
+    pub http_show_total_tcsr: bool,
+    pub http_theme: String,
     pub exploratory_outbound_length: u8,
     pub exploratory_outbound_quantity: u8,
     pub exploratory_inbound_length: u8,
@@ -264,6 +281,108 @@ pub fn config_diff_text(snapshot: &ConfigSnapshot, draft: &ConfigEditorValues) -
         changes.push(format!(
             "certsDir: {} -> {} (restart)",
             snapshot.certs_dir, draft.certs_dir
+        ));
+    }
+    if snapshot.httpproxy_enabled != draft.httpproxy_enabled {
+        changes.push(format!(
+            "httpProxyEnabled: {} -> {} (restart)",
+            snapshot.httpproxy_enabled, draft.httpproxy_enabled
+        ));
+    }
+    if snapshot.httpproxy_address != draft.httpproxy_address {
+        changes.push(format!(
+            "httpProxyAddress: {} -> {} (restart)",
+            snapshot.httpproxy_address, draft.httpproxy_address
+        ));
+    }
+    if snapshot.httpproxy_port != draft.httpproxy_port {
+        changes.push(format!(
+            "httpProxyPort: {} -> {} (restart)",
+            snapshot.httpproxy_port, draft.httpproxy_port
+        ));
+    }
+    if snapshot.socksproxy_enabled != draft.socksproxy_enabled {
+        changes.push(format!(
+            "socksProxyEnabled: {} -> {} (restart)",
+            snapshot.socksproxy_enabled, draft.socksproxy_enabled
+        ));
+    }
+    if snapshot.socksproxy_address != draft.socksproxy_address {
+        changes.push(format!(
+            "socksProxyAddress: {} -> {} (restart)",
+            snapshot.socksproxy_address, draft.socksproxy_address
+        ));
+    }
+    if snapshot.socksproxy_port != draft.socksproxy_port {
+        changes.push(format!(
+            "socksProxyPort: {} -> {} (restart)",
+            snapshot.socksproxy_port, draft.socksproxy_port
+        ));
+    }
+    if snapshot.http_enabled != draft.http_enabled {
+        changes.push(format!(
+            "httpEnabled: {} -> {} (restart)",
+            snapshot.http_enabled, draft.http_enabled
+        ));
+    }
+    if snapshot.http_address != draft.http_address {
+        changes.push(format!(
+            "httpAddress: {} -> {} (restart)",
+            snapshot.http_address, draft.http_address
+        ));
+    }
+    if snapshot.http_port != draft.http_port {
+        changes.push(format!(
+            "httpPort: {} -> {} (restart)",
+            snapshot.http_port, draft.http_port
+        ));
+    }
+    if snapshot.http_auth != draft.http_auth {
+        changes.push(format!(
+            "httpAuth: {} -> {} (restart)",
+            snapshot.http_auth, draft.http_auth
+        ));
+    }
+    if snapshot.http_user != draft.http_user {
+        changes.push(format!(
+            "httpUser: {} -> {} (restart)",
+            snapshot.http_user, draft.http_user
+        ));
+    }
+    if snapshot.http_strict_headers != draft.http_strict_headers {
+        changes.push(format!(
+            "httpStrictHeaders: {} -> {} (restart)",
+            snapshot.http_strict_headers, draft.http_strict_headers
+        ));
+    }
+    if snapshot.http_hostname != draft.http_hostname {
+        changes.push(format!(
+            "httpHostname: {} -> {} (restart)",
+            snapshot.http_hostname, draft.http_hostname
+        ));
+    }
+    if snapshot.http_webroot != draft.http_webroot {
+        changes.push(format!(
+            "httpWebroot: {} -> {} (restart)",
+            snapshot.http_webroot, draft.http_webroot
+        ));
+    }
+    if snapshot.http_lang != draft.http_lang {
+        changes.push(format!(
+            "httpLang: {} -> {} (restart)",
+            snapshot.http_lang, draft.http_lang
+        ));
+    }
+    if snapshot.http_show_total_tcsr != draft.http_show_total_tcsr {
+        changes.push(format!(
+            "httpShowTotalTcsr: {} -> {} (restart)",
+            snapshot.http_show_total_tcsr, draft.http_show_total_tcsr
+        ));
+    }
+    if snapshot.http_theme != draft.http_theme {
+        changes.push(format!(
+            "httpTheme: {} -> {} (restart)",
+            snapshot.http_theme, draft.http_theme
         ));
     }
     if snapshot.exploratory_outbound_length != draft.exploratory_outbound_length {
@@ -1237,6 +1356,35 @@ impl DashboardModel {
         out.push_str(&format!("http_enabled={}\n", config.http_enabled));
         out.push_str(&format!("sam_enabled={}\n", config.sam_enabled));
         out.push_str(&format!("i2cp_enabled={}\n", config.i2cp_enabled));
+        out.push_str(&format!("httpproxy_enabled={}\n", config.httpproxy_enabled));
+        out.push_str(&format!("httpproxy_address={}\n", config.httpproxy_address));
+        out.push_str(&format!("httpproxy_port={}\n", config.httpproxy_port));
+        out.push_str(&format!(
+            "socksproxy_enabled={}\n",
+            config.socksproxy_enabled
+        ));
+        out.push_str(&format!(
+            "socksproxy_address={}\n",
+            config.socksproxy_address
+        ));
+        out.push_str(&format!("socksproxy_port={}\n", config.socksproxy_port));
+        out.push_str(&format!("http_enabled={}\n", config.http_enabled));
+        out.push_str(&format!("http_address={}\n", config.http_address));
+        out.push_str(&format!("http_port={}\n", config.http_port));
+        out.push_str(&format!("http_auth={}\n", config.http_auth));
+        out.push_str(&format!(
+            "http_strict_headers={}\n",
+            config.http_strict_headers
+        ));
+        out.push_str(&format!("http_hostname={}\n", config.http_hostname));
+        out.push_str(&format!("http_webroot={}\n", config.http_webroot));
+        out.push_str(&format!("http_lang={}\n", config.http_lang));
+        out.push_str(&format!(
+            "http_show_total_tcsr={}\n",
+            config.http_show_total_tcsr
+        ));
+        out.push_str(&format!("http_theme={}\n", config.http_theme));
+        out.push_str(&format!("http_password_set={}\n", config.http_password_set));
         out.push_str(&format!(
             "i2pcontrol_enabled={}\n",
             config.i2pcontrol_enabled
@@ -1527,8 +1675,23 @@ fn benchmark_snapshot(peers: u64) -> StateSnapshot {
             ntp_from_peers: true,
             addressbook_enabled: true,
             httpproxy_enabled: true,
+            httpproxy_address: "127.0.0.1".into(),
+            httpproxy_port: 4444,
             socksproxy_enabled: true,
+            socksproxy_address: "127.0.0.1".into(),
+            socksproxy_port: 4447,
             http_enabled: false,
+            http_address: "127.0.0.1".into(),
+            http_port: 7070,
+            http_auth: false,
+            http_user: "i2pd".into(),
+            http_strict_headers: true,
+            http_hostname: "localhost".into(),
+            http_webroot: "/".into(),
+            http_lang: "english".into(),
+            http_show_total_tcsr: false,
+            http_theme: "light".into(),
+            http_password_set: false,
             sam_enabled: true,
             i2cp_enabled: false,
             i2pcontrol_enabled: false,
@@ -1793,8 +1956,23 @@ mod tests {
                 ntp_from_peers: true,
                 addressbook_enabled: true,
                 httpproxy_enabled: true,
+                httpproxy_address: "127.0.0.1".into(),
+                httpproxy_port: 4444,
                 socksproxy_enabled: true,
+                socksproxy_address: "127.0.0.1".into(),
+                socksproxy_port: 4447,
                 http_enabled: false,
+                http_address: "127.0.0.1".into(),
+                http_port: 7070,
+                http_auth: false,
+                http_user: "i2pd".into(),
+                http_strict_headers: true,
+                http_hostname: "localhost".into(),
+                http_webroot: "/".into(),
+                http_lang: "english".into(),
+                http_show_total_tcsr: false,
+                http_theme: "light".into(),
+                http_password_set: false,
                 sam_enabled: true,
                 i2cp_enabled: false,
                 i2pcontrol_enabled: false,
@@ -2213,6 +2391,8 @@ mod tests {
             "addressbook_enabled=true",
             "i2pcontrol_address=127.0.0.1",
             "i2pcontrol_cert_configured=true",
+            "http_address=127.0.0.1",
+            "http_password_set=false",
             "httpproxy_inbound_length=3",
             "shareddest_profile=2",
             "site.i2p",
@@ -2283,6 +2463,23 @@ mod ui_polish_tests {
             i2pcontrol_cert: "i2pcontrol.crt.pem".into(),
             i2pcontrol_key: "i2pcontrol.key.pem".into(),
             certs_dir: String::new(),
+            httpproxy_enabled: true,
+            httpproxy_address: "127.0.0.1".into(),
+            httpproxy_port: 4444,
+            socksproxy_enabled: true,
+            socksproxy_address: "127.0.0.1".into(),
+            socksproxy_port: 4447,
+            http_enabled: false,
+            http_address: "127.0.0.1".into(),
+            http_port: 7070,
+            http_auth: false,
+            http_user: "i2pd".into(),
+            http_strict_headers: true,
+            http_hostname: "localhost".into(),
+            http_webroot: "/".into(),
+            http_lang: "english".into(),
+            http_show_total_tcsr: false,
+            http_theme: "light".into(),
             exploratory_outbound_length: 2,
             exploratory_outbound_quantity: 3,
             exploratory_inbound_length: 2,
@@ -2370,6 +2567,23 @@ mod ui_polish_tests {
         changed.i2pcontrol_cert = "control.crt.pem".into();
         changed.i2pcontrol_key = "control.key.pem".into();
         changed.certs_dir = "/etc/ghosts/certs".into();
+        changed.httpproxy_enabled = false;
+        changed.httpproxy_address = "127.0.0.5".into();
+        changed.httpproxy_port = 4445;
+        changed.socksproxy_enabled = false;
+        changed.socksproxy_address = "127.0.0.6".into();
+        changed.socksproxy_port = 4448;
+        changed.http_enabled = true;
+        changed.http_address = "127.0.0.7".into();
+        changed.http_port = 7071;
+        changed.http_auth = true;
+        changed.http_user = "console-user".into();
+        changed.http_strict_headers = false;
+        changed.http_hostname = "console.local".into();
+        changed.http_webroot = "/console".into();
+        changed.http_lang = "german".into();
+        changed.http_show_total_tcsr = true;
+        changed.http_theme = "dark".into();
         changed.exploratory_outbound_length = 3;
         changed.exploratory_outbound_quantity = 4;
         changed.httpproxy_inbound_length = 2;
@@ -2415,6 +2629,23 @@ mod ui_polish_tests {
             "i2pControlCert: i2pcontrol.crt.pem -> control.crt.pem (restart)",
             "i2pControlKey: i2pcontrol.key.pem -> control.key.pem (restart)",
             "certsDir:  -> /etc/ghosts/certs (restart)",
+            "httpProxyEnabled: true -> false (restart)",
+            "httpProxyAddress: 127.0.0.1 -> 127.0.0.5 (restart)",
+            "httpProxyPort: 4444 -> 4445 (restart)",
+            "socksProxyEnabled: true -> false (restart)",
+            "socksProxyAddress: 127.0.0.1 -> 127.0.0.6 (restart)",
+            "socksProxyPort: 4447 -> 4448 (restart)",
+            "httpEnabled: false -> true (restart)",
+            "httpAddress: 127.0.0.1 -> 127.0.0.7 (restart)",
+            "httpPort: 7070 -> 7071 (restart)",
+            "httpAuth: false -> true (restart)",
+            "httpUser: i2pd -> console-user (restart)",
+            "httpStrictHeaders: true -> false (restart)",
+            "httpHostname: localhost -> console.local (restart)",
+            "httpWebroot: / -> /console (restart)",
+            "httpLang: english -> german (restart)",
+            "httpShowTotalTcsr: false -> true (restart)",
+            "httpTheme: light -> dark (restart)",
             "exploratoryOutboundLength: 2 -> 3 (restart)",
             "exploratoryOutboundQuantity: 3 -> 4 (restart)",
             "httpProxyInboundLength: 3 -> 2 (restart)",

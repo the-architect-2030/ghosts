@@ -413,6 +413,23 @@ pub struct ConfigProposal {
     pub i2pcontrol_cert: String,
     pub i2pcontrol_key: String,
     pub certs_dir: String,
+    pub httpproxy_enabled: bool,
+    pub httpproxy_address: String,
+    pub httpproxy_port: u16,
+    pub socksproxy_enabled: bool,
+    pub socksproxy_address: String,
+    pub socksproxy_port: u16,
+    pub http_enabled: bool,
+    pub http_address: String,
+    pub http_port: u16,
+    pub http_auth: bool,
+    pub http_user: String,
+    pub http_strict_headers: bool,
+    pub http_hostname: String,
+    pub http_webroot: String,
+    pub http_lang: String,
+    pub http_show_total_tcsr: bool,
+    pub http_theme: String,
     pub exploratory_outbound_length: u8,
     pub exploratory_outbound_quantity: u8,
     pub exploratory_inbound_length: u8,
@@ -546,8 +563,23 @@ pub struct ConfigView {
     pub ntp_from_peers: bool,
     pub addressbook_enabled: bool,
     pub httpproxy_enabled: bool,
+    pub httpproxy_address: String,
+    pub httpproxy_port: u16,
     pub socksproxy_enabled: bool,
+    pub socksproxy_address: String,
+    pub socksproxy_port: u16,
     pub http_enabled: bool,
+    pub http_address: String,
+    pub http_port: u16,
+    pub http_auth: bool,
+    pub http_user: String,
+    pub http_strict_headers: bool,
+    pub http_hostname: String,
+    pub http_webroot: String,
+    pub http_lang: String,
+    pub http_show_total_tcsr: bool,
+    pub http_theme: String,
+    pub http_password_set: bool,
     pub sam_enabled: bool,
     pub i2cp_enabled: bool,
     pub i2pcontrol_enabled: bool,
@@ -1801,6 +1833,120 @@ impl Control {
             Some(Value::String(value)) => nonempty_path(value, "CertsDir")?,
             _ => return Err("Invalid CertsDir".to_owned()),
         };
+        let httpproxy_enabled = match params.get("HttpProxyEnabled") {
+            None | Some(Value::Null) => self.config_snapshot.httpproxy_enabled,
+            Some(Value::Bool(value)) => *value,
+            _ => return Err("Invalid HttpProxyEnabled flag".to_owned()),
+        };
+        let parse_ip_text = |key: &str, default: &str| -> Result<String, String> {
+            match params.get(key) {
+                None | Some(Value::Null) => Ok(default.to_owned()),
+                Some(Value::String(value)) => value
+                    .trim()
+                    .parse::<std::net::IpAddr>()
+                    .map(|address| address.to_string())
+                    .map_err(|_| format!("Invalid {key}")),
+                _ => Err(format!("Invalid {key}")),
+            }
+        };
+        let httpproxy_address =
+            parse_ip_text("HttpProxyAddress", &self.config_snapshot.httpproxy_address)?;
+        let socksproxy_address = parse_ip_text(
+            "SocksProxyAddress",
+            &self.config_snapshot.socksproxy_address,
+        )?;
+        let http_address = parse_ip_text("HttpAddress", &self.config_snapshot.http_address)?;
+        let parse_port_text = |key: &str, default: u16| -> Result<u16, String> {
+            match params.get(key) {
+                None | Some(Value::Null) => Ok(default),
+                Some(Value::Number(value)) if (0..=65_535).contains(value) => Ok(*value as u16),
+                _ => Err(format!("Invalid {key}")),
+            }
+        };
+        let httpproxy_port = parse_port_text("HttpProxyPort", self.config_snapshot.httpproxy_port)?;
+        let socksproxy_port =
+            parse_port_text("SocksProxyPort", self.config_snapshot.socksproxy_port)?;
+        let http_port = parse_port_text("HttpPort", self.config_snapshot.http_port)?;
+        let parse_bool_text = |key: &str, default: bool| -> Result<bool, String> {
+            match params.get(key) {
+                None | Some(Value::Null) => Ok(default),
+                Some(Value::Bool(value)) => Ok(*value),
+                _ => Err(format!("Invalid {key} flag")),
+            }
+        };
+        let socksproxy_enabled =
+            parse_bool_text("SocksProxyEnabled", self.config_snapshot.socksproxy_enabled)?;
+        let http_enabled = parse_bool_text("HttpEnabled", self.config_snapshot.http_enabled)?;
+        let http_auth = parse_bool_text("HttpAuth", self.config_snapshot.http_auth)?;
+        if http_auth && !self.config_snapshot.http_password_set {
+            return Err("HTTP console authentication requires configured password".to_owned());
+        }
+        let http_strict_headers = parse_bool_text(
+            "HttpStrictHeaders",
+            self.config_snapshot.http_strict_headers,
+        )?;
+        let http_show_total_tcsr = parse_bool_text(
+            "HttpShowTotalTcsr",
+            self.config_snapshot.http_show_total_tcsr,
+        )?;
+        let http_user = match params.get("HttpUser") {
+            None | Some(Value::Null) => self.config_snapshot.http_user.clone(),
+            Some(Value::String(value))
+                if !value.is_empty()
+                    && value.len() <= 128
+                    && !value.chars().any(char::is_control) =>
+            {
+                value.clone()
+            }
+            _ => return Err("Invalid HttpUser".to_owned()),
+        };
+        let http_hostname = match params.get("HttpHostname") {
+            None | Some(Value::Null) => self.config_snapshot.http_hostname.clone(),
+            Some(Value::String(value))
+                if !value.is_empty()
+                    && value.len() <= 253
+                    && value
+                        .bytes()
+                        .all(|byte| byte.is_ascii_graphic() && byte != b'/' && byte != b'@') =>
+            {
+                value.clone()
+            }
+            _ => return Err("Invalid HttpHostname".to_owned()),
+        };
+        let http_webroot = match params.get("HttpWebroot") {
+            None | Some(Value::Null) => self.config_snapshot.http_webroot.clone(),
+            Some(Value::String(value))
+                if !value.is_empty()
+                    && value.len() <= 128
+                    && value.starts_with('/')
+                    && !value
+                        .bytes()
+                        .any(|byte| byte.is_ascii_control() || byte == b' ')
+                    && !value.split('/').any(|part| part == "..") =>
+            {
+                value.clone()
+            }
+            _ => return Err("Invalid HttpWebroot".to_owned()),
+        };
+        let http_lang = match params.get("HttpLang") {
+            None | Some(Value::Null) => self.config_snapshot.http_lang.clone(),
+            Some(Value::String(value))
+                if matches!(
+                    value.as_str(),
+                    "english" | "german" | "spanish" | "french" | "italian" | "russian"
+                ) =>
+            {
+                value.clone()
+            }
+            _ => return Err("Invalid HttpLang".to_owned()),
+        };
+        let http_theme = match params.get("HttpTheme") {
+            None | Some(Value::Null) => self.config_snapshot.http_theme.clone(),
+            Some(Value::String(value)) if matches!(value.as_str(), "light" | "dark") => {
+                value.clone()
+            }
+            _ => return Err("Invalid HttpTheme".to_owned()),
+        };
         let port = match params.get("Port") {
             None | Some(Value::Null) => self.config_snapshot.port,
             Some(Value::Number(value)) if (0..=65535).contains(value) => *value as u16,
@@ -1845,6 +1991,23 @@ impl Control {
             i2pcontrol_cert,
             i2pcontrol_key,
             certs_dir,
+            httpproxy_enabled,
+            httpproxy_address,
+            httpproxy_port,
+            socksproxy_enabled,
+            socksproxy_address,
+            socksproxy_port,
+            http_enabled,
+            http_address,
+            http_port,
+            http_auth,
+            http_user,
+            http_strict_headers,
+            http_hostname,
+            http_webroot,
+            http_lang,
+            http_show_total_tcsr,
+            http_theme,
             exploratory_outbound_length,
             exploratory_outbound_quantity,
             exploratory_inbound_length,
@@ -1938,6 +2101,57 @@ impl Control {
         }
         if self.config_snapshot.certs_dir != proposal.certs_dir {
             changed.push("certs_dir");
+        }
+        if self.config_snapshot.httpproxy_enabled != proposal.httpproxy_enabled {
+            changed.push("httpproxy_enabled");
+        }
+        if self.config_snapshot.httpproxy_address != proposal.httpproxy_address {
+            changed.push("httpproxy_address");
+        }
+        if self.config_snapshot.httpproxy_port != proposal.httpproxy_port {
+            changed.push("httpproxy_port");
+        }
+        if self.config_snapshot.socksproxy_enabled != proposal.socksproxy_enabled {
+            changed.push("socksproxy_enabled");
+        }
+        if self.config_snapshot.socksproxy_address != proposal.socksproxy_address {
+            changed.push("socksproxy_address");
+        }
+        if self.config_snapshot.socksproxy_port != proposal.socksproxy_port {
+            changed.push("socksproxy_port");
+        }
+        if self.config_snapshot.http_enabled != proposal.http_enabled {
+            changed.push("http_enabled");
+        }
+        if self.config_snapshot.http_address != proposal.http_address {
+            changed.push("http_address");
+        }
+        if self.config_snapshot.http_port != proposal.http_port {
+            changed.push("http_port");
+        }
+        if self.config_snapshot.http_auth != proposal.http_auth {
+            changed.push("http_auth");
+        }
+        if self.config_snapshot.http_user != proposal.http_user {
+            changed.push("http_user");
+        }
+        if self.config_snapshot.http_strict_headers != proposal.http_strict_headers {
+            changed.push("http_strict_headers");
+        }
+        if self.config_snapshot.http_hostname != proposal.http_hostname {
+            changed.push("http_hostname");
+        }
+        if self.config_snapshot.http_webroot != proposal.http_webroot {
+            changed.push("http_webroot");
+        }
+        if self.config_snapshot.http_lang != proposal.http_lang {
+            changed.push("http_lang");
+        }
+        if self.config_snapshot.http_show_total_tcsr != proposal.http_show_total_tcsr {
+            changed.push("http_show_total_tcsr");
+        }
+        if self.config_snapshot.http_theme != proposal.http_theme {
+            changed.push("http_theme");
         }
         if self.config_snapshot.exploratory_outbound_length != proposal.exploratory_outbound_length
         {
@@ -2098,7 +2312,7 @@ impl Control {
             None => ("null".to_owned(), "\"\"".to_owned()),
         };
         format!(
-            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"PersistProfiles\":{},\"PersistAddressbook\":{},\"PersistNetdbIntervalSeconds\":{},\"TrustEnabled\":{},\"TrustHidden\":{},\"TrustRouters\":[{trust_routers}],\"Family\":{},\"TrustFamily\":{},\"Notransit\":{},\"MaxTransitTunnels\":{},\"ExploratoryOutboundLength\":{},\"ExploratoryOutboundQuantity\":{},\"ExploratoryInboundLength\":{},\"ExploratoryInboundQuantity\":{},\"HttpProxyInboundLength\":{},\"HttpProxyOutboundLength\":{},\"HttpProxyInboundQuantity\":{},\"HttpProxyOutboundQuantity\":{},\"HttpProxyProfile\":{},\"HttpProxyMaxWindow\":{},\"HttpProxyCloseIdleMs\":{},\"HttpProxyNewDestOnResume\":{},\"SocksProxyInboundLength\":{},\"SocksProxyOutboundLength\":{},\"SocksProxyInboundQuantity\":{},\"SocksProxyOutboundQuantity\":{},\"SocksProxyProfile\":{},\"SocksProxyMaxWindow\":{},\"SocksProxyCloseIdleMs\":{},\"SocksProxyNewDestOnResume\":{},\"SharedDestInboundLength\":{},\"SharedDestOutboundLength\":{},\"SharedDestInboundQuantity\":{},\"SharedDestOutboundQuantity\":{},\"SharedDestProfile\":{},\"ConfigPathConfigured\":{},\"Port\":{},\"Ipv4\":{},\"Ipv6\":{},\"NtpFromPeers\":{},\"AddressbookEnabled\":{},\"HttpProxyEnabled\":{},\"SocksProxyEnabled\":{},\"HttpEnabled\":{},\"SamEnabled\":{},\"I2cpEnabled\":{},\"I2pControlEnabled\":{},\"I2pControlAddress\":{},\"I2pControlPort\":{},\"I2pControlCert\":{},\"I2pControlKey\":{},\"CertsDir\":{},\"PrecomputationElgamal\":{},\"Floodfill\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
+            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"PersistProfiles\":{},\"PersistAddressbook\":{},\"PersistNetdbIntervalSeconds\":{},\"TrustEnabled\":{},\"TrustHidden\":{},\"TrustRouters\":[{trust_routers}],\"Family\":{},\"TrustFamily\":{},\"Notransit\":{},\"MaxTransitTunnels\":{},\"ExploratoryOutboundLength\":{},\"ExploratoryOutboundQuantity\":{},\"ExploratoryInboundLength\":{},\"ExploratoryInboundQuantity\":{},\"HttpProxyInboundLength\":{},\"HttpProxyOutboundLength\":{},\"HttpProxyInboundQuantity\":{},\"HttpProxyOutboundQuantity\":{},\"HttpProxyProfile\":{},\"HttpProxyMaxWindow\":{},\"HttpProxyCloseIdleMs\":{},\"HttpProxyNewDestOnResume\":{},\"SocksProxyInboundLength\":{},\"SocksProxyOutboundLength\":{},\"SocksProxyInboundQuantity\":{},\"SocksProxyOutboundQuantity\":{},\"SocksProxyProfile\":{},\"SocksProxyMaxWindow\":{},\"SocksProxyCloseIdleMs\":{},\"SocksProxyNewDestOnResume\":{},\"SharedDestInboundLength\":{},\"SharedDestOutboundLength\":{},\"SharedDestInboundQuantity\":{},\"SharedDestOutboundQuantity\":{},\"SharedDestProfile\":{},\"ConfigPathConfigured\":{},\"Port\":{},\"Ipv4\":{},\"Ipv6\":{},\"NtpFromPeers\":{},\"AddressbookEnabled\":{},\"HttpProxyEnabled\":{},\"HttpProxyAddress\":{},\"HttpProxyPort\":{},\"SocksProxyEnabled\":{},\"SocksProxyAddress\":{},\"SocksProxyPort\":{},\"HttpEnabled\":{},\"HttpAddress\":{},\"HttpPort\":{},\"HttpAuth\":{},\"HttpUser\":{},\"HttpStrictHeaders\":{},\"HttpHostname\":{},\"HttpWebroot\":{},\"HttpLang\":{},\"HttpShowTotalTcsr\":{},\"HttpTheme\":{},\"HttpPasswordSet\":{},\"SamEnabled\":{},\"I2cpEnabled\":{},\"I2pControlEnabled\":{},\"I2pControlAddress\":{},\"I2pControlPort\":{},\"I2pControlCert\":{},\"I2pControlKey\":{},\"CertsDir\":{},\"PrecomputationElgamal\":{},\"Floodfill\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
             self.config_snapshot.bandwidth_kbps,
             string_json(&self.config_snapshot.log_level),
             self.config_snapshot.share,
@@ -2145,8 +2359,23 @@ impl Control {
             self.config_snapshot.ntp_from_peers,
             self.config_snapshot.addressbook_enabled,
             self.config_snapshot.httpproxy_enabled,
+            string_json(&self.config_snapshot.httpproxy_address),
+            self.config_snapshot.httpproxy_port,
             self.config_snapshot.socksproxy_enabled,
+            string_json(&self.config_snapshot.socksproxy_address),
+            self.config_snapshot.socksproxy_port,
             self.config_snapshot.http_enabled,
+            string_json(&self.config_snapshot.http_address),
+            self.config_snapshot.http_port,
+            self.config_snapshot.http_auth,
+            string_json(&self.config_snapshot.http_user),
+            self.config_snapshot.http_strict_headers,
+            string_json(&self.config_snapshot.http_hostname),
+            string_json(&self.config_snapshot.http_webroot),
+            string_json(&self.config_snapshot.http_lang),
+            self.config_snapshot.http_show_total_tcsr,
+            string_json(&self.config_snapshot.http_theme),
+            self.config_snapshot.http_password_set,
             self.config_snapshot.sam_enabled,
             self.config_snapshot.i2cp_enabled,
             self.config_snapshot.i2pcontrol_enabled,
@@ -3332,6 +3561,23 @@ impl Control {
                                 | "i2pcontrol_cert"
                                 | "i2pcontrol_key"
                                 | "certs_dir"
+                                | "httpproxy_enabled"
+                                | "httpproxy_address"
+                                | "httpproxy_port"
+                                | "socksproxy_enabled"
+                                | "socksproxy_address"
+                                | "socksproxy_port"
+                                | "http_enabled"
+                                | "http_address"
+                                | "http_port"
+                                | "http_auth"
+                                | "http_user"
+                                | "http_strict_headers"
+                                | "http_hostname"
+                                | "http_webroot"
+                                | "http_lang"
+                                | "http_show_total_tcsr"
+                                | "http_theme"
                                 | "exploratory_outbound_length"
                                 | "exploratory_outbound_quantity"
                                 | "exploratory_inbound_length"
