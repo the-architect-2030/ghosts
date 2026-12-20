@@ -894,8 +894,14 @@ fn valid_interface_name(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || b"._-@".contains(&byte))
 }
 
-fn is_yggdrasil_ipv6(address: std::net::Ipv6Addr) -> bool {
+/// True for i2pd's Yggdrasil mesh IPv6 range (first octet 0x02 or 0x03).
+pub fn is_yggdrasil_ipv6(address: std::net::Ipv6Addr) -> bool {
     matches!(address.octets()[0], 0x02 | 0x03)
+}
+
+/// True for any IP in the Yggdrasil mesh IPv6 range.
+pub fn is_yggdrasil_ip(address: std::net::IpAddr) -> bool {
+    matches!(address, std::net::IpAddr::V6(v6) if is_yggdrasil_ipv6(v6))
 }
 
 fn valid_ygg_url(value: &str) -> bool {
@@ -1740,10 +1746,7 @@ impl RouterConfig {
                     config.precomputation_elgamal = boolean(value)?;
                 }
                 "meshnets.yggdrasil" => {
-                    if boolean(value)? {
-                        return Err(ConfigError::UnsupportedOption);
-                    }
-                    config.meshnets_yggdrasil = false;
+                    config.meshnets_yggdrasil = boolean(value)?;
                 }
                 "meshnets.yggaddress" => {
                     config.meshnets_yggaddress = if value.is_empty() {

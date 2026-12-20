@@ -679,20 +679,20 @@ and serves bounded Unix control requests inside the poll loop.
   interop covers RSA, Ed25519 and ECDSA chains; TLS 1.2 local interop covers
   RSA ChaCha20-Poly1305.
 - Full-parity features still open: torrents,
-  provider-reviewed pure-Rust GOST/PQ, legacy DSA/ECDSA/RSA identities and
-  offline signing, and Yggdrasil mesh transport (legacy ElGamal/ECIES-P256
-  blocks/precomputation are restored under M64; B33 offline keys/blinded-name
-  runtime under M65; client option matrices/I2PControl detail under M68; BOB
-  command/tunnel service under M62).
+  provider-reviewed pure-Rust GOST/PQ, and legacy DSA/ECDSA/RSA identities and
+  offline signing (legacy ElGamal/ECIES-P256 blocks/precomputation restored
+  under M64; B33 offline keys/blinded-name runtime under M65; client option
+  matrices/I2PControl detail under M68; BOB command/tunnel service under M62;
+  Yggdrasil mesh transport/reseed under M66).
 - Configuration catalog classification is complete (177 supported / 0 deferred
-  / 16 rejected aliases); runtime activation remains intentionally fail-closed
-  for Yggdrasil mesh transport. Floodfill (M54), router-family policy (M55),
+  / 16 rejected aliases); remaining runtime activation is intentionally
+  fail-closed only where not yet implemented. Floodfill (M54), router-family policy (M55),
   per-service tunnel pools (M57), live ratchet rotation/ACK/status/reply-tunnel
   lifecycle (M58), live destination/handshake/streaming/lease hardening (M59),
   web console/i18n (M60), legacy ElGamal precomputation/ECIES-P256 blocks (M64),
   B33 offline keys/blinded naming (M65), client option matrices/I2PControl
-  detail (M68), BOB command/tunnel service (M62), and Slint polish remain
-  tracked per module.
+  detail (M68), BOB command/tunnel service (M62), Yggdrasil mesh
+  transport/reseed (M66), and Slint polish remain tracked per module.
 
 
 ## M62 BOB command service and bridges
@@ -711,6 +711,21 @@ and serves bounded Unix control requests inside the poll loop.
   BOB and BOB proxy listeners.
 - Tests cover offline BOB command/option matrices, live standard tunnel relay
   with LeaseSet exchange and live SOCKS proxy lifecycle. See [M62](M62.md).
+
+## M66 Yggdrasil mesh transport and reseed
+
+- `meshnets.yggdrasil=true` activates Yggdrasil mesh support. Live startup uses
+  explicit `meshnets.yggaddress` or auto-detects a local `0x02xx`/`0x03xx`
+  IPv6 mesh address. Published NTCP2 RouterInfo entries carry a validated mesh
+  address alongside clearnet NTCP2 (or as the mesh-only NTCP2 endpoint), and
+  protocol address validation accepts the mesh IPv6 range while continuing to
+  reject private/loopback/test/translation ranges.
+- `reseed.yggurls` uses bounded mesh-only plain-HTTP fetching with the same
+  redirect/retry/body limits and SU3 signer verification as HTTPS reseed; the
+  daemon live reseed path wires configured mesh URLs and certificates.
+- Tests cover config activation/validation, mesh address protocol validation,
+  fake-transport mesh URL/redirect policy, plaintext transport host restrictions
+  and live clearnet+mesh RouterInfo coexistence/publication. See [M66](M66.md).
 
 ## M68 client matrices and I2PControl detail
 

@@ -120,4 +120,5 @@
   - [M64 — Legacy encryption and ElGamal precomputation](M64.md)
   - [M65 — B33 offline keys and blinded naming](M65.md)
   - [M62 — BOB service](M62.md)
+  - [M66 — Yggdrasil mesh transport and reseed](M66.md)
   - [M68 — Client option matrices and I2PControl detail](M68.md)

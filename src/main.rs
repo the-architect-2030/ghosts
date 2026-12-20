@@ -1960,11 +1960,73 @@ fn main() -> ExitCode {
                                 break;
                             }
                         }
+                        if !imported && config.meshnets_yggdrasil {
+                            for url in &config.reseed_ygg_urls {
+                                if node
+                                    .import_yggdrasil_reseed_url(
+                                        url,
+                                        &trust,
+                                        &ghosts_netdb::reseed::ReseedLimits::default(),
+                                        &reseed_policy,
+                                    )
+                                    .is_ok()
+                                {
+                                    imported = true;
+                                    break;
+                                }
+                            }
+                        }
                         if !imported {
                             node.shutdown();
                             let _ = writeln!(
                                 io::stderr().lock(),
                                 "ghosts: all configured reseed URLs failed"
+                            );
+                            return ExitCode::FAILURE;
+                        }
+                        if let Err(error) = node.connect_known_peers(dial_peers) {
+                            node.shutdown();
+                            let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                            return ExitCode::FAILURE;
+                        }
+                    } else if config.meshnets_yggdrasil && !config.reseed_ygg_urls.is_empty() {
+                        let Some(certs_path) = effective_certs.clone() else {
+                            node.shutdown();
+                            let _ = writeln!(
+                                io::stderr().lock(),
+                                "ghosts: certsdir or --certs required with reseed.yggurls"
+                            );
+                            return ExitCode::FAILURE;
+                        };
+                        let trust =
+                            match ghosts_netdb::reseed::TrustStore::load_directory(&certs_path) {
+                                Ok(trust) => trust,
+                                Err(error) => {
+                                    node.shutdown();
+                                    let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                                    return ExitCode::FAILURE;
+                                }
+                            };
+                        let mut imported = false;
+                        for url in &config.reseed_ygg_urls {
+                            if node
+                                .import_yggdrasil_reseed_url(
+                                    url,
+                                    &trust,
+                                    &ghosts_netdb::reseed::ReseedLimits::default(),
+                                    &reseed_policy,
+                                )
+                                .is_ok()
+                            {
+                                imported = true;
+                                break;
+                            }
+                        }
+                        if !imported {
+                            node.shutdown();
+                            let _ = writeln!(
+                                io::stderr().lock(),
+                                "ghosts: all configured Yggdrasil reseed URLs failed"
                             );
                             return ExitCode::FAILURE;
                         }

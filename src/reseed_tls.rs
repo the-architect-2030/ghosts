@@ -6,7 +6,7 @@ use ghosts_core::{
 };
 use ghosts_netdb::reseed::{
     FetchPolicy, HttpResponse, MAX_RESEED_CONTENT, ReseedError, ReseedTransport, fetch_https_su3,
-    pem_der_blocks,
+    fetch_yggdrasil_su3, pem_der_blocks,
 };
 use hmac::{Hmac, Mac};
 use num_bigint::BigUint;
@@ -37,7 +37,7 @@ use rustls::{
 use sha2::{Digest, Sha256, Sha384, Sha512};
 use std::{
     io::{Read, Write},
-    net::TcpStream,
+    net::{IpAddr, Ipv6Addr, SocketAddr, TcpStream},
     sync::Arc,
     time::Duration,
 };
@@ -1271,40 +1271,44 @@ impl TlsReseedTransport {
                 Err(_) => return Err(ReseedError::Transport),
             }
         }
-        let limits = http_limits();
-        let Some((response, header_len)) =
-            HttpResponseParser::parse(&bytes, &limits).map_err(|_| ReseedError::Transport)?
-        else {
-            return Err(ReseedError::Transport);
-        };
-        let raw_body = &bytes[header_len..];
-        let mut body = match response.framing().map_err(|_| ReseedError::Transport)? {
-            BodyFraming::None => raw_body.to_vec(),
-            BodyFraming::Length(length) => {
-                let length = usize::try_from(length).map_err(|_| ReseedError::Oversized)?;
-                if length > MAX_RESEED_CONTENT || raw_body.len() < length {
-                    return Err(ReseedError::Transport);
-                }
-                raw_body[..length].to_vec()
-            }
-            BodyFraming::Chunked => {
-                merge_chunked(raw_body, &limits).map_err(|_| ReseedError::Transport)?
-            }
-        };
-        if response.is_gzipped(false) {
-            body = gunzip(&body, MAX_RESEED_CONTENT).map_err(|_| ReseedError::Transport)?;
-        }
-        let headers = response
-            .headers
-            .iter()
-            .map(|(name, value)| (name.to_owned(), value.to_owned()))
-            .collect();
-        Ok(HttpResponse {
-            status: response.code,
-            headers,
-            body,
-        })
+        parse_reseed_response(&bytes)
     }
+}
+
+fn parse_reseed_response(bytes: &[u8]) -> Result<HttpResponse, ReseedError> {
+    let limits = http_limits();
+    let Some((response, header_len)) =
+        HttpResponseParser::parse(bytes, &limits).map_err(|_| ReseedError::Transport)?
+    else {
+        return Err(ReseedError::Transport);
+    };
+    let raw_body = &bytes[header_len..];
+    let mut body = match response.framing().map_err(|_| ReseedError::Transport)? {
+        BodyFraming::None => raw_body.to_vec(),
+        BodyFraming::Length(length) => {
+            let length = usize::try_from(length).map_err(|_| ReseedError::Oversized)?;
+            if length > MAX_RESEED_CONTENT || raw_body.len() < length {
+                return Err(ReseedError::Transport);
+            }
+            raw_body[..length].to_vec()
+        }
+        BodyFraming::Chunked => {
+            merge_chunked(raw_body, &limits).map_err(|_| ReseedError::Transport)?
+        }
+    };
+    if response.is_gzipped(false) {
+        body = gunzip(&body, MAX_RESEED_CONTENT).map_err(|_| ReseedError::Transport)?;
+    }
+    let headers = response
+        .headers
+        .iter()
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect();
+    Ok(HttpResponse {
+        status: response.code,
+        headers,
+        body,
+    })
 }
 impl ReseedTransport for TlsReseedTransport {
     fn get(&mut self, host: &str, port: u16, path: &str) -> Result<HttpResponse, ReseedError> {
@@ -1357,6 +1361,76 @@ pub fn fetch_https_su3_verified(
     fetch_https_su3(url, policy, &mut transport)
 }
 
+/// Plain HTTP transport restricted to literal IPv6 addresses in the Yggdrasil
+/// mesh range. The mesh overlay provides transport confidentiality; downloaded
+/// SU3 bytes are still verified against trusted signer certificates.
+pub struct YggdrasilReseedTransport;
+impl ReseedTransport for YggdrasilReseedTransport {
+    fn get(&mut self, host: &str, port: u16, path: &str) -> Result<HttpResponse, ReseedError> {
+        let ip = host
+            .parse::<Ipv6Addr>()
+            .ok()
+            .filter(|ip| ghosts_core::config::is_yggdrasil_ipv6(*ip))
+            .ok_or(ReseedError::Url)?;
+        if port == 0
+            || path.is_empty()
+            || path.len() > 1024
+            || !path.starts_with('/')
+            || path.bytes().any(|b| b.is_ascii_control() || b == b' ')
+        {
+            return Err(ReseedError::Url);
+        }
+        let address = SocketAddr::new(IpAddr::V6(ip), port);
+        let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(10))
+            .map_err(|_| ReseedError::Transport)?;
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(20)));
+        let host_header = if port == 80 {
+            format!("[{ip}]")
+        } else {
+            format!("[{ip}]:{port}")
+        };
+        let request = format!(
+            "GET {path} HTTP/1.1\r\nHost: {host_header}\r\nUser-Agent: ghosts\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
+        );
+        stream
+            .write_all(request.as_bytes())
+            .map_err(|_| ReseedError::Transport)?;
+        stream.flush().map_err(|_| ReseedError::Transport)?;
+        let mut bytes = Vec::new();
+        let limit = MAX_RESEED_CONTENT.saturating_add(MAX_HEADER);
+        let mut buffer = [0u8; 16 * 1024];
+        loop {
+            match stream.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if bytes.len() + n > limit {
+                        return Err(ReseedError::Oversized);
+                    }
+                    bytes.extend_from_slice(&buffer[..n]);
+                    if length_framed_response_complete(&bytes) {
+                        break;
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => return Err(ReseedError::Transport),
+            }
+        }
+        parse_reseed_response(&bytes)
+    }
+}
+
+/// Fetch and verify a SU3 reseed body over an HTTP Yggdrasil mesh URL. URL
+/// validation allows only literal IPv6 addresses in the mesh range.
+pub fn fetch_yggdrasil_su3_verified(
+    url: &str,
+    policy: &FetchPolicy,
+) -> Result<Vec<u8>, ReseedError> {
+    let mut transport = YggdrasilReseedTransport;
+    fetch_yggdrasil_su3(url, policy, &mut transport)
+}
+
+// --- Pure-Rust TLS server support for local I2PControl ---------------------
 // --- Pure-Rust TLS server support for local I2PControl ---------------------
 const RSA_OID: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01];
 const ED25519_OID: &[u8] = &[0x2b, 0x65, 0x70];

@@ -9426,3 +9426,91 @@ fn live_bob_proxy_tunnel_and_command_lifecycle() {
     assert_eq!(replies[4], "OK Listing done");
     node.shutdown();
 }
+
+#[test]
+fn live_yggdrasil_mesh_address_coexists_with_clearnet_ntcp2() {
+    use ghosts_protocol::router_info::{RouterInfo, Transport};
+    let tmp = Fixture::new();
+    let config = RouterConfig {
+        network_id: 2,
+        meshnets_yggdrasil: true,
+        meshnets_yggaddress: Some("324:71e:281a:9ed3::ace".parse().unwrap()),
+        ..RouterConfig::default()
+    };
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), "ygg-mesh").unwrap(),
+        &config,
+        SystemClock::default().wall().unwrap(),
+    )
+    .unwrap();
+    let node = LiveNode::new(
+        router,
+        &config,
+        LiveSettings {
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+            ..LiveSettings::default()
+        },
+        None,
+    )
+    .unwrap();
+    let descriptor = node.descriptor().to_vec();
+    let info = RouterInfo::parse(&descriptor).unwrap();
+    let hosts: Vec<&str> = info
+        .addresses()
+        .iter()
+        .filter(|address| address.transport == Transport::Ntcp2)
+        .filter_map(|address| address.options.get("host").copied())
+        .collect();
+    assert!(hosts.contains(&"8.8.8.8"), "{hosts:?}");
+    assert!(hosts.contains(&"324:71e:281a:9ed3::ace"), "{hosts:?}");
+    let now = SystemClock::default().wall().unwrap();
+    for address in info.addresses() {
+        assert!(
+            address.check_with_reserved_policy(now, true).is_ok(),
+            "mesh address failed validation: {:?}",
+            address.options.get("host")
+        );
+    }
+    node.shutdown();
+
+    // A mesh-only advertised router publishes the configured mesh address even
+    // without a clearnet --advertise value.
+    let config = RouterConfig {
+        network_id: 2,
+        meshnets_yggdrasil: true,
+        meshnets_yggaddress: Some("301:65b9:c7cd:9a36::1".parse().unwrap()),
+        ..RouterConfig::default()
+    };
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), "ygg-only").unwrap(),
+        &config,
+        SystemClock::default().wall().unwrap(),
+    )
+    .unwrap();
+    let node = LiveNode::new(
+        router,
+        &config,
+        LiveSettings {
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+            ..LiveSettings::default()
+        },
+        None,
+    )
+    .unwrap();
+    let descriptor = node.descriptor().to_vec();
+    let info = RouterInfo::parse(&descriptor).unwrap();
+    let mesh = info
+        .addresses()
+        .iter()
+        .find(|address| {
+            address.transport == Transport::Ntcp2
+                && address.options.get("host").copied() == Some("301:65b9:c7cd:9a36::1")
+        })
+        .expect("mesh NTCP2 address");
+    assert!(
+        mesh.check_with_reserved_policy(SystemClock::default().wall().unwrap(), true)
+            .is_ok()
+    );
+    node.shutdown();
+}

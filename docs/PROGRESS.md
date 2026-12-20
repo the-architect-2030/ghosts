@@ -31,17 +31,17 @@
   ZIP safety, with signature trust in restored M25; M09 is the reviewed
   symmetric/Noise transcript foundation.
 - **Full-parity expansion modules (added 2026-12-19):** **M54–M69 — 16
-  modules: 11 complete (M54–M60, M62, M64, M65, M68), 0 partial, 2 blocked, 3
-  unstarted/deferred.** M54–M68 are router/daemon full-parity work; M69 is the
-  deferred Slint UI track. Combined ledger: **65 modules — 60 complete, 0
-  partial, 2 blocked, 3 unstarted/deferred; remaining 5/65 = 7.7% by module
-  count; started 60/65 = 92.3%; complete 60/65 = 92.3%.** See `docs/MODULES.md`
+  modules: 12 complete (M54–M60, M62, M64, M65, M66, M68), 0 partial, 2
+  blocked, 2 unstarted/deferred.** M54–M68 are router/daemon full-parity work;
+  M69 is the deferred Slint UI track. Combined ledger: **65 modules — 61
+  complete, 0 partial, 2 blocked, 2 unstarted/deferred; remaining 4/65 = 6.2%
+  by module count; started 61/65 = 93.8%; complete 61/65 = 93.8%.** See `docs/MODULES.md`
   and `docs/FULL-PARITY.md`.
 - **Partial/blocked modules:** none in the documented modern Linux core scope;
   the full-parity expansion adds 2 provider-blocked modules (M63/M67).
   Remaining full-parity work is tracked in `docs/FULL-PARITY.md` (torrents,
-  GOST/PQ, legacy crypto, mesh/Yggdrasil and runtime depth
-  for fail-closed compatibility options). Public-network reseed/interoperability and live
+  GOST/PQ, legacy crypto and remaining runtime depth for compatibility
+  options). Public-network reseed/interoperability and live
   controlled-gateway validation remain external deployment gates. All active
   modern logic is implemented, including live SNTP, SAM datagram/raw,
   config-driven forwarders, expanded I2PControl, the first UI-01 revisioned
@@ -112,9 +112,10 @@
   offline keys/signing and direct blinded-name runtime resolution; M68 adds SAM
   option/cross-connection matrix, I2CP Mapping/Destination.h options and lookup
   replies, HTTP/SOCKS edge matrices and expanded control detail; M62 restores
-  the BOB command service, configuration and live tunnel/proxy bridges (see the
-  latest ledger entry).
-- **Tests:** **699 passed, 3 ignored + 6 doctests**; three intentionally ignored
+  the BOB command service, configuration and live tunnel/proxy bridges; M66
+  activates Yggdrasil mesh address publication and bounded mesh reseed (see
+  the latest ledger entry).
+- **Tests:** **702 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 193 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -213,7 +214,7 @@ are implemented.
 ## Next two-module batch
 
 Next immediately ready task: **M61 — Torrent service** (unstarted). M54–M60,
-M62, M64, M65 and M68 are complete; M63/M67 remain provider-blocked; M69 UI work stays
+M62, M64, M65, M66 and M68 are complete; M63/M67 remain provider-blocked; M69 UI work stays
 deferred until router parity is solid. Actual systemd/KDE user-session
 installation, public-network interop (including running the M59 probe against
 `stats.i2p`) and Java I2P comparison remain external gates pending explicit
@@ -3957,6 +3958,36 @@ environments/network authorization.
   lookup on misses without per-session deferred reply; ping is cached
   resolution timing; BOB options stored but not mapped to Destination.h;
   public BOB interop external. Next task: **M61** (unstarted).
+
+## 2026-12-20 — M66 Yggdrasil mesh transport and reseed complete
+
+- Activated `meshnets.yggdrasil` in config (true/false accepted; explicit
+  `meshnets.yggaddress` still requires mesh-range IPv6) and exposed public
+  `is_yggdrasil_ipv6`/`is_yggdrasil_ip` helpers.
+- Protocol address validation now accepts Yggdrasil IPv6 mesh endpoints
+  (`0x02xx`/`0x03xx`) under default reserved policy while preserving rejection
+  of private/loopback/test/translation ranges.
+- Live startup selects explicit or local-interface mesh address and publishes
+  it as an NTCP2 RouterInfo entry alongside clearnet NTCP2, or as the mesh-only
+  NTCP2 endpoint; existing NTCP2/dial/tunnel logic coexists.
+- Added mesh-only plain HTTP reseed URL parsing/fetch policy and
+  `YggdrasilReseedTransport`/`fetch_yggdrasil_su3_verified` restricted to
+  literal mesh IPv6 addresses with SU3 signature verification; wired
+  `import_yggdrasil_reseed_url` and daemon live `reseed.yggurls` (including
+  fallback after HTTPS sources).
+- Tests: config activation/restart bounds; protocol mesh endpoint acceptance;
+  fake-transport mesh URL validation/redirect/size policy; plaintext transport
+  non-mesh rejection; live clearnet+mesh and mesh-only RouterInfo publication.
+  Workspace tests: **702 passed, 3 ignored + 6 doctests**; strict Clippy, fmt,
+  release build, mdBook build and `git diff --check` pass. No new Cargo
+  dependencies; packages not rebuilt.
+- Module rollup: expansion M54–M69 now **12 complete (M54–M60, M62, M64, M65,
+  M66, M68), 0 partial, 2 blocked, 2 unstarted/deferred**; combined ledger **65
+  modules: 61 complete, 0 partial, 2 blocked, 2 unstarted/deferred; remaining
+  4/65 = 6.2% by module count; complete 61/65 = 93.8%; started 61/65 = 93.8%**.
+  Remaining notes: Yggdrasil integrates with host mesh interfaces rather than
+  implementing the overlay; public mesh/daemon interop external. Next task:
+  **M61** (unstarted).
 
 ## Future session template
 

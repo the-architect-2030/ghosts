@@ -1,8 +1,8 @@
 use ghosts_core::{compression::ArchiveError, time::Timestamp};
 use ghosts_netdb::reseed::{
     FetchPolicy, HttpResponse, ReseedError, ReseedLimits, ReseedTransport, Su3, TrustStore,
-    UnavailableTlsTransport, fetch_https_su3, ingest_su3, ingest_zip, parse_reseed_url,
-    pem_certificate_der,
+    UnavailableTlsTransport, fetch_https_su3, fetch_yggdrasil_su3, ingest_su3, ingest_zip,
+    parse_reseed_url, parse_ygg_reseed_url, pem_certificate_der,
 };
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -446,4 +446,58 @@ fn hex32(text: &str) -> [u8; 32] {
         .map(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).unwrap())
         .collect();
     bytes.try_into().unwrap()
+}
+
+#[test]
+fn yggdrasil_reseed_urls_validate_only_mesh_ipv6_and_use_fetch_policy() {
+    let parsed = parse_ygg_reseed_url("http://[324:71e:281a:9ed3::ace]:7070/").unwrap();
+    assert_eq!(
+        parsed.host.parse::<std::net::Ipv6Addr>().unwrap(),
+        "324:71e:281a:9ed3::ace"
+            .parse::<std::net::Ipv6Addr>()
+            .unwrap()
+    );
+    assert_eq!(parsed.port, 7070);
+    assert_eq!(parsed.path, "/i2pseeds.su3");
+    let default_port = parse_ygg_reseed_url("http://[301:65b9:c7cd:9a36::1]").unwrap();
+    assert_eq!(default_port.port, 80);
+    for bad in [
+        "https://[324::1]/",
+        "http://[2001:db8::1]/",
+        "http://[::1]/",
+        "http://127.0.0.1/",
+        "http://reseed.example.org/",
+        "http://[324::1]:0/",
+        "http://user@[324::1]/",
+        "http://[324::1]/x?y=1",
+    ] {
+        assert!(parse_ygg_reseed_url(bad).is_err(), "accepted {bad}");
+    }
+    let mut fake = FakeTransport::new(vec![
+        Ok(response(302, &[("Location", "/other.su3")], b"")),
+        Ok(response(200, &[], VALID)),
+    ]);
+    let fetched = fetch_yggdrasil_su3(
+        "http://[324:71e:281a:9ed3::ace]:7070/",
+        &FetchPolicy::default(),
+        &mut fake,
+    )
+    .unwrap();
+    assert_eq!(fetched, VALID);
+    assert_eq!(fake.calls.len(), 2);
+    assert_eq!(fake.calls[0].1, 7070);
+    assert_eq!(fake.calls[0].2, "/i2pseeds.su3");
+    assert_eq!(fake.calls[1].2, "/other.su3");
+    let mut fake = FakeTransport::new(vec![
+        Ok(response(
+            302,
+            &[("Location", "http://[301:65b9:c7cd:9a36::1]/x.su3")],
+            b"",
+        )),
+        Ok(response(200, &[], VALID)),
+    ]);
+    assert_eq!(
+        fetch_yggdrasil_su3("http://[324::1]/", &FetchPolicy::default(), &mut fake).unwrap_err(),
+        ReseedError::RedirectPolicy
+    );
 }

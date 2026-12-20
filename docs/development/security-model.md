@@ -93,7 +93,10 @@ control listeners or local service sockets.
   verified destination caching. M68 bounds SAM/I2CP option parsing and live
   session sharing, rejects HTTP Host/URI ambiguity and dynamic hop-by-hop header
   leakage, maps SOCKS policy/command errors to proper reply codes and never
-  exposes destination private keys through control detail.
+  exposes destination private keys through control detail. M66 restricts
+  Yggdrasil reseed transport plaintext HTTP to literal IPv6 mesh-range endpoints
+  and continues to verify downloaded SU3 archives against trusted signers;
+  mesh endpoint validation rejects non-mesh privileged/test ranges.
 
 ### Evidence and verification
 

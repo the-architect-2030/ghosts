@@ -12,18 +12,18 @@ and [full-parity roadmap](FULL-PARITY.md).
   validation/deployment gate.
 - **Modules:** **49 / 49** Linux modern-core modules implementation-complete
   within their documented scopes.
-- **Full-parity expansion (M54–M69):** 16 planning modules — 11 complete
-  (M54–M60, M62, M64, M65, M68), 0 partial, 2 blocked, 3 unstarted/deferred;
-  remaining 5/16 = 31.3% (complete 11/16 = 68.8%; started 11/16 = 68.8% under the
-  ledger convention). Combined with the modern core: 65 modules — 60 complete, 0
-  partial, 2 blocked, 3 unstarted/deferred; remaining 5/65 = 7.7% by module
-  count; started 60/65 = 92.3%; complete 60/65 = 92.3%. M54–M68 are
+- **Full-parity expansion (M54–M69):** 16 planning modules — 12 complete
+  (M54–M60, M62, M64, M65, M66, M68), 0 partial, 2 blocked, 2 unstarted/deferred;
+  remaining 4/16 = 25.0% (complete 12/16 = 75.0%; started 12/16 = 75.0% under the
+  ledger convention). Combined with the modern core: 65 modules — 61 complete, 0
+  partial, 2 blocked, 2 unstarted/deferred; remaining 4/65 = 6.2% by module
+  count; started 61/65 = 93.8%; complete 61/65 = 93.8%. M54–M68 are
   router/daemon parity; M69 is deferred Slint UI work.
   See [MODULES.md](MODULES.md#full-parity-expansion-modules--planning-m54m69)
   and [FULL-PARITY.md](FULL-PARITY.md).
 - **Configuration catalog:** **193 names** classified as **177 supported /
   0 deferred / 16 rejected legacy or deprecated aliases**.
-- **Tests:** **699 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
+- **Tests:** **702 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
   formatting, release build and `mdbook build .` pass.
 - **Not claimed:** production anonymity, full public-network interoperability,
   independent security review, real systemd/KDE installation or package signing.
@@ -103,7 +103,7 @@ remain complete within their documented scopes.
 | `[ ]` | **M63** | Legacy identity/signature compatibility | blocked | Provider/dependency decision |
 | `[x]` | **M64** | Legacy encryption and ElGamal precomputation | complete — [M64.md](M64.md) | Not constant-time (documented legacy residual risk); legacy live routing awaits M63 |
 | `[x]` | **M65** | B33 offline keys and blinded naming runtime | complete — [M65.md](M65.md) | Public i2pd/Java B33 interop external |
-| `[ ]` | **M66** | Yggdrasil mesh transport and reseed | unstarted | Implement mesh and reseed |
+| `[x]` | **M66** | Yggdrasil mesh transport and reseed | complete — [M66.md](M66.md) | Host-interface/daemon and public mesh interop external |
 | `[ ]` | **M67** | GOST and post-quantum providers | blocked | Provider/dependency decision |
 | `[x]` | **M68** | Client option matrices and I2PControl detail | complete — [M68.md](M68.md) | SAM `STREAM FORWARD` and public interop external |
 | `[ ]` | **M69** | Deferred Slint UI completion | partial (deferred) | Remaining UI-03..UI-07 polish |
@@ -146,6 +146,7 @@ remain complete within their documented scopes.
 - [x] Live ratchet maintenance (M58): automatic/explicit ACK requests and replies, generation-bound DeliveryStatus receipts, NextKey forward/reverse rotation with proactive tagset threshold, termination send/receive and restart, reply-tunnel/garlic clove forwarding, per-session status counters and expiry cleanup.
 - [x] Streaming connections over encrypted destination sessions: corrected stream-ID direction and SYN options, seqn-0 pure ACK, gap NACK/ACK, ordering/reassembly, 9 s RTO retransmit, window, close/reset.
 - [x] B33 offline keys and blinded naming (M65): B33OfflineKeys generation/parse/select with daily blinded RedDSA verification and zeroizing transient material, master/B33 offline LeaseSet2 builders, direct `.b33.i2p` AddressBook parsing, live SOCKS/HTTP/SAM blinded lookup/decrypt/admission and cached datagram/forward mapping.
+- [x] Yggdrasil mesh transport and reseed (M66): active `meshnets.yggdrasil` and mesh `meshnets.yggaddress`/local-interface selection, mesh IPv6 RouterInfo address validation/publication alongside clearnet NTCP2, bounded mesh URL parsing/plain-HTTP reseed fetch policy and live daemon reseed integration.
 - [x] BOB service (M62): bounded `BOB 00.00.10` command engine and complete command matrix, `bob.enabled/address/port` configuration, live command listener with persistent named destinations, standard inbound/outbound I2P stream tunnels, SOCKS/HTTP proxy tunnel types, address-book/cached LeaseSet lookup and status/list/help/clear lifecycle.
 - [x] Client option matrices and I2PControl detail (M68): SAM SAM-3.3 gating, option validation, transient destinations, SILENT/ME, live process-wide master/subsession sharing; I2CP Mapping/Destination.h validation, message reliability/expires, HOST/DEST lookup and live option application; HTTP Host/target/Connection edge validation; SOCKS error-code edge matrix; control destination/service detail and expanded ConfigGet flags.
 - [x] Legacy encryption and precomputation (M64): ECIES-P256/AES-256-CBC blocks and legacy padded key layouts, bounded ElGamal fixed-base precomputation with `precomputation.elgamal=true`, built-in ElGamal/ECIES-P256 tagged-session bootstrap/receipt/continuation providers, and documented non-constant-time legacy residual review.
@@ -207,9 +208,12 @@ runtime activation is partial or deliberately fails closed:
   family certificates and P-256 keys sign/verify i2pd `family`/`family.sig`
   RouterInfo claims, invalid signatures fail admission and verified membership
   drives trust/selection; missing/mismatched family material fails startup.
-- [ ] **Yggdrasil mesh** — `meshnets.yggdrasil=false` accepted; `true` fails
-  closed. `meshnets.yggaddress` and `reseed.yggurls` are validated/preserved
-  but mesh transport/fetching is not active.
+- [x] **Yggdrasil mesh** — M66 complete: `meshnets.yggdrasil=true` activates
+  mesh IPv6 address selection/publication and coexist NTCP2 RouterInfo mesh
+  address entries; `meshnets.yggaddress` and `reseed.yggurls` drive bounded
+  mesh-range validation and plain-HTTP mesh reseed fetching verified by SU3
+  signer certificates; host Yggdrasil interface/public mesh interop remain
+  external deployment validation.
 - [x] **Legacy ElGamal precomputation** — M64 complete: `precomputation.elgamal`
   accepts true/false (restart-required); `legacy_encryption::Precomputation`
   provides a bounded fixed-base window table used by explicit precomputed
@@ -242,8 +246,6 @@ runtime activation is partial or deliberately fails closed:
 - [ ] Provider-reviewed pure-Rust post-quantum algorithms.
 - [ ] Legacy DSA/ECDSA/RSA identity signing and full compatibility identity
   support.
-- [ ] Mesh/Yggdrasil transport, interface/address selection and Yggdrasil reseed
-  fetching.
 - [x] Complete I2CP/HTTP/SAM option matrices and I2PControl destination/service/
   config detail coverage (M68); SAM `STREAM FORWARD` remains explicit unsupported.
 - [ ] Slint UI polish slices (richer maps, config diff/schema editing, runtime

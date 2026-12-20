@@ -9,14 +9,12 @@ scaffolding as completed protocol support.
 
 The active Linux modern core contains 49 module IDs. The current ledger marks
 **49 / 49 implementation-complete** within documented modern Linux scopes.
-The remaining full-parity work is broken into **M54–M69 (16 modules: 11 complete
-[M54–M60, M62, M64, M65, M68], 0 partial, 2 blocked, 3 unstarted/deferred)**,
-giving a combined **65-module ledger: 60 complete, 0 partial, 2 blocked, 3
-unstarted/deferred; remaining 5/65 = 7.7% by module count** (started 60/65 =
-92.3%; complete 60/65 = 92.3%). Legacy
-DSA/ECDSA identities and Yggdrasil mesh
-interface selection are currently unsupported and fail closed; they are
-planned under the full-parity roadmap below. Public-network
+The remaining full-parity work is broken into **M54–M69 (16 modules: 12 complete
+[M54–M60, M62, M64, M65, M66, M68], 0 partial, 2 blocked, 2 unstarted/deferred)**,
+giving a combined **65-module ledger: 61 complete, 0 partial, 2 blocked, 2
+unstarted/deferred; remaining 4/65 = 6.2% by module count** (started 61/65 =
+93.8%; complete 61/65 = 93.8%). Legacy DSA/ECDSA identities remain unsupported
+and fail closed; they are planned under the full-parity roadmap below. Public-network
 reseed/interoperability and live controlled-gateway validation remain external
 deployment gates.
 
@@ -47,13 +45,12 @@ policies, interface selection, address-book subscriptions and platform
 compatibility keys. The expansion module breakdown and estimates are in
 [FULL-PARITY.md](FULL-PARITY.md) and [MODULES.md](MODULES.md). Previously retired/out-of-scope areas remain planned under
 [FULL-PARITY.md](FULL-PARITY.md): torrents, GOST/PQ,
-legacy DSA/ECDSA/RSA identities, mesh/Yggdrasil
-transport and runtime activation for compatibility-gated settings (mesh
-transport); floodfill (M54), router-family policy (M55), the bounded
+legacy DSA/ECDSA/RSA identities and runtime activation for remaining
+compatibility-gated settings; floodfill (M54), router-family policy (M55), the bounded
 multi-page web console/i18n (M60), legacy ElGamal/ECIES-P256 blocks with
 precomputation (M64), B33 offline keys/blinded-name runtime (M65) and client
-option matrices/I2PControl detail (M68) and BOB command/tunnel service (M62)
-are active. Native/C++/
+option matrices/I2PControl detail (M68), BOB command/tunnel service (M62) and
+Yggdrasil mesh transport/reseed (M66) are active. Native/C++/
 FFI/native-TLS/assembly fallbacks and
 verification bypasses remain forbidden. The Slint UI remains deferred until
 router parity is solid.

@@ -15,7 +15,13 @@ use ghosts_core::{
 };
 use ghosts_crypto::legacy_signatures::{RsaCertificate, RsaPublicKey};
 use ghosts_protocol::router_info::{MAX_RECORD_LEN, RouterInfo};
-use std::{collections::BTreeMap, fmt, net::IpAddr, path::Path, time::Duration};
+use std::{
+    collections::BTreeMap,
+    fmt,
+    net::{IpAddr, Ipv6Addr},
+    path::Path,
+    time::Duration,
+};
 
 pub const MAX_RESEED_CONTENT: usize = 128 * 1024 * 1024;
 pub const MAX_SU3_SIGNATURE: usize = 1024;
@@ -545,6 +551,62 @@ pub fn parse_reseed_url(input: &str) -> Result<ReseedUrl, ReseedError> {
     })
 }
 
+/// Validates one plain-HTTP Yggdrasil mesh reseed URL (`http://[mesh-v6][:port]/`).
+/// Only literal IPv6 addresses in the mesh range are accepted; the SU3 body is
+/// still verified against trusted signer certificates after download.
+pub fn parse_ygg_reseed_url(input: &str) -> Result<ReseedUrl, ReseedError> {
+    if input.is_empty()
+        || input.len() > 2048
+        || input.bytes().any(|b| b.is_ascii_control() || b == b' ')
+    {
+        return Err(ReseedError::Url);
+    }
+    let mut url = Url::default();
+    if !url.parse(input)
+        || !url.schema.eq_ignore_ascii_case("http")
+        || !url.ipv6
+        || !url.user.is_empty()
+        || !url.pass.is_empty()
+        || !url.frag.is_empty()
+        || url.has_query
+        || input
+            .split_once(']')
+            .is_some_and(|(_, rest)| rest.starts_with(":0"))
+    {
+        return Err(ReseedError::Url);
+    }
+    let ip = url
+        .host
+        .parse::<Ipv6Addr>()
+        .ok()
+        .filter(|ip| ghosts_core::config::is_yggdrasil_ipv6(*ip))
+        .ok_or(ReseedError::Url)?;
+    let path = if url.path.is_empty() || url.path == "/" {
+        "/i2pseeds.su3".to_owned()
+    } else {
+        url.path.clone()
+    };
+    if path.len() > 1024 || path.bytes().any(|b| b.is_ascii_control() || b == b' ') {
+        return Err(ReseedError::Url);
+    }
+    Ok(ReseedUrl {
+        host: ip.to_string(),
+        port: if url.port == 0 { 80 } else { url.port },
+        path,
+    })
+}
+
+fn resolve_ygg_location(current: &ReseedUrl, location: &str) -> Result<ReseedUrl, ReseedError> {
+    let location = location.trim();
+    if location.starts_with('/') {
+        return parse_ygg_reseed_url(&format!(
+            "http://[{}]:{}{}",
+            current.host, current.port, location
+        ));
+    }
+    parse_ygg_reseed_url(location)
+}
+
 #[derive(Debug, Clone)]
 pub struct HttpResponse {
     pub status: u16,
@@ -595,6 +657,64 @@ fn resolve_location(current: &ReseedUrl, location: &str) -> Result<ReseedUrl, Re
         return parse_reseed_url(&format!("https://{}:{}{}", url.host, url.port, url.path));
     }
     parse_reseed_url(location)
+}
+
+/// Fetches an SU3 reseed body over a validated Yggdrasil HTTP URL using the
+/// supplied transport, with the same redirect, size and retry policy as HTTPS.
+pub fn fetch_yggdrasil_su3(
+    url: &str,
+    policy: &FetchPolicy,
+    transport: &mut dyn ReseedTransport,
+) -> Result<Vec<u8>, ReseedError> {
+    if policy.max_attempts == 0 || policy.max_attempts > 8 || policy.max_redirects > 8 {
+        return Err(ReseedError::RedirectPolicy);
+    }
+    let original = parse_ygg_reseed_url(url)?;
+    let mut last_error = ReseedError::Transport;
+    for _attempt in 0..policy.max_attempts {
+        let mut current = original.clone();
+        let mut redirects = 0usize;
+        loop {
+            match transport.get(&current.host, current.port, &current.path) {
+                Ok(response) => {
+                    if response.body.len() > policy.max_body {
+                        return Err(ReseedError::Oversized);
+                    }
+                    if response.status == 200 {
+                        return Ok(response.body);
+                    }
+                    if matches!(response.status, 301 | 302 | 303 | 307 | 308) {
+                        if redirects >= policy.max_redirects {
+                            return Err(ReseedError::RedirectLimit);
+                        }
+                        let location = response
+                            .headers
+                            .iter()
+                            .find(|(name, _)| name.eq_ignore_ascii_case("location"))
+                            .map(|(_, value)| value.as_str())
+                            .ok_or(ReseedError::RedirectPolicy)?;
+                        let next = resolve_ygg_location(&current, location)?;
+                        if !policy.allow_cross_host_redirects && next.host != original.host {
+                            return Err(ReseedError::RedirectPolicy);
+                        }
+                        redirects += 1;
+                        current = next;
+                        continue;
+                    }
+                    if response.status == 429 || response.status >= 500 {
+                        last_error = ReseedError::HttpStatus(response.status);
+                        break;
+                    }
+                    return Err(ReseedError::HttpStatus(response.status));
+                }
+                Err(error) => {
+                    last_error = error;
+                    break;
+                }
+            }
+        }
+    }
+    Err(last_error)
 }
 
 /// Fetches a reseed SU3 body through `transport` with validated HTTPS URLs,

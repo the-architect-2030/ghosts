@@ -461,3 +461,28 @@ fn tls_reseed_transport_local_openssl_tls12_rsa_interop() {
     }
     assert_https_interop("rsa", true);
 }
+
+#[test]
+fn yggdrasil_reseed_transport_rejects_non_mesh_and_invalid_urls() {
+    use ghosts::reseed_tls::YggdrasilReseedTransport;
+    use ghosts_netdb::reseed::{FetchPolicy, ReseedError, ReseedTransport};
+    let mut transport = YggdrasilReseedTransport;
+    assert_eq!(
+        transport
+            .get("2001:db8::1", 80, "/i2pseeds.su3")
+            .unwrap_err(),
+        ReseedError::Url
+    );
+    assert_eq!(
+        transport.get("324::1", 0, "/i2pseeds.su3").unwrap_err(),
+        ReseedError::Url
+    );
+    assert_eq!(
+        ghosts::reseed_tls::fetch_yggdrasil_su3_verified(
+            "http://[2001:db8::1]/",
+            &FetchPolicy::default()
+        )
+        .unwrap_err(),
+        ReseedError::Url
+    );
+}

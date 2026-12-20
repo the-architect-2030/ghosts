@@ -86,7 +86,9 @@ fn decimal<T: std::str::FromStr>(s: &str) -> Option<T> {
     s.parse().ok()
 }
 
-// No DNS, mapped addresses, mesh, private, test or translation ranges.
+// No DNS, mapped addresses, private, test or translation ranges. The
+// Yggdrasil mesh IPv6 range (0x02xx::/0x03xx::) is an accepted public mesh
+// transport address, matching i2pd's RouterInfo validation.
 fn public_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => !matches!(
@@ -103,6 +105,9 @@ fn public_ip(ip: IpAddr) -> bool {
                 | [203, 0, 113, _]
         ),
         IpAddr::V6(v6) => {
+            if ghosts_core::config::is_yggdrasil_ipv6(v6) {
+                return true;
+            }
             let [a, b, ..] = v6.segments();
             (0x2000..=0x3fff).contains(&a)
                 && !matches!(

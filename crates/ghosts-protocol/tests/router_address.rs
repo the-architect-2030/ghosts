@@ -87,6 +87,14 @@ fn no_dns_or_reserved_endpoints() {
     }
     a.options.insert("host", "2001:4860:4860::8888");
     assert!(a.check(NOW).unwrap().caps.ipv6);
+    // Yggdrasil mesh IPv6 addresses (0x02xx/0x03xx first octet) are accepted
+    // as public mesh endpoints under the default reserved-range policy.
+    for host in ["200::1", "324:71e:281a:9ed3::ace", "301:65b9:c7cd:9a36::1"] {
+        a.options.insert("host", host);
+        let checked = a.check(NOW).unwrap();
+        assert_eq!(checked.endpoint.unwrap().ip().to_string(), host);
+        assert!(checked.caps.ipv6);
+    }
     let mut local = ntcp();
     for host in [
         "127.0.0.1",

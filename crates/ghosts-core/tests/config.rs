@@ -664,9 +664,12 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
             .unwrap()
             .reload_requires_restart(&precomputation)
     );
-    assert_eq!(
-        load("meshnets.yggdrasil=true", &[]).unwrap_err(),
-        ConfigError::UnsupportedOption
+    let mesh_enabled = load("meshnets.yggdrasil=true", &[]).unwrap();
+    assert!(mesh_enabled.meshnets_yggdrasil);
+    assert!(
+        load("", &[])
+            .unwrap()
+            .reload_requires_restart(&mesh_enabled)
     );
     let ssu2_proxy = load("ssu2.proxy=socks5://127.0.0.9:1080", &[]).unwrap();
     assert_eq!(

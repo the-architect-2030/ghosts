@@ -1282,10 +1282,22 @@ fn existing_live_address(
     })
 }
 
+fn local_yggdrasil_address() -> Option<std::net::Ipv6Addr> {
+    nix::ifaddrs::getifaddrs()
+        .ok()?
+        .filter_map(|entry| {
+            let address = entry.address?;
+            let v6 = address.as_sockaddr_in6()?.ip();
+            ghosts_core::config::is_yggdrasil_ipv6(v6).then_some(v6)
+        })
+        .next()
+}
+
 fn ensure_selected_addresses(
     router: &mut Router,
     ntcp: Option<(IpAddr, u16)>,
     ssu2: Option<(IpAddr, u16, u16)>,
+    ntcp_mesh: Option<std::net::Ipv6Addr>,
     now: Timestamp,
     check_reserved: bool,
 ) -> Result<Vec<u8>, LiveError> {
@@ -1335,6 +1347,7 @@ fn ensure_selected_addresses(
         }),
         None => None,
     };
+    let ntcp_mesh_host_s = ntcp_mesh.map(|host| host.to_string());
     let ssu2_host_s = ssu2.map(|(host, _, _)| host.to_string());
     let ssu2_port_s = ssu2.map(|(_, port, _)| port.to_string());
     let ssu2_mtu_s = ssu2.and_then(|(_, _, mtu)| (mtu != 0).then(|| mtu.to_string()));
@@ -1351,6 +1364,20 @@ fn ensure_selected_addresses(
     };
     let mut addresses = Vec::new();
     if let (Some(host), Some(port), Some(i)) = (&ntcp_host_s, &ntcp_port_s, &ntcp_i) {
+        let mut options: Options<'_> = Options::new();
+        options.insert("host", host);
+        options.insert("i", i);
+        options.insert("port", port);
+        options.insert("s", &s_b64);
+        options.insert("v", "2");
+        addresses.push(BuildAddress {
+            cost: 3,
+            expires: Timestamp::from_millis(0),
+            transport: "NTCP2",
+            options,
+        });
+    }
+    if let (Some(host), Some(port), Some(i)) = (&ntcp_mesh_host_s, &ntcp_port_s, &ntcp_i) {
         let mut options: Options<'_> = Options::new();
         options.insert("host", host);
         options.insert("i", i);
@@ -2275,7 +2302,20 @@ impl LiveNode {
         let ntcp_published = settings.ntcp_enabled && settings.ntcp_published;
         let ssu2_enabled = ssu2_listen_addr.is_some();
         let ssu2_published = ssu2_enabled && settings.ssu2_published;
-        if ssu2_enabled || !ntcp_published {
+        let mesh_ntcp = if config.meshnets_yggdrasil {
+            config.meshnets_yggaddress.or_else(local_yggdrasil_address)
+        } else {
+            None
+        };
+        let mesh_extra = if settings
+            .advertised
+            .is_some_and(|advertised| ghosts_core::config::is_yggdrasil_ip(advertised.ip()))
+        {
+            None
+        } else {
+            mesh_ntcp
+        };
+        if ssu2_enabled || !ntcp_published || mesh_ntcp.is_some() {
             let descriptor = router.descriptor()?.to_vec();
             let info = RouterInfo::parse(&descriptor)?;
             let s_b64 = encode_b64(&static_key)?;
@@ -2289,16 +2329,17 @@ impl LiveNode {
                             advertised.port()
                         },
                     ))
-                } else {
-                    let Some((host, port, _)) =
-                        existing_live_address(&info, false, &s_b64, wall, config.reservedrange)
-                    else {
-                        return Err(LiveError::MissingAddress);
-                    };
+                } else if let Some((host, port, _)) =
+                    existing_live_address(&info, false, &s_b64, wall, config.reservedrange)
+                {
                     Some((
                         host.parse::<IpAddr>().map_err(|_| LiveError::Address)?,
                         port.parse::<u16>().map_err(|_| LiveError::Address)?,
                     ))
+                } else if let Some(mesh) = mesh_ntcp {
+                    Some((IpAddr::V6(mesh), listen_addr.port()))
+                } else {
+                    return Err(LiveError::MissingAddress);
                 }
             } else {
                 None
@@ -2347,6 +2388,7 @@ impl LiveNode {
                     &mut router,
                     ntcp_endpoint,
                     ssu2_endpoint,
+                    mesh_extra,
                     wall,
                     config.reservedrange,
                 )?;
@@ -7505,6 +7547,19 @@ impl LiveNode {
         proxy: Option<&str>,
     ) -> Result<usize, LiveError> {
         let bytes = crate::reseed_tls::fetch_https_su3_verified(url, policy, proxy)?;
+        self.import_su3(&bytes, trust, limits)
+    }
+
+    /// Fetch and import one SU3 reseed archive over a bounded Yggdrasil mesh
+    /// HTTP URL (literal mesh IPv6 only), still verifying SU3 signatures.
+    pub fn import_yggdrasil_reseed_url(
+        &mut self,
+        url: &str,
+        trust: &TrustStore,
+        limits: &ReseedLimits,
+        policy: &ghosts_netdb::reseed::FetchPolicy,
+    ) -> Result<usize, LiveError> {
+        let bytes = crate::reseed_tls::fetch_yggdrasil_su3_verified(url, policy)?;
         self.import_su3(&bytes, trust, limits)
     }
 
