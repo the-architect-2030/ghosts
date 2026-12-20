@@ -244,3 +244,186 @@ fn peer_transfer_rejects_bad_handshake_bitfield_piece_and_requests() {
     );
     assert_eq!(rejecting.pending_requests().len(), 1);
 }
+
+#[test]
+fn peer_transfer_negotiates_bep10_and_decodes_extensions() {
+    use ghosts_client::torrent::{PeerFramer, PeerHandshake};
+    use ghosts_client::torrent_extensions::{
+        ExtendedHandshake, I2pDhtPorts, UtMetadataMessage, encode_i2p_dht, encode_i2p_pex,
+        parse_i2p_dht, parse_i2p_pex,
+    };
+    let data = vec![0x42u8; 16 * 1024];
+    let meta = parse_metainfo(&make_torrent(&data, 16 * 1024)).unwrap();
+    let mut transfer = PeerTransfer::new(&meta, [9; 20], vec![0]).unwrap();
+    assert_ne!(transfer.handshake_bytes()[25] & 0x10, 0);
+
+    let remote_handshake = PeerHandshake {
+        info_hash: meta.info_hash,
+        peer_id: [3; 20],
+        reserved: [0, 0, 0, 0, 0, 0x10, 0, 0],
+    }
+    .encode();
+    let batch = transfer.receive(&remote_handshake).unwrap();
+    assert!(
+        batch
+            .events
+            .iter()
+            .any(|event| matches!(event, PeerEvent::HandshakeCompleted { .. }))
+    );
+    let mut framer = PeerFramer::new(1);
+    let messages = framer.feed(&flatten(&batch.outgoing)).unwrap();
+    assert_eq!(messages.len(), 1);
+    let PeerMessage::Extended { id, payload } = &messages[0] else {
+        panic!("expected local extended handshake");
+    };
+    assert_eq!(*id, 0);
+    let local = ExtendedHandshake::parse(payload).unwrap();
+    assert_eq!(local.m.get("ut_metadata"), Some(&1));
+    assert_eq!(local.m.get("i2p_pex"), Some(&2));
+    assert_eq!(local.m.get("i2p_dht"), Some(&3));
+    assert_eq!(local.metadata_size, Some(meta.info_bytes.len()));
+
+    // Remote handshake mapping is parsed and exposed.
+    let mut m = std::collections::BTreeMap::new();
+    m.insert("ut_metadata".to_owned(), 5);
+    m.insert("i2p_pex".to_owned(), 6);
+    m.insert("i2p_dht".to_owned(), 7);
+    let remote = ExtendedHandshake {
+        m,
+        metadata_size: Some(meta.info_bytes.len()),
+        reqq: Some(128),
+        version: Some("i2pd".to_owned()),
+    };
+    let remote_msg = encode_peer_message(&PeerMessage::Extended {
+        id: 0,
+        payload: remote.encode().unwrap(),
+    })
+    .unwrap();
+    let batch = transfer.receive(&remote_msg).unwrap();
+    assert_eq!(transfer.remote_extensions(), Some(&remote));
+    assert!(
+        batch
+            .events
+            .iter()
+            .any(|event| event == &PeerEvent::ExtendedHandshake(remote.clone()))
+    );
+
+    let metadata_request = UtMetadataMessage::Request { piece: 0 }.encode().unwrap();
+    let batch = transfer
+        .receive(
+            &encode_peer_message(&PeerMessage::Extended {
+                id: 1,
+                payload: metadata_request,
+            })
+            .unwrap(),
+        )
+        .unwrap();
+    assert!(
+        batch
+            .events
+            .iter()
+            .any(|event| event == &PeerEvent::UtMetadata(UtMetadataMessage::Request { piece: 0 }))
+    );
+    let response_frames = framer.feed(&flatten(&batch.outgoing)).unwrap();
+    let Some(PeerMessage::Extended { id, payload }) = response_frames.first() else {
+        panic!("expected ut_metadata reply");
+    };
+    assert_eq!(*id, 5); // remote-advertised ID
+    let UtMetadataMessage::Data {
+        piece,
+        total_size,
+        data,
+    } = UtMetadataMessage::parse(payload).unwrap()
+    else {
+        panic!("expected metadata data reply");
+    };
+    assert_eq!(piece, 0);
+    assert_eq!(total_size, meta.info_bytes.len());
+    assert_eq!(data, meta.info_bytes);
+
+    let pex_payload = encode_i2p_pex(&[[0x55; 32]]).unwrap();
+    let batch = transfer
+        .receive(
+            &encode_peer_message(&PeerMessage::Extended {
+                id: 2,
+                payload: pex_payload,
+            })
+            .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(
+        parse_i2p_pex(&encode_i2p_pex(&[[0x55; 32]]).unwrap()).unwrap(),
+        vec![[0x55; 32]]
+    );
+    assert!(
+        batch
+            .events
+            .iter()
+            .any(|event| event == &PeerEvent::Pex(vec![[0x55; 32]]))
+    );
+
+    let ports = I2pDhtPorts {
+        port: 6881,
+        rport: Some(6882),
+    };
+    let dht_payload = encode_i2p_dht(ports).unwrap();
+    assert_eq!(parse_i2p_dht(&dht_payload).unwrap(), ports);
+    let batch = transfer
+        .receive(
+            &encode_peer_message(&PeerMessage::Extended {
+                id: 3,
+                payload: dht_payload,
+            })
+            .unwrap(),
+        )
+        .unwrap();
+    assert!(
+        batch
+            .events
+            .iter()
+            .any(|event| event == &PeerEvent::DhtPorts(ports))
+    );
+    let batch = transfer
+        .receive(
+            &encode_peer_message(&PeerMessage::Extended {
+                id: 99,
+                payload: vec![1, 2],
+            })
+            .unwrap(),
+        )
+        .unwrap();
+    assert!(batch.events.is_empty());
+    assert!(
+        transfer
+            .receive(
+                &encode_peer_message(&PeerMessage::Extended {
+                    id: 0,
+                    payload: b"invalid".to_vec(),
+                })
+                .unwrap()
+            )
+            .is_err()
+    );
+
+    // A peer without the BEP10 reserved bit gets no unsolicited extended
+    // handshake, and disabling DHT removes the local i2p_dht entry.
+    let mut plain = PeerTransfer::new(&meta, [8; 20], vec![0]).unwrap();
+    plain.set_dht_enabled(false);
+    let plain_handshake = PeerHandshake {
+        info_hash: meta.info_hash,
+        peer_id: [4; 20],
+        reserved: [0; 8],
+    }
+    .encode();
+    let batch = plain.receive(&plain_handshake).unwrap();
+    assert!(batch.outgoing.is_empty());
+    let no_dht = ExtendedHandshake::local(Some(meta.info_bytes.len()), false)
+        .encode()
+        .unwrap();
+    assert!(
+        !ExtendedHandshake::parse(&no_dht)
+            .unwrap()
+            .m
+            .contains_key("i2p_dht")
+    );
+}

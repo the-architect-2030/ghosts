@@ -115,7 +115,7 @@
   the BOB command service, configuration and live tunnel/proxy bridges; M66
   activates Yggdrasil mesh address publication and bounded mesh reseed (see
   the latest ledger entry).
-- **Tests:** **735 passed, 3 ignored + 6 doctests**; three intentionally ignored
+- **Tests:** **736 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 193 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -4195,6 +4195,21 @@ environments/network authorization.
   release build, mdBook build and `git diff --check` pass. M61 remains partial;
   live extension negotiation/magnet metadata transfer, live datagram tracker/
   DHT transport and DHT loop integration, detailed control actions and public
+  interoperability remain.
+
+## 2026-12-20 — M61 BEP10 peer extension negotiation slice
+
+- Wired extension codecs into `PeerTransfer`: BEP10 reserved handshake flag,
+  local/remote extended handshake exchange, remote extension map storage and
+  `ExtendedHandshake` events, ut_metadata/PEX/DHT payload decoding with
+  fail-closed errors, automatic ut_metadata replies using remote IDs and exact
+  info bytes. Propagated tunnel DHT flag into live peer transfers and merged
+  PEX peers into live torrent peer lists. Added a third `torrent_peer` test
+  covering negotiation, events, auto-reply and malformed inputs.
+- Workspace tests: **736 passed, 3 ignored + 6 doctests**; strict Clippy, fmt,
+  release build, mdBook build and `git diff --check` pass. M61 remains partial;
+  live magnet metadata download, BEP6 fast extension, datagram tracker/DHT live
+  transport and DHT loop integration, detailed control actions and public
   interoperability remain.
 
 ## Future session template

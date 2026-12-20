@@ -6,6 +6,10 @@ use crate::torrent::{
     BlockRequest, Error, HANDSHAKE_LENGTH, MAX_PEER_PAYLOAD, PeerFramer, PeerHandshake,
     PeerMessage, REQUEST_BLOCK_SIZE, TorrentMeta, encode_peer_message, validate_block_request,
 };
+use crate::torrent_extensions::{
+    EXTENSION_MSGID_I2P_DHT, EXTENSION_MSGID_I2P_PEX, EXTENSION_MSGID_UT_METADATA,
+    ExtendedHandshake, I2pDhtPorts, UtMetadataMessage, parse_i2p_dht, parse_i2p_pex,
+};
 use ghosts_crypto::symmetric::hash::sha1;
 use std::collections::BTreeMap;
 
@@ -22,6 +26,10 @@ pub enum PeerEvent {
     PieceRejected { index: u32 },
     BlockRequested(BlockRequest),
     RequestRejected(BlockRequest),
+    ExtendedHandshake(ExtendedHandshake),
+    UtMetadata(UtMetadataMessage),
+    Pex(Vec<[u8; 32]>),
+    DhtPorts(I2pDhtPorts),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -53,6 +61,10 @@ pub struct PeerTransfer {
     remote_interested: bool,
     in_flight: Vec<BlockRequest>,
     pieces: BTreeMap<u32, PieceParts>,
+    dht_enabled: bool,
+    metadata_size: Option<usize>,
+    extended_handshake_sent: bool,
+    remote_extensions: Option<ExtendedHandshake>,
 }
 
 fn bit_is_set(bitfield: &[u8], index: usize) -> bool {
@@ -87,6 +99,7 @@ impl PeerTransfer {
             return Err(Error::State);
         }
         let complete = (0..meta.pieces.len()).all(|index| bit_is_set(&own_bitfield, index));
+        let metadata_size = (!meta.info_bytes.is_empty()).then_some(meta.info_bytes.len());
         Ok(Self {
             meta: meta.clone(),
             local_peer_id,
@@ -104,17 +117,29 @@ impl PeerTransfer {
             remote_interested: false,
             in_flight: Vec::new(),
             pieces: BTreeMap::new(),
+            dht_enabled: true,
+            metadata_size,
+            extended_handshake_sent: false,
+            remote_extensions: None,
         })
     }
 
     pub fn info_hash(&self) -> [u8; 20] {
         self.meta.info_hash
     }
+    pub fn set_dht_enabled(&mut self, enabled: bool) {
+        self.dht_enabled = enabled;
+    }
+    pub fn remote_extensions(&self) -> Option<&ExtendedHandshake> {
+        self.remote_extensions.as_ref()
+    }
     pub fn handshake_bytes(&self) -> [u8; HANDSHAKE_LENGTH] {
+        let mut reserved = [0u8; 8];
+        reserved[5] = 0x10; // BEP10 extended protocol
         PeerHandshake {
             info_hash: self.meta.info_hash,
             peer_id: self.local_peer_id,
-            reserved: [0; 8],
+            reserved,
         }
         .encode()
     }
@@ -220,8 +245,57 @@ impl PeerTransfer {
             PeerMessage::KeepAlive
             | PeerMessage::Port(_)
             | PeerMessage::Cancel(_)
-            | PeerMessage::Extended { .. }
             | PeerMessage::Unknown { .. } => {}
+            PeerMessage::Extended { id, payload } => {
+                if id == 0 {
+                    let handshake = ExtendedHandshake::parse(&payload)?;
+                    self.remote_extensions = Some(handshake.clone());
+                    batch.events.push(PeerEvent::ExtendedHandshake(handshake));
+                    if !self.extended_handshake_sent {
+                        let local = ExtendedHandshake::local(self.metadata_size, self.dht_enabled);
+                        batch
+                            .outgoing
+                            .push(encode_peer_message(&PeerMessage::Extended {
+                                id: 0,
+                                payload: local.encode()?,
+                            })?);
+                        self.extended_handshake_sent = true;
+                    }
+                } else {
+                    match id {
+                        EXTENSION_MSGID_UT_METADATA => {
+                            let message = UtMetadataMessage::parse(&payload)?;
+                            if let UtMetadataMessage::Request { piece } = &message
+                                && !self.meta.info_bytes.is_empty()
+                                && let Some(remote_id) = self
+                                    .remote_extensions
+                                    .as_ref()
+                                    .and_then(|handshake| handshake.m.get("ut_metadata"))
+                                    .and_then(|value| u8::try_from(*value).ok())
+                            {
+                                let reply =
+                                    UtMetadataMessage::reply(&self.meta.info_bytes, *piece)?;
+                                batch
+                                    .outgoing
+                                    .push(encode_peer_message(&PeerMessage::Extended {
+                                        id: remote_id,
+                                        payload: reply,
+                                    })?);
+                            }
+                            batch.events.push(PeerEvent::UtMetadata(message));
+                        }
+                        EXTENSION_MSGID_I2P_PEX => {
+                            batch.events.push(PeerEvent::Pex(parse_i2p_pex(&payload)?));
+                        }
+                        EXTENSION_MSGID_I2P_DHT => {
+                            batch
+                                .events
+                                .push(PeerEvent::DhtPorts(parse_i2p_dht(&payload)?));
+                        }
+                        _ => {}
+                    }
+                }
+            }
             PeerMessage::Choke => {
                 self.remote_choked = true;
                 self.in_flight.clear();
@@ -384,6 +458,16 @@ impl PeerTransfer {
             self.remote_peer_id = Some(handshake.peer_id);
             self.handshake_received = true;
             self.handshake_buffer.clear();
+            if handshake.reserved[5] & 0x10 != 0 && !self.extended_handshake_sent {
+                let local = ExtendedHandshake::local(self.metadata_size, self.dht_enabled);
+                batch
+                    .outgoing
+                    .push(encode_peer_message(&PeerMessage::Extended {
+                        id: 0,
+                        payload: local.encode()?,
+                    })?);
+                self.extended_handshake_sent = true;
+            }
             batch.events.push(PeerEvent::HandshakeCompleted {
                 peer_id: handshake.peer_id,
             });

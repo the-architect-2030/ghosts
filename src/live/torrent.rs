@@ -3,7 +3,7 @@
 //! loop without clearnet proxies or external dependencies.
 use super::*;
 use ghosts_client::torrent::{AnnounceEvent, TrackerRequest};
-use ghosts_client::torrent::{PeerMessage, encode_peer_message};
+use ghosts_client::torrent::{MAX_TRACKER_PEERS, PeerMessage, encode_peer_message};
 use ghosts_client::torrent_http::{TorrentHttpResponse, TorrentHttpRouter};
 use ghosts_client::torrent_peer::{PeerEvent, PeerTransfer};
 use ghosts_client::torrent_rpc::{MAX_RPC_REQUEST, TorrentRpcHandler};
@@ -94,6 +94,7 @@ pub(super) struct TorrentTunnelInfo {
     pub(super) torrents_dir: String,
     pub(super) rpc_address: IpAddr,
     pub(super) rpc_port: u16,
+    pub(super) dht: bool,
     pub(super) server_index: usize,
     pub(super) handler_index: usize,
 }
@@ -217,6 +218,7 @@ impl LiveNode {
                 torrents_dir: spec.torrents_dir.clone(),
                 rpc_address: spec.rpc_address,
                 rpc_port: spec.rpc_port,
+                dht: spec.dht,
                 server_index,
                 handler_index,
             });
@@ -905,12 +907,16 @@ impl LiveNode {
             return false;
         }
         if task.transfer.is_none() {
+            let dht = self.torrent_tunnels[task.tunnel_index].dht;
             match PeerTransfer::new(
                 &state.meta,
                 Self::torrent_peer_id_bytes(local_destination),
                 state.bitfield.clone(),
             ) {
-                Ok(transfer) => task.transfer = Some(transfer),
+                Ok(mut transfer) => {
+                    transfer.set_dht_enabled(dht);
+                    task.transfer = Some(transfer);
+                }
                 Err(_) => return false,
             }
         }
@@ -1060,6 +1066,14 @@ impl LiveNode {
                             outgoing.push(message);
                         }
                     }
+                    PeerEvent::Pex(peers) => {
+                        for peer in peers {
+                            if !state.peers.contains(&peer) && state.peers.len() < MAX_TRACKER_PEERS
+                            {
+                                state.peers.push(peer);
+                            }
+                        }
+                    }
                     PeerEvent::PieceRejected { .. } => return Err(()),
                     _ => {}
                 }
@@ -1175,7 +1189,10 @@ impl LiveNode {
                 Self::torrent_peer_id_bytes(local_destination),
                 bits,
             ) {
-                Ok(transfer) => transfer,
+                Ok(mut transfer) => {
+                    transfer.set_dht_enabled(self.torrent_tunnels[task.tunnel_index].dht);
+                    transfer
+                }
                 Err(_) => {
                     self.cleanup_inbound_task(task);
                     return false;

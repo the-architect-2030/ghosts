@@ -23,7 +23,7 @@ and [full-parity roadmap](FULL-PARITY.md).
   and [FULL-PARITY.md](FULL-PARITY.md).
 - **Configuration catalog:** **193 names** classified as **177 supported /
   0 deferred / 16 rejected legacy or deprecated aliases**.
-- **Tests:** **735 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
+- **Tests:** **736 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
   formatting, release build and `mdbook build .` pass.
 - **Not claimed:** production anonymity, full public-network interoperability,
   independent security review, real systemd/KDE installation or package signing.
@@ -241,7 +241,7 @@ runtime activation is partial or deliberately fails closed:
 - [x] Bounded multi-page local web console and translation framework (M60):
   status/client-tunnels/peers/logs/config pages, six built-in languages,
   validated `http.lang`, redacted config/log views and query validation.
-- [ ] Torrent support — partial: offline bencode, metainfo, tracker URL/response, peer-wire protocol/framer, piece-state/SHA-1 verification, magnet/metadata transfer, resume bitfield, registry lifecycle and Transmission-compatible JSON-RPC handler engine are complete; `type=torrents` tunnel schema/snapshot parsing, HTTP RPC/web router, static web serving, directory/part/resume/metadata persistence, piece block disk I/O/SHA-1 verification, live torrent-tunnel RPC/web listener activation, tracker HTTP transport, outbound/inbound peer transfer/stream tasks and BEP10/BEP9/PEX/DHT extension payload codecs are complete; local torrent DHT state/routing/KRPC/store codecs are complete offline; live extension negotiation/magnet metadata exchange, datagram tracker/DHT live transport, live DHT loop integration and public interoperability remain.
+- [ ] Torrent support — partial: offline bencode, metainfo, tracker URL/response, peer-wire protocol/framer, piece-state/SHA-1 verification, magnet/metadata transfer, resume bitfield, registry lifecycle and Transmission-compatible JSON-RPC handler engine are complete; `type=torrents` tunnel schema/snapshot parsing, HTTP RPC/web router, static web serving, directory/part/resume/metadata persistence, piece block disk I/O/SHA-1 verification, live torrent-tunnel RPC/web listener activation, tracker HTTP transport, outbound/inbound peer transfer/stream tasks and BEP10/BEP9/PEX/DHT extension payload codecs are complete; local torrent DHT state/routing/KRPC/store codecs are complete offline; BEP10/ut_metadata negotiation/serving and PEX peer ingestion are complete, while live magnet metadata download, BEP6 fast extension, datagram tracker/DHT live transport, live DHT loop integration and public interoperability remain.
 - [ ] Provider-reviewed pure-Rust GOST algorithms.
 - [ ] Provider-reviewed pure-Rust post-quantum algorithms.
 - [ ] Legacy DSA/ECDSA/RSA identity signing and full compatibility identity
