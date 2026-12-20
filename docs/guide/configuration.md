@@ -123,7 +123,9 @@ Key behavior:
 - `host` sets the external public IP used to derive advertised NTCP2/SSU2
   endpoints when `--advertise` is absent; `nat=false` falls back to
   `address4`/`address6`. `address4` binds the IPv4 listener; `address6` is for
-  IPv6-only binding (`ipv4=true` with `address6` is rejected). `ifname` derives
+  IPv6-only binding (`ipv4=true` with `address6` is rejected). NAT-discovered
+  UPnP/NAT-PMP IPv4 addresses are auto-published only when `nat=true` and no
+  explicit advertised endpoint is configured. `ifname` derives
   an unset `address4`/`address6` from a Linux interface at startup, with
   `ifname4`/`ifname6` per-family overrides; failure to find the interface
   address fails startup. `stan=true` suppresses local address publication and
@@ -188,9 +190,14 @@ Key behavior:
   over the shared persistent destination; responses are parsed as untrusted
   hosts updates (1 MiB host text max, gzip/chunked supported), persist when
   `persist.addressbook=true`, retry after failed attempts and refresh hourly.
-- `upnp.enabled=true` runs bounded SSDP discovery and maps the TCP listener
-  through a validated private UPnP gateway; `upnp.name` sets the mapping
-  description (default `I2Pd`).
+- `upnp.enabled=true` runs bounded SSDP discovery, maps the TCP listener
+  through a validated private UPnP gateway and, when `nat=true` with no
+  explicit `--advertise`/`host`, publishes the discovered public IPv4 as the
+  NTCP2 host (refreshing/republishing when it changes; explicit advertised
+  endpoints take precedence and non-public addresses are ignored). `upnp.name`
+  sets the mapping description (default `I2Pd`). The packaged/per-user config
+  template enables UPnP for zero-config bootstrap; discovery failure logs a
+  warning and startup continues unpublished/local.
 - `limits.coresize` (KB) and `limits.openfiles` set daemon process soft
   limits when nonzero; values above the existing hard limit fail startup instead
   of being silently clamped. `limits.zombies` accepts 0..=100 percent (up to six

@@ -137,7 +137,7 @@ remain complete within their documented scopes.
 - [x] Tunnel configuration files/directories (`tunconf`, `tunnelsdir`, `--clients-config`) with bounded parsing and conflict/symlink rejection.
 - [x] Pure-Rust reseed: signed SU3, local ZIP, HTTPS URL list, TLS 1.3/1.2, HTTP CONNECT/SOCKS5 proxy, redirect policy and threshold.
 - [x] Offline GeoIP CSV country attribution and redacted status output.
-- [x] NAT-PMP/UPnP IGD bounded codecs and live discovery/mapping lifecycle.
+- [x] NAT-PMP/UPnP IGD bounded codecs and live discovery/mapping lifecycle with automatic public NTCP2 external-address publication.
 
 ### Destinations, garlic, streaming and datagrams
 

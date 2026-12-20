@@ -117,7 +117,11 @@ per-user XDG files directly:
   [--advertise PUBLIC_IP:4567] [--geoip DIR] [--no-enable]
 ```
 
-Packages install a user service and separate desktop launcher:
+Packages install a user service and separate desktop launcher. The generated
+config template enables built-in i2pd reseed defaults, bundled certificates and
+UPnP TCP discovery/mapping with `nat=true`, so a UPnP IGD auto-publishes the
+external IPv4 as the NTCP2 address; without UPnP it falls back to unpublished
+local/UI mode until `--advertise`/`host=` is supplied.
 
 ```bash
 systemctl --user enable --now ghosts.service

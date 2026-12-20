@@ -2073,17 +2073,20 @@ fn live_nat_pmp_maps_listener_and_cleans_up_on_shutdown() {
     let tmp = Fixture::new();
     let base = LiveSettings {
         listen: SocketAddr::from(([127, 0, 0, 1], 0)),
-        advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+        advertised: None,
         ..LiveSettings::default()
     };
     let mut node = live_node_with_settings(&tmp, "natpmp", 2, base);
     let port = node.listener_addr().port();
+    let initial = ghosts_protocol::router_info::RouterInfo::parse(node.descriptor()).unwrap();
+    assert!(initial.addresses().is_empty());
+    assert_eq!(initial.options().get("caps").copied(), Some("U"));
     let shared = Rc::new(RefCell::new(Shared {
         responses: VecDeque::from([
             {
                 let mut v = vec![0, 128, 0, 0];
                 v.extend_from_slice(&1u32.to_be_bytes());
-                v.extend_from_slice(&[198, 51, 100, 7]);
+                v.extend_from_slice(&[8, 8, 8, 8]);
                 v
             },
             {
@@ -2115,6 +2118,49 @@ fn live_nat_pmp_maps_listener_and_cleans_up_on_shutdown() {
         assert_eq!(shared.calls[1].1[1], PortProtocol::Tcp.natpmp_opcode());
         assert_eq!(&shared.calls[1].1[4..6], &port.to_be_bytes());
     }
+    let (published_at, iv) = {
+        let published = ghosts_protocol::router_info::RouterInfo::parse(node.descriptor()).unwrap();
+        assert_eq!(published.options().get("caps").copied(), Some("R"));
+        assert_eq!(published.addresses().len(), 1);
+        let ntcp = &published.addresses()[0];
+        assert_eq!(
+            ntcp.transport,
+            ghosts_protocol::router_info::Transport::Ntcp2
+        );
+        assert_eq!(ntcp.options.get("host").copied(), Some("8.8.8.8"));
+        let port_text = port.to_string();
+        assert_eq!(ntcp.options.get("port").copied(), Some(port_text.as_str()));
+        (
+            published.published(),
+            ntcp.options.get("i").copied().unwrap().to_owned(),
+        )
+    };
+    assert!(
+        !node
+            .apply_nat_external_ip(Ipv4Addr::new(192, 168, 1, 20))
+            .unwrap()
+    );
+    assert!(
+        !node
+            .apply_nat_external_ip(Ipv4Addr::new(8, 8, 8, 8))
+            .unwrap()
+    );
+    assert!(
+        node.apply_nat_external_ip(Ipv4Addr::new(9, 9, 9, 9))
+            .unwrap()
+    );
+    let updated = ghosts_protocol::router_info::RouterInfo::parse(node.descriptor()).unwrap();
+    assert_eq!(updated.addresses().len(), 1);
+    assert_eq!(
+        updated.addresses()[0].options.get("host").copied(),
+        Some("9.9.9.9")
+    );
+    assert_eq!(
+        updated.addresses()[0].options.get("i").copied(),
+        Some(iv.as_str())
+    );
+    assert!(updated.published() > published_at);
+    drop(updated);
     node.shutdown();
     let shared = shared.borrow();
     assert_eq!(shared.calls.len(), 3);
@@ -2187,7 +2233,24 @@ fn live_upnp_probes_maps_listener_and_cleans_up_on_shutdown() {
         assert!(shared.actions[0].ends_with("#GetExternalIPAddress"));
         assert!(shared.actions[1].ends_with("#AddPortMapping"));
     }
-    let _ = port;
+    {
+        let explicit = ghosts_protocol::router_info::RouterInfo::parse(node.descriptor()).unwrap();
+        assert_eq!(explicit.addresses().len(), 1);
+        assert_eq!(
+            explicit.addresses()[0].options.get("host").copied(),
+            Some("8.8.8.8")
+        );
+        let port_text = port.to_string();
+        assert_eq!(
+            explicit.addresses()[0].options.get("port").copied(),
+            Some(port_text.as_str())
+        );
+    }
+    assert!(
+        !node
+            .apply_nat_external_ip(Ipv4Addr::new(9, 9, 9, 9))
+            .unwrap()
+    );
     node.shutdown();
     let shared = shared.borrow();
     assert_eq!(shared.actions.len(), 3);

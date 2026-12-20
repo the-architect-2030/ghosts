@@ -1,7 +1,9 @@
 //! Bounded, untrusted RouterInfo records. Parsing never admits a peer to NetDb.
 mod address;
 mod builder;
-pub use address::{AddressCaps, AddressError, CheckedAddress, Introducer, TransportKeys};
+pub use address::{
+    AddressCaps, AddressError, CheckedAddress, Introducer, TransportKeys, is_public_ip,
+};
 pub use builder::{
     BuildAddress, BuildError, build_router_info, build_router_info_with_caps,
     build_router_info_with_reserved_policy, build_unpublished,

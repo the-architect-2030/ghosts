@@ -197,6 +197,9 @@ fn install_user_writes_xdg_assets_and_initializes_store_idempotently() {
             .join("ghosts/certificates/reseed/acetone_at_mail.i2p.crt")
             .is_file()
     );
+    let template = std::fs::read_to_string(&report.config_path).unwrap();
+    assert!(template.contains("upnp.enabled=true"));
+    assert!(template.contains("i2pd reseed mirrors"));
     let unit = std::fs::read_to_string(&report.unit_path).unwrap();
     assert!(unit.contains("ExecStart=/opt/ghosts/bin/ghosts --daemon-live"));
     assert!(unit.contains("--listen 127.0.0.1:14567"));

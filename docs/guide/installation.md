@@ -31,10 +31,12 @@ The release binary can install itself for the current user:
 ```
 
 This prepares the user config/store and desktop/systemd user integration files.
-The default service mode is unpublished/local-UI mode; supply `--advertise`
-for public reachability or `--geoip` for offline country attribution. Use
-`--no-enable` if you want the files installed without enabling the user
-service.
+The config template enables built-in i2pd reseed mirrors/certificates and UPnP
+discovery/mapping with `nat=true`, so a UPnP IGD auto-publishes the discovered
+public IPv4 as the NTCP2 address; without UPnP the router falls back to
+unpublished/local-UI mode. Supply `--advertise` for manual public endpoints or
+`--geoip` for offline country attribution. Use `--no-enable` if you want the
+files installed without enabling the user service.
 
 ## Native packages
 

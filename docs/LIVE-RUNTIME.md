@@ -30,9 +30,11 @@ ghosts --daemon-live /abs/store --listen 0.0.0.0:4567 \
   [--sam 127.0.0.1:7656] [--i2cp 127.0.0.1:7654]
 ```
 
-`--advertise` is required on first init (RouterInfo address validation rejects
-private/loopback addresses); tests dial a real loopback listener while
-publishing a synthetic public address. Config files use the existing bounded
+`--advertise` or `host=` publishes a public NTCP2 endpoint on first init
+(RouterInfo address validation rejects private/loopback addresses); with
+`upnp.enabled=true` and `nat=true`, first init may also start unpublished and
+let UPnP discovery supply the public IPv4. Tests dial a real loopback listener
+while publishing a synthetic public address. Config files use the existing bounded
 `RouterConfig` parser. Built-in i2pd defaults provide 19 HTTPS reseed mirror
 URLs and bundled SU3 signer certificates when no override is set; `certsdir`,
 `reseed.file`, `reseed.urls` and `reseed.followredirect` override them, and CLI
@@ -217,14 +219,24 @@ and serves bounded Unix control requests inside the poll loop.
   Listen/network/config parsing flow through the live CLI.
 - NAT-PMP runtime: `UdpNatPmpTransport` (port 5351), `enable_nat_pmp`/
   `enable_nat_pmp_udp` discover the gateway, map the live listener TCP port,
-  renew on the poll loop and delete the mapping on shutdown; CLI accepts
-  `--nat-pmp GATEWAY_IPV4`.
+  renew on the poll loop, rediscover the external address every 300 s and
+  delete the mapping on shutdown; CLI accepts `--nat-pmp GATEWAY_IPV4`.
 - UPnP runtime: `enable_upnp` consumes a validated SSDP response, probes the
   IGD description via the injected transport, refreshes the external address,
   adds the listener TCP mapping, renews on the poll loop and deletes cleanup
   mappings on shutdown. `discover_upnp` provides bounded UDP SSDP discovery and
   `enable_upnp_discovered` (enabled by `upnp.enabled`, description `upnp.name`)
   selects the local gateway-facing IPv4 address and uses `TcpUpnpTransport`.
+  Startup discovery/mapping errors warn and continue without UPnP.
+- NAT external-address publication: both NAT-PMP and UPnP feed
+  `apply_nat_external_ip`; when `nat=true` and no explicit `--advertise`/`host`
+  is set, a discovered public IPv4 is published as the local NTCP2 RouterInfo
+  host (preserving the persistent IV, mesh/other addresses and properties),
+  changes refresh and republish the record to established peers, and private or
+  reserved external addresses are ignored under `reservedrange=true`. Explicit
+  advertised endpoints take precedence. The per-user/package config template
+  enables `upnp.enabled=true` for zero-config bootstrap; without a gateway the
+  daemon still starts unpublished/local unless `--advertise`/`host=` is set.
 
 ## Live SSU2 UDP loopback adapter
 

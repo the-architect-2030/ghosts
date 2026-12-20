@@ -135,9 +135,13 @@ icon and documentation:
 - `/usr/share/doc/ghosts/`
 
 The packaged user service creates `~/.config/ghosts/ghosts.conf` and the private
-identity store under `~/.local/share/ghosts/router` on first start. Its default
-mode is unpublished/local UI operation; add `--advertise` or `--geoip` through
-`systemctl --user edit ghosts.service` when needed.
+identity store under `~/.local/share/ghosts/router` on first start. The config
+template enables built-in i2pd reseed mirrors, bundled SU3 certificates and
+UPnP discovery/mapping, so a network with a UPnP IGD auto-publishes its external
+IPv4 as the NTCP2 address; without UPnP it falls back to unpublished/local UI
+operation. Add `--advertise` or `--geoip`, or set `host=`/disable UPnP in the
+config, through `systemctl --user edit ghosts.service`/config editing when
+needed.
 
 After installing a package:
 

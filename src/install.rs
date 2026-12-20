@@ -15,7 +15,7 @@ use std::{
     process::Command,
 };
 
-const CONFIG_TEMPLATE: &str = "# Ghosts main configuration\n# Supported options only; see docs/M04.md.\n# Built-in i2pd reseed mirrors and bundled SU3 signer certificates are used by default.\nloglevel=info\nbandwidth=64\nshare=100\n";
+const CONFIG_TEMPLATE: &str = "# Ghosts main configuration\n# Supported options only; see docs/M04.md.\n# Built-in i2pd reseed mirrors and bundled SU3 signer certificates are used by default.\n# UPnP port mapping and external-address discovery are enabled for zero-config bootstrap;\n# set upnp.enabled=false or pass --advertise/host= for manual NAT setups.\nloglevel=info\nbandwidth=64\nshare=100\nupnp.enabled=true\n";
 const ICON_SVG: &[u8] = include_bytes!("../ui/tray-icon.svg");
 const ICON_PNG: &[u8] = include_bytes!("../ui/tray-icon.png");
 const ICON_SCALABLE_SIZE: &str = "scalable";
@@ -283,7 +283,7 @@ pub fn install_user(options: &InstallOptions) -> Result<InstallReport, Error> {
     let mut warnings = Vec::new();
     if options.advertise.is_none() {
         warnings.push(
-            "No --advertise address given: the router starts unpublished (local/UI only)."
+            "No --advertise address given: the router starts unpublished unless UPnP discovers a public external address (local/UI only without UPnP)."
                 .to_owned(),
         );
     }

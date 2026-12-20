@@ -4917,6 +4917,35 @@ environments/network authorization.
   `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
   `git diff --check` all pass.
 
+## 2026-12-20 — NAT-discovered external IPv4 publication for zero-config bootstrap
+
+- Added `apply_nat_external_ip` on `LiveNode` and wired it to NAT-PMP and UPnP
+  discovery/refresh paths: when `nat=true` and no explicit `--advertise`/`host`
+  is configured, a discovered public external IPv4 is published as the local
+  NTCP2 RouterInfo host, preserving the persistent IV, mesh/other addresses and
+  properties, refreshing/republishing on address changes, and ignoring
+  private/reserved addresses under `reservedrange=true`. Explicit advertised
+  endpoints take precedence, and `nat=false` disables auto-publication.
+- Exported `ghosts_protocol::router_info::is_public_ip` for the shared public
+  address policy. NAT-PMP now rediscovers its external address every 300 s in
+  the poll loop; UPnP refresh changes also feed publication.
+- Updated live startup so UPnP discovery/mapping failure logs a warning and the
+  daemon continues locally instead of aborting, and allowed first init without
+  `--advertise` when `upnp.enabled=true` so the gateway can supply the endpoint.
+  The packaged/per-user config template now enables `upnp.enabled=true` for
+  zero-config TCP mapping and public IPv4 advertisement; `--install-user`
+  warnings describe the UPnP fallback.
+- Extended live tests to cover NAT-PMP and UPnP external-address publication,
+  non-public/duplicate no-op handling, persistent IV preservation, timestamp
+  refresh and explicit-advertise precedence; deployment tests assert the config
+  template enables UPnP. Updated M04/M53/live-runtime, packaging, installation,
+  running, configuration, troubleshooting and README documentation.
+- Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
+  ui/dashboard.slint`; workspace all-targets tests (773 passed, 3 ignored);
+  workspace doctests (14); strict Clippy; release workspace build;
+  `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
+  `git diff --check` all pass. Package artifacts rebuilt with `package-all`.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

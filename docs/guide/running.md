@@ -101,9 +101,15 @@ For an explicit local archive or custom mirror list, pass `--reseed
 URL reseed attempts fail, the daemon logs a warning and continues with its local
 NetDb/UI.
 
-Inbound TCP/UDP reachability and firewall/NAT forwarding are the operator's
-responsibility. Public-network interoperability and real reseed validation
-remain external gates; Ghosts does not claim production anonymity. An opt-in
+Installed/package config templates enable `upnp.enabled=true` with `nat=true`:
+when a UPnP IGD is available the daemon maps its TCP listener and publishes the
+discovered public IPv4 as its NTCP2 host automatically, refreshing the
+RouterInfo when the address changes; no manual `--advertise`/certificate/reseed
+setup is required. Without a gateway, UPnP startup failure logs a warning and
+the daemon continues unpublished/local, or you can set `--advertise`/`host=`
+manually. SSU2 UDP mapping and non-UPnP inbound firewall/NAT forwarding remain
+the operator's responsibility. Public-network interoperability and real reseed
+validation remain external gates; Ghosts does not claim production anonymity. An opt-in
 `tests/public_interop.rs` probe can resume a preseeded live store to test public
 peer/tunnel setup, local LeaseSet floodfill publication, optional remote
 floodfill verification and fresh ratchet/streaming HTTP to a `.b32.i2p` or

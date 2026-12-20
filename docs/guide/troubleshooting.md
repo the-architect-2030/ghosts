@@ -103,18 +103,25 @@ oversized or conflicting hosts text is rejected transactionally.
 
 ## Reseed fails
 
-Online reseed requires an HTTPS URL, verified certificate chains and trusted
-SU3 signer certificates passed with `--certs DIR`. HTTP URLs and unsupported TLS cipher suites/curves
-fail closed. For offline testing use a signed local archive with `--reseed FILE`.
-Check file permissions and that the archive signature/signer CN is trusted.
+Online reseed uses the built-in i2pd HTTPS mirror defaults and bundled 19 SU3
+signer certificates automatically, with pure-Rust rustls verifying certificate
+chains. `--certs DIR` or `certsdir=DIR` overrides that trust set; HTTP URLs and
+unsupported TLS cipher suites/curves fail closed. If all configured mirrors
+fail, startup logs a warning and continues with the local NetDb. For offline
+testing use a signed local archive with `--reseed FILE` or clear
+`reseed.urls=`/`reseed.yggurls=`. Check file permissions and that the archive
+signature/signer CN is trusted when supplying custom material.
 
 ## Port bind failures or public reachability
 
 The default port is `4567`; use a non-privileged loopback port for local
-development (for example `14567`). For public operation, forward TCP/UDP ports
-at the firewall/NAT and advertise the reachable address. `--advertise` is
-required on first initialization; loopback/private addresses are not published
-as public transport addresses.
+development (for example `14567`). For public operation, the packaged/per-user
+`upnp.enabled=true` template maps the TCP listener and auto-publishes a public
+external IPv4 as the NTCP2 host when no explicit `--advertise`/`host` is set.
+Without UPnP, forward TCP/UDP ports at the firewall/NAT and advertise the
+reachable address with `--advertise`/`host=`. Loopback/private addresses are not
+published as public transport addresses under the default `reservedrange=true`
+policy unless auto-mapped; SSU2 UDP port mapping remains manual.
 
 ## Package or UI issues
 

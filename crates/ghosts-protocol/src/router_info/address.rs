@@ -89,7 +89,9 @@ fn decimal<T: std::str::FromStr>(s: &str) -> Option<T> {
 // No DNS, mapped addresses, private, test or translation ranges. The
 // Yggdrasil mesh IPv6 range (0x02xx::/0x03xx::) is an accepted public mesh
 // transport address, matching i2pd's RouterInfo validation.
-fn public_ip(ip: IpAddr) -> bool {
+/// Whether an IP literal is acceptable as a published public RouterInfo host
+/// under the default reserved-range policy.
+pub fn is_public_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => !matches!(
             v4.octets(),
@@ -120,7 +122,7 @@ fn public_ip(ip: IpAddr) -> bool {
 
 fn allowed_ip(ip: IpAddr, check_reserved: bool) -> bool {
     if check_reserved {
-        return public_ip(ip);
+        return is_public_ip(ip);
     }
     match ip {
         IpAddr::V4(v4) => !v4.is_unspecified() && !v4.is_broadcast() && !v4.is_multicast(),

@@ -76,7 +76,9 @@ All native packages install the same payload under `/usr`:
 - `/usr/bin/ghosts-ui` — Slint desktop client (`--minimized`, tray aware).
 - `/usr/lib/systemd/user/ghosts.service`:
   - `ExecStartPre=/usr/bin/ghosts --prepare-live %h/.local/share/ghosts/router --config %h/.config/ghosts/ghosts.conf`
-    creates the 0600 config template and private identity store on first use;
+    creates the 0600 config template (with built-in i2pd reseed mirrors,
+    bundled certificates and `upnp.enabled=true`) and private identity store on
+    first use;
   - `ExecStart=/usr/bin/ghosts --daemon-live ... --config ...` runs the router;
   - `ExecStop=/usr/bin/ghosts --stop` requests graceful shutdown;
   - `Restart=on-failure`, `RestartSec=2`.
@@ -117,13 +119,18 @@ ghosts-ui
   signer certificates work automatically, so no manual `--certs`/`reseed.urls`
   setup is needed for bootstrap (manual config remains available for overrides
   or offline-only mode via `reseed.urls=`).
-- **Default mode:** unpublished/local-UI mode; the router is reachable by the
-  local UI over `$XDG_RUNTIME_DIR/ghosts/control.sock`, with no public address
-  advertised.
-- **Public reachability or GeoIP:** use `systemctl --user edit ghosts.service`
-  and override `ExecStart` (an empty `ExecStart=` first):
-  `ExecStart=/usr/bin/ghosts --daemon-live %h/.local/share/ghosts/router --config %h/.config/ghosts/ghosts.conf --advertise PUBLIC_IP:4567 --geoip %h/.local/share/ghosts/geoip`
-  then `systemctl --user daemon-reload && systemctl --user restart ghosts.service`.
+- **Default mode:** the created config template enables `upnp.enabled=true` with
+  `nat=true` (the parser default), so on networks with a UPnP IGD the daemon
+  maps its TCP listener and publishes the discovered public IPv4 as its NTCP2
+  address automatically; no manual `--advertise` flag is needed. The router
+  stays reachable by the local UI over `$XDG_RUNTIME_DIR/ghosts/control.sock`.
+- **Without UPnP or for manual NAT/GeoIP:** if discovery fails, startup logs a
+  warning and continues unpublished/local rather than exiting. Use
+  `systemctl --user edit ghosts.service` and override `ExecStart` (an empty
+  `ExecStart=` first) to add `--advertise PUBLIC_IP:4567` and/or
+  `--geoip %h/.local/share/ghosts/geoip`, or edit
+  `~/.config/ghosts/ghosts.conf` (`host=`, `upnp.enabled=false`), then
+  `systemctl --user daemon-reload && systemctl --user restart ghosts.service`.
 - **Updates** keep user config and identity. **Uninstall** removes packaged
   files only; user config, identity and optional GeoIP data are intentionally
   not owned by the package manager.
@@ -148,7 +155,9 @@ systemctl --user enable --now ghosts.service
 The tarball layout is `bin/`, `share/` and top-level README/LICENSE/THIRD_PARTY_LICENSES.md; it works on
 any glibc x86_64 Linux with the desktop runtime libraries (fontconfig/X11/
 Wayland/GL family) installed, independent of package manager. Without
-`--advertise`, the router starts in unpublished/local-UI mode.
+`--advertise`, the generated template enables UPnP discovery/mapping and
+auto-publishes a discovered public IPv4, falling back to unpublished/local-UI
+mode when no gateway is available.
 
 ## Per-user installer (alternative to packages)
 

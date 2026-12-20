@@ -97,7 +97,7 @@ use ghosts_protocol::{
         AuthMethod, ClientSecret, ENCRYPTED, EncryptedLeaseSet, Lease, LeaseSet, LeaseSetError,
         Publication as LeasePublication, STANDARD, build_encrypted, build_standard,
     },
-    router_info::{BuildAddress, Options, RouterInfo, RouterInfoError, Transport},
+    router_info::{BuildAddress, Options, RouterInfo, RouterInfoError, Transport, is_public_ip},
 };
 use ghosts_transport::{
     manager::{Error as ManagerError, Handle, Mode},
@@ -126,7 +126,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,
     io::{self, Read, Write},
-    net::{IpAddr, SocketAddr, ToSocketAddrs},
+    net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs},
     os::unix::net::UnixListener as StdUnixListener,
     sync::{
         Arc,
@@ -1921,6 +1921,14 @@ struct NatPmpRuntime {
     client: NatPmpClient,
     transport: Box<dyn NatPmpTransport>,
     last: Instant,
+    last_discover: Instant,
+}
+
+struct NatAddressEntry {
+    cost: u8,
+    expires: Timestamp,
+    transport: String,
+    options: Vec<(String, String)>,
 }
 
 struct UpnpRuntime {
@@ -8169,6 +8177,184 @@ impl LiveNode {
         self.last_dial = Instant::now();
     }
 
+    /// Apply a gateway-discovered external IPv4 address to the local NTCP2
+    /// RouterInfo when no explicit `--advertise`/`host` endpoint was supplied.
+    /// Updates preserve other addresses, properties and the persistent IV,
+    /// republish the new RouterInfo to established peers, and ignore private,
+    /// loopback or otherwise non-public addresses under the default policy.
+    pub fn apply_nat_external_ip(&mut self, address: Ipv4Addr) -> Result<bool, LiveError> {
+        if !self.config.nat
+            || self.settings.advertised.is_some()
+            || !self.settings.ntcp_enabled
+            || !self.settings.ntcp_published
+        {
+            return Ok(false);
+        }
+        let ip = IpAddr::V4(address);
+        if self.config.reservedrange && !is_public_ip(ip) {
+            return Ok(false);
+        }
+        let wall = self.wall()?;
+        let descriptor = self.engine.descriptor()?.to_vec();
+        let info = RouterInfo::parse(&descriptor)?;
+        let static_key = *self.engine.encryption_key().public_key().as_bytes();
+        let s_b64 = encode_b64(&static_key)?;
+        let host_text = ip.to_string();
+        let mut entries: Vec<NatAddressEntry> = info
+            .addresses()
+            .iter()
+            .map(|address| NatAddressEntry {
+                cost: address.cost,
+                expires: address.expires,
+                transport: match address.transport {
+                    Transport::Ntcp2 => "NTCP2".to_owned(),
+                    Transport::Ssu2 => "SSU2".to_owned(),
+                    Transport::Unknown(name) => name.to_owned(),
+                },
+                options: address
+                    .options
+                    .iter()
+                    .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+                    .collect(),
+            })
+            .collect();
+        let mut changed = false;
+        let mut has_clearnet_ntcp2 = false;
+        for entry in &mut entries {
+            if entry.transport != "NTCP2"
+                || entry
+                    .options
+                    .iter()
+                    .find(|(key, _)| key == "s")
+                    .is_none_or(|(_, value)| value != &s_b64)
+            {
+                continue;
+            }
+            let Some(host) = entry
+                .options
+                .iter()
+                .find(|(key, _)| key == "host")
+                .map(|(_, value)| value.clone())
+            else {
+                continue;
+            };
+            if host.parse::<Ipv4Addr>().is_err() {
+                continue;
+            }
+            has_clearnet_ntcp2 = true;
+            if host != host_text {
+                if let Some((_, value)) = entry.options.iter_mut().find(|(key, _)| key == "host") {
+                    *value = host_text.clone();
+                }
+                changed = true;
+            }
+        }
+        if has_clearnet_ntcp2 {
+            if !changed {
+                return Ok(false);
+            }
+        } else {
+            let existing_iv = entries.iter().find_map(|entry| {
+                if entry.transport != "NTCP2"
+                    || entry
+                        .options
+                        .iter()
+                        .find(|(key, _)| key == "s")
+                        .is_none_or(|(_, value)| value != &s_b64)
+                {
+                    return None;
+                }
+                entry
+                    .options
+                    .iter()
+                    .find(|(key, _)| key == "i")
+                    .map(|(_, value)| value.clone())
+            });
+            let i_b64 = match existing_iv {
+                Some(key) => key,
+                None => {
+                    let iv: [u8; 16] = ghosts_crypto::modern::rng::random_array()
+                        .map_err(|_| LiveError::Address)?;
+                    encode_b64(&iv)?
+                }
+            };
+            let port_text = self.listen_addr.port().to_string();
+            let options = vec![
+                ("host".to_owned(), host_text),
+                ("i".to_owned(), i_b64),
+                ("port".to_owned(), port_text),
+                ("s".to_owned(), s_b64),
+                ("v".to_owned(), "2".to_owned()),
+            ];
+            entries.push(NatAddressEntry {
+                cost: 3,
+                expires: Timestamp::from_millis(0),
+                transport: "NTCP2".to_owned(),
+                options,
+            });
+            changed = true;
+        }
+        if !changed {
+            return Ok(false);
+        }
+        let mut property_owned: Vec<(String, String)> = info
+            .options()
+            .iter()
+            .filter(|(key, _)| !matches!(**key, "netId" | "caps"))
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect();
+        if !property_owned
+            .iter()
+            .any(|(key, _)| key == "router.version")
+        {
+            property_owned.push(("router.version".to_owned(), "0.9.71".to_owned()));
+        }
+        let built_options: Vec<Options<'_>> = entries
+            .iter()
+            .map(|entry| {
+                entry
+                    .options
+                    .iter()
+                    .map(|(key, value)| (key.as_str(), value.as_str()))
+                    .collect()
+            })
+            .collect();
+        let builds: Vec<BuildAddress<'_>> = entries
+            .iter()
+            .zip(built_options.iter())
+            .map(|(entry, options)| BuildAddress {
+                cost: entry.cost,
+                expires: entry.expires,
+                transport: entry.transport.as_str(),
+                options: options.clone(),
+            })
+            .collect();
+        let properties: Options<'_> = property_owned
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect();
+        let published = info.published();
+        let timestamp = if wall > published {
+            wall
+        } else {
+            Timestamp::from_millis(published.millis().saturating_add(1))
+        };
+        match self
+            .engine
+            .update_descriptor(&builds, &properties, timestamp)
+        {
+            Ok(true) => {}
+            Ok(false) => return Ok(false),
+            Err(RouterError::InvalidRecord) => return Err(LiveError::Address),
+            Err(error) => return Err(error.into()),
+        }
+        self.local_record = self.engine.descriptor()?.to_vec();
+        let peers = self.established_peers();
+        let _ = self.publish_router_info(&peers);
+        self.last_refresh = Instant::now();
+        Ok(true)
+    }
+
     /// Discover the gateway, map the live listener TCP port and retain the
     /// renewal/cleanup lifecycle on the injected NAT-PMP transport.
     pub fn enable_nat_pmp(
@@ -8189,11 +8375,16 @@ impl LiveNode {
             lifetime_secs,
             now_ms,
         )?;
+        let external = client.external_ip();
         self.nat_pmp = Some(NatPmpRuntime {
             client,
             transport,
             last: Instant::now(),
+            last_discover: Instant::now(),
         });
+        if let Some(address) = external {
+            let _ = self.apply_nat_external_ip(address);
+        }
         Ok(())
     }
 
@@ -8255,7 +8446,7 @@ impl LiveNode {
         let mut manager = UpnpManager::with_max_lease(max_lease)?;
         manager.ingest_ssdp(ssdp, source, wall.millis())?;
         manager.probe(&mut *transport)?;
-        manager.refresh_external_ip(&mut *transport, wall.millis())?;
+        let external = manager.refresh_external_ip(&mut *transport, wall.millis())?;
         let port = self.listen_addr.port();
         let spec = MappingSpec {
             external_port: port,
@@ -8271,17 +8462,32 @@ impl LiveNode {
             transport,
             last: Instant::now(),
         });
+        let _ = self.apply_nat_external_ip(external);
         Ok(())
     }
 
     fn nat_tick(&mut self) -> Result<(), LiveError> {
         let now_ms = self.wall()?.millis();
-        if let Some(runtime) = self.nat_pmp.as_mut()
-            && runtime.last.elapsed() >= Duration::from_secs(5)
-        {
-            let _ = runtime.client.renew_due(&mut *runtime.transport, now_ms);
-            runtime.last = Instant::now();
+        let mut pmp_external = None;
+        if let Some(runtime) = self.nat_pmp.as_mut() {
+            if runtime.last.elapsed() >= Duration::from_secs(5) {
+                let _ = runtime.client.renew_due(&mut *runtime.transport, now_ms);
+                runtime.last = Instant::now();
+            }
+            if runtime.last_discover.elapsed() >= Duration::from_secs(300) {
+                if let Some(gateway) = runtime.client.gateway() {
+                    let _ = runtime
+                        .client
+                        .discover(&mut *runtime.transport, gateway, now_ms);
+                }
+                runtime.last_discover = Instant::now();
+            }
+            pmp_external = runtime.client.external_ip();
         }
+        if let Some(address) = pmp_external {
+            let _ = self.apply_nat_external_ip(address);
+        }
+        let mut upnp_external = None;
         if let Some(runtime) = self.upnp.as_mut()
             && runtime.last.elapsed() >= Duration::from_secs(5)
         {
@@ -8289,7 +8495,11 @@ impl LiveNode {
             let _ = runtime
                 .manager
                 .refresh_external_ip(&mut *runtime.transport, now_ms);
+            upnp_external = runtime.manager.external_ip();
             runtime.last = Instant::now();
+        }
+        if let Some(address) = upnp_external {
+            let _ = self.apply_nat_external_ip(address);
         }
         Ok(())
     }
