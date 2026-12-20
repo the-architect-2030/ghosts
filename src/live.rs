@@ -2123,6 +2123,8 @@ pub struct LiveNode {
     torrent_conns: BTreeMap<usize, torrent::TorrentConn>,
     next_torrent_conn_id: usize,
     torrent_tunnels: Vec<torrent::TorrentTunnelInfo>,
+    torrent_tracker_tasks: Vec<torrent::TrackerTask>,
+    torrent_peer_tasks: Vec<torrent::PeerTask>,
     connections: BTreeMap<usize, Connection>,
     by_peer: BTreeMap<RouterHash, usize>,
     next_connection_id: usize,
@@ -2665,6 +2667,8 @@ impl LiveNode {
             torrent_conns: BTreeMap::new(),
             next_torrent_conn_id: 1,
             torrent_tunnels: Vec::new(),
+            torrent_tracker_tasks: Vec::new(),
+            torrent_peer_tasks: Vec::new(),
             connections: BTreeMap::new(),
             by_peer: BTreeMap::new(),
             next_connection_id: 0,
@@ -10220,6 +10224,7 @@ impl LiveNode {
         self.tls_control_tick();
         self.web_tick();
         self.torrent_tick();
+        self.torrent_network_tick();
         self.ssu2_tick()?;
         self.ntp_tick();
         self.flush_pending_outbound()?;
@@ -10576,6 +10581,8 @@ impl LiveNode {
         self.torrent_servers.clear();
         self.torrent_conns.clear();
         self.torrent_tunnels.clear();
+        self.torrent_tracker_tasks.clear();
+        self.torrent_peer_tasks.clear();
         self.client_conns.clear();
         self.sam_sessions.clear();
         self.socks_listener = None;

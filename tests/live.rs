@@ -240,11 +240,26 @@ fn torrent_tunnel_serves_live_rpc_and_web_with_directory_activation() {
     std::fs::create_dir_all(&torrents_dir).unwrap();
     std::fs::create_dir_all(&web_root).unwrap();
     std::fs::write(web_root.join("index.html"), b"<h1>live torrents</h1>").unwrap();
+    {
+        use ghosts_client::torrent::{Bencode, bencode_encode};
+        use std::collections::BTreeMap;
+        let data = vec![0u8; 16 * 1024];
+        let piece_hash = ghosts_crypto::symmetric::hash::sha1(&data);
+        let info = Bencode::Dict(BTreeMap::from([
+            (b"length".to_vec(), Bencode::Int(data.len() as i64)),
+            (b"name".to_vec(), Bencode::Bytes(b"live.bin".to_vec())),
+            (b"piece length".to_vec(), Bencode::Int(16 * 1024)),
+            (b"pieces".to_vec(), Bencode::Bytes(piece_hash.to_vec())),
+        ]));
+        let torrent =
+            bencode_encode(&Bencode::Dict(BTreeMap::from([(b"info".to_vec(), info)]))).unwrap();
+        std::fs::write(torrents_dir.join("live.torrent"), torrent).unwrap();
+    }
     let probe = std::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0))).unwrap();
     let port = probe.local_addr().unwrap().port();
     drop(probe);
     let text = format!(
-        "[Torrents]\ntype=torrents\ntorrentsdir={}\nrpcport={port}\nrpcpath=torrents\nrpcaddress=127.0.0.1\nrpcauth=true\nrpcuser=alice\nrpcpass=secret\n",
+        "[Torrents]\ntype=torrents\ntorrentsdir={}\ntrackers=http://tracker.i2p/announce\nrpcport={port}\nrpcpath=torrents\nrpcaddress=127.0.0.1\nrpcauth=true\nrpcuser=alice\nrpcpass=secret\n",
         torrents_dir.display()
     );
     let mut specs = parse_torrent_tunnels(&text, ParseLimits::default()).unwrap();
@@ -252,6 +267,9 @@ fn torrent_tunnel_serves_live_rpc_and_web_with_directory_activation() {
     assert_eq!(node.torrent_tunnel_count(), 0);
     assert_eq!(node.enable_torrent_specs(&specs).unwrap(), 1);
     assert_eq!(node.torrent_tunnel_count(), 1);
+    node.poll_once(Duration::from_millis(1)).unwrap();
+    assert_eq!(node.torrent_tracker_task_count(), 1);
+    assert_eq!(node.torrent_peer_task_count(), 0);
     let addrs = node.torrent_rpc_server_addrs();
     assert_eq!(addrs.len(), 1);
     assert_eq!(addrs[0].ip(), IpAddr::V4(Ipv4Addr::LOCALHOST));

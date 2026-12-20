@@ -2,9 +2,18 @@
 //! configured `type=torrents` tunnel sections. Runs directly on the mio poll
 //! loop without clearnet proxies or external dependencies.
 use super::*;
+use ghosts_client::torrent::{AnnounceEvent, TrackerRequest};
+use ghosts_client::torrent::{PeerMessage, encode_peer_message};
 use ghosts_client::torrent_http::{TorrentHttpResponse, TorrentHttpRouter};
+use ghosts_client::torrent_peer::{PeerEvent, PeerTransfer};
 use ghosts_client::torrent_rpc::{MAX_RPC_REQUEST, TorrentRpcHandler};
-use ghosts_client::torrent_storage::{initialize_torrent_files, load_torrent_directory};
+use ghosts_client::torrent_storage::{
+    initialize_torrent_files, load_torrent_directory, read_torrent_piece, write_torrent_piece,
+};
+use ghosts_client::torrent_tracker::{
+    MAX_TRACKER_HEADER_BYTES, MAX_TRACKER_RESPONSE_BYTES, TrackerHttpRequest,
+    build_tracker_http_request, parse_tracker_http_response,
+};
 use ghosts_core::config::TorrentTunnelSpec;
 use ghosts_core::http::{HttpLimits, Request as HttpParseRequest};
 
@@ -13,6 +22,13 @@ pub(super) const MAX_TORRENT_SERVERS: usize = 128;
 pub(super) const MAX_TORRENT_RPC_REQUEST: usize = MAX_RPC_REQUEST + 32 * 1024;
 const TORRENT_RPC_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_TORRENT_HEADER: usize = 16 * 1024;
+const TORRENT_TRACKER_TIMEOUT: Duration = Duration::from_secs(30);
+const TORRENT_TRACKER_RETRY: Duration = Duration::from_secs(30);
+const MAX_TORRENT_TRACKER_TASKS: usize = 1024;
+const MAX_TORRENT_PEER_TASKS: usize = 256;
+const TORRENT_PEER_TIMEOUT: Duration = Duration::from_secs(120);
+const TORRENT_PEER_RETRY: Duration = Duration::from_secs(30);
+const MAX_PEERS_PER_TORRENT: usize = 32;
 
 pub(super) struct TorrentServer {
     key: Option<(IpAddr, u16)>,
@@ -50,12 +66,41 @@ pub(super) struct TorrentConn {
     pub(super) created: Instant,
 }
 
+pub(super) struct PeerTask {
+    tunnel_index: usize,
+    info_hash: [u8; 20],
+    peer_hash: [u8; 32],
+    target: Hash32,
+    stream_id: Option<u32>,
+    transfer: Option<PeerTransfer>,
+    initial_sent: bool,
+    deadline: Instant,
+    next_attempt: Instant,
+}
+
 pub(super) struct TorrentTunnelInfo {
     pub(super) name: String,
     pub(super) local_destination: Hash32,
     pub(super) torrents_dir: String,
     pub(super) rpc_address: IpAddr,
     pub(super) rpc_port: u16,
+    pub(super) server_index: usize,
+    pub(super) handler_index: usize,
+}
+
+pub(super) struct TrackerTask {
+    tunnel_index: usize,
+    info_hash: [u8; 20],
+    tracker_url: String,
+    host: Option<String>,
+    pending_request: Option<TrackerHttpRequest>,
+    target: Option<Hash32>,
+    stream_id: Option<u32>,
+    request_sent: bool,
+    buffer: Vec<u8>,
+    deadline: Instant,
+    next_attempt: Instant,
+    started_sent: bool,
 }
 
 impl LiveNode {
@@ -108,15 +153,18 @@ impl LiveNode {
             let auth = spec
                 .rpc_auth
                 .then_some((spec.rpc_user.as_str(), spec.rpc_pass.as_str()));
+            let (server_index, handler_index);
             if spec.rpc_port != 0 {
                 let address = SocketAddr::new(spec.rpc_address, spec.rpc_port);
                 let key = Some((spec.rpc_address, spec.rpc_port));
-                if let Some(server_index) = self
+                if let Some(existing) = self
                     .torrent_servers
                     .iter()
                     .position(|server| server.key() == key)
                 {
-                    self.torrent_servers[server_index]
+                    server_index = existing;
+                    handler_index = self.torrent_servers[existing].router.tunnel_count();
+                    self.torrent_servers[existing]
                         .router_mut()
                         .add_tunnel(&spec.rpc_path, handler, auth, spec.web)
                         .map_err(|_| LiveError::Config)?;
@@ -125,8 +173,9 @@ impl LiveNode {
                         return Err(LiveError::Capacity);
                     }
                     let mut listener = TcpListener::bind(address)?;
-                    let index = self.torrent_servers.len();
-                    let token = Token(TOKEN_TORRENT_LISTENER_BASE + index);
+                    server_index = self.torrent_servers.len();
+                    handler_index = 0;
+                    let token = Token(TOKEN_TORRENT_LISTENER_BASE + server_index);
                     self.poll
                         .registry()
                         .register(&mut listener, token, Interest::READABLE)?;
@@ -142,6 +191,8 @@ impl LiveNode {
                 if self.torrent_servers.len() >= MAX_TORRENT_SERVERS {
                     return Err(LiveError::Capacity);
                 }
+                server_index = self.torrent_servers.len();
+                handler_index = 0;
                 let web_root = self.engine.data_dir().root().join("torrents").join("web");
                 let mut router = TorrentHttpRouter::new(Some(web_root));
                 router
@@ -156,6 +207,8 @@ impl LiveNode {
                 torrents_dir: spec.torrents_dir.clone(),
                 rpc_address: spec.rpc_address,
                 rpc_port: spec.rpc_port,
+                server_index,
+                handler_index,
             });
             applied += 1;
         }
@@ -427,6 +480,601 @@ impl LiveNode {
         for id in pending {
             let _ = self.torrent_event(id, false, true);
         }
+    }
+
+    fn torrent_peer_id(local_destination: Hash32) -> String {
+        let mut id = String::from("-GHS01-");
+        let bytes = local_destination.as_bytes();
+        for byte in bytes.iter().take(7) {
+            id.push_str(&format!("{:02x}", byte & 0x0f));
+        }
+        id.truncate(20);
+        while id.len() < 20 {
+            id.push('0');
+        }
+        id
+    }
+
+    fn torrent_handler_mut(&mut self, tunnel_index: usize) -> Option<&mut TorrentRpcHandler> {
+        let info = self.torrent_tunnels.get(tunnel_index)?;
+        let server_index = info.server_index;
+        let handler_index = info.handler_index;
+        self.torrent_servers
+            .get_mut(server_index)?
+            .router
+            .handler_mut(handler_index)
+    }
+
+    fn torrent_handler(&self, tunnel_index: usize) -> Option<&TorrentRpcHandler> {
+        let info = self.torrent_tunnels.get(tunnel_index)?;
+        let server_index = info.server_index;
+        let handler_index = info.handler_index;
+        self.torrent_servers
+            .get(server_index)?
+            .router
+            .handler(handler_index)
+    }
+
+    fn sync_tracker_tasks(&mut self) {
+        let mut desired: Vec<(usize, [u8; 20], String)> = Vec::new();
+        for tunnel_index in 0..self.torrent_tunnels.len() {
+            let Some(handler) = self.torrent_handler(tunnel_index) else {
+                continue;
+            };
+            for state in handler
+                .registry()
+                .entries()
+                .into_iter()
+                .map(|(_, state)| state)
+            {
+                if state.status == ghosts_client::torrent::TorrentStatus::Stopped {
+                    continue;
+                }
+                let mut urls: Vec<String> = state.meta.trackers.clone();
+                for tracker in handler.trackers() {
+                    if !urls.iter().any(|existing| existing == tracker) {
+                        urls.push(tracker.clone());
+                    }
+                }
+                for url in urls {
+                    desired.push((tunnel_index, state.meta.info_hash, url));
+                }
+            }
+        }
+        if desired.len() > MAX_TORRENT_TRACKER_TASKS {
+            desired.truncate(MAX_TORRENT_TRACKER_TASKS);
+        }
+        let mut retained = Vec::new();
+        for task in std::mem::take(&mut self.torrent_tracker_tasks) {
+            if desired.iter().any(|(tunnel, hash, url)| {
+                *tunnel == task.tunnel_index && *hash == task.info_hash && *url == task.tracker_url
+            }) {
+                retained.push(task);
+            } else if let Some(stream_id) = task.stream_id {
+                if self.stream_state(stream_id) == Some(StreamState::Established) {
+                    let _ = self.stream_close(stream_id);
+                }
+                self.remove_stream(stream_id);
+            }
+        }
+        self.torrent_tracker_tasks = retained;
+        for (tunnel_index, info_hash, url) in desired {
+            if self.torrent_tracker_tasks.len() >= MAX_TORRENT_TRACKER_TASKS {
+                break;
+            }
+            if self.torrent_tracker_tasks.iter().any(|task| {
+                task.tunnel_index == tunnel_index
+                    && task.info_hash == info_hash
+                    && task.tracker_url == url
+            }) {
+                continue;
+            }
+            let now = Instant::now();
+            self.torrent_tracker_tasks.push(TrackerTask {
+                tunnel_index,
+                info_hash,
+                tracker_url: url,
+                host: None,
+                pending_request: None,
+                target: None,
+                stream_id: None,
+                request_sent: false,
+                buffer: Vec::new(),
+                deadline: now,
+                next_attempt: now,
+                started_sent: false,
+            });
+        }
+    }
+
+    fn cleanup_tracker_task(&mut self, task: &mut TrackerTask, retry: Duration) {
+        if let Some(stream_id) = task.stream_id.take() {
+            if self.stream_state(stream_id) == Some(StreamState::Established) {
+                let _ = self.stream_close(stream_id);
+            }
+            self.remove_stream(stream_id);
+        }
+        task.request_sent = false;
+        task.buffer.clear();
+        task.pending_request = None;
+        task.target = None;
+        task.deadline = Instant::now();
+        task.next_attempt = Instant::now() + retry;
+    }
+
+    fn finish_tracker_stream(&mut self, stream_id: u32) {
+        if self.stream_state(stream_id) == Some(StreamState::Established) {
+            let _ = self.stream_close(stream_id);
+        }
+        self.remove_stream(stream_id);
+    }
+
+    fn advance_tracker_task(&mut self, task: &mut TrackerTask) -> bool {
+        let now = Instant::now();
+        let Some(local_destination) = self
+            .torrent_tunnels
+            .get(task.tunnel_index)
+            .map(|tunnel| tunnel.local_destination)
+        else {
+            return false;
+        };
+        let Some(handler) = self.torrent_handler(task.tunnel_index) else {
+            return false;
+        };
+        let Some(id) = handler.registry().find_id(&task.info_hash) else {
+            return false;
+        };
+        let Some(torrent_state) = handler.registry().get(id) else {
+            return false;
+        };
+        if torrent_state.status == ghosts_client::torrent::TorrentStatus::Stopped {
+            return true;
+        }
+        let uploaded = torrent_state.uploaded;
+        let downloaded = torrent_state.downloaded;
+        let left = torrent_state
+            .meta
+            .total_length
+            .saturating_sub(torrent_state.downloaded);
+        let done = torrent_state.is_complete();
+        if task.stream_id.is_none() {
+            if now < task.next_attempt {
+                return true;
+            }
+            if task.host.is_none() {
+                let peer_id = Self::torrent_peer_id(local_destination);
+                let request = TrackerRequest {
+                    info_hash: task.info_hash,
+                    peer_id: &peer_id,
+                    uploaded,
+                    downloaded,
+                    left,
+                    event: if task.started_sent {
+                        AnnounceEvent::None
+                    } else {
+                        AnnounceEvent::Started
+                    },
+                    ip: None,
+                    port: 6881,
+                    num_want: Some(if done { 0 } else { 25 }),
+                };
+                match build_tracker_http_request(&task.tracker_url, &request) {
+                    Ok(request) => {
+                        task.host = Some(request.host.clone());
+                        task.pending_request = Some(request);
+                    }
+                    Err(_) => {
+                        task.next_attempt = now + TORRENT_TRACKER_RETRY;
+                        return true;
+                    }
+                }
+            }
+            if task.target.is_none() {
+                let host = task.host.clone().unwrap_or_default();
+                task.target = self.resolve_endpoint_destination(&host);
+                if task.target.is_none() {
+                    task.next_attempt = now + TORRENT_TRACKER_RETRY;
+                    return true;
+                }
+                task.deadline = now + TORRENT_TRACKER_TIMEOUT;
+            }
+            let target = task.target.expect("tracker target");
+            if !self.remote_destinations.contains_key(&target) {
+                let _ = self.lookup_leaseset_for(local_destination, target);
+                if now >= task.deadline {
+                    self.cleanup_tracker_task(task, TORRENT_TRACKER_RETRY);
+                    return true;
+                }
+                return true;
+            }
+            match self.stream_connect(local_destination, target) {
+                Ok(stream_id) => task.stream_id = Some(stream_id),
+                Err(LiveError::NoTunnel) => {
+                    if now >= task.deadline {
+                        self.cleanup_tracker_task(task, TORRENT_TRACKER_RETRY);
+                    }
+                    return true;
+                }
+                Err(_) => {
+                    self.cleanup_tracker_task(task, TORRENT_TRACKER_RETRY);
+                    return true;
+                }
+            }
+        }
+        let stream_id = task.stream_id.expect("tracker stream");
+        let state = self.stream_state(stream_id);
+        if state == Some(StreamState::Established)
+            && !task.request_sent
+            && let Some(request) = &task.pending_request
+        {
+            if self.stream_write(stream_id, &request.raw).is_err() {
+                self.cleanup_tracker_task(task, TORRENT_TRACKER_RETRY);
+                return true;
+            }
+            task.request_sent = true;
+        }
+        let data = self.stream_read(stream_id).unwrap_or_default();
+        if !data.is_empty() {
+            if task.buffer.len().saturating_add(data.len())
+                > MAX_TRACKER_RESPONSE_BYTES + MAX_TRACKER_HEADER_BYTES
+            {
+                self.cleanup_tracker_task(task, TORRENT_TRACKER_RETRY);
+                return true;
+            }
+            task.buffer.extend_from_slice(&data);
+        }
+        let closed = self.stream_state(stream_id) != Some(StreamState::Established);
+        if task.request_sent || !task.buffer.is_empty() {
+            match parse_tracker_http_response(&task.buffer, closed) {
+                Ok(Some(response)) => {
+                    if let Some(handler) = self.torrent_handler_mut(task.tunnel_index)
+                        && let Some(state) = handler.registry_mut().get_mut(id)
+                    {
+                        state.apply_tracker(&response);
+                    }
+                    let interval = Duration::from_millis(response.interval_ms.max(15_000));
+                    if let Some(stream_id) = task.stream_id.take() {
+                        self.finish_tracker_stream(stream_id);
+                    }
+                    task.request_sent = false;
+                    task.buffer.clear();
+                    task.pending_request = None;
+                    task.target = None;
+                    task.host = None;
+                    task.started_sent = true;
+                    task.next_attempt = Instant::now() + interval;
+                }
+                Ok(None) => {
+                    if closed || now >= task.deadline {
+                        self.cleanup_tracker_task(task, TORRENT_TRACKER_RETRY);
+                    }
+                }
+                Err(_) => self.cleanup_tracker_task(task, TORRENT_TRACKER_RETRY),
+            }
+        } else if closed || now >= task.deadline {
+            self.cleanup_tracker_task(task, TORRENT_TRACKER_RETRY);
+        }
+        true
+    }
+
+    pub fn torrent_tracker_task_count(&self) -> usize {
+        self.torrent_tracker_tasks.len()
+    }
+
+    pub fn torrent_peer_task_count(&self) -> usize {
+        self.torrent_peer_tasks.len()
+    }
+
+    fn torrent_peer_id_bytes(local_destination: Hash32) -> [u8; 20] {
+        let text = Self::torrent_peer_id(local_destination);
+        let mut out = [0u8; 20];
+        let bytes = text.as_bytes();
+        let len = bytes.len().min(20);
+        out[..len].copy_from_slice(&bytes[..len]);
+        out
+    }
+
+    fn sync_peer_tasks(&mut self) {
+        let mut desired: Vec<(usize, [u8; 20], [u8; 32])> = Vec::new();
+        for tunnel_index in 0..self.torrent_tunnels.len() {
+            let local_destination = self.torrent_tunnels[tunnel_index].local_destination;
+            let Some(handler) = self.torrent_handler(tunnel_index) else {
+                continue;
+            };
+            for state in handler
+                .registry()
+                .entries()
+                .into_iter()
+                .map(|(_, state)| state)
+            {
+                if state.status == ghosts_client::torrent::TorrentStatus::Stopped
+                    || state.is_complete()
+                {
+                    continue;
+                }
+                let mut count = 0usize;
+                for peer in &state.peers {
+                    // Compact IPv4 peers are encoded with zero-tail placeholder
+                    // bytes and are not usable destinations on I2P.
+                    if peer[6..].iter().all(|byte| *byte == 0) {
+                        continue;
+                    }
+                    let target = Hash32::from_bytes(*peer);
+                    if target == local_destination
+                        || desired.iter().any(|(tunnel, hash, existing)| {
+                            *tunnel == tunnel_index
+                                && *hash == state.meta.info_hash
+                                && existing == peer
+                        })
+                    {
+                        continue;
+                    }
+                    desired.push((tunnel_index, state.meta.info_hash, *peer));
+                    count += 1;
+                    if count >= MAX_PEERS_PER_TORRENT {
+                        break;
+                    }
+                }
+            }
+        }
+        if desired.len() > MAX_TORRENT_PEER_TASKS {
+            desired.truncate(MAX_TORRENT_PEER_TASKS);
+        }
+        let mut retained = Vec::new();
+        for task in std::mem::take(&mut self.torrent_peer_tasks) {
+            if desired.iter().any(|(tunnel, hash, peer)| {
+                *tunnel == task.tunnel_index && *hash == task.info_hash && *peer == task.peer_hash
+            }) {
+                retained.push(task);
+            } else if let Some(stream_id) = task.stream_id {
+                if self.stream_state(stream_id) == Some(StreamState::Established) {
+                    let _ = self.stream_close(stream_id);
+                }
+                self.remove_stream(stream_id);
+            }
+        }
+        self.torrent_peer_tasks = retained;
+        for (tunnel_index, info_hash, peer_hash) in desired {
+            if self.torrent_peer_tasks.len() >= MAX_TORRENT_PEER_TASKS {
+                break;
+            }
+            if self.torrent_peer_tasks.iter().any(|task| {
+                task.tunnel_index == tunnel_index
+                    && task.info_hash == info_hash
+                    && task.peer_hash == peer_hash
+            }) {
+                continue;
+            }
+            let now = Instant::now();
+            self.torrent_peer_tasks.push(PeerTask {
+                tunnel_index,
+                info_hash,
+                peer_hash,
+                target: Hash32::from_bytes(peer_hash),
+                stream_id: None,
+                transfer: None,
+                initial_sent: false,
+                deadline: now,
+                next_attempt: now,
+            });
+        }
+    }
+
+    fn cleanup_peer_task(&mut self, task: &mut PeerTask, retry: Duration) {
+        if let Some(stream_id) = task.stream_id.take() {
+            if self.stream_state(stream_id) == Some(StreamState::Established) {
+                let _ = self.stream_close(stream_id);
+            }
+            self.remove_stream(stream_id);
+        }
+        task.transfer = None;
+        task.initial_sent = false;
+        task.deadline = Instant::now();
+        task.next_attempt = Instant::now() + retry;
+    }
+
+    fn advance_peer_task(&mut self, task: &mut PeerTask) -> bool {
+        let now = Instant::now();
+        let Some(local_destination) = self
+            .torrent_tunnels
+            .get(task.tunnel_index)
+            .map(|tunnel| tunnel.local_destination)
+        else {
+            return false;
+        };
+        let torrents_dir = self.torrent_tunnels[task.tunnel_index].torrents_dir.clone();
+        let Some(handler) = self.torrent_handler(task.tunnel_index) else {
+            return false;
+        };
+        let Some(id) = handler.registry().find_id(&task.info_hash) else {
+            return false;
+        };
+        let Some(state) = handler.registry().get(id) else {
+            return false;
+        };
+        if state.is_complete() || state.status == ghosts_client::torrent::TorrentStatus::Stopped {
+            return false;
+        }
+        if task.transfer.is_none() {
+            match PeerTransfer::new(
+                &state.meta,
+                Self::torrent_peer_id_bytes(local_destination),
+                state.bitfield.clone(),
+            ) {
+                Ok(transfer) => task.transfer = Some(transfer),
+                Err(_) => return false,
+            }
+        }
+        if task.stream_id.is_none() {
+            if now < task.next_attempt {
+                return true;
+            }
+            if task.deadline <= now {
+                task.deadline = now + TORRENT_PEER_TIMEOUT;
+            }
+            if !self.remote_destinations.contains_key(&task.target) {
+                let _ = self.lookup_leaseset_for(local_destination, task.target);
+                if now >= task.deadline {
+                    self.cleanup_peer_task(task, TORRENT_PEER_RETRY);
+                }
+                return true;
+            }
+            match self.stream_connect(local_destination, task.target) {
+                Ok(stream_id) => task.stream_id = Some(stream_id),
+                Err(LiveError::NoTunnel) => {
+                    if now >= task.deadline {
+                        self.cleanup_peer_task(task, TORRENT_PEER_RETRY);
+                    }
+                    return true;
+                }
+                Err(_) => {
+                    self.cleanup_peer_task(task, TORRENT_PEER_RETRY);
+                    return true;
+                }
+            }
+        }
+        let stream_id = task.stream_id.expect("peer stream");
+        let stream_state = self.stream_state(stream_id);
+        if stream_state == Some(StreamState::Established) && !task.initial_sent {
+            let messages = match task.transfer.as_mut().map(PeerTransfer::queue_initial) {
+                Some(Ok(messages)) => messages,
+                _ => {
+                    self.cleanup_peer_task(task, TORRENT_PEER_RETRY);
+                    return true;
+                }
+            };
+            for message in messages {
+                if self.stream_write(stream_id, &message).is_err() {
+                    self.cleanup_peer_task(task, TORRENT_PEER_RETRY);
+                    return true;
+                }
+            }
+            task.initial_sent = true;
+            task.deadline = Instant::now() + TORRENT_PEER_TIMEOUT;
+        }
+        let data = self.stream_read(stream_id).unwrap_or_default();
+        if !data.is_empty() {
+            let batch = match task
+                .transfer
+                .as_mut()
+                .map(|transfer| transfer.receive(&data))
+            {
+                Some(Ok(batch)) => batch,
+                Some(Err(_)) => {
+                    self.cleanup_peer_task(task, TORRENT_PEER_RETRY);
+                    return true;
+                }
+                None => {
+                    self.cleanup_peer_task(task, TORRENT_PEER_RETRY);
+                    return true;
+                }
+            };
+            let mut outgoing = batch.outgoing;
+            let mut disk_failed = false;
+            if let Some(handler) = self.torrent_handler_mut(task.tunnel_index)
+                && let Some(state) = handler.registry_mut().get_mut(id)
+            {
+                for event in batch.events {
+                    match event {
+                        PeerEvent::PieceVerified { index, data } => {
+                            match write_torrent_piece(
+                                std::path::Path::new(&torrents_dir),
+                                state,
+                                index as usize,
+                                &data,
+                            ) {
+                                Ok(_) => {}
+                                Err(_) => {
+                                    disk_failed = true;
+                                    break;
+                                }
+                            }
+                        }
+                        PeerEvent::BlockRequested(block) => {
+                            let response = if state.has_piece(block.index as usize) {
+                                read_torrent_piece(
+                                    std::path::Path::new(&torrents_dir),
+                                    state,
+                                    block.index as usize,
+                                )
+                                .ok()
+                                .and_then(|piece| {
+                                    let start = block.begin as usize;
+                                    let end = start.checked_add(block.length as usize)?;
+                                    let bytes = piece.get(start..end)?.to_vec();
+                                    encode_peer_message(&PeerMessage::Piece {
+                                        index: block.index,
+                                        begin: block.begin,
+                                        block: bytes,
+                                    })
+                                    .ok()
+                                })
+                            } else {
+                                None
+                            };
+                            let message = response.unwrap_or_else(|| {
+                                encode_peer_message(&PeerMessage::RejectRequest(block))
+                                    .unwrap_or_default()
+                            });
+                            if !message.is_empty() {
+                                outgoing.push(message);
+                            }
+                        }
+                        PeerEvent::PieceRejected { .. } => {
+                            disk_failed = true;
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if disk_failed {
+                self.cleanup_peer_task(task, TORRENT_PEER_RETRY);
+                return true;
+            }
+            for message in outgoing {
+                if self.stream_write(stream_id, &message).is_err() {
+                    self.cleanup_peer_task(task, TORRENT_PEER_RETRY);
+                    return true;
+                }
+            }
+            if let Some(handler) = self.torrent_handler(task.tunnel_index)
+                && let Some(state) = handler.registry().get(id)
+                && state.is_complete()
+            {
+                self.cleanup_peer_task(task, Duration::ZERO);
+                return false;
+            }
+        }
+        let closed = self.stream_state(stream_id) != Some(StreamState::Established);
+        if closed || now >= task.deadline {
+            self.cleanup_peer_task(task, TORRENT_PEER_RETRY);
+        }
+        true
+    }
+
+    fn process_peer_tasks(&mut self) {
+        let tasks = std::mem::take(&mut self.torrent_peer_tasks);
+        for mut task in tasks {
+            if self.advance_peer_task(&mut task) {
+                self.torrent_peer_tasks.push(task);
+            }
+        }
+    }
+
+    pub(super) fn torrent_network_tick(&mut self) {
+        if self.torrent_tunnels.is_empty() {
+            return;
+        }
+        self.sync_tracker_tasks();
+        let tasks = std::mem::take(&mut self.torrent_tracker_tasks);
+        for mut task in tasks {
+            if self.advance_tracker_task(&mut task) {
+                self.torrent_tracker_tasks.push(task);
+            }
+        }
+        self.sync_peer_tasks();
+        self.process_peer_tasks();
     }
 
     pub(super) fn collect_torrent_service_statuses(&self) -> Vec<ServiceStatus> {

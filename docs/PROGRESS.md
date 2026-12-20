@@ -115,7 +115,7 @@
   the BOB command service, configuration and live tunnel/proxy bridges; M66
   activates Yggdrasil mesh address publication and bounded mesh reseed (see
   the latest ledger entry).
-- **Tests:** **722 passed, 3 ignored + 6 doctests**; three intentionally ignored
+- **Tests:** **726 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 193 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -4133,6 +4133,26 @@ environments/network authorization.
   release build, mdBook build and `git diff --check` pass. M61 remains partial;
   live I2P tracker/peer/datagram streams, DHT/PEX/metadata wire exchange and
   the in-tunnel transfer loop remain.
+
+## 2026-12-20 — M61 tracker and peer transfer networking slice
+
+- Added `ghosts_client::torrent_tracker` (HTTP announce request builder,
+  incremental Content-Length/chunked/close response parser with bounds/error
+  handling) and `ghosts_client::torrent_peer` (`PeerTransfer` bounded handshake,
+  bitfield/choke/interested state, pipelined block requests, piece assembly and
+  SHA-1 verification, upload request events and reject/retry behavior).
+- Extended live `src/live/torrent.rs` with bounded tracker tasks (address-book
+  resolution, LeaseSet lookup, I2P stream HTTP announce, response apply/schedule)
+  and outbound peer tasks (peer hash filtering/resolution, stream connection,
+  PeerTransfer processing, disk piece writes/verification, block serving and
+  retry/timeout caps), plus LiveNode fields/shutdown/status counts. Updated the
+  live test to load a `.torrent` and assert tracker task creation.
+- Added `torrent_tracker.rs` (2 tests) and `torrent_peer.rs` (2 tests) suites.
+  Workspace tests: **726 passed, 3 ignored + 6 doctests**; strict Clippy, fmt,
+  release build, mdBook build and `git diff --check` pass. M61 remains partial;
+  inbound peer accepts, metadata/PEX/DHT extension wire exchange, datagram
+  tracker/DHT transport, detailed live control actions and public
+  interoperability remain.
 
 ## Future session template
 
