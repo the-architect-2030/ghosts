@@ -115,7 +115,7 @@
   the BOB command service, configuration and live tunnel/proxy bridges; M66
   activates Yggdrasil mesh address publication and bounded mesh reseed (see
   the latest ledger entry).
-- **Tests:** **726 passed, 3 ignored + 6 doctests**; three intentionally ignored
+- **Tests:** **729 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 193 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -4152,6 +4152,23 @@ environments/network authorization.
   release build, mdBook build and `git diff --check` pass. M61 remains partial;
   inbound peer accepts, metadata/PEX/DHT extension wire exchange, datagram
   tracker/DHT transport, detailed live control actions and public
+  interoperability remain.
+
+## 2026-12-20 — M61 inbound peers and extension codecs slice
+
+- Extended live `src/live/torrent.rs` with accepted-stream matching for torrent
+  destinations and bounded inbound `PeerTransfer` tasks (handshake info-hash
+  selection, initial response messages, shared batch disk/serving processing,
+  timeout/close cleanup); refactored outbound/inbound peer event handling into
+  a shared batch handler.
+- Added `ghosts_client::torrent_extensions`: BEP10 extended handshake codec,
+  BEP9 ut_metadata request/data/reject/piece-reply codec with prefix parsing,
+  i2p_pex peer list codec and i2p_dht port/rport codec with strict validation.
+  Added `torrent_extensions.rs` (3 tests).
+- Workspace tests: **729 passed, 3 ignored + 6 doctests**; strict Clippy, fmt,
+  release build, mdBook build and `git diff --check` pass. M61 remains partial;
+  live extension negotiation/magnet metadata transfer, datagram tracker/DHT
+  transport, local torrent DHT, detailed control actions and public
   interoperability remain.
 
 ## Future session template

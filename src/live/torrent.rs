@@ -26,6 +26,7 @@ const TORRENT_TRACKER_TIMEOUT: Duration = Duration::from_secs(30);
 const TORRENT_TRACKER_RETRY: Duration = Duration::from_secs(30);
 const MAX_TORRENT_TRACKER_TASKS: usize = 1024;
 const MAX_TORRENT_PEER_TASKS: usize = 256;
+const MAX_TORRENT_INBOUND_TASKS: usize = 64;
 const TORRENT_PEER_TIMEOUT: Duration = Duration::from_secs(120);
 const TORRENT_PEER_RETRY: Duration = Duration::from_secs(30);
 const MAX_PEERS_PER_TORRENT: usize = 32;
@@ -76,6 +77,15 @@ pub(super) struct PeerTask {
     initial_sent: bool,
     deadline: Instant,
     next_attempt: Instant,
+}
+
+pub(super) struct InboundPeerTask {
+    tunnel_index: usize,
+    stream_id: Option<u32>,
+    handshake: Vec<u8>,
+    transfer: Option<PeerTransfer>,
+    info_hash: Option<[u8; 20]>,
+    deadline: Instant,
 }
 
 pub(super) struct TorrentTunnelInfo {
@@ -882,7 +892,6 @@ impl LiveNode {
         else {
             return false;
         };
-        let torrents_dir = self.torrent_tunnels[task.tunnel_index].torrents_dir.clone();
         let Some(handler) = self.torrent_handler(task.tunnel_index) else {
             return false;
         };
@@ -952,6 +961,7 @@ impl LiveNode {
             task.initial_sent = true;
             task.deadline = Instant::now() + TORRENT_PEER_TIMEOUT;
         }
+        let torrents_dir = self.torrent_tunnels[task.tunnel_index].torrents_dir.clone();
         let data = self.stream_read(stream_id).unwrap_or_default();
         if !data.is_empty() {
             let batch = match task
@@ -960,83 +970,23 @@ impl LiveNode {
                 .map(|transfer| transfer.receive(&data))
             {
                 Some(Ok(batch)) => batch,
-                Some(Err(_)) => {
-                    self.cleanup_peer_task(task, TORRENT_PEER_RETRY);
-                    return true;
-                }
-                None => {
+                _ => {
                     self.cleanup_peer_task(task, TORRENT_PEER_RETRY);
                     return true;
                 }
             };
-            let mut outgoing = batch.outgoing;
-            let mut disk_failed = false;
-            if let Some(handler) = self.torrent_handler_mut(task.tunnel_index)
-                && let Some(state) = handler.registry_mut().get_mut(id)
+            if self
+                .process_peer_batch(
+                    task.tunnel_index,
+                    task.info_hash,
+                    stream_id,
+                    batch,
+                    &torrents_dir,
+                )
+                .is_err()
             {
-                for event in batch.events {
-                    match event {
-                        PeerEvent::PieceVerified { index, data } => {
-                            match write_torrent_piece(
-                                std::path::Path::new(&torrents_dir),
-                                state,
-                                index as usize,
-                                &data,
-                            ) {
-                                Ok(_) => {}
-                                Err(_) => {
-                                    disk_failed = true;
-                                    break;
-                                }
-                            }
-                        }
-                        PeerEvent::BlockRequested(block) => {
-                            let response = if state.has_piece(block.index as usize) {
-                                read_torrent_piece(
-                                    std::path::Path::new(&torrents_dir),
-                                    state,
-                                    block.index as usize,
-                                )
-                                .ok()
-                                .and_then(|piece| {
-                                    let start = block.begin as usize;
-                                    let end = start.checked_add(block.length as usize)?;
-                                    let bytes = piece.get(start..end)?.to_vec();
-                                    encode_peer_message(&PeerMessage::Piece {
-                                        index: block.index,
-                                        begin: block.begin,
-                                        block: bytes,
-                                    })
-                                    .ok()
-                                })
-                            } else {
-                                None
-                            };
-                            let message = response.unwrap_or_else(|| {
-                                encode_peer_message(&PeerMessage::RejectRequest(block))
-                                    .unwrap_or_default()
-                            });
-                            if !message.is_empty() {
-                                outgoing.push(message);
-                            }
-                        }
-                        PeerEvent::PieceRejected { .. } => {
-                            disk_failed = true;
-                            break;
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            if disk_failed {
                 self.cleanup_peer_task(task, TORRENT_PEER_RETRY);
                 return true;
-            }
-            for message in outgoing {
-                if self.stream_write(stream_id, &message).is_err() {
-                    self.cleanup_peer_task(task, TORRENT_PEER_RETRY);
-                    return true;
-                }
             }
             if let Some(handler) = self.torrent_handler(task.tunnel_index)
                 && let Some(state) = handler.registry().get(id)
@@ -1051,6 +1001,273 @@ impl LiveNode {
             self.cleanup_peer_task(task, TORRENT_PEER_RETRY);
         }
         true
+    }
+
+    fn process_peer_batch(
+        &mut self,
+        tunnel_index: usize,
+        info_hash: [u8; 20],
+        stream_id: u32,
+        batch: ghosts_client::torrent_peer::PeerBatch,
+        torrents_dir: &str,
+    ) -> Result<(), ()> {
+        let mut outgoing = batch.outgoing;
+        if let Some(handler) = self.torrent_handler_mut(tunnel_index) {
+            let Some(id) = handler.registry().find_id(&info_hash) else {
+                return Err(());
+            };
+            let Some(state) = handler.registry_mut().get_mut(id) else {
+                return Err(());
+            };
+            for event in batch.events {
+                match event {
+                    PeerEvent::PieceVerified { index, data } => {
+                        write_torrent_piece(
+                            std::path::Path::new(torrents_dir),
+                            state,
+                            index as usize,
+                            &data,
+                        )
+                        .map_err(|_| ())?;
+                    }
+                    PeerEvent::BlockRequested(block) => {
+                        let response = if state.has_piece(block.index as usize) {
+                            read_torrent_piece(
+                                std::path::Path::new(torrents_dir),
+                                state,
+                                block.index as usize,
+                            )
+                            .ok()
+                            .and_then(|piece| {
+                                let start = block.begin as usize;
+                                let end = start.checked_add(block.length as usize)?;
+                                let bytes = piece.get(start..end)?.to_vec();
+                                encode_peer_message(&PeerMessage::Piece {
+                                    index: block.index,
+                                    begin: block.begin,
+                                    block: bytes,
+                                })
+                                .ok()
+                            })
+                        } else {
+                            None
+                        };
+                        let message = response.unwrap_or_else(|| {
+                            encode_peer_message(&PeerMessage::RejectRequest(block))
+                                .unwrap_or_default()
+                        });
+                        if !message.is_empty() {
+                            outgoing.push(message);
+                        }
+                    }
+                    PeerEvent::PieceRejected { .. } => return Err(()),
+                    _ => {}
+                }
+            }
+        } else {
+            return Err(());
+        }
+        for message in outgoing {
+            self.stream_write(stream_id, &message).map_err(|_| ())?;
+        }
+        Ok(())
+    }
+
+    fn accept_torrent_streams(&mut self) {
+        if self.stream_accepted.is_empty() {
+            return;
+        }
+        let accepted = std::mem::take(&mut self.stream_accepted);
+        let mut unmatched = Vec::new();
+        for stream_id in accepted {
+            let Some((local_destination, _remote)) = self.stream_peer(stream_id) else {
+                continue;
+            };
+            let Some(tunnel_index) = self
+                .torrent_tunnels
+                .iter()
+                .position(|tunnel| tunnel.local_destination == local_destination)
+            else {
+                unmatched.push(stream_id);
+                continue;
+            };
+            if self.torrent_inbound_tasks.len() >= MAX_TORRENT_INBOUND_TASKS {
+                let _ = self.stream_reset(stream_id);
+                self.remove_stream(stream_id);
+                continue;
+            }
+            self.torrent_inbound_tasks.push(InboundPeerTask {
+                tunnel_index,
+                stream_id: Some(stream_id),
+                handshake: Vec::new(),
+                transfer: None,
+                info_hash: None,
+                deadline: Instant::now() + TORRENT_PEER_TIMEOUT,
+            });
+        }
+        self.stream_accepted = unmatched;
+    }
+
+    fn cleanup_inbound_task(&mut self, task: &mut InboundPeerTask) {
+        if let Some(stream_id) = task.stream_id.take() {
+            if self.stream_state(stream_id) == Some(StreamState::Established) {
+                let _ = self.stream_close(stream_id);
+            }
+            self.remove_stream(stream_id);
+        }
+        task.transfer = None;
+        task.handshake.clear();
+    }
+
+    fn advance_inbound_task(&mut self, task: &mut InboundPeerTask) -> bool {
+        let now = Instant::now();
+        let Some(stream_id) = task.stream_id else {
+            return false;
+        };
+        let state = self.stream_state(stream_id);
+        let data = self.stream_read(stream_id).unwrap_or_default();
+        let torrents_dir = self.torrent_tunnels[task.tunnel_index].torrents_dir.clone();
+        let local_destination = self.torrent_tunnels[task.tunnel_index].local_destination;
+        if task.transfer.is_none() {
+            if task.handshake.len().saturating_add(data.len())
+                > ghosts_client::torrent::HANDSHAKE_LENGTH + 64 * 1024
+            {
+                self.cleanup_inbound_task(task);
+                return false;
+            }
+            task.handshake.extend_from_slice(&data);
+            if task.handshake.len() < ghosts_client::torrent::HANDSHAKE_LENGTH {
+                if state == Some(StreamState::Closed) || now >= task.deadline {
+                    self.cleanup_inbound_task(task);
+                    return false;
+                }
+                return true;
+            }
+            let handshake = match ghosts_client::torrent::PeerHandshake::decode(
+                &task.handshake[..ghosts_client::torrent::HANDSHAKE_LENGTH],
+            ) {
+                Ok(handshake) => handshake,
+                Err(_) => {
+                    let _ = self.stream_reset(stream_id);
+                    self.cleanup_inbound_task(task);
+                    return false;
+                }
+            };
+            let info_hash = handshake.info_hash;
+            let meta_and_bits = self.torrent_handler(task.tunnel_index).and_then(|handler| {
+                handler
+                    .registry()
+                    .entries()
+                    .into_iter()
+                    .find_map(|(_, torrent)| {
+                        (torrent.meta.info_hash == info_hash
+                            && torrent.status != ghosts_client::torrent::TorrentStatus::Stopped)
+                            .then(|| (torrent.meta.clone(), torrent.bitfield.clone()))
+                    })
+            });
+            let Some((meta, bits)) = meta_and_bits else {
+                let _ = self.stream_reset(stream_id);
+                self.cleanup_inbound_task(task);
+                return false;
+            };
+            let mut transfer = match PeerTransfer::new(
+                &meta,
+                Self::torrent_peer_id_bytes(local_destination),
+                bits,
+            ) {
+                Ok(transfer) => transfer,
+                Err(_) => {
+                    self.cleanup_inbound_task(task);
+                    return false;
+                }
+            };
+            let initial = match transfer.queue_initial() {
+                Ok(messages) => messages,
+                Err(_) => {
+                    self.cleanup_inbound_task(task);
+                    return false;
+                }
+            };
+            for message in initial {
+                if self.stream_write(stream_id, &message).is_err() {
+                    self.cleanup_inbound_task(task);
+                    return false;
+                }
+            }
+            let batch = match transfer.receive(&task.handshake) {
+                Ok(batch) => batch,
+                Err(_) => {
+                    self.cleanup_inbound_task(task);
+                    return false;
+                }
+            };
+            task.handshake.clear();
+            task.info_hash = Some(info_hash);
+            task.transfer = Some(transfer);
+            if self
+                .process_peer_batch(
+                    task.tunnel_index,
+                    info_hash,
+                    stream_id,
+                    batch,
+                    &torrents_dir,
+                )
+                .is_err()
+            {
+                self.cleanup_inbound_task(task);
+                return false;
+            }
+            let closed = self.stream_state(stream_id) != Some(StreamState::Established);
+            if closed {
+                self.cleanup_inbound_task(task);
+                return false;
+            }
+            return true;
+        }
+        if !data.is_empty()
+            && let Some(info_hash) = task.info_hash
+        {
+            let batch = match task
+                .transfer
+                .as_mut()
+                .map(|transfer| transfer.receive(&data))
+            {
+                Some(Ok(batch)) => batch,
+                _ => {
+                    self.cleanup_inbound_task(task);
+                    return false;
+                }
+            };
+            if self
+                .process_peer_batch(
+                    task.tunnel_index,
+                    info_hash,
+                    stream_id,
+                    batch,
+                    &torrents_dir,
+                )
+                .is_err()
+            {
+                self.cleanup_inbound_task(task);
+                return false;
+            }
+        }
+        let closed = self.stream_state(stream_id) != Some(StreamState::Established);
+        if closed || now >= task.deadline {
+            self.cleanup_inbound_task(task);
+            return false;
+        }
+        task.deadline = now + TORRENT_PEER_TIMEOUT;
+        true
+    }
+
+    fn process_inbound_tasks(&mut self) {
+        let tasks = std::mem::take(&mut self.torrent_inbound_tasks);
+        for mut task in tasks {
+            if self.advance_inbound_task(&mut task) {
+                self.torrent_inbound_tasks.push(task);
+            }
+        }
     }
 
     fn process_peer_tasks(&mut self) {
@@ -1075,6 +1292,8 @@ impl LiveNode {
         }
         self.sync_peer_tasks();
         self.process_peer_tasks();
+        self.accept_torrent_streams();
+        self.process_inbound_tasks();
     }
 
     pub(super) fn collect_torrent_service_statuses(&self) -> Vec<ServiceStatus> {

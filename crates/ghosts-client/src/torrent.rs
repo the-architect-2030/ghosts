@@ -198,6 +198,12 @@ pub fn bencode_parse(input: &[u8]) -> Result<Bencode, Error> {
     Ok(value)
 }
 
+/// Parse one leading bencode value and return the exact bytes consumed. Used
+/// for BEP9 metadata dictionaries followed by raw piece data.
+pub fn bencode_parse_prefix(input: &[u8]) -> Result<(Bencode, usize), Error> {
+    BencodeParser::parse(input)
+}
+
 pub fn bencode_encode(value: &Bencode) -> Result<Vec<u8>, Error> {
     let mut out = Vec::new();
     encode_into(value, &mut out, 0)?;
