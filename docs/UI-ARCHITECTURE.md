@@ -529,6 +529,18 @@ existing `ScrollText.copy-all()` clipboard helper. Tooltips state that private
 keys are never included; markup tests cover both button-to-scroll bindings and
 both pages were checked at 1080×760 screenshots.
 
+**UI-03 services and destinations completion (2026-12-20):** Client services
+and Destinations now cover the documented software scope: add/update/start/stop/
+remove with listen/target/port/max-connections/TCP-server allowlist/local
+destination binding, confirmations and validation feedback; destination
+create/import/publish/withdraw/remove with LeaseSet and stream counters,
+explicit transient-identity warnings, and public-detail copy controls. Live
+control tests exercise service add/update/start/stop/remove and destination
+create/import/publish/withdraw/remove with busy-destination and duplicate-import
+guards; control, client, model and markup tests cover validation, encoding,
+status rendering and UI controls, and the Services/Destinations pages were
+verified at 1080×760 screenshots. UI-03 is complete within software scope.
+
 **UI-05 offline country map progress (2026-12-20):** the Network page right
 column now shows an offline stylized vector world map with bounded country
 markers above the text heat list. A pure model projection maps common ISO
@@ -543,11 +555,21 @@ handling, markup bindings and a 1080×760 Network screenshot with markers.
 UI-05 is complete within software scope (bounded single-text lists avoid row
 virtualization while caps stay bounded).
 
-Remaining UI slices: remaining service/destination polish (UI-03), true
-row-widget virtualization only if UI-05 lists outgrow bounded single-text
-rendering, and perf/packaging/GUI benchmarks plus external
-real-display/screen-reader/tray validation (UI-07). UI-04 and UI-05 are
-complete within software scope.
+**UI-07 benchmark coverage progress (2026-12-20):** `ghosts-ui --benchmark`
+now also measures the offline country-map model path as `country_map_ms`
+alongside snapshot apply, full view formatting, peer/log filters and RSS.
+Recorded local headless baseline (`--benchmark 2000`): snapshot apply 0.0115 ms,
+full view format 0.0419 ms, peer filter 0.0083 ms, log filter 0.0003 ms,
+country map 0.0044 ms, RSS 7644 KiB (host-specific regression signal, not a
+GPU/frame budget). Real desktop GPU/frame budgets, screen-reader/AT-SPI/tray
+validation, systemd/KDE cross-distro installs and package signing/repository
+publication remain UI-07 external gates.
+
+Remaining UI slices: true row-widget virtualization only if UI-05 lists
+outgrow bounded single-text rendering, and real-desktop GPU/frame/CPU/memory
+budget recording plus external real-display/screen-reader/tray/systemd/KDE/
+cross-distro/package-signing validation (UI-07). UI-03, UI-04, UI-05 and UI-06
+are complete within software scope.
 See `docs/PACKAGING.md` for the CachyOS/Arch packaging plan.
 
 ## Full-control desktop product workstream (user decision, 2026-12-17)

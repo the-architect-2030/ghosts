@@ -4864,6 +4864,29 @@ environments/network authorization.
   `git diff --check` all pass. M69 remains partial; remaining work is remaining
   UI-03 polish and UI-07 benchmarks/deployment validation.
 
+## 2026-12-20 — M69 UI-07 country-map benchmark metric and UI-03 closure
+
+- Extended `ghosts-ui --benchmark` to measure the offline country-map model
+  path as `country_map_ms` in addition to snapshot apply, full view formatting,
+  peer/log filtering and process RSS, and covered the metric in the existing
+  benchmark test. Recorded local headless baseline with `--benchmark 2000`:
+  `snapshot_apply_ms=0.0115`, `full_view_format_ms=0.0419`,
+  `peers_filter_ms=0.0083`, `logs_filter_ms=0.0003`, `country_map_ms=0.0044`,
+  `rss_kib=7644` (host-specific regression signal; GPU/frame budgets remain
+  external real-desktop validation).
+- Marked UI-03 complete within software scope in UI architecture docs: covered
+  service add/update/start/stop/remove, max-connections, TCP-server allowlist,
+  local destination binding, destination create/import/publish/withdraw/remove,
+  LeaseSet/stream counters, transient warnings, public-detail copy controls,
+  confirmations and live end-to-end control tests. Remaining M69 work is
+  external UI-07 real-desktop/frame/systemd/KDE/cross-distro/signing validation;
+  no backend or dependency changes.
+- Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
+  ui/dashboard.slint`; workspace all-targets tests (771 passed, 3 ignored);
+  workspace doctests (14); strict Clippy; release workspace build;
+  `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
+  `git diff --check` all pass.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

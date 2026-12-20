@@ -2328,11 +2328,16 @@ pub fn run_benchmark(iterations: usize) -> String {
         let _ = std::hint::black_box(model.logs_text_filtered("warn", "config", "site.i2p").len());
     }
     let logs_filter_ms = start.elapsed().as_secs_f64() * 1_000.0 / iterations as f64;
+    let start = Instant::now();
+    for _ in 0..iterations {
+        checksum += std::hint::black_box(model.country_map_view_filtered("", "").commands.len());
+    }
+    let country_map_ms = start.elapsed().as_secs_f64() * 1_000.0 / iterations as f64;
     let rss = rss_kib()
         .map(|value| value.to_string())
         .unwrap_or_else(|| "unavailable".to_owned());
     format!(
-        "ghosts-ui model benchmark (iterations={iterations})\nsnapshot_apply_ms={apply_ms:.4}\nfull_view_format_ms={format_ms:.4}\npeers_filter_ms={peers_filter_ms:.4}\nlogs_filter_ms={logs_filter_ms:.4}\nrss_kib={rss}\noutput_checksum={checksum}\n"
+        "ghosts-ui model benchmark (iterations={iterations})\nsnapshot_apply_ms={apply_ms:.4}\nfull_view_format_ms={format_ms:.4}\npeers_filter_ms={peers_filter_ms:.4}\nlogs_filter_ms={logs_filter_ms:.4}\ncountry_map_ms={country_map_ms:.4}\nrss_kib={rss}\noutput_checksum={checksum}\n"
     )
 }
 
@@ -2670,6 +2675,7 @@ mod tests {
             "full_view_format_ms=",
             "peers_filter_ms=",
             "logs_filter_ms=",
+            "country_map_ms=",
             "rss_kib=",
             "output_checksum=",
         ] {
