@@ -275,6 +275,7 @@ pub struct TorrentMeta {
     pub trackers: Vec<String>,
     pub private: bool,
     pub single_file: bool,
+    pub info_bytes: Vec<u8>,
 }
 impl TorrentMeta {
     pub fn num_pieces(&self) -> usize {
@@ -503,6 +504,7 @@ pub fn parse_metainfo(input: &[u8]) -> Result<TorrentMeta, Error> {
         trackers,
         private,
         single_file,
+        info_bytes: info_slice.to_vec(),
     })
 }
 
@@ -1031,4 +1033,384 @@ pub fn validate_block_request(meta: &TorrentMeta, request: &BlockRequest) -> Res
         return Err(Error::Peer);
     }
     Ok(length)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Magnet {
+    pub info_hash: [u8; 20],
+    pub name: Option<String>,
+    pub trackers: Vec<String>,
+}
+
+fn percent_decode(input: &str) -> Option<Vec<u8>> {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' => {
+                if i + 2 >= bytes.len() {
+                    return None;
+                }
+                let hi = (bytes[i + 1] as char).to_digit(16)?;
+                let lo = (bytes[i + 2] as char).to_digit(16)?;
+                out.push((hi * 16 + lo) as u8);
+                i += 3;
+            }
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    Some(out)
+}
+
+pub fn parse_magnet(uri: &str) -> Result<Magnet, Error> {
+    if uri.len() > 4096 || !uri.starts_with("magnet:?") {
+        return Err(Error::MalformedMetaInfo);
+    }
+    let mut info_hash = None;
+    let mut name = None;
+    let mut trackers = Vec::new();
+    for field in uri[8..].split('&') {
+        if field.is_empty() {
+            continue;
+        }
+        let Some((key, value)) = field.split_once('=') else {
+            return Err(Error::MalformedMetaInfo);
+        };
+        match key {
+            "xt" => {
+                if info_hash.is_some() {
+                    return Err(Error::MalformedMetaInfo);
+                }
+                let Some(hash) = value.strip_prefix("urn:btih:") else {
+                    return Err(Error::UnsupportedVersion);
+                };
+                if hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    let mut out = [0u8; 20];
+                    for (index, byte) in out.iter_mut().enumerate() {
+                        *byte = u8::from_str_radix(&hash[index * 2..index * 2 + 2], 16)
+                            .map_err(|_| Error::MalformedMetaInfo)?;
+                    }
+                    info_hash = Some(out);
+                } else if hash.len() == 32 {
+                    use ghosts_core::encoding::{Limits, base32_decode};
+                    let mut out = [0u8; 20];
+                    let n = base32_decode(
+                        hash.to_ascii_lowercase().as_bytes(),
+                        &mut out,
+                        Limits {
+                            input: 32,
+                            output: 20,
+                        },
+                    )
+                    .map_err(|_| Error::MalformedMetaInfo)?;
+                    if n != 20 {
+                        return Err(Error::MalformedMetaInfo);
+                    }
+                    info_hash = Some(out);
+                } else {
+                    return Err(Error::MalformedMetaInfo);
+                }
+            }
+            "dn" if name.is_none() => {
+                let decoded = percent_decode(value).ok_or(Error::MalformedMetaInfo)?;
+                name = Some(valid_component(&decoded).ok_or(Error::MalformedMetaInfo)?);
+            }
+            "tr" if trackers.len() < MAX_TRACKERS => {
+                let decoded = percent_decode(value).ok_or(Error::MalformedMetaInfo)?;
+                let text = std::str::from_utf8(&decoded).map_err(|_| Error::MalformedMetaInfo)?;
+                if !valid_tracker(text) {
+                    return Err(Error::Tracker);
+                }
+                if !trackers.iter().any(|existing| existing == text) {
+                    trackers.push(text.to_owned());
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(Magnet {
+        info_hash: info_hash.ok_or(Error::MalformedMetaInfo)?,
+        name,
+        trackers,
+    })
+}
+
+impl Magnet {
+    pub fn to_uri(&self) -> String {
+        let mut out = String::from("magnet:?xt=urn:btih:");
+        for byte in self.info_hash {
+            out.push_str(&format!("{byte:02x}"));
+        }
+        if let Some(name) = &self.name {
+            out.push_str("&dn=");
+            out.push_str(&percent_encode_bytes(name.as_bytes()));
+        }
+        for tracker in &self.trackers {
+            out.push_str("&tr=");
+            out.push_str(&percent_encode_bytes(tracker.as_bytes()));
+        }
+        out
+    }
+}
+
+impl TorrentMeta {
+    /// Rebuild a minimal single-file/multi-file `.torrent` document (`announce`
+    /// plus the exact signed `info` bytes).
+    pub fn torrent_file_content(&self) -> Result<Vec<u8>, Error> {
+        if self.info_bytes.is_empty() {
+            return Err(Error::MalformedMetaInfo);
+        }
+        let mut out = Vec::with_capacity(self.info_bytes.len() + 96);
+        out.push(b'd');
+        if let Some(announce) = &self.announce {
+            out.extend_from_slice(&bencode_encode(&Bencode::Bytes(b"announce".to_vec()))?);
+            out.extend_from_slice(&bencode_encode(&Bencode::Bytes(
+                announce.as_bytes().to_vec(),
+            ))?);
+        }
+        out.extend_from_slice(&bencode_encode(&Bencode::Bytes(b"info".to_vec()))?);
+        out.extend_from_slice(&self.info_bytes);
+        out.push(b'e');
+        if out.len() > MAX_BENCODE_BYTES {
+            return Err(Error::Limit);
+        }
+        Ok(out)
+    }
+}
+
+/// BEP9 `ut_metadata` bounded block reassembly for magnet metadata exchange.
+pub struct MetadataTransfer {
+    info_hash: [u8; 20],
+    total_size: usize,
+    piece_length: usize,
+    pieces: Vec<Vec<u8>>,
+    received: Vec<bool>,
+}
+impl MetadataTransfer {
+    pub fn new(info_hash: [u8; 20], total_size: usize) -> Result<Self, Error> {
+        let piece_length = REQUEST_BLOCK_SIZE;
+        if total_size == 0 || total_size > MAX_BENCODE_BYTES {
+            return Err(Error::Limit);
+        }
+        let count = total_size.div_ceil(piece_length);
+        Ok(Self {
+            info_hash,
+            total_size,
+            piece_length,
+            pieces: vec![Vec::new(); count],
+            received: vec![false; count],
+        })
+    }
+    pub fn info_hash(&self) -> [u8; 20] {
+        self.info_hash
+    }
+    pub fn piece_count(&self) -> usize {
+        self.pieces.len()
+    }
+    pub fn total_size(&self) -> usize {
+        self.total_size
+    }
+    pub fn expected_piece_len(&self, index: usize) -> Option<usize> {
+        if index >= self.pieces.len() {
+            return None;
+        }
+        let start = index * self.piece_length;
+        Some((self.total_size - start).min(self.piece_length))
+    }
+    pub fn next_piece(&self) -> Option<usize> {
+        (0..self.pieces.len()).find(|index| !self.received[*index])
+    }
+    pub fn piece_data(&self, index: usize) -> Option<&[u8]> {
+        self.received
+            .get(index)
+            .copied()
+            .unwrap_or(false)
+            .then_some(self.pieces.get(index).map(Vec::as_slice))?
+    }
+    pub fn apply_piece(&mut self, index: usize, data: &[u8]) -> Result<bool, Error> {
+        let expected = self.expected_piece_len(index).ok_or(Error::State)?;
+        if data.len() != expected {
+            return Err(Error::Peer);
+        }
+        if self.received[index] {
+            return Ok(false);
+        }
+        self.pieces[index] = data.to_vec();
+        self.received[index] = true;
+        Ok(true)
+    }
+    pub fn complete(&self) -> bool {
+        self.received.iter().all(|received| *received)
+    }
+    /// Assemble the complete metadata bytes, returning `None` while incomplete.
+    pub fn assemble(&self) -> Option<Vec<u8>> {
+        if !self.complete() {
+            return None;
+        }
+        let mut out = Vec::with_capacity(self.total_size);
+        for piece in &self.pieces {
+            out.extend_from_slice(piece);
+        }
+        Some(out)
+    }
+    /// Parse completed BEP9 metadata (the raw `info` dictionary) by wrapping
+    /// it in a minimal torrent document and checking the requested info hash.
+    pub fn parse_metainfo(&self) -> Result<TorrentMeta, Error> {
+        let bytes = self.assemble().ok_or(Error::State)?;
+        let mut wrapper = Vec::with_capacity(bytes.len() + 8);
+        wrapper.extend_from_slice(b"d4:info");
+        wrapper.extend_from_slice(&bytes);
+        wrapper.push(b'e');
+        let meta = parse_metainfo(&wrapper)?;
+        if meta.info_hash != self.info_hash {
+            return Err(Error::State);
+        }
+        Ok(meta)
+    }
+}
+
+impl TorrentState {
+    pub fn resume_bytes(&self) -> &[u8] {
+        &self.bitfield
+    }
+    pub fn apply_resume(&mut self, bytes: &[u8]) -> Result<bool, Error> {
+        let complete = self.apply_bitfield(bytes)?;
+        if complete {
+            self.status = TorrentStatus::Seeding;
+        }
+        Ok(complete)
+    }
+    pub fn stop(&mut self) {
+        self.status = TorrentStatus::Stopped;
+    }
+    pub fn start(&mut self) {
+        self.status = if self.is_complete() {
+            TorrentStatus::Seeding
+        } else {
+            TorrentStatus::Downloading
+        };
+    }
+    pub fn apply_tracker(&mut self, response: &TrackerResponse) {
+        self.tracker_interval_ms = response.interval_ms;
+        self.tracker_error = response.error.clone();
+        if response.error.is_none() {
+            let mut peers = response.peers.clone();
+            for (ip, port) in &response.ipv4_peers {
+                if let IpAddr::V4(v4) = ip {
+                    let mut hash = [0u8; 32];
+                    hash[..4].copy_from_slice(&v4.octets());
+                    hash[4..6].copy_from_slice(&port.to_be_bytes());
+                    if !peers.contains(&hash) && peers.len() < MAX_TRACKER_PEERS {
+                        peers.push(hash);
+                    }
+                }
+            }
+            self.peers = peers;
+        }
+    }
+}
+
+/// Bounded offline torrent registry mirroring the i2pd torrent list lifecycle
+/// (numeric IDs by insertion order, start/stop/remove and tracker stats).
+#[derive(Default)]
+pub struct TorrentRegistry {
+    torrents: BTreeMap<[u8; 20], (u32, TorrentState)>,
+    next_id: u32,
+}
+impl TorrentRegistry {
+    pub fn new() -> Self {
+        Self {
+            torrents: BTreeMap::new(),
+            next_id: 1,
+        }
+    }
+    pub fn add(&mut self, meta: TorrentMeta) -> Result<(u32, bool), Error> {
+        if let Some((id, _)) = self.torrents.get(&meta.info_hash) {
+            return Ok((*id, false));
+        }
+        if self.torrents.len() >= 128 {
+            return Err(Error::Limit);
+        }
+        let id = self.next_id;
+        self.next_id = self.next_id.checked_add(1).ok_or(Error::Limit)?;
+        self.torrents
+            .insert(meta.info_hash, (id, TorrentState::new(meta)));
+        Ok((id, true))
+    }
+    pub fn count(&self) -> usize {
+        self.torrents.len()
+    }
+    pub fn ids(&self) -> Vec<u32> {
+        let mut ids: Vec<u32> = self.torrents.values().map(|(id, _)| *id).collect();
+        ids.sort_unstable();
+        ids
+    }
+    pub fn find_id(&self, info_hash: &[u8; 20]) -> Option<u32> {
+        self.torrents.get(info_hash).map(|(id, _)| *id)
+    }
+    pub fn get(&self, id: u32) -> Option<&TorrentState> {
+        self.torrents
+            .values()
+            .find(|(current, _)| *current == id)
+            .map(|(_, state)| state)
+    }
+    pub fn get_mut(&mut self, id: u32) -> Option<&mut TorrentState> {
+        self.torrents
+            .values_mut()
+            .find(|(current, _)| *current == id)
+            .map(|(_, state)| state)
+    }
+    pub fn remove(&mut self, id: u32) -> bool {
+        let Some(hash) = self
+            .torrents
+            .iter()
+            .find_map(|(hash, (current, _))| (*current == id).then_some(*hash))
+        else {
+            return false;
+        };
+        self.torrents.remove(&hash);
+        true
+    }
+    pub fn stop(&mut self, id: u32) -> bool {
+        if let Some(state) = self.get_mut(id) {
+            state.stop();
+            true
+        } else {
+            false
+        }
+    }
+    pub fn start(&mut self, id: u32) -> bool {
+        if let Some(state) = self.get_mut(id) {
+            state.start();
+            true
+        } else {
+            false
+        }
+    }
+    pub fn session_stats(&self) -> (usize, u64, u64, usize) {
+        let active = self
+            .torrents
+            .values()
+            .filter(|(_, state)| state.status != TorrentStatus::Stopped)
+            .count();
+        let downloaded: u64 = self
+            .torrents
+            .values()
+            .map(|(_, state)| state.downloaded)
+            .sum();
+        let uploaded: u64 = self
+            .torrents
+            .values()
+            .map(|(_, state)| state.uploaded)
+            .sum();
+        (active, downloaded, uploaded, self.torrents.len())
+    }
 }

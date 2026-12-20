@@ -23,7 +23,7 @@ and [full-parity roadmap](FULL-PARITY.md).
   and [FULL-PARITY.md](FULL-PARITY.md).
 - **Configuration catalog:** **193 names** classified as **177 supported /
   0 deferred / 16 rejected legacy or deprecated aliases**.
-- **Tests:** **707 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
+- **Tests:** **708 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
   formatting, release build and `mdbook build .` pass.
 - **Not claimed:** production anonymity, full public-network interoperability,
   independent security review, real systemd/KDE installation or package signing.
@@ -241,7 +241,7 @@ runtime activation is partial or deliberately fails closed:
 - [x] Bounded multi-page local web console and translation framework (M60):
   status/client-tunnels/peers/logs/config pages, six built-in languages,
   validated `http.lang`, redacted config/log views and query validation.
-- [ ] Torrent support — partial: offline bencode, metainfo, tracker URL/response, peer-wire protocol/framer and piece-state/SHA-1 verification are complete; live I2P tracker/peer streams, DHT/PEX/metadata, persistence, tunnel config, RPC/web and UI remain.
+- [ ] Torrent support — partial: offline bencode, metainfo, tracker URL/response, peer-wire protocol/framer, piece-state/SHA-1 verification, magnet/metadata transfer, resume bitfield and registry lifecycle are complete; live I2P tracker/peer streams, DHT/PEX/metadata wire exchange, disk I/O, tunnel config, RPC/web and UI remain.
 - [ ] Provider-reviewed pure-Rust GOST algorithms.
 - [ ] Provider-reviewed pure-Rust post-quantum algorithms.
 - [ ] Legacy DSA/ECDSA/RSA identity signing and full compatibility identity

@@ -115,7 +115,7 @@
   the BOB command service, configuration and live tunnel/proxy bridges; M66
   activates Yggdrasil mesh address publication and bounded mesh reseed (see
   the latest ledger entry).
-- **Tests:** **707 passed, 3 ignored + 6 doctests**; three intentionally ignored
+- **Tests:** **708 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 193 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -4016,6 +4016,20 @@ environments/network authorization.
   magnet/metadata, DHT/PEX/fast/udp tracker extensions, torrents tunnel config,
   JSON-RPC/web/UI integration and public interoperability. Next task: **M61**
   live integration (partial).
+
+## 2026-12-20 — M61 torrent magnet/metadata/resume/registry slice
+
+- Extended `ghosts_client::torrent` with exact `info` dictionary preservation
+  and minimal `.torrent` rebuild, magnet URI parse/build (hex/base32 btih,
+  `dn`, deduplicated `tr`, traversal rejection), bounded BEP9 `ut_metadata`
+  piece reassembly with info-hash verification, resume bitfield apply/start/
+  stop transitions, tracker peer merging, and insertion-ordered
+  `TorrentRegistry` lifecycle/session stats.
+- Added `magnet_metadata_resume_and_registry_lifecycle` test.
+- Workspace tests: **708 passed, 3 ignored + 6 doctests**; strict Clippy, fmt,
+  release build, mdBook build and `git diff --check` pass. M61 remains partial;
+  live I2P tracker/peer streams, DHT/PEX/metadata wire exchange, disk I/O,
+  torrents tunnel config, RPC/web and UI integration remain.
 
 ## Future session template
 

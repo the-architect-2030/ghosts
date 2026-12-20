@@ -274,3 +274,74 @@ fn piece_state_bitfield_verification_and_block_bounds() {
     assert_eq!(validate_block_request(&meta, &ok), Ok(16384));
     assert!(percent_encode_bytes(b"a b").contains("%20"));
 }
+
+#[test]
+fn magnet_metadata_resume_and_registry_lifecycle() {
+    let magnet = parse_magnet(
+        "magnet:?xt=urn:btih:0102030405060708090a0b0c0d0e0f1011121314&dn=My%20File&tr=http%3A%2F%2Ftracker.i2p%2Fannounce",
+    )
+    .unwrap();
+    assert_eq!(magnet.info_hash[0], 1);
+    assert_eq!(magnet.info_hash[19], 0x14);
+    assert_eq!(magnet.name.as_deref(), Some("My File"));
+    assert_eq!(magnet.trackers, ["http://tracker.i2p/announce"]);
+    let uri = magnet.to_uri();
+    let roundtrip = parse_magnet(&uri).unwrap();
+    assert_eq!(roundtrip.info_hash, magnet.info_hash);
+    assert!(parse_magnet("magnet:?xt=urn:btih:short").is_err());
+    assert!(
+        parse_magnet("magnet:?xt=urn:btih:0102030405060708090a0b0c0d0e0f1011121314&dn=..").is_err()
+    );
+
+    let data = vec![0x42u8; 30_000];
+    let meta = parse_metainfo(&make_meta(true, b"file.bin", &data, 16 * 1024)).unwrap();
+    let tf = meta.torrent_file_content().unwrap();
+    assert_eq!(parse_metainfo(&tf).unwrap().info_hash, meta.info_hash);
+    let info_bytes = meta.info_bytes.clone();
+    let mut transfer = MetadataTransfer::new(meta.info_hash, info_bytes.len()).unwrap();
+    assert_eq!(transfer.next_piece(), Some(0));
+    let first_len = transfer.expected_piece_len(0).unwrap();
+    assert_eq!(transfer.piece_data(0), None);
+    assert_eq!(
+        transfer.apply_piece(0, &info_bytes[..first_len - 1]).err(),
+        Some(Error::Peer)
+    );
+    assert!(transfer.apply_piece(0, &info_bytes[..first_len]).unwrap());
+    assert!(!transfer.apply_piece(0, &info_bytes[..first_len]).unwrap());
+    assert_eq!(transfer.assemble().as_deref(), Some(info_bytes.as_slice()));
+    assert_eq!(transfer.next_piece(), None);
+    assert!(transfer.complete());
+    let parsed = transfer.parse_metainfo().unwrap();
+    assert_eq!(parsed.info_hash, meta.info_hash);
+    assert_eq!(parsed.info_bytes, info_bytes);
+
+    let first_piece = &data[..16 * 1024];
+    let mut state = TorrentState::new(meta.clone());
+    assert!(state.apply_piece(0, first_piece).unwrap());
+    let resume = state.resume_bytes().to_vec();
+    let mut restored = TorrentState::new(meta.clone());
+    assert!(!restored.apply_resume(&resume).unwrap());
+    assert!(restored.has_piece(0));
+    let mut registry = TorrentRegistry::new();
+    let (id1, created) = registry.add(meta.clone()).unwrap();
+    assert!(created);
+    let (id2, created) = registry.add(meta.clone()).unwrap();
+    assert!(!created && id1 == id2);
+    assert_eq!(registry.count(), 1);
+    assert_eq!(registry.ids(), [1]);
+    assert_eq!(registry.find_id(&meta.info_hash), Some(1));
+    assert!(registry.get_mut(1).unwrap().apply_resume(&resume).is_ok());
+    let tracker = parse_tracker_response(
+        &bencode_encode(&dict(vec![(b"peers", bytes(&[9u8; 32]))])).unwrap(),
+    )
+    .unwrap();
+    registry.get_mut(1).unwrap().apply_tracker(&tracker);
+    assert_eq!(registry.get(1).unwrap().peers, vec![[9u8; 32]]);
+    assert!(registry.stop(1));
+    assert_eq!(registry.session_stats().0, 0);
+    assert!(registry.start(1));
+    assert_eq!(registry.session_stats().0, 1);
+    assert!(registry.remove(1));
+    assert!(!registry.remove(1));
+    assert_eq!(registry.count(), 0);
+}
