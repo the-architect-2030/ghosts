@@ -13,17 +13,17 @@ and [full-parity roadmap](FULL-PARITY.md).
 - **Modules:** **49 / 49** Linux modern-core modules implementation-complete
   within their documented scopes.
 - **Full-parity expansion (M54–M69):** 16 planning modules — 12 complete
-  (M54–M60, M62, M64, M65, M66, M68), 0 partial, 2 blocked, 2 unstarted/deferred;
-  remaining 4/16 = 25.0% (complete 12/16 = 75.0%; started 12/16 = 75.0% under the
-  ledger convention). Combined with the modern core: 65 modules — 61 complete, 0
-  partial, 2 blocked, 2 unstarted/deferred; remaining 4/65 = 6.2% by module
-  count; started 61/65 = 93.8%; complete 61/65 = 93.8%. M54–M68 are
+  (M54–M60, M62, M64, M65, M66, M68), 1 partial (M61), 2 blocked, 1
+  unstarted/deferred; remaining 4/16 = 25.0% (complete 12/16 = 75.0%; started
+  13/16 = 81.3% under the ledger convention). Combined with the modern core: 65
+  modules — 61 complete, 1 partial, 2 blocked, 1 unstarted/deferred; remaining
+  4/65 = 6.2% by module count; started 62/65 = 95.4%; complete 61/65 = 93.8%. M54–M68 are
   router/daemon parity; M69 is deferred Slint UI work.
   See [MODULES.md](MODULES.md#full-parity-expansion-modules--planning-m54m69)
   and [FULL-PARITY.md](FULL-PARITY.md).
 - **Configuration catalog:** **193 names** classified as **177 supported /
   0 deferred / 16 rejected legacy or deprecated aliases**.
-- **Tests:** **702 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
+- **Tests:** **707 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
   formatting, release build and `mdbook build .` pass.
 - **Not claimed:** production anonymity, full public-network interoperability,
   independent security review, real systemd/KDE installation or package signing.
@@ -98,7 +98,7 @@ remain complete within their documented scopes.
 | `[x]` | **M58** | Live ratchet rotation, ACK/status and reply-tunnel integration | complete — [M58.md](M58.md) | Independent i2pd/Java ratchet vectors and public validation external |
 | `[x]` | **M59** | Live destination/transport hardening and NS retry | complete — [M59.md](M59.md) | Public stats.i2p/Java I2P/SSU2 probe remains external; opt-in harness added |
 | `[x]` | **M60** | Web console and i18n | complete — [M60.md](M60.md) | Six built-in languages; public console exposure remains operator responsibility |
-| `[ ]` | **M61** | Torrent service | unstarted | Implement bounded torrent support |
+| `[ ]` | **M61** | Torrent service | partial — [M61.md](M61.md) | Offline bencode/metainfo/tracker/peer-wire/piece core complete; live I2P streams/DHT/RPC/web/tunnel config remain |
 | `[x]` | **M62** | BOB service | complete — [M62.md](M62.md) | Cached LeaseSet lookup/ping only; public i2pd/Java BOB interop external |
 | `[ ]` | **M63** | Legacy identity/signature compatibility | blocked | Provider/dependency decision |
 | `[x]` | **M64** | Legacy encryption and ElGamal precomputation | complete — [M64.md](M64.md) | Not constant-time (documented legacy residual risk); legacy live routing awaits M63 |
@@ -241,7 +241,7 @@ runtime activation is partial or deliberately fails closed:
 - [x] Bounded multi-page local web console and translation framework (M60):
   status/client-tunnels/peers/logs/config pages, six built-in languages,
   validated `http.lang`, redacted config/log views and query validation.
-- [ ] Torrent support.
+- [ ] Torrent support — partial: offline bencode, metainfo, tracker URL/response, peer-wire protocol/framer and piece-state/SHA-1 verification are complete; live I2P tracker/peer streams, DHT/PEX/metadata, persistence, tunnel config, RPC/web and UI remain.
 - [ ] Provider-reviewed pure-Rust GOST algorithms.
 - [ ] Provider-reviewed pure-Rust post-quantum algorithms.
 - [ ] Legacy DSA/ECDSA/RSA identity signing and full compatibility identity

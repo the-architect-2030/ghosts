@@ -8,4 +8,5 @@ pub mod manager;
 pub mod sam;
 pub mod socks_proxy;
 pub mod tcp_tunnel;
+pub mod torrent;
 pub mod udp_tunnel;

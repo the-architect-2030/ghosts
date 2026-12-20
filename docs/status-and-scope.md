@@ -10,10 +10,10 @@ scaffolding as completed protocol support.
 The active Linux modern core contains 49 module IDs. The current ledger marks
 **49 / 49 implementation-complete** within documented modern Linux scopes.
 The remaining full-parity work is broken into **M54–M69 (16 modules: 12 complete
-[M54–M60, M62, M64, M65, M66, M68], 0 partial, 2 blocked, 2 unstarted/deferred)**,
-giving a combined **65-module ledger: 61 complete, 0 partial, 2 blocked, 2
-unstarted/deferred; remaining 4/65 = 6.2% by module count** (started 61/65 =
-93.8%; complete 61/65 = 93.8%). Legacy DSA/ECDSA identities remain unsupported
+[M54–M60, M62, M64, M65, M66, M68], 1 partial [M61], 2 blocked, 1
+unstarted/deferred)**, giving a combined **65-module ledger: 61 complete, 1
+partial, 2 blocked, 1 unstarted/deferred; remaining 4/65 = 6.2% by module
+count** (started 62/65 = 95.4%; complete 61/65 = 93.8%). Legacy DSA/ECDSA identities remain unsupported
 and fail closed; they are planned under the full-parity roadmap below. Public-network
 reseed/interoperability and live controlled-gateway validation remain external
 deployment gates.
@@ -50,7 +50,8 @@ compatibility-gated settings; floodfill (M54), router-family policy (M55), the b
 multi-page web console/i18n (M60), legacy ElGamal/ECIES-P256 blocks with
 precomputation (M64), B33 offline keys/blinded-name runtime (M65) and client
 option matrices/I2PControl detail (M68), BOB command/tunnel service (M62) and
-Yggdrasil mesh transport/reseed (M66) are active. Native/C++/
+Yggdrasil mesh transport/reseed (M66) are active, and M61 has completed its
+offline torrent protocol core pending live integration. Native/C++/
 FFI/native-TLS/assembly fallbacks and
 verification bypasses remain forbidden. The Slint UI remains deferred until
 router parity is solid.

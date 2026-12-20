@@ -12,7 +12,7 @@ workstream is intentionally deferred until router/daemon parity is solid.
 - Full configuration catalog compatibility (all 193 catalog keys; currently
   177 supported, 0 deferred, 16 rejected runtime/legacy aliases)
 - Web console and i18n (`http.*`) in pure Rust
-- Torrent support and BOB
+- Torrent support (partial offline protocol core under M61) and BOB
 - GOST and post-quantum features (requires approved pure-Rust providers and
   dependency review; no native/assembly fallback)
 - Legacy DSA/ECDSA/RSA identity verification/signing
@@ -30,10 +30,10 @@ until implemented those keys remain fail-closed (`UnsupportedOption`).
 
 The remaining full-parity work is decomposed as **M54–M69** with status and
 planning estimates (16 modules total: M54–M68 router/daemon parity plus M69
-deferred UI completion). M54–M60, M62, M64, M65, M66 and M68 are complete; the combined
-ledger is **65 modules: 61 complete, 0 partial, 2 blocked, 2 unstarted/deferred;
-remaining 4/65 = 6.2% by module count** (started 61/65 = 93.8%; complete
-61/65 = 93.8%).
+deferred UI completion). M54–M60, M62, M64, M65, M66 and M68 are complete and M61 has a completed
+offline protocol-core slice; the combined ledger is **65 modules: 61 complete,
+1 partial, 2 blocked, 1 unstarted/deferred; remaining 4/65 = 6.2% by module
+count** (started 62/65 = 95.4%; complete 61/65 = 93.8%).
 The full table, dependency notes and exit scope live in
 [MODULES.md](MODULES.md#full-parity-expansion-modules--planning-m54m69).
 
@@ -45,8 +45,9 @@ The full table, dependency notes and exit scope live in
    SAM/I2CP options (catalog schema complete: 177 supported, 0 deferred, 16
    rejected aliases; M62 restores BOB, and M68 completes the client option
    matrix, edge matrices and I2PControl detail).
-4. Web console/i18n (complete under M60), BOB (complete under M62), torrents
-   and remaining top-level/network options.
+4. Web console/i18n (complete under M60), BOB (complete under M62), remaining
+   torrent live integration (partial offline core under M61) and top-level/
+   network options.
 5. Provider-reviewed pure-Rust PQ/GOST and legacy identity support (legacy
    ElGamal/ECIES-P256 blocks are complete under M64 and B33 offline keys/name
    runtime under M65).

@@ -31,11 +31,11 @@
   ZIP safety, with signature trust in restored M25; M09 is the reviewed
   symmetric/Noise transcript foundation.
 - **Full-parity expansion modules (added 2026-12-19):** **M54–M69 — 16
-  modules: 12 complete (M54–M60, M62, M64, M65, M66, M68), 0 partial, 2
-  blocked, 2 unstarted/deferred.** M54–M68 are router/daemon full-parity work;
+  modules: 12 complete (M54–M60, M62, M64, M65, M66, M68), 1 partial (M61),
+  2 blocked, 1 unstarted/deferred.** M54–M68 are router/daemon full-parity work;
   M69 is the deferred Slint UI track. Combined ledger: **65 modules — 61
-  complete, 0 partial, 2 blocked, 2 unstarted/deferred; remaining 4/65 = 6.2%
-  by module count; started 61/65 = 93.8%; complete 61/65 = 93.8%.** See `docs/MODULES.md`
+  complete, 1 partial, 2 blocked, 1 unstarted/deferred; remaining 4/65 = 6.2%
+  by module count; started 62/65 = 95.4%; complete 61/65 = 93.8%.** See `docs/MODULES.md`
   and `docs/FULL-PARITY.md`.
 - **Partial/blocked modules:** none in the documented modern Linux core scope;
   the full-parity expansion adds 2 provider-blocked modules (M63/M67).
@@ -115,7 +115,7 @@
   the BOB command service, configuration and live tunnel/proxy bridges; M66
   activates Yggdrasil mesh address publication and bounded mesh reseed (see
   the latest ledger entry).
-- **Tests:** **702 passed, 3 ignored + 6 doctests**; three intentionally ignored
+- **Tests:** **707 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 193 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -213,8 +213,9 @@ are implemented.
 
 ## Next two-module batch
 
-Next immediately ready task: **M61 — Torrent service** (unstarted). M54–M60,
-M62, M64, M65, M66 and M68 are complete; M63/M67 remain provider-blocked; M69 UI work stays
+Next immediately ready task: **M61 — Torrent service** (partial; offline
+protocol core landed). M54–M60, M62, M64, M65, M66 and M68 are complete;
+M63/M67 remain provider-blocked; M69 UI work stays
 deferred until router parity is solid. Actual systemd/KDE user-session
 installation, public-network interop (including running the M59 probe against
 `stats.i2p`) and Java I2P comparison remain external gates pending explicit
@@ -3988,6 +3989,33 @@ environments/network authorization.
   Remaining notes: Yggdrasil integrates with host mesh interfaces rather than
   implementing the overlay; public mesh/daemon interop external. Next task:
   **M61** (unstarted).
+
+## 2026-12-20 — M61 torrent protocol core (partial)
+
+- Added `ghosts_client::torrent`: strict bounded bencode parser/encoder with
+  canonical integer/string, sorted-key/duplicate, depth/size limits; metainfo
+  parser with exact SHA-1 info hash, single/multi-file offsets, path traversal
+  rejection, padding detection, piece bounds and tracker list validation;
+  I2P-compatible tracker announce URL builder and response parser (32-byte
+  destination hash peers plus compact IPv4 fallback, interval clamp, errors);
+  BitTorrent handshake and full peer-wire message codec + bounded incremental
+  framer; block request bounds; and `TorrentState` bitfield/spare-bit validation,
+  SHA-1 piece verification and status transitions.
+- Added five offline torrent tests covering bencode strictness/bounds,
+  metainfo single/multi-file/traversal/piece-length failures, tracker
+  URL/response/failure/compact peers, handshake/messages/framer chunking, and
+  piece-state/block-bound transitions.
+- Workspace tests: **707 passed, 3 ignored + 6 doctests**; strict Clippy, fmt,
+  release build, mdBook build and `git diff --check` pass. No new Cargo
+  dependencies; packages not rebuilt.
+- Module rollup: expansion M54–M69 now **12 complete (M54–M60, M62, M64, M65,
+  M66, M68), 1 partial (M61), 2 blocked, 1 unstarted/deferred (M69)**; combined
+  ledger **65 modules: 61 complete, 1 partial, 2 blocked, 1 unstarted/deferred;
+  remaining 4/65 = 6.2% by module count; complete 61/65 = 93.8%; started 62/65 =
+  95.4%**. M61 remaining: live I2P tracker/peer stream adapters, disk/resume/
+  magnet/metadata, DHT/PEX/fast/udp tracker extensions, torrents tunnel config,
+  JSON-RPC/web/UI integration and public interoperability. Next task: **M61**
+  live integration (partial).
 
 ## Future session template
 
