@@ -173,13 +173,16 @@ impl Router {
     pub fn check_reserved(&self) -> bool {
         self.check_reserved
     }
-    fn router_caps(&self, addresses_empty: bool) -> &'static str {
-        match (self.floodfill, addresses_empty) {
+    fn router_caps(&self, unreachable: bool) -> &'static str {
+        match (self.floodfill, unreachable) {
             (true, true) => "Uf",
             (true, false) => "Rf",
             (false, true) => "U",
             (false, false) => "R",
         }
+    }
+    fn addresses_unreachable(addresses: &[BuildAddress<'_>]) -> bool {
+        !addresses.iter().any(BuildAddress::has_published_endpoint)
     }
     /// Sign protocol block data with the router identity key.
     pub fn sign(&self, message: &[u8]) -> [u8; 64] {
@@ -227,7 +230,7 @@ impl Router {
             .filter(|(key, _)| **key != "netId" && **key != "caps")
             .map(|(key, value)| (*key, *value))
             .collect();
-        let caps = self.router_caps(addresses.is_empty());
+        let caps = self.router_caps(Self::addresses_unreachable(&addresses));
         let descriptor = router_info::build_router_info_with_caps(
             &self.keys,
             now,
@@ -283,7 +286,7 @@ impl Router {
                     .ok_or(Error::ClockRegression)?,
             )
         };
-        let caps = self.router_caps(addresses.is_empty());
+        let caps = self.router_caps(Self::addresses_unreachable(&addresses));
         let descriptor = router_info::build_router_info_with_caps(
             &self.keys,
             timestamp,
@@ -351,7 +354,7 @@ impl Router {
                     .ok_or(Error::ClockRegression)?,
             )
         };
-        let caps = self.router_caps(addresses.is_empty());
+        let caps = self.router_caps(Self::addresses_unreachable(&addresses));
         let descriptor = router_info::build_router_info_with_caps(
             &self.keys,
             timestamp,
@@ -381,7 +384,7 @@ impl Router {
         if now < self.published {
             return Err(Error::ClockRegression);
         }
-        let caps = self.router_caps(addresses.is_empty());
+        let caps = self.router_caps(Self::addresses_unreachable(addresses));
         let descriptor = router_info::build_router_info_with_caps(
             &self.keys,
             now,

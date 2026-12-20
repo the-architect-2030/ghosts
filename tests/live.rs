@@ -588,6 +588,61 @@ fn live_node_imports_and_rejects_router_info_records() {
 }
 
 #[test]
+fn unpublished_nat_router_with_transport_stub_completes_outbound_ntcp2() {
+    use ghosts_core::storage::DataDir;
+    use ghosts_protocol::router_info::{RouterInfo, Transport};
+    let tmp = Fixture::new();
+    let config = RouterConfig {
+        network_id: 2,
+        ..test_config()
+    };
+    let router = ghosts::router::Router::initialize(
+        DataDir::create(tmp.path(), "nat-initiator").unwrap(),
+        &config,
+        SystemClock::default().wall().unwrap(),
+    )
+    .unwrap();
+    let mut a = LiveNode::new(
+        router,
+        &config,
+        LiveSettings {
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+            advertised: None,
+            ..LiveSettings::default()
+        },
+        None,
+    )
+    .unwrap();
+    let info = RouterInfo::parse(a.descriptor()).unwrap();
+    assert_eq!(info.capabilities(), Some("U"));
+    let ntcp = info
+        .addresses()
+        .iter()
+        .find(|address| address.transport == Transport::Ntcp2)
+        .unwrap();
+    assert_eq!(ntcp.options.get("caps").copied(), Some("4"));
+    assert!(!ntcp.options.contains_key("host"));
+    assert!(!ntcp.options.contains_key("port"));
+    assert!(!ntcp.options.contains_key("i"));
+    let mut b = live_node(&tmp, "nat-responder", 2);
+    let a_id = a.identity();
+    let b_id = b.identity();
+    assert_eq!(
+        a.connect(b.descriptor().to_vec(), b.listener_addr())
+            .unwrap(),
+        b_id
+    );
+    drive(&mut a, &mut b, Duration::from_secs(5), |a, b| {
+        a.established_peers().contains(&b_id) && b.established_peers().contains(&a_id)
+    });
+    assert!(a.established_peers().contains(&b_id));
+    assert!(b.established_peers().contains(&a_id));
+    assert!(b.get_router(a_id).unwrap().is_some());
+    a.shutdown();
+    b.shutdown();
+}
+
+#[test]
 fn live_router_info_refresh_preserves_ntcp2_address_and_advertises_update() {
     let tmp = Fixture::new();
     let mut a = live_node(&tmp, "refresh-a", 2);
@@ -2096,8 +2151,28 @@ fn live_nat_pmp_maps_listener_and_cleans_up_on_shutdown() {
     let port = node.listener_addr().port();
     let ssu2_port = node.ssu2_listener_addr().unwrap().port();
     let initial = ghosts_protocol::router_info::RouterInfo::parse(node.descriptor()).unwrap();
-    assert!(initial.addresses().is_empty());
+    // NAT-mode routers retain unpublished NTCP2/SSU2 transport stubs so they
+    // can still authenticate outbound handshakes without claiming reachability.
+    assert_eq!(initial.addresses().len(), 2);
     assert_eq!(initial.options().get("caps").copied(), Some("U"));
+    let initial_ntcp = initial
+        .addresses()
+        .iter()
+        .find(|address| address.transport == ghosts_protocol::router_info::Transport::Ntcp2)
+        .unwrap();
+    assert!(!initial_ntcp.options.contains_key("host"));
+    assert!(!initial_ntcp.options.contains_key("port"));
+    assert!(!initial_ntcp.options.contains_key("i"));
+    assert_eq!(initial_ntcp.options.get("caps").copied(), Some("4"));
+    let initial_ssu2 = initial
+        .addresses()
+        .iter()
+        .find(|address| address.transport == ghosts_protocol::router_info::Transport::Ssu2)
+        .unwrap();
+    assert!(!initial_ssu2.options.contains_key("host"));
+    assert!(!initial_ssu2.options.contains_key("port"));
+    assert!(initial_ssu2.options.contains_key("i"));
+    assert_eq!(initial_ssu2.options.get("caps").copied(), Some("4"));
     let pmp_map = |opcode: u8, internal_port: u16, lifetime: u32| {
         let mut v = vec![0, opcode, 0, 0];
         v.extend_from_slice(&1u32.to_be_bytes());

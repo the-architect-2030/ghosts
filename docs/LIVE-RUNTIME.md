@@ -240,6 +240,13 @@ and serves bounded Unix control requests inside the poll loop.
   default-route gateway from `/proc/net/route` when UPnP is unavailable. Without
   a gateway the daemon still starts unpublished/local unless
   `--advertise`/`host=`/the Settings UI supplies an endpoint.
+- Unpublished/NAT descriptors match i2pd by retaining transport stubs rather
+  than dropping all addresses: router caps stay `U`/`Uf` unless an address has
+  both `host` and `port`, while non-published NTCP2 advertises `caps`/`s`/`v`
+  and SSU2 advertises `caps`/`i`/`s`/`v`. Peers can therefore authenticate
+  outbound handshakes from NATed routers without the descriptor claiming a
+  reachable endpoint; `apply_nat_external_ip` converts the stubs in place and
+  preserves the persistent NTCP2 IV and SSU2 intro key.
 
 ## Live SSU2 UDP loopback adapter
 

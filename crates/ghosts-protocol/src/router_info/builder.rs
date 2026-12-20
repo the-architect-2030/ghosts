@@ -27,6 +27,14 @@ pub struct BuildAddress<'a> {
     pub transport: &'a str,
     pub options: Options<'a>,
 }
+impl BuildAddress<'_> {
+    /// True for a direct address carrying both `host` and `port`. Unpublished
+    /// transport stubs carry only caps/static key (and SSU2 intro key), so they
+    /// advertise transport support without claiming reachability.
+    pub fn has_published_endpoint(&self) -> bool {
+        self.options.contains_key("host") && self.options.contains_key("port")
+    }
+}
 
 /// Sign an unreachable, zero-address record. Options are sorted by key and
 /// length-prefixed by byte count. There is deliberately no publish operation.
@@ -110,10 +118,14 @@ pub fn build_router_info_with_reserved_policy(
     addresses: &[BuildAddress<'_>],
     check_reserved: bool,
 ) -> Result<Vec<u8>, BuildError> {
-    // Match i2pd LocalRouterInfo: an addressless record is explicitly
-    // unreachable (`U`), while a record with validated transport addresses
+    // Match i2pd LocalRouterInfo: an addressless or unpublished-only record is
+    // unreachable (`U`), while a record with a direct host/port address
     // advertises reachability (`R`) instead of marking every address ignored.
-    let caps = if addresses.is_empty() { "U" } else { "R" };
+    let caps = if addresses.iter().any(BuildAddress::has_published_endpoint) {
+        "R"
+    } else {
+        "U"
+    };
     build_router_info_with_caps(
         keys,
         published,

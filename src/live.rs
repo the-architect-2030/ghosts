@@ -1583,12 +1583,14 @@ fn local_yggdrasil_address() -> Option<std::net::Ipv6Addr> {
 fn ensure_selected_addresses(
     router: &mut Router,
     ntcp: Option<(IpAddr, u16)>,
+    ntcp_stub_caps: Option<&str>,
     ssu2: Option<(IpAddr, u16, u16)>,
+    ssu2_stub_caps: Option<&str>,
     ntcp_mesh: Option<std::net::Ipv6Addr>,
     now: Timestamp,
     check_reserved: bool,
 ) -> Result<Vec<u8>, LiveError> {
-    if let (None, None) = (ntcp, ssu2) {
+    if ntcp.is_none() && ssu2.is_none() && ntcp_stub_caps.is_none() && ssu2_stub_caps.is_none() {
         // Leave an existing addressless unpublished descriptor unchanged.
         let descriptor = router.descriptor()?.to_vec();
         let info = RouterInfo::parse(&descriptor)?;
@@ -1647,6 +1649,14 @@ fn ensure_selected_addresses(
                 encode_b64(&intro)?
             }
         }),
+        None if ssu2_stub_caps.is_some() => Some(match find_key(true) {
+            Some(key) => key,
+            None => {
+                let intro: [u8; 32] =
+                    ghosts_crypto::modern::rng::random_array().map_err(|_| LiveError::Address)?;
+                encode_b64(&intro)?
+            }
+        }),
         None => None,
     };
     let mut addresses = Vec::new();
@@ -1659,6 +1669,20 @@ fn ensure_selected_addresses(
         options.insert("v", "2");
         addresses.push(BuildAddress {
             cost: 3,
+            expires: Timestamp::from_millis(0),
+            transport: "NTCP2",
+            options,
+        });
+    } else if let Some(caps) = ntcp_stub_caps {
+        // Matches i2pd's non-published NTCP2 address: caps/static key/version
+        // only, no host/port or IV. Peers can verify outbound NTCP2 handshakes
+        // without this router claiming a reachable endpoint.
+        let mut options: Options<'_> = Options::new();
+        options.insert("caps", caps);
+        options.insert("s", &s_b64);
+        options.insert("v", "2");
+        addresses.push(BuildAddress {
+            cost: 14,
             expires: Timestamp::from_millis(0),
             transport: "NTCP2",
             options,
@@ -1691,6 +1715,21 @@ fn ensure_selected_addresses(
         }
         addresses.push(BuildAddress {
             cost: 3,
+            expires: Timestamp::from_millis(0),
+            transport: "SSU2",
+            options,
+        });
+    } else if let (Some(caps), Some(i)) = (ssu2_stub_caps, &ssu2_i) {
+        // Non-published SSU2 address: caps/static key/intro key/version only.
+        // The intro key is required to establish outbound SSU2 sessions behind
+        // NAT while still advertising no direct endpoint.
+        let mut options: Options<'_> = Options::new();
+        options.insert("caps", caps);
+        options.insert("i", i);
+        options.insert("s", &s_b64);
+        options.insert("v", "2");
+        addresses.push(BuildAddress {
+            cost: 15,
             expires: Timestamp::from_millis(0),
             transport: "SSU2",
             options,
@@ -2668,13 +2707,20 @@ impl LiveNode {
         } else {
             mesh_ntcp
         };
-        if ssu2_enabled || !ntcp_published || mesh_ntcp.is_some() {
+        if ssu2_enabled
+            || !ntcp_published
+            || mesh_ntcp.is_some()
+            || (ntcp_published && settings.advertised.is_none())
+        {
             let descriptor = router.descriptor()?.to_vec();
             let info = RouterInfo::parse(&descriptor)?;
-            let unpublished_for_nat = info.addresses().is_empty()
-                && info.options().get("caps").copied() == Some("U")
-                && settings.advertised.is_none()
-                && settings.ssu2_advertised.is_none();
+            let unpublished_for_nat = settings.advertised.is_none()
+                && settings.ssu2_advertised.is_none()
+                && info.capabilities().is_some_and(|caps| caps.contains('U'))
+                && info
+                    .addresses()
+                    .iter()
+                    .all(|address| !address.options.contains_key("host"));
             let s_b64 = encode_b64(&static_key)?;
             let ntcp_endpoint = if ntcp_published {
                 if let Some(advertised) = settings.advertised {
@@ -2743,11 +2789,26 @@ impl LiveNode {
             } else {
                 None
             };
-            if ntcp_endpoint.is_some() || ssu2_endpoint.is_some() || !info.addresses().is_empty() {
+            let ntcp_stub_caps = (ntcp_published && ntcp_endpoint.is_none())
+                .then_some(if listen_addr.is_ipv4() { "4" } else { "6" });
+            let ssu2_stub_caps =
+                (ssu2_published && ssu2_endpoint.is_none()).then_some(match ssu2_listen_addr {
+                    Some(address) if address.is_ipv4() => "4",
+                    Some(_) => "6",
+                    None => "4",
+                });
+            if ntcp_endpoint.is_some()
+                || ssu2_endpoint.is_some()
+                || ntcp_stub_caps.is_some()
+                || ssu2_stub_caps.is_some()
+                || !info.addresses().is_empty()
+            {
                 ensure_selected_addresses(
                     &mut router,
                     ntcp_endpoint,
+                    ntcp_stub_caps,
                     ssu2_endpoint,
+                    ssu2_stub_caps,
                     mesh_extra,
                     wall,
                     config.reservedrange,
@@ -8060,8 +8121,16 @@ impl LiveNode {
                     .and_then(|checked| checked.endpoint)
             });
             if let Some(target) = ntcp {
-                if self.connect(raw, target).is_ok() {
-                    attempts += 1;
+                match self.connect(raw, target) {
+                    Ok(_) => attempts += 1,
+                    Err(error) => self.note_log(
+                        "debug",
+                        "ntcp2",
+                        format!(
+                            "connect to {} failed: {error:?}",
+                            hex_bytes(peer.as_bytes())
+                        ),
+                    ),
                 }
                 continue;
             }
@@ -8314,12 +8383,27 @@ impl LiveNode {
                 ("s".to_owned(), s_b64.clone()),
                 ("v".to_owned(), "2".to_owned()),
             ];
-            entries.push(NatAddressEntry {
-                cost: 3,
-                expires: Timestamp::from_millis(0),
-                transport: "NTCP2".to_owned(),
-                options,
+            let stub = entries.iter().position(|entry| {
+                entry.transport == "NTCP2"
+                    && entry
+                        .options
+                        .iter()
+                        .find(|(key, _)| key == "s")
+                        .is_some_and(|(_, value)| value == &s_b64)
+                    && !entry.options.iter().any(|(key, _)| key == "host")
             });
+            if let Some(index) = stub {
+                entries[index].cost = 3;
+                entries[index].expires = Timestamp::from_millis(0);
+                entries[index].options = options;
+            } else {
+                entries.push(NatAddressEntry {
+                    cost: 3,
+                    expires: Timestamp::from_millis(0),
+                    transport: "NTCP2".to_owned(),
+                    options,
+                });
+            }
             changed = true;
         }
         if ssu2_auto && !has_clearnet_ssu2 {
@@ -8355,21 +8439,36 @@ impl LiveNode {
                 .map(|mtu| mtu.to_string());
             let mut options = vec![
                 ("caps".to_owned(), "BC".to_owned()),
-                ("host".to_owned(), host_text),
+                ("host".to_owned(), host_text.clone()),
                 ("i".to_owned(), i_b64),
                 ("port".to_owned(), port_text),
-                ("s".to_owned(), s_b64),
+                ("s".to_owned(), s_b64.clone()),
                 ("v".to_owned(), "2".to_owned()),
             ];
             if let Some(mtu) = mtu_text {
                 options.push(("mtu".to_owned(), mtu));
             }
-            entries.push(NatAddressEntry {
-                cost: 3,
-                expires: Timestamp::from_millis(0),
-                transport: "SSU2".to_owned(),
-                options,
+            let stub = entries.iter().position(|entry| {
+                entry.transport == "SSU2"
+                    && entry
+                        .options
+                        .iter()
+                        .find(|(key, _)| key == "s")
+                        .is_some_and(|(_, value)| value == &s_b64)
+                    && !entry.options.iter().any(|(key, _)| key == "host")
             });
+            if let Some(index) = stub {
+                entries[index].cost = 3;
+                entries[index].expires = Timestamp::from_millis(0);
+                entries[index].options = options;
+            } else {
+                entries.push(NatAddressEntry {
+                    cost: 3,
+                    expires: Timestamp::from_millis(0),
+                    transport: "SSU2".to_owned(),
+                    options,
+                });
+            }
             changed = true;
         }
         if !changed {
@@ -11217,7 +11316,21 @@ impl LiveNode {
                     connection.last_activity = Instant::now();
                     self.connections.insert(id, connection);
                 } else {
+                    let detail = result
+                        .as_ref()
+                        .err()
+                        .map(|error| format!("{error:?}"))
+                        .unwrap_or_default();
+                    let peer = connection
+                        .peer
+                        .map(|peer| hex_bytes(peer.as_bytes()))
+                        .unwrap_or_default();
                     self.close_connection(connection);
+                    self.note_log(
+                        "debug",
+                        "ntcp2",
+                        format!("connection {peer} closed: {detail}"),
+                    );
                 }
             } else if (TOKEN_CLIENT_BASE..TOKEN_CONTROL_BASE).contains(&token_index) {
                 let id = token_index - TOKEN_CLIENT_BASE;

@@ -236,3 +236,35 @@ fn hybrid_x25519_identity_exposes_static_key() {
     );
     assert_eq!(parsed.x25519_encryption_key(), Some([1; 32]));
 }
+
+#[test]
+fn unpublished_transport_stub_keeps_unreachable_caps() {
+    use ghosts_core::encoding::{Limits, base64_encode};
+    use ghosts_protocol::identity::{KeyRole, PrivateKeys};
+    use ghosts_protocol::router_info::{BuildAddress, Options, RouterInfo, build_router_info};
+    let mut out = [0u8; 44];
+    let n = base64_encode(
+        &[0x77; 32],
+        &mut out,
+        Limits {
+            input: 32,
+            output: 44,
+        },
+    )
+    .unwrap();
+    let static_key = String::from_utf8(out[..n].to_vec()).unwrap();
+    let keys = PrivateKeys::generate(KeyRole::Router).unwrap();
+    let options = Options::from([("caps", "4"), ("s", static_key.as_str()), ("v", "2")]);
+    let addresses = [BuildAddress {
+        cost: 14,
+        expires: Timestamp::from_millis(0),
+        transport: "NTCP2",
+        options,
+    }];
+    let now = Timestamp::from_millis(1_800_000_000_000);
+    let record = build_router_info(&keys, now, 2, &Options::new(), &addresses).unwrap();
+    let info = RouterInfo::parse(&record).unwrap();
+    assert_eq!(info.capabilities(), Some("U"));
+    assert_eq!(info.addresses().len(), 1);
+    assert!(info.addresses()[0].check(now).is_ok());
+}

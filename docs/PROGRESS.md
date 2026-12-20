@@ -5078,6 +5078,32 @@ environments/network authorization.
   workspace build; `cargo doc --locked --offline --workspace --no-deps`;
   `mdbook build .`; and `git diff --check` all pass.
 
+## 2026-12-20 — Unpublished NAT transport stubs and live proxy verification
+
+- Fixed NAT/unpublished-router interoperability: RouterInfo caps are now `U`/`Uf`
+  unless an address carries both `host` and `port`, and unpublished routers emit
+  i2pd-compatible transport stubs (NTCP2 `caps`/`s`/`v`, SSU2 `caps`/`i`/`s`/`v`)
+  instead of dropping all addresses. This lets remote peers authenticate
+  outbound NTCP2/SSU2 handshakes from NATed routers without advertising a
+  reachable endpoint. `apply_nat_external_ip` converts stubs in place while
+  preserving persistent NTCP2 IVs and SSU2 intro keys. Added debug-level NTCP2
+  connect-failure and connection-close logs for live diagnosis.
+- Tests: `unpublished_nat_router_with_transport_stub_completes_outbound_ntcp2`
+  exercises a full loopback NTCP2 handshake with an unpublished stub descriptor;
+  `unpublished_transport_stub_keeps_unreachable_caps` covers descriptor caps and
+  address validation; updated NAT-PMP expectations for stub addresses.
+- Live verification: target/release daemon connected to the public I2P network
+  (8 NTCP2 peers, inbound/outbound tunnels, NetDb routers/LeaseSets), address
+  book subscriptions loaded 77 hosts, HTTP/SOCKS proxy requests to reachable I2P
+  sites (`i2pd.i2p`, `reg.i2p`, `isitup.i2p`) returned HTTP 200 with data, web
+  console routes returned 200 with `Host: localhost`, and `target/release/ghosts-ui`
+  remained running with clean logs.
+- Validation: `cargo fmt --all -- --check`; workspace all-targets tests
+  (**779 passed, 3 ignored**); workspace doctests (**14 passed**); strict Clippy;
+  release workspace build; `cargo doc --locked --offline --workspace --no-deps`;
+  `mdbook build .`; `slint-viewer -p ui --check ui/dashboard.slint`; and
+  `git diff --check` all pass.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:
