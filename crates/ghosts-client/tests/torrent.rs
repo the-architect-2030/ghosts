@@ -72,7 +72,7 @@ fn bencode_roundtrip_and_strict_bounds() {
     ] {
         assert!(bencode_parse(bad).is_err(), "accepted {bad:?}");
     }
-    assert_eq!(bencode_parse(&vec![b'l'; 20]).err(), Some(Error::Depth));
+    assert_eq!(bencode_parse(&[b'l'; 20]).err(), Some(Error::Depth));
 }
 
 #[test]
@@ -103,10 +103,10 @@ fn metainfo_info_hash_files_pieces_and_rejections() {
     // Wrong piece count and oversized piece length.
     let bad_len = make_meta(true, b"ok", &data, 16 * 1024);
     let mut value = bencode_parse(&bad_len).unwrap();
-    if let Bencode::Dict(map) = &mut value {
-        if let Some(Bencode::Dict(info)) = map.get_mut(&b"info"[..]) {
-            info.insert(b"piece length".to_vec(), Bencode::Int(1024));
-        }
+    if let Bencode::Dict(map) = &mut value
+        && let Some(Bencode::Dict(info)) = map.get_mut(&b"info"[..])
+    {
+        info.insert(b"piece length".to_vec(), Bencode::Int(1024));
     }
     assert!(parse_metainfo(&bencode_encode(&value).unwrap()).is_err());
 }
@@ -114,7 +114,7 @@ fn metainfo_info_hash_files_pieces_and_rejections() {
 fn ti_bad_component(data: &[u8], name: &[u8]) -> Vec<u8> {
     let pieces = data
         .chunks(16 * 1024)
-        .flat_map(|chunk| ghosts_crypto::symmetric::hash::sha1(chunk))
+        .flat_map(ghosts_crypto::symmetric::hash::sha1)
         .collect::<Vec<_>>();
     let info = dict(vec![
         (b"name", bytes(name)),
@@ -242,10 +242,7 @@ fn piece_state_bitfield_verification_and_block_bounds() {
     assert!(state.apply_piece(0, &data[..16 * 1024]).unwrap());
     assert!(!state.apply_piece(0, &data[..16 * 1024]).unwrap());
     assert_eq!(state.next_piece(&[0xc0]), Some(1));
-    assert_eq!(
-        state.apply_piece(1, &data[16 * 1024..32 * 1024]).unwrap(),
-        true
-    );
+    assert!(state.apply_piece(1, &data[16 * 1024..32 * 1024]).unwrap());
     let last = &data[32 * 1024..];
     assert_eq!(
         state.apply_piece(2, &last[..last.len() - 1]).err(),
@@ -257,7 +254,7 @@ fn piece_state_bitfield_verification_and_block_bounds() {
     assert_eq!(state.status, TorrentStatus::Seeding);
     assert_eq!(state.downloaded, 40_000);
     let mut other = TorrentState::new(meta.clone());
-    assert_eq!(other.apply_bitfield(&[0x80]).unwrap(), false);
+    assert!(!other.apply_bitfield(&[0x80]).unwrap());
     assert!(other.has_piece(0));
     assert_eq!(other.apply_bitfield(&[0x81]).err(), Some(Error::State));
     let request = BlockRequest {
