@@ -4552,6 +4552,32 @@ environments/network authorization.
   remains partial with UI-04 tunnel/client schema editing, UI-05 map polish,
   remaining UI-03 polish and UI-07 benchmarks/deployment validation open.
 
+## 2026-12-20 — M69 UI-04 tunnel and proxy policy editor slice
+
+- Added restart-required main-config policy fields to `ConfigProposal`/
+  `ConfigView`/`ConfigGet`/`ConfigValidate`/`ConfigApply`: exploratory tunnel
+  inbound/outbound length and quantity, HTTP/SOCKS proxy destination
+  inbound/outbound length and quantity plus streaming profile, max window,
+  close-idle milliseconds and new-dest-on-resume, and shared-destination
+  inbound/outbound length and quantity plus profile. Control validates ranges
+  and requires nonzero close-idle for new-dest-on-resume; validation reports
+  restart-required changes and live apply persists them atomically to the
+  daemon-owned main config file without mutating live runtime state.
+- Extended `DaemonClient` config snapshot/update encoding and parsing,
+  Slint Settings with a new 25-field **Tunnel & client policy** card, the pure
+  diff-preview model, and redacted diagnostics config output. Extended existing
+  control, client, live and model tests for range/restart validation, request
+  encoding, saved-config persistence/restart isolation, diff text and
+  diagnostics; verified Settings layouts at 1080×760 and 1080×1560 with
+  `slint-viewer`. Updated UI architecture docs; no new dependencies.
+- Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
+  ui/dashboard.slint`; workspace all-targets tests (763 passed, 3 ignored);
+  workspace doctests (14); strict Clippy; release workspace build;
+  `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
+  `git diff --check` all pass. M69 remains partial; remaining work is UI-04
+  tunnel/client file section editing, UI-05 vector-map polish, remaining UI-03
+  polish and UI-07 benchmarks/deployment validation.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

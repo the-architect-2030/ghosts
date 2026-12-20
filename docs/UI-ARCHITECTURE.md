@@ -324,6 +324,20 @@ include the read-only flags. Tests cover parsing and model formatting;
 the Settings page was checked at 1080×760 (scrolled) and 1080×1220 (all cards).
 Remaining UI-04 work is the schema-driven editor for tunnel/client files.
 
+**UI-04 tunnel/proxy policy editor progress (2026-12-20):** Settings adds a
+restart-required **Tunnel & client policy** card exposing exploratory tunnel
+pool hop/quantity fields, HTTP/SOCKS proxy destination hop/quantity, streaming
+profile/window and idle/new-destination policy, and shared-destination
+hop/quantity/profile fields. `ConfigUpdate`/snapshot/diff-preview models and
+diagnostics carry all fields; control validation enforces ranges and
+`newDestOnResume` requires nonzero `closeIdleTime`, `ConfigValidate` marks the
+fields restart-required, and `ConfigApply` atomically persists them to the
+daemon-owned main config file for the next restart without changing live
+runtime state. Tests cover control validation/request encoding, live
+persistence/restart isolation, model diff text and diagnostics; the expanded
+Settings layout was verified with 1080×760 and full-height screenshots.
+Remaining UI-04 work is the schema-driven editor for tunnel/client files.
+
 **UI-06 log source filter progress (2026-12-20):** the Logs page adds a
 separate Source filter beside level and message search, with Clear resetting all
 three fields; the pure model filters level/source/message independently,

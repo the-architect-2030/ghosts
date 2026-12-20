@@ -182,6 +182,31 @@ pub struct ConfigSnapshot {
     pub i2pcontrol_enabled: bool,
     pub precomputation_elgamal: bool,
     pub floodfill: bool,
+    pub exploratory_outbound_length: u8,
+    pub exploratory_outbound_quantity: u8,
+    pub exploratory_inbound_length: u8,
+    pub exploratory_inbound_quantity: u8,
+    pub httpproxy_inbound_length: u8,
+    pub httpproxy_outbound_length: u8,
+    pub httpproxy_inbound_quantity: u8,
+    pub httpproxy_outbound_quantity: u8,
+    pub httpproxy_profile: u8,
+    pub httpproxy_max_window: u16,
+    pub httpproxy_close_idle_ms: u64,
+    pub httpproxy_new_dest_on_resume: bool,
+    pub socksproxy_inbound_length: u8,
+    pub socksproxy_outbound_length: u8,
+    pub socksproxy_inbound_quantity: u8,
+    pub socksproxy_outbound_quantity: u8,
+    pub socksproxy_profile: u8,
+    pub socksproxy_max_window: u16,
+    pub socksproxy_close_idle_ms: u64,
+    pub socksproxy_new_dest_on_resume: bool,
+    pub shareddest_inbound_length: u8,
+    pub shareddest_outbound_length: u8,
+    pub shareddest_inbound_quantity: u8,
+    pub shareddest_outbound_quantity: u8,
+    pub shareddest_profile: u8,
     pub last_reload_ok: Option<bool>,
     pub last_reload_message: String,
     pub last_apply_ok: Option<bool>,
@@ -214,6 +239,31 @@ pub struct ConfigUpdate {
     pub trust_family: String,
     pub notransit: bool,
     pub max_transit_tunnels: u32,
+    pub exploratory_outbound_length: u8,
+    pub exploratory_outbound_quantity: u8,
+    pub exploratory_inbound_length: u8,
+    pub exploratory_inbound_quantity: u8,
+    pub httpproxy_inbound_length: u8,
+    pub httpproxy_outbound_length: u8,
+    pub httpproxy_inbound_quantity: u8,
+    pub httpproxy_outbound_quantity: u8,
+    pub httpproxy_profile: u8,
+    pub httpproxy_max_window: u16,
+    pub httpproxy_close_idle_ms: u64,
+    pub httpproxy_new_dest_on_resume: bool,
+    pub socksproxy_inbound_length: u8,
+    pub socksproxy_outbound_length: u8,
+    pub socksproxy_inbound_quantity: u8,
+    pub socksproxy_outbound_quantity: u8,
+    pub socksproxy_profile: u8,
+    pub socksproxy_max_window: u16,
+    pub socksproxy_close_idle_ms: u64,
+    pub socksproxy_new_dest_on_resume: bool,
+    pub shareddest_inbound_length: u8,
+    pub shareddest_outbound_length: u8,
+    pub shareddest_inbound_quantity: u8,
+    pub shareddest_outbound_quantity: u8,
+    pub shareddest_profile: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -609,8 +659,33 @@ impl DaemonClient {
         let trust_hidden = update.trust_hidden;
         let notransit = update.notransit;
         let max_transit_tunnels = update.max_transit_tunnels;
+        let exploratory_outbound_length = update.exploratory_outbound_length;
+        let exploratory_outbound_quantity = update.exploratory_outbound_quantity;
+        let exploratory_inbound_length = update.exploratory_inbound_length;
+        let exploratory_inbound_quantity = update.exploratory_inbound_quantity;
+        let httpproxy_inbound_length = update.httpproxy_inbound_length;
+        let httpproxy_outbound_length = update.httpproxy_outbound_length;
+        let httpproxy_inbound_quantity = update.httpproxy_inbound_quantity;
+        let httpproxy_outbound_quantity = update.httpproxy_outbound_quantity;
+        let httpproxy_profile = update.httpproxy_profile;
+        let httpproxy_max_window = update.httpproxy_max_window;
+        let httpproxy_close_idle_ms = update.httpproxy_close_idle_ms;
+        let httpproxy_new_dest_on_resume = update.httpproxy_new_dest_on_resume;
+        let socksproxy_inbound_length = update.socksproxy_inbound_length;
+        let socksproxy_outbound_length = update.socksproxy_outbound_length;
+        let socksproxy_inbound_quantity = update.socksproxy_inbound_quantity;
+        let socksproxy_outbound_quantity = update.socksproxy_outbound_quantity;
+        let socksproxy_profile = update.socksproxy_profile;
+        let socksproxy_max_window = update.socksproxy_max_window;
+        let socksproxy_close_idle_ms = update.socksproxy_close_idle_ms;
+        let socksproxy_new_dest_on_resume = update.socksproxy_new_dest_on_resume;
+        let shareddest_inbound_length = update.shareddest_inbound_length;
+        let shareddest_outbound_length = update.shareddest_outbound_length;
+        let shareddest_inbound_quantity = update.shareddest_inbound_quantity;
+        let shareddest_outbound_quantity = update.shareddest_outbound_quantity;
+        let shareddest_profile = update.shareddest_profile;
         let request = format!(
-            "{{\"id\":{id},\"method\":\"{method}\",\"params\":{{\"BandwidthKbps\":{bandwidth_kbps},\"LogLevel\":{log_level},\"Share\":{share},\"NtpEnabled\":{ntp_enabled},\"NtpIntervalHours\":{ntp_interval_hours},\"NtpServers\":[{servers}],\"Port\":{port},\"Ipv4\":{ipv4},\"Ipv6\":{ipv6},\"PersistProfiles\":{persist_profiles},\"PersistAddressbook\":{persist_addressbook},\"PersistNetdbIntervalSeconds\":{persist_netdb_interval_seconds},\"TrustEnabled\":{trust_enabled},\"TrustHidden\":{trust_hidden},\"TrustRouters\":[{routers}],\"Family\":{family},\"TrustFamily\":{trust_family},\"Notransit\":{notransit},\"MaxTransitTunnels\":{max_transit_tunnels}}}}}",
+            "{{\"id\":{id},\"method\":\"{method}\",\"params\":{{\"BandwidthKbps\":{bandwidth_kbps},\"LogLevel\":{log_level},\"Share\":{share},\"NtpEnabled\":{ntp_enabled},\"NtpIntervalHours\":{ntp_interval_hours},\"NtpServers\":[{servers}],\"Port\":{port},\"Ipv4\":{ipv4},\"Ipv6\":{ipv6},\"PersistProfiles\":{persist_profiles},\"PersistAddressbook\":{persist_addressbook},\"PersistNetdbIntervalSeconds\":{persist_netdb_interval_seconds},\"TrustEnabled\":{trust_enabled},\"TrustHidden\":{trust_hidden},\"TrustRouters\":[{routers}],\"Family\":{family},\"TrustFamily\":{trust_family},\"Notransit\":{notransit},\"MaxTransitTunnels\":{max_transit_tunnels},\"ExploratoryOutboundLength\":{exploratory_outbound_length},\"ExploratoryOutboundQuantity\":{exploratory_outbound_quantity},\"ExploratoryInboundLength\":{exploratory_inbound_length},\"ExploratoryInboundQuantity\":{exploratory_inbound_quantity},\"HttpProxyInboundLength\":{httpproxy_inbound_length},\"HttpProxyOutboundLength\":{httpproxy_outbound_length},\"HttpProxyInboundQuantity\":{httpproxy_inbound_quantity},\"HttpProxyOutboundQuantity\":{httpproxy_outbound_quantity},\"HttpProxyProfile\":{httpproxy_profile},\"HttpProxyMaxWindow\":{httpproxy_max_window},\"HttpProxyCloseIdleMs\":{httpproxy_close_idle_ms},\"HttpProxyNewDestOnResume\":{httpproxy_new_dest_on_resume},\"SocksProxyInboundLength\":{socksproxy_inbound_length},\"SocksProxyOutboundLength\":{socksproxy_outbound_length},\"SocksProxyInboundQuantity\":{socksproxy_inbound_quantity},\"SocksProxyOutboundQuantity\":{socksproxy_outbound_quantity},\"SocksProxyProfile\":{socksproxy_profile},\"SocksProxyMaxWindow\":{socksproxy_max_window},\"SocksProxyCloseIdleMs\":{socksproxy_close_idle_ms},\"SocksProxyNewDestOnResume\":{socksproxy_new_dest_on_resume},\"SharedDestInboundLength\":{shareddest_inbound_length},\"SharedDestOutboundLength\":{shareddest_outbound_length},\"SharedDestInboundQuantity\":{shareddest_inbound_quantity},\"SharedDestOutboundQuantity\":{shareddest_outbound_quantity},\"SharedDestProfile\":{shareddest_profile}}}}}",
         );
         self.call(&request)
     }
@@ -1030,6 +1105,74 @@ fn parse_config_snapshot(response: &str) -> Result<ConfigSnapshot, Error> {
         i2pcontrol_enabled: extract_bool(response, "\"I2pControlEnabled\":"),
         precomputation_elgamal: extract_bool(response, "\"PrecomputationElgamal\":"),
         floodfill: extract_bool(response, "\"Floodfill\":"),
+        exploratory_outbound_length: extract_number(response, "\"ExploratoryOutboundLength\":")
+            .map(|value| value.min(255) as u8)
+            .unwrap_or(2),
+        exploratory_outbound_quantity: extract_number(response, "\"ExploratoryOutboundQuantity\":")
+            .map(|value| value.min(255) as u8)
+            .unwrap_or(3),
+        exploratory_inbound_length: extract_number(response, "\"ExploratoryInboundLength\":")
+            .map(|value| value.min(255) as u8)
+            .unwrap_or(2),
+        exploratory_inbound_quantity: extract_number(response, "\"ExploratoryInboundQuantity\":")
+            .map(|value| value.min(255) as u8)
+            .unwrap_or(3),
+        httpproxy_inbound_length: extract_number(response, "\"HttpProxyInboundLength\":")
+            .map(|value| value.min(255) as u8)
+            .unwrap_or(3),
+        httpproxy_outbound_length: extract_number(response, "\"HttpProxyOutboundLength\":")
+            .map(|value| value.min(255) as u8)
+            .unwrap_or(3),
+        httpproxy_inbound_quantity: extract_number(response, "\"HttpProxyInboundQuantity\":")
+            .map(|value| value.min(255) as u8)
+            .unwrap_or(5),
+        httpproxy_outbound_quantity: extract_number(response, "\"HttpProxyOutboundQuantity\":")
+            .map(|value| value.min(255) as u8)
+            .unwrap_or(5),
+        httpproxy_profile: extract_number(response, "\"HttpProxyProfile\":")
+            .map(|value| value.min(255) as u8)
+            .unwrap_or(1),
+        httpproxy_max_window: extract_number(response, "\"HttpProxyMaxWindow\":")
+            .map(|value| value.min(65535) as u16)
+            .unwrap_or(512),
+        httpproxy_close_idle_ms: extract_number(response, "\"HttpProxyCloseIdleMs\":").unwrap_or(0),
+        httpproxy_new_dest_on_resume: extract_bool(response, "\"HttpProxyNewDestOnResume\":"),
+        socksproxy_inbound_length: extract_number(response, "\"SocksProxyInboundLength\":")
+            .map(|value| value.min(255) as u8)
+            .unwrap_or(3),
+        socksproxy_outbound_length: extract_number(response, "\"SocksProxyOutboundLength\":")
+            .map(|value| value.min(255) as u8)
+            .unwrap_or(3),
+        socksproxy_inbound_quantity: extract_number(response, "\"SocksProxyInboundQuantity\":")
+            .map(|value| value.min(255) as u8)
+            .unwrap_or(5),
+        socksproxy_outbound_quantity: extract_number(response, "\"SocksProxyOutboundQuantity\":")
+            .map(|value| value.min(255) as u8)
+            .unwrap_or(5),
+        socksproxy_profile: extract_number(response, "\"SocksProxyProfile\":")
+            .map(|value| value.min(255) as u8)
+            .unwrap_or(1),
+        socksproxy_max_window: extract_number(response, "\"SocksProxyMaxWindow\":")
+            .map(|value| value.min(65535) as u16)
+            .unwrap_or(512),
+        socksproxy_close_idle_ms: extract_number(response, "\"SocksProxyCloseIdleMs\":")
+            .unwrap_or(0),
+        socksproxy_new_dest_on_resume: extract_bool(response, "\"SocksProxyNewDestOnResume\":"),
+        shareddest_inbound_length: extract_number(response, "\"SharedDestInboundLength\":")
+            .map(|value| value.min(255) as u8)
+            .unwrap_or(3),
+        shareddest_outbound_length: extract_number(response, "\"SharedDestOutboundLength\":")
+            .map(|value| value.min(255) as u8)
+            .unwrap_or(3),
+        shareddest_inbound_quantity: extract_number(response, "\"SharedDestInboundQuantity\":")
+            .map(|value| value.min(255) as u8)
+            .unwrap_or(3),
+        shareddest_outbound_quantity: extract_number(response, "\"SharedDestOutboundQuantity\":")
+            .map(|value| value.min(255) as u8)
+            .unwrap_or(3),
+        shareddest_profile: extract_number(response, "\"SharedDestProfile\":")
+            .map(|value| value.min(255) as u8)
+            .unwrap_or(2),
         last_reload_ok,
         last_reload_message: extract_string(response, "\"message\":").unwrap_or_default(),
         last_apply_ok,

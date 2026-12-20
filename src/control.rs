@@ -401,6 +401,31 @@ pub struct ConfigProposal {
     pub port: u16,
     pub ipv4: bool,
     pub ipv6: bool,
+    pub exploratory_outbound_length: u8,
+    pub exploratory_outbound_quantity: u8,
+    pub exploratory_inbound_length: u8,
+    pub exploratory_inbound_quantity: u8,
+    pub httpproxy_inbound_length: u8,
+    pub httpproxy_outbound_length: u8,
+    pub httpproxy_inbound_quantity: u8,
+    pub httpproxy_outbound_quantity: u8,
+    pub httpproxy_profile: u8,
+    pub httpproxy_max_window: u16,
+    pub httpproxy_close_idle_ms: u64,
+    pub httpproxy_new_dest_on_resume: bool,
+    pub socksproxy_inbound_length: u8,
+    pub socksproxy_outbound_length: u8,
+    pub socksproxy_inbound_quantity: u8,
+    pub socksproxy_outbound_quantity: u8,
+    pub socksproxy_profile: u8,
+    pub socksproxy_max_window: u16,
+    pub socksproxy_close_idle_ms: u64,
+    pub socksproxy_new_dest_on_resume: bool,
+    pub shareddest_inbound_length: u8,
+    pub shareddest_outbound_length: u8,
+    pub shareddest_inbound_quantity: u8,
+    pub shareddest_outbound_quantity: u8,
+    pub shareddest_profile: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -473,6 +498,31 @@ pub struct ConfigView {
     pub i2pcontrol_enabled: bool,
     pub precomputation_elgamal: bool,
     pub floodfill: bool,
+    pub exploratory_outbound_length: u8,
+    pub exploratory_outbound_quantity: u8,
+    pub exploratory_inbound_length: u8,
+    pub exploratory_inbound_quantity: u8,
+    pub httpproxy_inbound_length: u8,
+    pub httpproxy_outbound_length: u8,
+    pub httpproxy_inbound_quantity: u8,
+    pub httpproxy_outbound_quantity: u8,
+    pub httpproxy_profile: u8,
+    pub httpproxy_max_window: u16,
+    pub httpproxy_close_idle_ms: u64,
+    pub httpproxy_new_dest_on_resume: bool,
+    pub socksproxy_inbound_length: u8,
+    pub socksproxy_outbound_length: u8,
+    pub socksproxy_inbound_quantity: u8,
+    pub socksproxy_outbound_quantity: u8,
+    pub socksproxy_profile: u8,
+    pub socksproxy_max_window: u16,
+    pub socksproxy_close_idle_ms: u64,
+    pub socksproxy_new_dest_on_resume: bool,
+    pub shareddest_inbound_length: u8,
+    pub shareddest_outbound_length: u8,
+    pub shareddest_inbound_quantity: u8,
+    pub shareddest_outbound_quantity: u8,
+    pub shareddest_profile: u8,
 }
 
 enum LogSinkKind {
@@ -1231,6 +1281,137 @@ impl Control {
             Some(Value::Number(value)) if (2..=25_000).contains(value) => *value as u32,
             _ => return Err("Invalid transit tunnel limit".to_owned()),
         };
+        let exploratory_outbound_length = match params.get("ExploratoryOutboundLength") {
+            None | Some(Value::Null) => self.config_snapshot.exploratory_outbound_length,
+            Some(Value::Number(value)) if (1..=8).contains(value) => *value as u8,
+            _ => return Err("Invalid exploratory_outbound_length".to_owned()),
+        };
+        let exploratory_outbound_quantity = match params.get("ExploratoryOutboundQuantity") {
+            None | Some(Value::Null) => self.config_snapshot.exploratory_outbound_quantity,
+            Some(Value::Number(value)) if (0..=16).contains(value) => *value as u8,
+            _ => return Err("Invalid exploratory_outbound_quantity".to_owned()),
+        };
+        let exploratory_inbound_length = match params.get("ExploratoryInboundLength") {
+            None | Some(Value::Null) => self.config_snapshot.exploratory_inbound_length,
+            Some(Value::Number(value)) if (1..=8).contains(value) => *value as u8,
+            _ => return Err("Invalid exploratory_inbound_length".to_owned()),
+        };
+        let exploratory_inbound_quantity = match params.get("ExploratoryInboundQuantity") {
+            None | Some(Value::Null) => self.config_snapshot.exploratory_inbound_quantity,
+            Some(Value::Number(value)) if (0..=16).contains(value) => *value as u8,
+            _ => return Err("Invalid exploratory_inbound_quantity".to_owned()),
+        };
+        let httpproxy_inbound_length = match params.get("HttpProxyInboundLength") {
+            None | Some(Value::Null) => self.config_snapshot.httpproxy_inbound_length,
+            Some(Value::Number(value)) if (1..=7).contains(value) => *value as u8,
+            _ => return Err("Invalid httpproxy_inbound_length".to_owned()),
+        };
+        let httpproxy_outbound_length = match params.get("HttpProxyOutboundLength") {
+            None | Some(Value::Null) => self.config_snapshot.httpproxy_outbound_length,
+            Some(Value::Number(value)) if (1..=7).contains(value) => *value as u8,
+            _ => return Err("Invalid httpproxy_outbound_length".to_owned()),
+        };
+        let httpproxy_inbound_quantity = match params.get("HttpProxyInboundQuantity") {
+            None | Some(Value::Null) => self.config_snapshot.httpproxy_inbound_quantity,
+            Some(Value::Number(value)) if (1..=16).contains(value) => *value as u8,
+            _ => return Err("Invalid httpproxy_inbound_quantity".to_owned()),
+        };
+        let httpproxy_outbound_quantity = match params.get("HttpProxyOutboundQuantity") {
+            None | Some(Value::Null) => self.config_snapshot.httpproxy_outbound_quantity,
+            Some(Value::Number(value)) if (1..=16).contains(value) => *value as u8,
+            _ => return Err("Invalid httpproxy_outbound_quantity".to_owned()),
+        };
+        let httpproxy_profile = match params.get("HttpProxyProfile") {
+            None | Some(Value::Null) => self.config_snapshot.httpproxy_profile,
+            Some(Value::Number(value)) if (1..=2).contains(value) => *value as u8,
+            _ => return Err("Invalid httpproxy_profile".to_owned()),
+        };
+        let httpproxy_max_window = match params.get("HttpProxyMaxWindow") {
+            None | Some(Value::Null) => self.config_snapshot.httpproxy_max_window,
+            Some(Value::Number(value)) if (1..=512).contains(value) => *value as u16,
+            _ => return Err("Invalid httpproxy_max_window".to_owned()),
+        };
+        let httpproxy_close_idle_ms = match params.get("HttpProxyCloseIdleMs") {
+            None | Some(Value::Null) => self.config_snapshot.httpproxy_close_idle_ms,
+            Some(Value::Number(value)) if (0..=86400000).contains(value) => *value as u64,
+            _ => return Err("Invalid httpproxy_close_idle_ms".to_owned()),
+        };
+        let httpproxy_new_dest_on_resume = match params.get("HttpProxyNewDestOnResume") {
+            None | Some(Value::Null) => self.config_snapshot.httpproxy_new_dest_on_resume,
+            Some(Value::Bool(value)) => *value,
+            _ => return Err("Invalid httpproxy_new_dest_on_resume flag".to_owned()),
+        };
+        let socksproxy_inbound_length = match params.get("SocksProxyInboundLength") {
+            None | Some(Value::Null) => self.config_snapshot.socksproxy_inbound_length,
+            Some(Value::Number(value)) if (1..=7).contains(value) => *value as u8,
+            _ => return Err("Invalid socksproxy_inbound_length".to_owned()),
+        };
+        let socksproxy_outbound_length = match params.get("SocksProxyOutboundLength") {
+            None | Some(Value::Null) => self.config_snapshot.socksproxy_outbound_length,
+            Some(Value::Number(value)) if (1..=7).contains(value) => *value as u8,
+            _ => return Err("Invalid socksproxy_outbound_length".to_owned()),
+        };
+        let socksproxy_inbound_quantity = match params.get("SocksProxyInboundQuantity") {
+            None | Some(Value::Null) => self.config_snapshot.socksproxy_inbound_quantity,
+            Some(Value::Number(value)) if (1..=16).contains(value) => *value as u8,
+            _ => return Err("Invalid socksproxy_inbound_quantity".to_owned()),
+        };
+        let socksproxy_outbound_quantity = match params.get("SocksProxyOutboundQuantity") {
+            None | Some(Value::Null) => self.config_snapshot.socksproxy_outbound_quantity,
+            Some(Value::Number(value)) if (1..=16).contains(value) => *value as u8,
+            _ => return Err("Invalid socksproxy_outbound_quantity".to_owned()),
+        };
+        let socksproxy_profile = match params.get("SocksProxyProfile") {
+            None | Some(Value::Null) => self.config_snapshot.socksproxy_profile,
+            Some(Value::Number(value)) if (1..=2).contains(value) => *value as u8,
+            _ => return Err("Invalid socksproxy_profile".to_owned()),
+        };
+        let socksproxy_max_window = match params.get("SocksProxyMaxWindow") {
+            None | Some(Value::Null) => self.config_snapshot.socksproxy_max_window,
+            Some(Value::Number(value)) if (1..=512).contains(value) => *value as u16,
+            _ => return Err("Invalid socksproxy_max_window".to_owned()),
+        };
+        let socksproxy_close_idle_ms = match params.get("SocksProxyCloseIdleMs") {
+            None | Some(Value::Null) => self.config_snapshot.socksproxy_close_idle_ms,
+            Some(Value::Number(value)) if (0..=86400000).contains(value) => *value as u64,
+            _ => return Err("Invalid socksproxy_close_idle_ms".to_owned()),
+        };
+        let socksproxy_new_dest_on_resume = match params.get("SocksProxyNewDestOnResume") {
+            None | Some(Value::Null) => self.config_snapshot.socksproxy_new_dest_on_resume,
+            Some(Value::Bool(value)) => *value,
+            _ => return Err("Invalid socksproxy_new_dest_on_resume flag".to_owned()),
+        };
+        let shareddest_inbound_length = match params.get("SharedDestInboundLength") {
+            None | Some(Value::Null) => self.config_snapshot.shareddest_inbound_length,
+            Some(Value::Number(value)) if (1..=7).contains(value) => *value as u8,
+            _ => return Err("Invalid shareddest_inbound_length".to_owned()),
+        };
+        let shareddest_outbound_length = match params.get("SharedDestOutboundLength") {
+            None | Some(Value::Null) => self.config_snapshot.shareddest_outbound_length,
+            Some(Value::Number(value)) if (1..=7).contains(value) => *value as u8,
+            _ => return Err("Invalid shareddest_outbound_length".to_owned()),
+        };
+        let shareddest_inbound_quantity = match params.get("SharedDestInboundQuantity") {
+            None | Some(Value::Null) => self.config_snapshot.shareddest_inbound_quantity,
+            Some(Value::Number(value)) if (1..=16).contains(value) => *value as u8,
+            _ => return Err("Invalid shareddest_inbound_quantity".to_owned()),
+        };
+        let shareddest_outbound_quantity = match params.get("SharedDestOutboundQuantity") {
+            None | Some(Value::Null) => self.config_snapshot.shareddest_outbound_quantity,
+            Some(Value::Number(value)) if (1..=16).contains(value) => *value as u8,
+            _ => return Err("Invalid shareddest_outbound_quantity".to_owned()),
+        };
+        let shareddest_profile = match params.get("SharedDestProfile") {
+            None | Some(Value::Null) => self.config_snapshot.shareddest_profile,
+            Some(Value::Number(value)) if (1..=2).contains(value) => *value as u8,
+            _ => return Err("Invalid shareddest_profile".to_owned()),
+        };
+        if httpproxy_new_dest_on_resume && httpproxy_close_idle_ms == 0 {
+            return Err("HTTP proxy newDestOnResume requires nonzero closeIdleTime".to_owned());
+        }
+        if socksproxy_new_dest_on_resume && socksproxy_close_idle_ms == 0 {
+            return Err("SOCKS proxy newDestOnResume requires nonzero closeIdleTime".to_owned());
+        }
         let port = match params.get("Port") {
             None | Some(Value::Null) => self.config_snapshot.port,
             Some(Value::Number(value)) if (0..=65535).contains(value) => *value as u16,
@@ -1269,6 +1450,31 @@ impl Control {
             port,
             ipv4,
             ipv6,
+            exploratory_outbound_length,
+            exploratory_outbound_quantity,
+            exploratory_inbound_length,
+            exploratory_inbound_quantity,
+            httpproxy_inbound_length,
+            httpproxy_outbound_length,
+            httpproxy_inbound_quantity,
+            httpproxy_outbound_quantity,
+            httpproxy_profile,
+            httpproxy_max_window,
+            httpproxy_close_idle_ms,
+            httpproxy_new_dest_on_resume,
+            socksproxy_inbound_length,
+            socksproxy_outbound_length,
+            socksproxy_inbound_quantity,
+            socksproxy_outbound_quantity,
+            socksproxy_profile,
+            socksproxy_max_window,
+            socksproxy_close_idle_ms,
+            socksproxy_new_dest_on_resume,
+            shareddest_inbound_length,
+            shareddest_outbound_length,
+            shareddest_inbound_quantity,
+            shareddest_outbound_quantity,
+            shareddest_profile,
         })
     }
     fn config_changes(&self, proposal: &ConfigProposal) -> Vec<&'static str> {
@@ -1319,6 +1525,97 @@ impl Control {
         }
         if self.config_snapshot.max_transit_tunnels != proposal.max_transit_tunnels {
             changed.push("limits_transittunnels");
+        }
+        if self.config_snapshot.exploratory_outbound_length != proposal.exploratory_outbound_length
+        {
+            changed.push("exploratory_outbound_length");
+        }
+        if self.config_snapshot.exploratory_outbound_quantity
+            != proposal.exploratory_outbound_quantity
+        {
+            changed.push("exploratory_outbound_quantity");
+        }
+        if self.config_snapshot.exploratory_inbound_length != proposal.exploratory_inbound_length {
+            changed.push("exploratory_inbound_length");
+        }
+        if self.config_snapshot.exploratory_inbound_quantity
+            != proposal.exploratory_inbound_quantity
+        {
+            changed.push("exploratory_inbound_quantity");
+        }
+        if self.config_snapshot.httpproxy_inbound_length != proposal.httpproxy_inbound_length {
+            changed.push("httpproxy_inbound_length");
+        }
+        if self.config_snapshot.httpproxy_outbound_length != proposal.httpproxy_outbound_length {
+            changed.push("httpproxy_outbound_length");
+        }
+        if self.config_snapshot.httpproxy_inbound_quantity != proposal.httpproxy_inbound_quantity {
+            changed.push("httpproxy_inbound_quantity");
+        }
+        if self.config_snapshot.httpproxy_outbound_quantity != proposal.httpproxy_outbound_quantity
+        {
+            changed.push("httpproxy_outbound_quantity");
+        }
+        if self.config_snapshot.httpproxy_profile != proposal.httpproxy_profile {
+            changed.push("httpproxy_profile");
+        }
+        if self.config_snapshot.httpproxy_max_window != proposal.httpproxy_max_window {
+            changed.push("httpproxy_max_window");
+        }
+        if self.config_snapshot.httpproxy_close_idle_ms != proposal.httpproxy_close_idle_ms {
+            changed.push("httpproxy_close_idle_ms");
+        }
+        if self.config_snapshot.httpproxy_new_dest_on_resume
+            != proposal.httpproxy_new_dest_on_resume
+        {
+            changed.push("httpproxy_new_dest_on_resume");
+        }
+        if self.config_snapshot.socksproxy_inbound_length != proposal.socksproxy_inbound_length {
+            changed.push("socksproxy_inbound_length");
+        }
+        if self.config_snapshot.socksproxy_outbound_length != proposal.socksproxy_outbound_length {
+            changed.push("socksproxy_outbound_length");
+        }
+        if self.config_snapshot.socksproxy_inbound_quantity != proposal.socksproxy_inbound_quantity
+        {
+            changed.push("socksproxy_inbound_quantity");
+        }
+        if self.config_snapshot.socksproxy_outbound_quantity
+            != proposal.socksproxy_outbound_quantity
+        {
+            changed.push("socksproxy_outbound_quantity");
+        }
+        if self.config_snapshot.socksproxy_profile != proposal.socksproxy_profile {
+            changed.push("socksproxy_profile");
+        }
+        if self.config_snapshot.socksproxy_max_window != proposal.socksproxy_max_window {
+            changed.push("socksproxy_max_window");
+        }
+        if self.config_snapshot.socksproxy_close_idle_ms != proposal.socksproxy_close_idle_ms {
+            changed.push("socksproxy_close_idle_ms");
+        }
+        if self.config_snapshot.socksproxy_new_dest_on_resume
+            != proposal.socksproxy_new_dest_on_resume
+        {
+            changed.push("socksproxy_new_dest_on_resume");
+        }
+        if self.config_snapshot.shareddest_inbound_length != proposal.shareddest_inbound_length {
+            changed.push("shareddest_inbound_length");
+        }
+        if self.config_snapshot.shareddest_outbound_length != proposal.shareddest_outbound_length {
+            changed.push("shareddest_outbound_length");
+        }
+        if self.config_snapshot.shareddest_inbound_quantity != proposal.shareddest_inbound_quantity
+        {
+            changed.push("shareddest_inbound_quantity");
+        }
+        if self.config_snapshot.shareddest_outbound_quantity
+            != proposal.shareddest_outbound_quantity
+        {
+            changed.push("shareddest_outbound_quantity");
+        }
+        if self.config_snapshot.shareddest_profile != proposal.shareddest_profile {
+            changed.push("shareddest_profile");
         }
         if self.config_snapshot.port != proposal.port {
             changed.push("port");
@@ -1388,7 +1685,7 @@ impl Control {
             None => ("null".to_owned(), "\"\"".to_owned()),
         };
         format!(
-            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"PersistProfiles\":{},\"PersistAddressbook\":{},\"PersistNetdbIntervalSeconds\":{},\"TrustEnabled\":{},\"TrustHidden\":{},\"TrustRouters\":[{trust_routers}],\"Family\":{},\"TrustFamily\":{},\"Notransit\":{},\"MaxTransitTunnels\":{},\"ConfigPathConfigured\":{},\"Port\":{},\"Ipv4\":{},\"Ipv6\":{},\"NtpFromPeers\":{},\"AddressbookEnabled\":{},\"HttpProxyEnabled\":{},\"SocksProxyEnabled\":{},\"HttpEnabled\":{},\"SamEnabled\":{},\"I2cpEnabled\":{},\"I2pControlEnabled\":{},\"PrecomputationElgamal\":{},\"Floodfill\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
+            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"PersistProfiles\":{},\"PersistAddressbook\":{},\"PersistNetdbIntervalSeconds\":{},\"TrustEnabled\":{},\"TrustHidden\":{},\"TrustRouters\":[{trust_routers}],\"Family\":{},\"TrustFamily\":{},\"Notransit\":{},\"MaxTransitTunnels\":{},\"ExploratoryOutboundLength\":{},\"ExploratoryOutboundQuantity\":{},\"ExploratoryInboundLength\":{},\"ExploratoryInboundQuantity\":{},\"HttpProxyInboundLength\":{},\"HttpProxyOutboundLength\":{},\"HttpProxyInboundQuantity\":{},\"HttpProxyOutboundQuantity\":{},\"HttpProxyProfile\":{},\"HttpProxyMaxWindow\":{},\"HttpProxyCloseIdleMs\":{},\"HttpProxyNewDestOnResume\":{},\"SocksProxyInboundLength\":{},\"SocksProxyOutboundLength\":{},\"SocksProxyInboundQuantity\":{},\"SocksProxyOutboundQuantity\":{},\"SocksProxyProfile\":{},\"SocksProxyMaxWindow\":{},\"SocksProxyCloseIdleMs\":{},\"SocksProxyNewDestOnResume\":{},\"SharedDestInboundLength\":{},\"SharedDestOutboundLength\":{},\"SharedDestInboundQuantity\":{},\"SharedDestOutboundQuantity\":{},\"SharedDestProfile\":{}\"ConfigPathConfigured\":{},\"Port\":{},\"Ipv4\":{},\"Ipv6\":{},\"NtpFromPeers\":{},\"AddressbookEnabled\":{},\"HttpProxyEnabled\":{},\"SocksProxyEnabled\":{},\"HttpEnabled\":{},\"SamEnabled\":{},\"I2cpEnabled\":{},\"I2pControlEnabled\":{},\"PrecomputationElgamal\":{},\"Floodfill\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
             self.config_snapshot.bandwidth_kbps,
             string_json(&self.config_snapshot.log_level),
             self.config_snapshot.share,
@@ -1403,6 +1700,31 @@ impl Control {
             string_json(&self.config_snapshot.trust_family),
             self.config_snapshot.notransit,
             self.config_snapshot.max_transit_tunnels,
+            self.config_snapshot.exploratory_outbound_length,
+            self.config_snapshot.exploratory_outbound_quantity,
+            self.config_snapshot.exploratory_inbound_length,
+            self.config_snapshot.exploratory_inbound_quantity,
+            self.config_snapshot.httpproxy_inbound_length,
+            self.config_snapshot.httpproxy_outbound_length,
+            self.config_snapshot.httpproxy_inbound_quantity,
+            self.config_snapshot.httpproxy_outbound_quantity,
+            self.config_snapshot.httpproxy_profile,
+            self.config_snapshot.httpproxy_max_window,
+            self.config_snapshot.httpproxy_close_idle_ms,
+            self.config_snapshot.httpproxy_new_dest_on_resume,
+            self.config_snapshot.socksproxy_inbound_length,
+            self.config_snapshot.socksproxy_outbound_length,
+            self.config_snapshot.socksproxy_inbound_quantity,
+            self.config_snapshot.socksproxy_outbound_quantity,
+            self.config_snapshot.socksproxy_profile,
+            self.config_snapshot.socksproxy_max_window,
+            self.config_snapshot.socksproxy_close_idle_ms,
+            self.config_snapshot.socksproxy_new_dest_on_resume,
+            self.config_snapshot.shareddest_inbound_length,
+            self.config_snapshot.shareddest_outbound_length,
+            self.config_snapshot.shareddest_inbound_quantity,
+            self.config_snapshot.shareddest_outbound_quantity,
+            self.config_snapshot.shareddest_profile,
             self.config_snapshot.config_path_configured,
             self.config_snapshot.port,
             self.config_snapshot.ipv4,
@@ -2585,6 +2907,31 @@ impl Control {
                                 | "trust_hidden"
                                 | "family"
                                 | "trust_family"
+                                | "exploratory_outbound_length"
+                                | "exploratory_outbound_quantity"
+                                | "exploratory_inbound_length"
+                                | "exploratory_inbound_quantity"
+                                | "httpproxy_inbound_length"
+                                | "httpproxy_outbound_length"
+                                | "httpproxy_inbound_quantity"
+                                | "httpproxy_outbound_quantity"
+                                | "httpproxy_profile"
+                                | "httpproxy_max_window"
+                                | "httpproxy_close_idle_ms"
+                                | "httpproxy_new_dest_on_resume"
+                                | "socksproxy_inbound_length"
+                                | "socksproxy_outbound_length"
+                                | "socksproxy_inbound_quantity"
+                                | "socksproxy_outbound_quantity"
+                                | "socksproxy_profile"
+                                | "socksproxy_max_window"
+                                | "socksproxy_close_idle_ms"
+                                | "socksproxy_new_dest_on_resume"
+                                | "shareddest_inbound_length"
+                                | "shareddest_outbound_length"
+                                | "shareddest_inbound_quantity"
+                                | "shareddest_outbound_quantity"
+                                | "shareddest_profile"
                         )
                     });
                     let changed_json = changed

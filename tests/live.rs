@@ -5136,7 +5136,7 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     let restart_apply = call(
         &mut node,
         &socket,
-        r#"{"id":15,"method":"ConfigApply","params":{"BandwidthKbps":256,"LogLevel":"warn","Share":25,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[],"Port":7654,"Ipv4":true,"Ipv6":true,"TrustEnabled":true,"TrustHidden":true,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"Family":"MyFamily","TrustFamily":"FamilyA, family-b"}}"#,
+        r#"{"id":15,"method":"ConfigApply","params":{"BandwidthKbps":256,"LogLevel":"warn","Share":25,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[],"Port":7654,"Ipv4":true,"Ipv6":true,"TrustEnabled":true,"TrustHidden":true,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"Family":"MyFamily","TrustFamily":"FamilyA, family-b","ExploratoryOutboundLength":4,"ExploratoryOutboundQuantity":6,"ExploratoryInboundLength":3,"ExploratoryInboundQuantity":5,"HttpProxyInboundLength":2,"HttpProxyOutboundLength":4,"HttpProxyInboundQuantity":6,"HttpProxyOutboundQuantity":7,"HttpProxyProfile":2,"HttpProxyMaxWindow":256,"HttpProxyCloseIdleMs":1234,"HttpProxyNewDestOnResume":true,"SocksProxyInboundLength":2,"SocksProxyOutboundLength":3,"SocksProxyInboundQuantity":4,"SocksProxyOutboundQuantity":5,"SocksProxyProfile":2,"SocksProxyMaxWindow":128,"SocksProxyCloseIdleMs":5678,"SocksProxyNewDestOnResume":true,"SharedDestInboundLength":2,"SharedDestOutboundLength":4,"SharedDestInboundQuantity":5,"SharedDestOutboundQuantity":6,"SharedDestProfile":1}}"#,
     );
     assert!(
         restart_apply.contains(r#""Accepted":true"#),
@@ -5167,7 +5167,46 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     assert!(saved.contains("trust.hidden=true"), "{saved}");
     assert!(saved.contains("family=myfamily"), "{saved}");
     assert!(saved.contains("trust.family=familya,family-b"), "{saved}");
+    for expected in [
+        "exploratory.outbound.length=4",
+        "exploratory.outbound.quantity=6",
+        "exploratory.inbound.length=3",
+        "exploratory.inbound.quantity=5",
+        "httpproxy.inbound.length=2",
+        "httpproxy.outbound.length=4",
+        "httpproxy.inbound.quantity=6",
+        "httpproxy.outbound.quantity=7",
+        "httpproxy.i2p.streaming.profile=2",
+        "httpproxy.i2p.streaming.maxWindowSize=256",
+        "httpproxy.i2cp.closeIdleTime=1234",
+        "httpproxy.i2cp.newDestOnResume=true",
+        "socksproxy.inbound.length=2",
+        "socksproxy.outbound.length=3",
+        "socksproxy.inbound.quantity=4",
+        "socksproxy.outbound.quantity=5",
+        "socksproxy.i2p.streaming.profile=2",
+        "socksproxy.i2p.streaming.maxWindowSize=128",
+        "socksproxy.i2cp.closeIdleTime=5678",
+        "socksproxy.i2cp.newDestOnResume=true",
+        "shareddest.inbound.length=2",
+        "shareddest.outbound.length=4",
+        "shareddest.inbound.quantity=5",
+        "shareddest.outbound.quantity=6",
+        "shareddest.i2p.streaming.profile=1",
+    ] {
+        assert!(saved.contains(expected), "missing {expected} in {saved}");
+    }
     assert!(config.contains(r#""TrustHidden":false"#), "{config}");
+    assert!(
+        config.contains(r#""ExploratoryOutboundLength":2"#),
+        "{config}"
+    );
+    assert!(config.contains(r#""HttpProxyInboundLength":3"#), "{config}");
+    assert!(
+        config.contains(r#""SocksProxyOutboundQuantity":5"#),
+        "{config}"
+    );
+    assert!(config.contains(r#""SharedDestProfile":2"#), "{config}");
     assert!(
         saved.contains("trust.routers=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="),
         "{saved}"

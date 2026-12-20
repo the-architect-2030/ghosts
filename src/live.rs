@@ -511,6 +511,31 @@ fn config_view(config: &RouterConfig, path_configured: bool) -> Result<ConfigVie
         i2pcontrol_enabled: config.i2pcontrol_enabled,
         precomputation_elgamal: config.precomputation_elgamal,
         floodfill: config.floodfill,
+        exploratory_outbound_length: config.outbound_length,
+        exploratory_outbound_quantity: config.outbound_quantity,
+        exploratory_inbound_length: config.inbound_length,
+        exploratory_inbound_quantity: config.inbound_quantity,
+        httpproxy_inbound_length: config.httpproxy_destination.inbound.length,
+        httpproxy_outbound_length: config.httpproxy_destination.outbound.length,
+        httpproxy_inbound_quantity: config.httpproxy_destination.inbound.quantity,
+        httpproxy_outbound_quantity: config.httpproxy_destination.outbound.quantity,
+        httpproxy_profile: config.httpproxy_destination.profile,
+        httpproxy_max_window: config.httpproxy_destination.max_window,
+        httpproxy_close_idle_ms: config.httpproxy_close_idle_ms,
+        httpproxy_new_dest_on_resume: config.httpproxy_new_dest_on_resume,
+        socksproxy_inbound_length: config.socksproxy_destination.inbound.length,
+        socksproxy_outbound_length: config.socksproxy_destination.outbound.length,
+        socksproxy_inbound_quantity: config.socksproxy_destination.inbound.quantity,
+        socksproxy_outbound_quantity: config.socksproxy_destination.outbound.quantity,
+        socksproxy_profile: config.socksproxy_destination.profile,
+        socksproxy_max_window: config.socksproxy_destination.max_window,
+        socksproxy_close_idle_ms: config.socksproxy_close_idle_ms,
+        socksproxy_new_dest_on_resume: config.socksproxy_new_dest_on_resume,
+        shareddest_inbound_length: config.shareddest_destination.inbound.length,
+        shareddest_outbound_length: config.shareddest_destination.outbound.length,
+        shareddest_inbound_quantity: config.shareddest_destination.inbound.quantity,
+        shareddest_outbound_quantity: config.shareddest_destination.outbound.quantity,
+        shareddest_profile: config.shareddest_destination.profile,
     })
 }
 
@@ -9231,6 +9256,59 @@ impl LiveNode {
         if next.trust_enabled && next.trust_routers.is_empty() && next.trust_family.is_empty() {
             return Err("trust requires at least one trusted router or family".to_owned());
         }
+        if !(1..=8).contains(&proposal.exploratory_outbound_length)
+            || !(1..=8).contains(&proposal.exploratory_inbound_length)
+            || proposal.exploratory_outbound_quantity > 16
+            || proposal.exploratory_inbound_quantity > 16
+            || !(1..=7).contains(&proposal.httpproxy_inbound_length)
+            || !(1..=7).contains(&proposal.httpproxy_outbound_length)
+            || !(1..=16).contains(&proposal.httpproxy_inbound_quantity)
+            || !(1..=16).contains(&proposal.httpproxy_outbound_quantity)
+            || !matches!(proposal.httpproxy_profile, 1 | 2)
+            || !(1..=512).contains(&proposal.httpproxy_max_window)
+            || proposal.httpproxy_close_idle_ms > 86_400_000
+            || !(1..=7).contains(&proposal.socksproxy_inbound_length)
+            || !(1..=7).contains(&proposal.socksproxy_outbound_length)
+            || !(1..=16).contains(&proposal.socksproxy_inbound_quantity)
+            || !(1..=16).contains(&proposal.socksproxy_outbound_quantity)
+            || !matches!(proposal.socksproxy_profile, 1 | 2)
+            || !(1..=512).contains(&proposal.socksproxy_max_window)
+            || proposal.socksproxy_close_idle_ms > 86_400_000
+            || !(1..=7).contains(&proposal.shareddest_inbound_length)
+            || !(1..=7).contains(&proposal.shareddest_outbound_length)
+            || !(1..=16).contains(&proposal.shareddest_inbound_quantity)
+            || !(1..=16).contains(&proposal.shareddest_outbound_quantity)
+            || !matches!(proposal.shareddest_profile, 1 | 2)
+            || (proposal.httpproxy_new_dest_on_resume && proposal.httpproxy_close_idle_ms == 0)
+            || (proposal.socksproxy_new_dest_on_resume && proposal.socksproxy_close_idle_ms == 0)
+        {
+            return Err("invalid tunnel or client policy".to_owned());
+        }
+        next.outbound_length = proposal.exploratory_outbound_length;
+        next.outbound_quantity = proposal.exploratory_outbound_quantity;
+        next.inbound_length = proposal.exploratory_inbound_length;
+        next.inbound_quantity = proposal.exploratory_inbound_quantity;
+        next.httpproxy_destination.inbound.length = proposal.httpproxy_inbound_length;
+        next.httpproxy_destination.outbound.length = proposal.httpproxy_outbound_length;
+        next.httpproxy_destination.inbound.quantity = proposal.httpproxy_inbound_quantity;
+        next.httpproxy_destination.outbound.quantity = proposal.httpproxy_outbound_quantity;
+        next.httpproxy_destination.profile = proposal.httpproxy_profile;
+        next.httpproxy_destination.max_window = proposal.httpproxy_max_window;
+        next.httpproxy_close_idle_ms = proposal.httpproxy_close_idle_ms;
+        next.httpproxy_new_dest_on_resume = proposal.httpproxy_new_dest_on_resume;
+        next.socksproxy_destination.inbound.length = proposal.socksproxy_inbound_length;
+        next.socksproxy_destination.outbound.length = proposal.socksproxy_outbound_length;
+        next.socksproxy_destination.inbound.quantity = proposal.socksproxy_inbound_quantity;
+        next.socksproxy_destination.outbound.quantity = proposal.socksproxy_outbound_quantity;
+        next.socksproxy_destination.profile = proposal.socksproxy_profile;
+        next.socksproxy_destination.max_window = proposal.socksproxy_max_window;
+        next.socksproxy_close_idle_ms = proposal.socksproxy_close_idle_ms;
+        next.socksproxy_new_dest_on_resume = proposal.socksproxy_new_dest_on_resume;
+        next.shareddest_destination.inbound.length = proposal.shareddest_inbound_length;
+        next.shareddest_destination.outbound.length = proposal.shareddest_outbound_length;
+        next.shareddest_destination.inbound.quantity = proposal.shareddest_inbound_quantity;
+        next.shareddest_destination.outbound.quantity = proposal.shareddest_outbound_quantity;
+        next.shareddest_destination.profile = proposal.shareddest_profile;
         next.port = proposal.port;
         next.ipv4 = proposal.ipv4;
         next.ipv6 = proposal.ipv6;

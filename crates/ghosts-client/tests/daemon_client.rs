@@ -130,7 +130,7 @@ fn daemon_client_parses_config_snapshot_and_reload() {
             if input.contains("ConfigGet") {
                 stream
                     .write_all(
-                        br#"{"id":5,"result":{"BandwidthKbps":128,"LogLevel":"warn","Share":50,"NtpEnabled":true,"NtpIntervalHours":24,"NtpServers":["127.0.0.2:123"],"ConfigPathConfigured":true,"Port":4567,"Ipv4":true,"Ipv6":false,"PersistProfiles":false,"PersistAddressbook":true,"PersistNetdbIntervalSeconds":45,"TrustEnabled":true,"TrustHidden":false,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"Family":"myfamily","TrustFamily":"family-a, family-b","Notransit":true,"MaxTransitTunnels":64,"NtpFromPeers":true,"AddressbookEnabled":true,"HttpProxyEnabled":true,"SocksProxyEnabled":false,"HttpEnabled":false,"SamEnabled":true,"I2cpEnabled":false,"I2pControlEnabled":false,"PrecomputationElgamal":false,"Floodfill":false,"ReloadRequested":false,"LastReload":{"ok":true,"message":"configuration applied"}},"error":null}"#,
+                        br#"{"id":5,"result":{"BandwidthKbps":128,"LogLevel":"warn","Share":50,"NtpEnabled":true,"NtpIntervalHours":24,"NtpServers":["127.0.0.2:123"],"ConfigPathConfigured":true,"Port":4567,"Ipv4":true,"Ipv6":false,"PersistProfiles":false,"PersistAddressbook":true,"PersistNetdbIntervalSeconds":45,"TrustEnabled":true,"TrustHidden":false,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"Family":"myfamily","TrustFamily":"family-a, family-b","Notransit":true,"MaxTransitTunnels":64,"NtpFromPeers":true,"AddressbookEnabled":true,"HttpProxyEnabled":true,"SocksProxyEnabled":false,"HttpEnabled":false,"SamEnabled":true,"I2cpEnabled":false,"I2pControlEnabled":false,"PrecomputationElgamal":false,"Floodfill":false,"ExploratoryOutboundLength":4,"ExploratoryOutboundQuantity":6,"ExploratoryInboundLength":5,"ExploratoryInboundQuantity":7,"HttpProxyInboundLength":2,"HttpProxyOutboundLength":4,"HttpProxyInboundQuantity":6,"HttpProxyOutboundQuantity":8,"HttpProxyProfile":2,"HttpProxyMaxWindow":256,"HttpProxyCloseIdleMs":1234,"HttpProxyNewDestOnResume":true,"SocksProxyInboundLength":1,"SocksProxyOutboundLength":5,"SocksProxyInboundQuantity":7,"SocksProxyOutboundQuantity":9,"SocksProxyProfile":2,"SocksProxyMaxWindow":128,"SocksProxyCloseIdleMs":5678,"SocksProxyNewDestOnResume":false,"SharedDestInboundLength":2,"SharedDestOutboundLength":4,"SharedDestInboundQuantity":5,"SharedDestOutboundQuantity":6,"SharedDestProfile":2,"ReloadRequested":false,"LastReload":{"ok":true,"message":"configuration applied"}},"error":null}"#,
                     )
                     .unwrap();
             } else {
@@ -176,6 +176,31 @@ fn daemon_client_parses_config_snapshot_and_reload() {
     assert!(!config.i2pcontrol_enabled);
     assert!(!config.precomputation_elgamal);
     assert!(!config.floodfill);
+    assert_eq!(config.exploratory_outbound_length, 4);
+    assert_eq!(config.exploratory_outbound_quantity, 6);
+    assert_eq!(config.exploratory_inbound_length, 5);
+    assert_eq!(config.exploratory_inbound_quantity, 7);
+    assert_eq!(config.httpproxy_inbound_length, 2);
+    assert_eq!(config.httpproxy_outbound_length, 4);
+    assert_eq!(config.httpproxy_inbound_quantity, 6);
+    assert_eq!(config.httpproxy_outbound_quantity, 8);
+    assert_eq!(config.httpproxy_profile, 2);
+    assert_eq!(config.httpproxy_max_window, 256);
+    assert_eq!(config.httpproxy_close_idle_ms, 1234);
+    assert!(config.httpproxy_new_dest_on_resume);
+    assert_eq!(config.socksproxy_inbound_length, 1);
+    assert_eq!(config.socksproxy_outbound_length, 5);
+    assert_eq!(config.socksproxy_inbound_quantity, 7);
+    assert_eq!(config.socksproxy_outbound_quantity, 9);
+    assert_eq!(config.socksproxy_profile, 2);
+    assert_eq!(config.socksproxy_max_window, 128);
+    assert_eq!(config.socksproxy_close_idle_ms, 5678);
+    assert!(!config.socksproxy_new_dest_on_resume);
+    assert_eq!(config.shareddest_inbound_length, 2);
+    assert_eq!(config.shareddest_outbound_length, 4);
+    assert_eq!(config.shareddest_inbound_quantity, 5);
+    assert_eq!(config.shareddest_outbound_quantity, 6);
+    assert_eq!(config.shareddest_profile, 2);
     assert_eq!(config.last_reload_ok, Some(true));
     assert_eq!(config.last_reload_message, "configuration applied");
     client.reload_config().unwrap();
@@ -432,6 +457,31 @@ fn daemon_client_validates_and_applies_config_changes() {
         trust_family: "family-a, family-b".into(),
         notransit: true,
         max_transit_tunnels: 64,
+        exploratory_outbound_length: 2,
+        exploratory_outbound_quantity: 3,
+        exploratory_inbound_length: 2,
+        exploratory_inbound_quantity: 3,
+        httpproxy_inbound_length: 3,
+        httpproxy_outbound_length: 3,
+        httpproxy_inbound_quantity: 5,
+        httpproxy_outbound_quantity: 5,
+        httpproxy_profile: 1,
+        httpproxy_max_window: 512,
+        httpproxy_close_idle_ms: 0,
+        httpproxy_new_dest_on_resume: false,
+        socksproxy_inbound_length: 3,
+        socksproxy_outbound_length: 3,
+        socksproxy_inbound_quantity: 5,
+        socksproxy_outbound_quantity: 5,
+        socksproxy_profile: 1,
+        socksproxy_max_window: 512,
+        socksproxy_close_idle_ms: 0,
+        socksproxy_new_dest_on_resume: false,
+        shareddest_inbound_length: 3,
+        shareddest_outbound_length: 3,
+        shareddest_inbound_quantity: 3,
+        shareddest_outbound_quantity: 3,
+        shareddest_profile: 2,
     };
     let validation = client.config_validate(&update).unwrap();
     assert!(validation.valid);
@@ -465,6 +515,31 @@ fn daemon_client_validates_and_applies_config_changes() {
         r#""TrustFamily":"family-a, family-b""#,
         r#""Notransit":true"#,
         r#""MaxTransitTunnels":64"#,
+        r#""ExploratoryOutboundLength":2"#,
+        r#""ExploratoryOutboundQuantity":3"#,
+        r#""ExploratoryInboundLength":2"#,
+        r#""ExploratoryInboundQuantity":3"#,
+        r#""HttpProxyInboundLength":3"#,
+        r#""HttpProxyOutboundLength":3"#,
+        r#""HttpProxyInboundQuantity":5"#,
+        r#""HttpProxyOutboundQuantity":5"#,
+        r#""HttpProxyProfile":1"#,
+        r#""HttpProxyMaxWindow":512"#,
+        r#""HttpProxyCloseIdleMs":0"#,
+        r#""HttpProxyNewDestOnResume":false"#,
+        r#""SocksProxyInboundLength":3"#,
+        r#""SocksProxyOutboundLength":3"#,
+        r#""SocksProxyInboundQuantity":5"#,
+        r#""SocksProxyOutboundQuantity":5"#,
+        r#""SocksProxyProfile":1"#,
+        r#""SocksProxyMaxWindow":512"#,
+        r#""SocksProxyCloseIdleMs":0"#,
+        r#""SocksProxyNewDestOnResume":false"#,
+        r#""SharedDestInboundLength":3"#,
+        r#""SharedDestOutboundLength":3"#,
+        r#""SharedDestInboundQuantity":3"#,
+        r#""SharedDestOutboundQuantity":3"#,
+        r#""SharedDestProfile":2"#,
     ] {
         assert!(
             requests[0].contains(expected),

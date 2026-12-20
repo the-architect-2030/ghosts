@@ -82,6 +82,31 @@ pub struct ConfigEditorValues {
     pub trust_family: String,
     pub notransit: bool,
     pub max_transit_tunnels: u32,
+    pub exploratory_outbound_length: u8,
+    pub exploratory_outbound_quantity: u8,
+    pub exploratory_inbound_length: u8,
+    pub exploratory_inbound_quantity: u8,
+    pub httpproxy_inbound_length: u8,
+    pub httpproxy_outbound_length: u8,
+    pub httpproxy_inbound_quantity: u8,
+    pub httpproxy_outbound_quantity: u8,
+    pub httpproxy_profile: u8,
+    pub httpproxy_max_window: u16,
+    pub httpproxy_close_idle_ms: u64,
+    pub httpproxy_new_dest_on_resume: bool,
+    pub socksproxy_inbound_length: u8,
+    pub socksproxy_outbound_length: u8,
+    pub socksproxy_inbound_quantity: u8,
+    pub socksproxy_outbound_quantity: u8,
+    pub socksproxy_profile: u8,
+    pub socksproxy_max_window: u16,
+    pub socksproxy_close_idle_ms: u64,
+    pub socksproxy_new_dest_on_resume: bool,
+    pub shareddest_inbound_length: u8,
+    pub shareddest_outbound_length: u8,
+    pub shareddest_inbound_quantity: u8,
+    pub shareddest_outbound_quantity: u8,
+    pub shareddest_profile: u8,
 }
 
 /// Human-readable client-side diff preview between the loaded configuration
@@ -197,6 +222,156 @@ pub fn config_diff_text(snapshot: &ConfigSnapshot, draft: &ConfigEditorValues) -
         changes.push(format!(
             "maxTransitTunnels: {} -> {}",
             snapshot.max_transit_tunnels, draft.max_transit_tunnels
+        ));
+    }
+    if snapshot.exploratory_outbound_length != draft.exploratory_outbound_length {
+        changes.push(format!(
+            "exploratoryOutboundLength: {} -> {} (restart)",
+            snapshot.exploratory_outbound_length, draft.exploratory_outbound_length
+        ));
+    }
+    if snapshot.exploratory_outbound_quantity != draft.exploratory_outbound_quantity {
+        changes.push(format!(
+            "exploratoryOutboundQuantity: {} -> {} (restart)",
+            snapshot.exploratory_outbound_quantity, draft.exploratory_outbound_quantity
+        ));
+    }
+    if snapshot.exploratory_inbound_length != draft.exploratory_inbound_length {
+        changes.push(format!(
+            "exploratoryInboundLength: {} -> {} (restart)",
+            snapshot.exploratory_inbound_length, draft.exploratory_inbound_length
+        ));
+    }
+    if snapshot.exploratory_inbound_quantity != draft.exploratory_inbound_quantity {
+        changes.push(format!(
+            "exploratoryInboundQuantity: {} -> {} (restart)",
+            snapshot.exploratory_inbound_quantity, draft.exploratory_inbound_quantity
+        ));
+    }
+    if snapshot.httpproxy_inbound_length != draft.httpproxy_inbound_length {
+        changes.push(format!(
+            "httpProxyInboundLength: {} -> {} (restart)",
+            snapshot.httpproxy_inbound_length, draft.httpproxy_inbound_length
+        ));
+    }
+    if snapshot.httpproxy_outbound_length != draft.httpproxy_outbound_length {
+        changes.push(format!(
+            "httpProxyOutboundLength: {} -> {} (restart)",
+            snapshot.httpproxy_outbound_length, draft.httpproxy_outbound_length
+        ));
+    }
+    if snapshot.httpproxy_inbound_quantity != draft.httpproxy_inbound_quantity {
+        changes.push(format!(
+            "httpProxyInboundQuantity: {} -> {} (restart)",
+            snapshot.httpproxy_inbound_quantity, draft.httpproxy_inbound_quantity
+        ));
+    }
+    if snapshot.httpproxy_outbound_quantity != draft.httpproxy_outbound_quantity {
+        changes.push(format!(
+            "httpProxyOutboundQuantity: {} -> {} (restart)",
+            snapshot.httpproxy_outbound_quantity, draft.httpproxy_outbound_quantity
+        ));
+    }
+    if snapshot.httpproxy_profile != draft.httpproxy_profile {
+        changes.push(format!(
+            "httpProxyProfile: {} -> {} (restart)",
+            snapshot.httpproxy_profile, draft.httpproxy_profile
+        ));
+    }
+    if snapshot.httpproxy_max_window != draft.httpproxy_max_window {
+        changes.push(format!(
+            "httpProxyMaxWindow: {} -> {} (restart)",
+            snapshot.httpproxy_max_window, draft.httpproxy_max_window
+        ));
+    }
+    if snapshot.httpproxy_close_idle_ms != draft.httpproxy_close_idle_ms {
+        changes.push(format!(
+            "httpProxyCloseIdleMs: {} -> {} (restart)",
+            snapshot.httpproxy_close_idle_ms, draft.httpproxy_close_idle_ms
+        ));
+    }
+    if snapshot.httpproxy_new_dest_on_resume != draft.httpproxy_new_dest_on_resume {
+        changes.push(format!(
+            "httpProxyNewDestOnResume: {} -> {} (restart)",
+            snapshot.httpproxy_new_dest_on_resume, draft.httpproxy_new_dest_on_resume
+        ));
+    }
+    if snapshot.socksproxy_inbound_length != draft.socksproxy_inbound_length {
+        changes.push(format!(
+            "socksProxyInboundLength: {} -> {} (restart)",
+            snapshot.socksproxy_inbound_length, draft.socksproxy_inbound_length
+        ));
+    }
+    if snapshot.socksproxy_outbound_length != draft.socksproxy_outbound_length {
+        changes.push(format!(
+            "socksProxyOutboundLength: {} -> {} (restart)",
+            snapshot.socksproxy_outbound_length, draft.socksproxy_outbound_length
+        ));
+    }
+    if snapshot.socksproxy_inbound_quantity != draft.socksproxy_inbound_quantity {
+        changes.push(format!(
+            "socksProxyInboundQuantity: {} -> {} (restart)",
+            snapshot.socksproxy_inbound_quantity, draft.socksproxy_inbound_quantity
+        ));
+    }
+    if snapshot.socksproxy_outbound_quantity != draft.socksproxy_outbound_quantity {
+        changes.push(format!(
+            "socksProxyOutboundQuantity: {} -> {} (restart)",
+            snapshot.socksproxy_outbound_quantity, draft.socksproxy_outbound_quantity
+        ));
+    }
+    if snapshot.socksproxy_profile != draft.socksproxy_profile {
+        changes.push(format!(
+            "socksProxyProfile: {} -> {} (restart)",
+            snapshot.socksproxy_profile, draft.socksproxy_profile
+        ));
+    }
+    if snapshot.socksproxy_max_window != draft.socksproxy_max_window {
+        changes.push(format!(
+            "socksProxyMaxWindow: {} -> {} (restart)",
+            snapshot.socksproxy_max_window, draft.socksproxy_max_window
+        ));
+    }
+    if snapshot.socksproxy_close_idle_ms != draft.socksproxy_close_idle_ms {
+        changes.push(format!(
+            "socksProxyCloseIdleMs: {} -> {} (restart)",
+            snapshot.socksproxy_close_idle_ms, draft.socksproxy_close_idle_ms
+        ));
+    }
+    if snapshot.socksproxy_new_dest_on_resume != draft.socksproxy_new_dest_on_resume {
+        changes.push(format!(
+            "socksProxyNewDestOnResume: {} -> {} (restart)",
+            snapshot.socksproxy_new_dest_on_resume, draft.socksproxy_new_dest_on_resume
+        ));
+    }
+    if snapshot.shareddest_inbound_length != draft.shareddest_inbound_length {
+        changes.push(format!(
+            "sharedDestInboundLength: {} -> {} (restart)",
+            snapshot.shareddest_inbound_length, draft.shareddest_inbound_length
+        ));
+    }
+    if snapshot.shareddest_outbound_length != draft.shareddest_outbound_length {
+        changes.push(format!(
+            "sharedDestOutboundLength: {} -> {} (restart)",
+            snapshot.shareddest_outbound_length, draft.shareddest_outbound_length
+        ));
+    }
+    if snapshot.shareddest_inbound_quantity != draft.shareddest_inbound_quantity {
+        changes.push(format!(
+            "sharedDestInboundQuantity: {} -> {} (restart)",
+            snapshot.shareddest_inbound_quantity, draft.shareddest_inbound_quantity
+        ));
+    }
+    if snapshot.shareddest_outbound_quantity != draft.shareddest_outbound_quantity {
+        changes.push(format!(
+            "sharedDestOutboundQuantity: {} -> {} (restart)",
+            snapshot.shareddest_outbound_quantity, draft.shareddest_outbound_quantity
+        ));
+    }
+    if snapshot.shareddest_profile != draft.shareddest_profile {
+        changes.push(format!(
+            "sharedDestProfile: {} -> {} (restart)",
+            snapshot.shareddest_profile, draft.shareddest_profile
         ));
     }
     if changes.is_empty() {
@@ -877,6 +1052,103 @@ impl DashboardModel {
             config.precomputation_elgamal
         ));
         out.push_str(&format!("floodfill={}\n", config.floodfill));
+        out.push_str(&format!(
+            "exploratory_outbound_length={}\n",
+            config.exploratory_outbound_length
+        ));
+        out.push_str(&format!(
+            "exploratory_outbound_quantity={}\n",
+            config.exploratory_outbound_quantity
+        ));
+        out.push_str(&format!(
+            "exploratory_inbound_length={}\n",
+            config.exploratory_inbound_length
+        ));
+        out.push_str(&format!(
+            "exploratory_inbound_quantity={}\n",
+            config.exploratory_inbound_quantity
+        ));
+        out.push_str(&format!(
+            "httpproxy_inbound_length={}\n",
+            config.httpproxy_inbound_length
+        ));
+        out.push_str(&format!(
+            "httpproxy_outbound_length={}\n",
+            config.httpproxy_outbound_length
+        ));
+        out.push_str(&format!(
+            "httpproxy_inbound_quantity={}\n",
+            config.httpproxy_inbound_quantity
+        ));
+        out.push_str(&format!(
+            "httpproxy_outbound_quantity={}\n",
+            config.httpproxy_outbound_quantity
+        ));
+        out.push_str(&format!("httpproxy_profile={}\n", config.httpproxy_profile));
+        out.push_str(&format!(
+            "httpproxy_max_window={}\n",
+            config.httpproxy_max_window
+        ));
+        out.push_str(&format!(
+            "httpproxy_close_idle_ms={}\n",
+            config.httpproxy_close_idle_ms
+        ));
+        out.push_str(&format!(
+            "httpproxy_new_dest_on_resume={}\n",
+            config.httpproxy_new_dest_on_resume
+        ));
+        out.push_str(&format!(
+            "socksproxy_inbound_length={}\n",
+            config.socksproxy_inbound_length
+        ));
+        out.push_str(&format!(
+            "socksproxy_outbound_length={}\n",
+            config.socksproxy_outbound_length
+        ));
+        out.push_str(&format!(
+            "socksproxy_inbound_quantity={}\n",
+            config.socksproxy_inbound_quantity
+        ));
+        out.push_str(&format!(
+            "socksproxy_outbound_quantity={}\n",
+            config.socksproxy_outbound_quantity
+        ));
+        out.push_str(&format!(
+            "socksproxy_profile={}\n",
+            config.socksproxy_profile
+        ));
+        out.push_str(&format!(
+            "socksproxy_max_window={}\n",
+            config.socksproxy_max_window
+        ));
+        out.push_str(&format!(
+            "socksproxy_close_idle_ms={}\n",
+            config.socksproxy_close_idle_ms
+        ));
+        out.push_str(&format!(
+            "socksproxy_new_dest_on_resume={}\n",
+            config.socksproxy_new_dest_on_resume
+        ));
+        out.push_str(&format!(
+            "shareddest_inbound_length={}\n",
+            config.shareddest_inbound_length
+        ));
+        out.push_str(&format!(
+            "shareddest_outbound_length={}\n",
+            config.shareddest_outbound_length
+        ));
+        out.push_str(&format!(
+            "shareddest_inbound_quantity={}\n",
+            config.shareddest_inbound_quantity
+        ));
+        out.push_str(&format!(
+            "shareddest_outbound_quantity={}\n",
+            config.shareddest_outbound_quantity
+        ));
+        out.push_str(&format!(
+            "shareddest_profile={}\n",
+            config.shareddest_profile
+        ));
         out.push_str("\n[services]\n");
         out.push_str(&self.services_list_text());
         out.push_str("\n\n[destinations]\n");
@@ -1012,6 +1284,31 @@ fn benchmark_snapshot(peers: u64) -> StateSnapshot {
             i2pcontrol_enabled: false,
             precomputation_elgamal: false,
             floodfill: false,
+            exploratory_outbound_length: 2,
+            exploratory_outbound_quantity: 3,
+            exploratory_inbound_length: 2,
+            exploratory_inbound_quantity: 3,
+            httpproxy_inbound_length: 3,
+            httpproxy_outbound_length: 3,
+            httpproxy_inbound_quantity: 5,
+            httpproxy_outbound_quantity: 5,
+            httpproxy_profile: 1,
+            httpproxy_max_window: 512,
+            httpproxy_close_idle_ms: 0,
+            httpproxy_new_dest_on_resume: false,
+            socksproxy_inbound_length: 3,
+            socksproxy_outbound_length: 3,
+            socksproxy_inbound_quantity: 5,
+            socksproxy_outbound_quantity: 5,
+            socksproxy_profile: 1,
+            socksproxy_max_window: 512,
+            socksproxy_close_idle_ms: 0,
+            socksproxy_new_dest_on_resume: false,
+            shareddest_inbound_length: 3,
+            shareddest_outbound_length: 3,
+            shareddest_inbound_quantity: 3,
+            shareddest_outbound_quantity: 3,
+            shareddest_profile: 2,
             last_reload_ok: Some(true),
             last_reload_message: "configuration applied".into(),
             last_apply_ok: Some(true),
@@ -1238,6 +1535,31 @@ mod tests {
                 i2pcontrol_enabled: false,
                 precomputation_elgamal: false,
                 floodfill: false,
+                exploratory_outbound_length: 2,
+                exploratory_outbound_quantity: 3,
+                exploratory_inbound_length: 2,
+                exploratory_inbound_quantity: 3,
+                httpproxy_inbound_length: 3,
+                httpproxy_outbound_length: 3,
+                httpproxy_inbound_quantity: 5,
+                httpproxy_outbound_quantity: 5,
+                httpproxy_profile: 1,
+                httpproxy_max_window: 512,
+                httpproxy_close_idle_ms: 0,
+                httpproxy_new_dest_on_resume: false,
+                socksproxy_inbound_length: 3,
+                socksproxy_outbound_length: 3,
+                socksproxy_inbound_quantity: 5,
+                socksproxy_outbound_quantity: 5,
+                socksproxy_profile: 1,
+                socksproxy_max_window: 512,
+                socksproxy_close_idle_ms: 0,
+                socksproxy_new_dest_on_resume: false,
+                shareddest_inbound_length: 3,
+                shareddest_outbound_length: 3,
+                shareddest_inbound_quantity: 3,
+                shareddest_outbound_quantity: 3,
+                shareddest_profile: 2,
                 last_reload_ok: Some(true),
                 last_reload_message: "configuration applied".into(),
                 last_apply_ok: Some(true),
@@ -1526,6 +1848,8 @@ mod tests {
             "daemon_version=0.1.0-dev",
             "httpproxy_enabled=true",
             "addressbook_enabled=true",
+            "httpproxy_inbound_length=3",
+            "shareddest_profile=2",
             "site.i2p",
             "live runtime started",
             "redacted: private keys, passwords and raw key material are never present",
@@ -1588,6 +1912,31 @@ mod ui_polish_tests {
             trust_family: String::new(),
             notransit: false,
             max_transit_tunnels: 25_000,
+            exploratory_outbound_length: 2,
+            exploratory_outbound_quantity: 3,
+            exploratory_inbound_length: 2,
+            exploratory_inbound_quantity: 3,
+            httpproxy_inbound_length: 3,
+            httpproxy_outbound_length: 3,
+            httpproxy_inbound_quantity: 5,
+            httpproxy_outbound_quantity: 5,
+            httpproxy_profile: 1,
+            httpproxy_max_window: 512,
+            httpproxy_close_idle_ms: 0,
+            httpproxy_new_dest_on_resume: false,
+            socksproxy_inbound_length: 3,
+            socksproxy_outbound_length: 3,
+            socksproxy_inbound_quantity: 5,
+            socksproxy_outbound_quantity: 5,
+            socksproxy_profile: 1,
+            socksproxy_max_window: 512,
+            socksproxy_close_idle_ms: 0,
+            socksproxy_new_dest_on_resume: false,
+            shareddest_inbound_length: 3,
+            shareddest_outbound_length: 3,
+            shareddest_inbound_quantity: 3,
+            shareddest_outbound_quantity: 3,
+            shareddest_profile: 2,
         }
     }
 
@@ -1644,6 +1993,23 @@ mod ui_polish_tests {
         changed.trust_family = "family-a".into();
         changed.notransit = true;
         changed.max_transit_tunnels = 64;
+        changed.exploratory_outbound_length = 3;
+        changed.exploratory_outbound_quantity = 4;
+        changed.httpproxy_inbound_length = 2;
+        changed.httpproxy_outbound_quantity = 6;
+        changed.httpproxy_profile = 2;
+        changed.httpproxy_max_window = 256;
+        changed.httpproxy_close_idle_ms = 1000;
+        changed.httpproxy_new_dest_on_resume = true;
+        changed.socksproxy_inbound_length = 4;
+        changed.socksproxy_outbound_quantity = 4;
+        changed.socksproxy_profile = 2;
+        changed.socksproxy_max_window = 128;
+        changed.socksproxy_close_idle_ms = 2000;
+        changed.socksproxy_new_dest_on_resume = true;
+        changed.shareddest_inbound_length = 2;
+        changed.shareddest_outbound_quantity = 5;
+        changed.shareddest_profile = 1;
         let text = config_diff_text(&unchanged, &changed);
         assert!(text.starts_with("Pending changes: "), "{text}");
         for expected in [
@@ -1666,6 +2032,23 @@ mod ui_polish_tests {
             "trustFamily:  -> family-a (restart)",
             "notransit: false -> true",
             "maxTransitTunnels: 25000 -> 64",
+            "exploratoryOutboundLength: 2 -> 3 (restart)",
+            "exploratoryOutboundQuantity: 3 -> 4 (restart)",
+            "httpProxyInboundLength: 3 -> 2 (restart)",
+            "httpProxyOutboundQuantity: 5 -> 6 (restart)",
+            "httpProxyProfile: 1 -> 2 (restart)",
+            "httpProxyMaxWindow: 512 -> 256 (restart)",
+            "httpProxyCloseIdleMs: 0 -> 1000 (restart)",
+            "httpProxyNewDestOnResume: false -> true (restart)",
+            "socksProxyInboundLength: 3 -> 4 (restart)",
+            "socksProxyOutboundQuantity: 5 -> 4 (restart)",
+            "socksProxyProfile: 1 -> 2 (restart)",
+            "socksProxyMaxWindow: 512 -> 128 (restart)",
+            "socksProxyCloseIdleMs: 0 -> 2000 (restart)",
+            "socksProxyNewDestOnResume: false -> true (restart)",
+            "sharedDestInboundLength: 3 -> 2 (restart)",
+            "sharedDestOutboundQuantity: 3 -> 5 (restart)",
+            "sharedDestProfile: 2 -> 1 (restart)",
         ] {
             assert!(text.contains(expected), "missing {expected}: {text}");
         }

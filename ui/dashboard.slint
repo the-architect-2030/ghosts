@@ -325,6 +325,31 @@ export component Dashboard inherits Window {
     in-out property <string> cfg-family-input: "";
     in-out property <string> cfg-trust-family-input: "";
     in-out property <string> cfg-trust-routers-input: "";
+    in-out property <string> cfg-exploratory-outbound-length-input: "2";
+    in-out property <string> cfg-exploratory-outbound-quantity-input: "3";
+    in-out property <string> cfg-exploratory-inbound-length-input: "2";
+    in-out property <string> cfg-exploratory-inbound-quantity-input: "3";
+    in-out property <string> cfg-httpproxy-inbound-length-input: "3";
+    in-out property <string> cfg-httpproxy-outbound-length-input: "3";
+    in-out property <string> cfg-httpproxy-inbound-quantity-input: "5";
+    in-out property <string> cfg-httpproxy-outbound-quantity-input: "5";
+    in-out property <string> cfg-httpproxy-profile-input: "1";
+    in-out property <string> cfg-httpproxy-max-window-input: "512";
+    in-out property <string> cfg-httpproxy-close-idle-ms-input: "0";
+    in-out property <string> cfg-httpproxy-new-dest-on-resume-input: "false";
+    in-out property <string> cfg-socksproxy-inbound-length-input: "3";
+    in-out property <string> cfg-socksproxy-outbound-length-input: "3";
+    in-out property <string> cfg-socksproxy-inbound-quantity-input: "5";
+    in-out property <string> cfg-socksproxy-outbound-quantity-input: "5";
+    in-out property <string> cfg-socksproxy-profile-input: "1";
+    in-out property <string> cfg-socksproxy-max-window-input: "512";
+    in-out property <string> cfg-socksproxy-close-idle-ms-input: "0";
+    in-out property <string> cfg-socksproxy-new-dest-on-resume-input: "false";
+    in-out property <string> cfg-shareddest-inbound-length-input: "3";
+    in-out property <string> cfg-shareddest-outbound-length-input: "3";
+    in-out property <string> cfg-shareddest-inbound-quantity-input: "3";
+    in-out property <string> cfg-shareddest-outbound-quantity-input: "3";
+    in-out property <string> cfg-shareddest-profile-input: "2";
     in-out property <string> bandwidth-input: "32";
     in property <string> bandwidth-note: "Enter 1..1000000 KiB/s";
     in-out property <string> reseed-path-input: "";
@@ -703,7 +728,7 @@ export component Dashboard inherits Window {
             accessible-role: region;
             accessible-label: "Settings configuration form";
             content-width: settings-flick.width;
-            content-height: max(settings-flick.height, 1100px);
+            content-height: max(settings-flick.height, 1524px);
             Card {
                 x: 0px; y: 0px; width: settings-flick.width - 8px; height: 358px; heading: "Configuration editor"; tip: "Edit daemon-owned main configuration; live fields apply with rollback, network/trust fields persist for restart.";
                 hint: "Daemon-owned config: live fields apply with rollback; port/address families/trust/family require restart";
@@ -764,7 +789,62 @@ export component Dashboard inherits Window {
                 FieldInput { x: 20px; y: 118px; width: parent.width - 40px; label: "Config trusted routers"; placeholder: "44-character Base64 RouterHash"; text <=> root.cfg-trust-routers-input; }
             }
             Card {
-                x: 0px; y: 720px; width: settings-flick.width - 8px; height: 136px; heading: "Runtime listeners & policy"; tip: "Read-only daemon listener flags, policy switches, offline GeoIP status and config path state from the current snapshot.";
+                x: 0px; y: 720px; width: settings-flick.width - 8px; height: 384px; heading: "Tunnel & client policy"; tip: "Restart-required exploratory, HTTP/SOCKS proxy and shared-destination tunnel, streaming and idle policy; persisted by the daemon.";
+                hint: "Restart-required: exploratory/proxy/shared destination hop, quantity, profile, window and idle policy";
+                Text { x: 20px; y: 54px; text: "Exploratory Out len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 20px; y: 68px; width: 184px; label: "Exploratory Out len"; placeholder: "2"; text <=> root.cfg-exploratory-outbound-length-input; }
+                Text { x: 212px; y: 54px; text: "Exploratory Out qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 212px; y: 68px; width: 184px; label: "Exploratory Out qty"; placeholder: "3"; text <=> root.cfg-exploratory-outbound-quantity-input; }
+                Text { x: 404px; y: 54px; text: "Exploratory In len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 404px; y: 68px; width: 184px; label: "Exploratory In len"; placeholder: "2"; text <=> root.cfg-exploratory-inbound-length-input; }
+                Text { x: 596px; y: 54px; text: "Exploratory In qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 596px; y: 68px; width: 184px; label: "Exploratory In qty"; placeholder: "3"; text <=> root.cfg-exploratory-inbound-quantity-input; }
+                Text { x: 20px; y: 98px; text: "HTTP proxy In len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 20px; y: 112px; width: 184px; label: "HTTP proxy In len"; placeholder: "3"; text <=> root.cfg-httpproxy-inbound-length-input; }
+                Text { x: 212px; y: 98px; text: "HTTP proxy Out len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 212px; y: 112px; width: 184px; label: "HTTP proxy Out len"; placeholder: "3"; text <=> root.cfg-httpproxy-outbound-length-input; }
+                Text { x: 404px; y: 98px; text: "HTTP proxy In qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 404px; y: 112px; width: 184px; label: "HTTP proxy In qty"; placeholder: "5"; text <=> root.cfg-httpproxy-inbound-quantity-input; }
+                Text { x: 596px; y: 98px; text: "HTTP proxy Out qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 596px; y: 112px; width: 184px; label: "HTTP proxy Out qty"; placeholder: "5"; text <=> root.cfg-httpproxy-outbound-quantity-input; }
+                Text { x: 20px; y: 142px; text: "HTTP proxy Profile"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 20px; y: 156px; width: 184px; label: "HTTP proxy Profile"; placeholder: "1"; text <=> root.cfg-httpproxy-profile-input; }
+                Text { x: 212px; y: 142px; text: "HTTP proxy Max window"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 212px; y: 156px; width: 184px; label: "HTTP proxy Max window"; placeholder: "512"; text <=> root.cfg-httpproxy-max-window-input; }
+                Text { x: 404px; y: 142px; text: "HTTP proxy Close idle ms"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 404px; y: 156px; width: 184px; label: "HTTP proxy Close idle ms"; placeholder: "0"; text <=> root.cfg-httpproxy-close-idle-ms-input; }
+                Text { x: 596px; y: 142px; text: "HTTP proxy New dest on resume"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 596px; y: 156px; width: 184px; label: "HTTP proxy New dest on resume"; placeholder: "false"; text <=> root.cfg-httpproxy-new-dest-on-resume-input; }
+                Text { x: 20px; y: 186px; text: "SOCKS proxy In len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 20px; y: 200px; width: 184px; label: "SOCKS proxy In len"; placeholder: "3"; text <=> root.cfg-socksproxy-inbound-length-input; }
+                Text { x: 212px; y: 186px; text: "SOCKS proxy Out len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 212px; y: 200px; width: 184px; label: "SOCKS proxy Out len"; placeholder: "3"; text <=> root.cfg-socksproxy-outbound-length-input; }
+                Text { x: 404px; y: 186px; text: "SOCKS proxy In qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 404px; y: 200px; width: 184px; label: "SOCKS proxy In qty"; placeholder: "5"; text <=> root.cfg-socksproxy-inbound-quantity-input; }
+                Text { x: 596px; y: 186px; text: "SOCKS proxy Out qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 596px; y: 200px; width: 184px; label: "SOCKS proxy Out qty"; placeholder: "5"; text <=> root.cfg-socksproxy-outbound-quantity-input; }
+                Text { x: 20px; y: 230px; text: "SOCKS proxy Profile"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 20px; y: 244px; width: 184px; label: "SOCKS proxy Profile"; placeholder: "1"; text <=> root.cfg-socksproxy-profile-input; }
+                Text { x: 212px; y: 230px; text: "SOCKS proxy Max window"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 212px; y: 244px; width: 184px; label: "SOCKS proxy Max window"; placeholder: "512"; text <=> root.cfg-socksproxy-max-window-input; }
+                Text { x: 404px; y: 230px; text: "SOCKS proxy Close idle ms"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 404px; y: 244px; width: 184px; label: "SOCKS proxy Close idle ms"; placeholder: "0"; text <=> root.cfg-socksproxy-close-idle-ms-input; }
+                Text { x: 596px; y: 230px; text: "SOCKS proxy New dest on resume"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 596px; y: 244px; width: 184px; label: "SOCKS proxy New dest on resume"; placeholder: "false"; text <=> root.cfg-socksproxy-new-dest-on-resume-input; }
+                Text { x: 20px; y: 274px; text: "Shared dest In len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 20px; y: 288px; width: 184px; label: "Shared dest In len"; placeholder: "3"; text <=> root.cfg-shareddest-inbound-length-input; }
+                Text { x: 212px; y: 274px; text: "Shared dest Out len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 212px; y: 288px; width: 184px; label: "Shared dest Out len"; placeholder: "3"; text <=> root.cfg-shareddest-outbound-length-input; }
+                Text { x: 404px; y: 274px; text: "Shared dest In qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 404px; y: 288px; width: 184px; label: "Shared dest In qty"; placeholder: "3"; text <=> root.cfg-shareddest-inbound-quantity-input; }
+                Text { x: 596px; y: 274px; text: "Shared dest Out qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 596px; y: 288px; width: 184px; label: "Shared dest Out qty"; placeholder: "3"; text <=> root.cfg-shareddest-outbound-quantity-input; }
+                Text { x: 20px; y: 318px; text: "Shared dest Profile"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+                FieldInput { x: 20px; y: 332px; width: 184px; label: "Shared dest Profile"; placeholder: "2"; text <=> root.cfg-shareddest-profile-input; }
+                Text { x: 212px; y: 326px; width: parent.width - 232px; text: "Edits save to daemon-owned main config and require daemon restart; live fields apply immediately."; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+            }
+            Card {
+                x: 0px; y: 1116px; width: settings-flick.width - 8px; height: 136px; heading: "Runtime listeners & policy"; tip: "Read-only daemon listener flags, policy switches, offline GeoIP status and config path state from the current snapshot.";
                 hint: "Configured listener/policy flags and GeoIP availability from the daemon snapshot";
                 Text {
                     x: 20px; y: 58px; width: parent.width - 40px; height: parent.height - 72px;
@@ -773,7 +853,7 @@ export component Dashboard inherits Window {
                 }
             }
             Card {
-                x: 0px; y: 868px; width: settings-flick.width - 8px; height: 220px; heading: "Daemon controls"; tip: "Quick bandwidth update, signed SU3 reseed import, and explicit restart/shutdown controls.";
+                x: 0px; y: 1264px; width: settings-flick.width - 8px; height: 220px; heading: "Daemon controls"; tip: "Quick bandwidth update, signed SU3 reseed import, and explicit restart/shutdown controls.";
                 hint: "Commands run in a worker thread; reseed requires daemon --certs DIR";
                 Text { x: 20px; y: 60px; text: "Quick bandwidth limit (KiB/s)"; color: Theme.muted; font-size: 12px; }
                 FieldInput { x: 210px; y: 54px; width: 84px; label: "Quick bandwidth limit KiB/s"; text <=> root.bandwidth-input; }

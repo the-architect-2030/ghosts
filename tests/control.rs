@@ -331,6 +331,31 @@ fn control_config_snapshot_and_reload_request_are_bounded() {
         i2pcontrol_enabled: true,
         precomputation_elgamal: false,
         floodfill: true,
+        exploratory_outbound_length: 2,
+        exploratory_outbound_quantity: 3,
+        exploratory_inbound_length: 2,
+        exploratory_inbound_quantity: 3,
+        httpproxy_inbound_length: 3,
+        httpproxy_outbound_length: 3,
+        httpproxy_inbound_quantity: 5,
+        httpproxy_outbound_quantity: 5,
+        httpproxy_profile: 1,
+        httpproxy_max_window: 512,
+        httpproxy_close_idle_ms: 0,
+        httpproxy_new_dest_on_resume: false,
+        socksproxy_inbound_length: 3,
+        socksproxy_outbound_length: 3,
+        socksproxy_inbound_quantity: 5,
+        socksproxy_outbound_quantity: 5,
+        socksproxy_profile: 1,
+        socksproxy_max_window: 512,
+        socksproxy_close_idle_ms: 0,
+        socksproxy_new_dest_on_resume: false,
+        shareddest_inbound_length: 3,
+        shareddest_outbound_length: 3,
+        shareddest_inbound_quantity: 3,
+        shareddest_outbound_quantity: 3,
+        shareddest_profile: 2,
     });
     let out =
         String::from_utf8(control.handle(br#"{"id":1,"method":"ConfigGet","params":{}}"#, 10))
@@ -353,6 +378,23 @@ fn control_config_snapshot_and_reload_request_are_bounded() {
         r#""I2pControlEnabled":true"#,
         r#""PrecomputationElgamal":false"#,
         r#""Floodfill":true"#,
+        r#""ExploratoryOutboundLength":2"#,
+        r#""ExploratoryOutboundQuantity":3"#,
+        r#""HttpProxyInboundLength":3"#,
+        r#""HttpProxyOutboundQuantity":5"#,
+        r#""HttpProxyProfile":1"#,
+        r#""HttpProxyMaxWindow":512"#,
+        r#""HttpProxyCloseIdleMs":0"#,
+        r#""HttpProxyNewDestOnResume":false"#,
+        r#""SocksProxyInboundLength":3"#,
+        r#""SocksProxyOutboundQuantity":5"#,
+        r#""SocksProxyProfile":1"#,
+        r#""SocksProxyMaxWindow":512"#,
+        r#""SocksProxyCloseIdleMs":0"#,
+        r#""SocksProxyNewDestOnResume":false"#,
+        r#""SharedDestInboundLength":3"#,
+        r#""SharedDestOutboundQuantity":3"#,
+        r#""SharedDestProfile":2"#,
     ] {
         assert!(out.contains(expected), "missing {expected} in {out}");
     }
@@ -473,6 +515,31 @@ fn control_state_snapshot_revision_sections_and_bounds() {
         i2pcontrol_enabled: false,
         precomputation_elgamal: false,
         floodfill: false,
+        exploratory_outbound_length: 2,
+        exploratory_outbound_quantity: 3,
+        exploratory_inbound_length: 2,
+        exploratory_inbound_quantity: 3,
+        httpproxy_inbound_length: 3,
+        httpproxy_outbound_length: 3,
+        httpproxy_inbound_quantity: 5,
+        httpproxy_outbound_quantity: 5,
+        httpproxy_profile: 1,
+        httpproxy_max_window: 512,
+        httpproxy_close_idle_ms: 0,
+        httpproxy_new_dest_on_resume: false,
+        socksproxy_inbound_length: 3,
+        socksproxy_outbound_length: 3,
+        socksproxy_inbound_quantity: 5,
+        socksproxy_outbound_quantity: 5,
+        socksproxy_profile: 1,
+        socksproxy_max_window: 512,
+        socksproxy_close_idle_ms: 0,
+        socksproxy_new_dest_on_resume: false,
+        shareddest_inbound_length: 3,
+        shareddest_outbound_length: 3,
+        shareddest_inbound_quantity: 3,
+        shareddest_outbound_quantity: 3,
+        shareddest_profile: 2,
     });
     control.set_local_destinations(vec![LocalDestinationStatus {
         address: "site.i2p".into(),
@@ -795,6 +862,31 @@ fn control_config_validate_and_apply_queue() {
         i2pcontrol_enabled: false,
         precomputation_elgamal: false,
         floodfill: false,
+        exploratory_outbound_length: 2,
+        exploratory_outbound_quantity: 3,
+        exploratory_inbound_length: 2,
+        exploratory_inbound_quantity: 3,
+        httpproxy_inbound_length: 3,
+        httpproxy_outbound_length: 3,
+        httpproxy_inbound_quantity: 5,
+        httpproxy_outbound_quantity: 5,
+        httpproxy_profile: 1,
+        httpproxy_max_window: 512,
+        httpproxy_close_idle_ms: 0,
+        httpproxy_new_dest_on_resume: false,
+        socksproxy_inbound_length: 3,
+        socksproxy_outbound_length: 3,
+        socksproxy_inbound_quantity: 5,
+        socksproxy_outbound_quantity: 5,
+        socksproxy_profile: 1,
+        socksproxy_max_window: 512,
+        socksproxy_close_idle_ms: 0,
+        socksproxy_new_dest_on_resume: false,
+        shareddest_inbound_length: 3,
+        shareddest_outbound_length: 3,
+        shareddest_inbound_quantity: 3,
+        shareddest_outbound_quantity: 3,
+        shareddest_profile: 2,
     });
     let valid = String::from_utf8(control.handle(
         br#"{"id":1,"method":"ConfigValidate","params":{"BandwidthKbps":128,"LogLevel":"debug","Share":50,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[]}}"#,
@@ -844,6 +936,31 @@ fn control_config_validate_and_apply_queue() {
             port: 4567,
             ipv4: true,
             ipv6: false,
+            exploratory_outbound_length: 2,
+            exploratory_outbound_quantity: 3,
+            exploratory_inbound_length: 2,
+            exploratory_inbound_quantity: 3,
+            httpproxy_inbound_length: 3,
+            httpproxy_outbound_length: 3,
+            httpproxy_inbound_quantity: 5,
+            httpproxy_outbound_quantity: 5,
+            httpproxy_profile: 1,
+            httpproxy_max_window: 512,
+            httpproxy_close_idle_ms: 0,
+            httpproxy_new_dest_on_resume: false,
+            socksproxy_inbound_length: 3,
+            socksproxy_outbound_length: 3,
+            socksproxy_inbound_quantity: 5,
+            socksproxy_outbound_quantity: 5,
+            socksproxy_profile: 1,
+            socksproxy_max_window: 512,
+            socksproxy_close_idle_ms: 0,
+            socksproxy_new_dest_on_resume: false,
+            shareddest_inbound_length: 3,
+            shareddest_outbound_length: 3,
+            shareddest_inbound_quantity: 3,
+            shareddest_outbound_quantity: 3,
+            shareddest_profile: 2,
         })
     );
     let _ = String::from_utf8(control.handle(
@@ -949,6 +1066,31 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
         i2pcontrol_enabled: false,
         precomputation_elgamal: false,
         floodfill: false,
+        exploratory_outbound_length: 2,
+        exploratory_outbound_quantity: 3,
+        exploratory_inbound_length: 2,
+        exploratory_inbound_quantity: 3,
+        httpproxy_inbound_length: 3,
+        httpproxy_outbound_length: 3,
+        httpproxy_inbound_quantity: 5,
+        httpproxy_outbound_quantity: 5,
+        httpproxy_profile: 1,
+        httpproxy_max_window: 512,
+        httpproxy_close_idle_ms: 0,
+        httpproxy_new_dest_on_resume: false,
+        socksproxy_inbound_length: 3,
+        socksproxy_outbound_length: 3,
+        socksproxy_inbound_quantity: 5,
+        socksproxy_outbound_quantity: 5,
+        socksproxy_profile: 1,
+        socksproxy_max_window: 512,
+        socksproxy_close_idle_ms: 0,
+        socksproxy_new_dest_on_resume: false,
+        shareddest_inbound_length: 3,
+        shareddest_outbound_length: 3,
+        shareddest_inbound_quantity: 3,
+        shareddest_outbound_quantity: 3,
+        shareddest_profile: 2,
     });
     let validate = String::from_utf8(control.handle(
         br#"{"id":1,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Port":7654,"Ipv4":true,"Ipv6":true}}"#,
@@ -1037,6 +1179,57 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
     assert!(
         trust_family_bad.contains("Invalid trusted family list"),
         "{trust_family_bad}"
+    );
+    let policy = String::from_utf8(control.handle(
+        br#"{"id":16,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"ExploratoryOutboundLength":4,"ExploratoryOutboundQuantity":6,"HttpProxyInboundLength":2,"HttpProxyOutboundQuantity":7,"HttpProxyProfile":2,"HttpProxyMaxWindow":256,"HttpProxyCloseIdleMs":1000,"HttpProxyNewDestOnResume":true,"SocksProxyInboundQuantity":4,"SocksProxyProfile":2,"SocksProxyMaxWindow":128,"SocksProxyCloseIdleMs":2000,"SocksProxyNewDestOnResume":true,"SharedDestInboundLength":2,"SharedDestOutboundQuantity":5,"SharedDestProfile":1}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(policy.contains(r#""Valid":true"#), "{policy}");
+    assert!(policy.contains(r#""RestartRequired":true"#), "{policy}");
+    for expected in [
+        r#""exploratory_outbound_length""#,
+        r#""httpproxy_inbound_length""#,
+        r#""httpproxy_profile""#,
+        r#""httpproxy_max_window""#,
+        r#""httpproxy_close_idle_ms""#,
+        r#""httpproxy_new_dest_on_resume""#,
+        r#""socksproxy_inbound_quantity""#,
+        r#""socksproxy_profile""#,
+        r#""socksproxy_max_window""#,
+        r#""socksproxy_close_idle_ms""#,
+        r#""socksproxy_new_dest_on_resume""#,
+        r#""shareddest_inbound_length""#,
+        r#""shareddest_outbound_quantity""#,
+        r#""shareddest_profile""#,
+    ] {
+        assert!(policy.contains(expected), "missing {expected} in {policy}");
+    }
+    let policy_bad_profile = String::from_utf8(control.handle(
+        br#"{"id":17,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"HttpProxyProfile":3}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        policy_bad_profile.contains(r#""Valid":false"#),
+        "{policy_bad_profile}"
+    );
+    assert!(
+        policy_bad_profile.contains("Invalid httpproxy_profile"),
+        "{policy_bad_profile}"
+    );
+    let policy_bad_resume = String::from_utf8(control.handle(
+        br#"{"id":18,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"HttpProxyNewDestOnResume":true}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        policy_bad_resume.contains(r#""Valid":false"#),
+        "{policy_bad_resume}"
+    );
+    assert!(
+        policy_bad_resume.contains("newDestOnResume requires nonzero closeIdleTime"),
+        "{policy_bad_resume}"
     );
     let apply = String::from_utf8(control.handle(
         br#"{"id":3,"method":"ConfigApply","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Port":7654}}"#,
