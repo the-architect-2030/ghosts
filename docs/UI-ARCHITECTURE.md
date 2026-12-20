@@ -292,6 +292,12 @@ worker's latest loaded configuration snapshot and displays live-field changes
 and restart-required port/address-family changes in a dedicated preview line;
 pure model tests cover unchanged and live+restart diffs.
 
+**UI-06 icon refresh (2026-12-20):** `ui/tray-icon.png` is now a 128×128
+transparent RGBA friendly lavender ghost icon rasterized from the checked-in
+vector source `ui/tray-icon.svg`; the Slint tray/window icon and the packaged
+`128x128` icon path use the same file, and it stays legible when scaled to tray
+sizes.
+
 Remaining UI slices: full service/destination actions (UI-03), schema config
 editor (UI-04), remaining peer/tunnel/GeoIP UI-05 (vector map and true
 virtualization), logs/accessibility polish (UI-06), and perf/packaging/GUI

@@ -82,7 +82,8 @@ All native packages install the same payload under `/usr`:
   - `Restart=on-failure`, `RestartSec=2`.
 - `/usr/share/applications/ghosts-ui.desktop` — menu launcher (`Icon=ghosts`,
   `Exec=ghosts-ui --minimized`).
-- `/usr/share/icons/hicolor/128x128/apps/ghosts.png` — from `ui/tray-icon.png`.
+- `/usr/share/icons/hicolor/128x128/apps/ghosts.png` — 128×128 ghost icon from
+  `ui/tray-icon.png` (vector source in `ui/tray-icon.svg`).
 - `/usr/share/doc/ghosts/` — `README.md`, `LICENSE`, `NOTICE.md`, `THIRD_PARTY_LICENSES.md`, this file.
 
 Debian metadata also includes `md5sums` for every payload file and `Installed-Size`;

@@ -4377,6 +4377,21 @@ environments/network authorization.
   partial module and the next ready task; public-network/interop and
   independent security/timing review remain external gates.
 
+## 2026-12-20 — Slint ghost tray/application icon refresh
+
+- Replaced the previous 32×32 `ui/tray-icon.png` with a 128×128 transparent
+  RGBA friendly lavender ghost icon and added the vector source
+  `ui/tray-icon.svg`. The same PNG feeds the Slint tray/window icon, the
+  per-user installer's embedded icon and the packaged
+  `/usr/share/icons/hicolor/128x128/apps/ghosts.png` path; verified it remains
+  readable when scaled to 32×32.
+- Validation: `cargo fmt --all -- --check`; `cargo test --locked --offline
+  --workspace --all-targets` (761 passed, 0 failed, 3 ignored); `cargo test
+  --locked --offline --workspace --doc` (14 doctests); `cargo clippy --locked
+  --offline --workspace --all-targets -- -D warnings`; `cargo build --locked
+  --offline --release --workspace`; `mdbook build .`; and `git diff --check`
+  all pass. No Rust behavior or dependency changes; M69 remains partial.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:
