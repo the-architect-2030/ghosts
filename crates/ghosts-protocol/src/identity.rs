@@ -23,8 +23,10 @@
 //! Only Ed25519 verification is wired up in this module; the other signing types
 //! are provider-blocked (M11) and fail loudly rather than verifying incorrectly.
 
+mod legacy;
 mod offline;
 mod private_keys;
+pub use legacy::{LegacyKeysError, LegacyPrivateKeys};
 pub use offline::{
     B33OfflineKeys, MAX_B33_OFFLINE_ENTRIES, MAX_B33_OFFLINE_KEYS_LEN,
     OFFLINE_SIGNATURE_HEADER_LEN, OfflineError, OfflineSigningMaterial, select_b33_offline_key,
@@ -142,6 +144,10 @@ pub enum SigningKeyType {
     EdDsaSha512Ed25519,
     /// Ed25519ph (SHA-512 prehashed).
     EdDsaSha512Ed25519Ph,
+    /// GOST R 34.10-2012 CryptoPro-A with Streebog-256.
+    GostR3410CryptoProA,
+    /// GOST R 34.10-2012 TC26-A-512 with Streebog-512.
+    GostR3410Tc26A512,
     /// RedDSA over Ed25519 (LeaseSet2 only).
     RedDsaSha512Ed25519,
     /// Any other value.
@@ -162,6 +168,8 @@ impl SigningKeyType {
             6 => Self::RsaSha512_4096,
             7 => Self::EdDsaSha512Ed25519,
             8 => Self::EdDsaSha512Ed25519Ph,
+            9 => Self::GostR3410CryptoProA,
+            10 => Self::GostR3410Tc26A512,
             11 => Self::RedDsaSha512Ed25519,
             other => Self::Unknown(other),
         }
@@ -180,16 +188,19 @@ impl SigningKeyType {
             Self::RsaSha512_4096 => 6,
             Self::EdDsaSha512Ed25519 => 7,
             Self::EdDsaSha512Ed25519Ph => 8,
+            Self::GostR3410CryptoProA => 9,
+            Self::GostR3410Tc26A512 => 10,
             Self::RedDsaSha512Ed25519 => 11,
             Self::Unknown(value) => value,
         }
     }
 
-    /// Signing public-key length, mirroring the reference verifier table.
+    /// Signing public-key length.
     ///
-    /// RSA identity signing types are not supported by the reference
-    /// `IdentityEx` verifier and return `None` here too (RSA keys belong to the
-    /// M11 SU3 path).
+    /// Legacy DSA (`128`), NIST ECDSA (`64/96/132`), RSA modulus bytes
+    /// (`256/384/512`, raw big-endian modulus with public exponent 65537),
+    /// Ed25519/RedDSA (`32`), and GOST (`64/128`) are supported by this
+    /// pure-Rust implementation.
     #[must_use]
     pub const fn public_key_len(self) -> Option<usize> {
         match self {
@@ -197,17 +208,19 @@ impl SigningKeyType {
             Self::EcdsaSha256P256 => Some(64),
             Self::EcdsaSha384P384 => Some(96),
             Self::EcdsaSha512P521 => Some(132),
+            Self::RsaSha256_2048 => Some(256),
+            Self::RsaSha384_3072 => Some(384),
+            Self::RsaSha512_4096 => Some(512),
             Self::EdDsaSha512Ed25519 | Self::EdDsaSha512Ed25519Ph | Self::RedDsaSha512Ed25519 => {
                 Some(32)
             }
-            Self::RsaSha256_2048
-            | Self::RsaSha384_3072
-            | Self::RsaSha512_4096
-            | Self::Unknown(_) => None,
+            Self::GostR3410CryptoProA => Some(64),
+            Self::GostR3410Tc26A512 => Some(128),
+            Self::Unknown(_) => None,
         }
     }
 
-    /// Signature length, mirroring the reference verifier table.
+    /// Raw signature length for the signing type.
     #[must_use]
     pub const fn signature_len(self) -> Option<usize> {
         match self {
@@ -215,25 +228,34 @@ impl SigningKeyType {
             Self::EcdsaSha256P256 => Some(64),
             Self::EcdsaSha384P384 => Some(96),
             Self::EcdsaSha512P521 => Some(132),
+            Self::RsaSha256_2048 => Some(256),
+            Self::RsaSha384_3072 => Some(384),
+            Self::RsaSha512_4096 => Some(512),
             Self::EdDsaSha512Ed25519 | Self::EdDsaSha512Ed25519Ph | Self::RedDsaSha512Ed25519 => {
                 Some(64)
             }
-            Self::RsaSha256_2048
-            | Self::RsaSha384_3072
-            | Self::RsaSha512_4096
-            | Self::Unknown(_) => None,
+            Self::GostR3410CryptoProA => Some(64),
+            Self::GostR3410Tc26A512 => Some(128),
+            Self::Unknown(_) => None,
         }
     }
 
-    /// Whether a signature of this type can currently be verified.
-    ///
-    /// Ed25519, Ed25519ph and RedDSA-over-Ed25519 have approved providers.
-    /// DSA, ECDSA and RSA remain unsupported legacy types.
+    /// Whether signatures of this type can be verified by the built-in
+    /// pure-Rust implementation. Unknown wire values remain fail-closed.
     #[must_use]
     pub const fn has_approved_verifier(self) -> bool {
         matches!(
             self,
-            Self::EdDsaSha512Ed25519 | Self::EdDsaSha512Ed25519Ph | Self::RedDsaSha512Ed25519
+            Self::DsaSha1
+                | Self::EcdsaSha256P256
+                | Self::EcdsaSha384P384
+                | Self::EcdsaSha512P521
+                | Self::RsaSha256_2048
+                | Self::RsaSha384_3072
+                | Self::RsaSha512_4096
+                | Self::EdDsaSha512Ed25519
+                | Self::EdDsaSha512Ed25519Ph
+                | Self::RedDsaSha512Ed25519
         )
     }
 }
@@ -504,9 +526,10 @@ impl IdentityEx {
 
     /// Verify `signature` over `message` using the identity's signing type.
     ///
-    /// Ed25519, Ed25519ph and RedDSA have approved providers. Any other (or
-    /// unknown) signing type returns [`IdentityError::UnsupportedSigningKeyType`]
-    /// rather than reporting a false verification result.
+    /// DSA-SHA1, NIST ECDSA P-256/P-384/P-521, RSA PKCS#1 v1.5 (raw modulus
+    /// with e=65537), Ed25519/Ed25519ph, RedDSA and GOST signatures are
+    /// verified by pure-Rust implementations. Unknown signing types fail closed
+    /// with [`IdentityError::UnsupportedSigningKeyType`].
     pub fn verify(&self, message: &[u8], signature: &[u8]) -> Result<bool, IdentityError> {
         let signing_type = self.signing_key_type();
         if !signing_type.has_approved_verifier() {
@@ -514,34 +537,90 @@ impl IdentityEx {
                 signing_type.as_u16(),
             ));
         }
-        let key = self.signing_public_key()?;
-        let expected = ED25519_SIGNATURE_LEN;
+        let expected = signing_type
+            .signature_len()
+            .ok_or(IdentityError::UnknownSignatureLength(signing_type.as_u16()))?;
         if signature.len() != expected {
             return Err(IdentityError::SignatureLength {
                 expected,
                 actual: signature.len(),
             });
         }
-        let key: [u8; 32] = key
-            .as_slice()
-            .try_into()
-            .map_err(|_| IdentityError::InvalidSigningPublicKey)?;
-        let signature: [u8; ED25519_SIGNATURE_LEN] =
-            signature.try_into().expect("length checked above");
+        let key = self.signing_public_key()?;
         Ok(match signing_type {
-            SigningKeyType::RedDsaSha512Ed25519 => {
-                let public = RedDsaPublic::from_bytes(&key)
+            SigningKeyType::DsaSha1 => ghosts_crypto::dsa::DsaPublicKey::from_bytes(&key)
+                .map(|public| public.verify_sha1(message, signature))
+                .map_err(|_| IdentityError::InvalidSigningPublicKey)?,
+            SigningKeyType::EcdsaSha256P256 => ghosts_crypto::ecdsa::EcdsaPublicKey::from_raw(
+                ghosts_crypto::ecdsa::Curve::P256,
+                &key,
+            )
+            .map(|public| public.verify_raw(message, signature))
+            .map_err(|_| IdentityError::InvalidSigningPublicKey)?,
+            SigningKeyType::EcdsaSha384P384 => ghosts_crypto::ecdsa::EcdsaPublicKey::from_raw(
+                ghosts_crypto::ecdsa::Curve::P384,
+                &key,
+            )
+            .map(|public| public.verify_raw(message, signature))
+            .map_err(|_| IdentityError::InvalidSigningPublicKey)?,
+            SigningKeyType::EcdsaSha512P521 => ghosts_crypto::ecdsa::EcdsaPublicKey::from_raw(
+                ghosts_crypto::ecdsa::Curve::P521,
+                &key,
+            )
+            .map(|public| public.verify_raw(message, signature))
+            .map_err(|_| IdentityError::InvalidSigningPublicKey)?,
+            SigningKeyType::RsaSha256_2048
+            | SigningKeyType::RsaSha384_3072
+            | SigningKeyType::RsaSha512_4096 => {
+                let public = ghosts_crypto::legacy_signatures::RsaPublicKey::new(&key, &[1, 0, 1])
                     .map_err(|_| IdentityError::InvalidSigningPublicKey)?;
-                public.verify(message, &signature)
+                let hash = match signing_type {
+                    SigningKeyType::RsaSha256_2048 => {
+                        ghosts_crypto::legacy_signatures::RsaHash::Sha256
+                    }
+                    SigningKeyType::RsaSha384_3072 => {
+                        ghosts_crypto::legacy_signatures::RsaHash::Sha384
+                    }
+                    _ => ghosts_crypto::legacy_signatures::RsaHash::Sha512,
+                };
+                public.verify_pkcs1v15(hash, message, signature)
             }
-            _ => {
-                let public = Ed25519Public::from_bytes(&key)
+            SigningKeyType::EdDsaSha512Ed25519
+            | SigningKeyType::EdDsaSha512Ed25519Ph
+            | SigningKeyType::RedDsaSha512Ed25519 => {
+                let key: [u8; 32] = key
+                    .as_slice()
+                    .try_into()
                     .map_err(|_| IdentityError::InvalidSigningPublicKey)?;
-                if signing_type == SigningKeyType::EdDsaSha512Ed25519Ph {
-                    public.verify_ph_strict(message, &signature)
-                } else {
-                    public.verify_strict(message, &signature)
+                let signature: [u8; ED25519_SIGNATURE_LEN] =
+                    signature.try_into().expect("length checked above");
+                match signing_type {
+                    SigningKeyType::RedDsaSha512Ed25519 => {
+                        let public = RedDsaPublic::from_bytes(&key)
+                            .map_err(|_| IdentityError::InvalidSigningPublicKey)?;
+                        public.verify(message, &signature)
+                    }
+                    SigningKeyType::EdDsaSha512Ed25519Ph => {
+                        let public = Ed25519Public::from_bytes(&key)
+                            .map_err(|_| IdentityError::InvalidSigningPublicKey)?;
+                        public.verify_ph_strict(message, &signature)
+                    }
+                    _ => {
+                        let public = Ed25519Public::from_bytes(&key)
+                            .map_err(|_| IdentityError::InvalidSigningPublicKey)?;
+                        public.verify_strict(message, &signature)
+                    }
                 }
+            }
+            SigningKeyType::GostR3410CryptoProA | SigningKeyType::GostR3410Tc26A512 => {
+                return Err(IdentityError::UnsupportedSigningKeyType(
+                    signing_type.as_u16(),
+                ));
+            }
+            SigningKeyType::Unknown(_) => {
+                return Err(IdentityError::UnsupportedSigningKeyType(
+                    signing_type.as_u16(),
+                ));
             }
         })
     }

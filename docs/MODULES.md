@@ -177,7 +177,7 @@ Rust primitives, not new low-level cryptosystems.
 
 ### M11 — Historical signature verification/signing — 56–104 h (implementation complete for restored modern scope)
 
-- **Status:** implementation complete for the documented modern compatibility scope: required SU3 RSA-raw SHA-512 verifier subset and X.509 issuer-CN/RSA key extraction (`ghosts-crypto::legacy_signatures`, independent OpenSSL-derived vector and DER certificate test). DSA/ECDSA and RSA signing remain explicitly unsupported legacy/out-of-scope operations.
+- **Status:** implementation complete: required SU3 RSA-raw SHA-512 verifier subset, X.509 issuer-CN/RSA key extraction, and M63 DSA-SHA1/ECDSA P-256/P-384/P-521/RSA PKCS#1 v1.5 signing/verification/key generation plus DER/SPKI import/export (`ghosts-crypto::{dsa,ecdsa,legacy_signatures}`, independent OpenSSL/Python vectors).
 - **Source:** `libi2pd/Signature.cpp`, DSA/RSA helpers in `Crypto.cpp`.
 - **Target:** `ghosts-crypto::legacy_signatures`. **Depends:** M09/M10.
 - **Slices:** 1. Required SU3 RSA verifier subset early. 2. DSA-SHA1 and ECDSA
@@ -212,10 +212,10 @@ Rust primitives, not new low-level cryptosystems.
 
 ### M16 — Identity, certificates and key serialization — 48–88 h
 
-- **Status:** implementation complete for modern identity/certificate parsing,
-  hashing, Ed25519/Ed25519ph verification and online PrivateKeys; M65 adds
-  bounded B33 offline records/signing material while legacy verifiers remain
-  provider-blocked. [Contracts](M16.md).
+- **Status:** implementation complete for identity/certificate parsing, hashing,
+  all built-in signature types (M63 adds DSA/ECDSA/RSA verification and legacy
+  key records/offline delegation; Ed25519/Ed25519ph/RedDSA and B33 offline
+  material are already present). GOST types remain M67. [Contracts](M16.md).
 - **Source:** `libi2pd/Identity.cpp`, `Identity.h`.
 - **Target:** `ghosts-protocol::identity`. **Depends:** M01/M02/M09/M10;
   M11–M13 for their respective optional type IDs.
@@ -732,7 +732,7 @@ implementation can proceed; **unstarted** = no scoped implementation yet.
 | **M60 — Web console and i18n** | `http.*` console pages (status/client-tunnels/peers/logs/config), bounded six-language translation framework/resources and redacted log/config views — complete, see [M60](M60.md) | complete | M08/M50/M52 | 64–128 h |
 | **M61 — Torrent service** | Bounded BitTorrent-over-I2P protocol engine, `type=torrents` configuration/snapshot, HTTP JSON-RPC/web, disk/resume/piece I/O, live tunnel RPC/web activation, HTTP/UDP tracker transport, outbound/inbound/magnet peers, BEP10/ut_metadata/BEP6/PEX/DHT extensions, local DHT codecs/routing/store and live discovery/announce loop, and Torrents I2PControl actions — complete, see [M61](M61.md); public tracker/peer/DHT interoperability remains external | complete | M38/M39/M42/M50 | 96–192 h |
 | **M62 — BOB service** | Bounded BOB command engine, `bob.*` configuration, live command channel, standard inbound/outbound stream tunnels, SOCKS/HTTP proxy tunnel types, address-book/LeaseSet lookup and compatibility tests — complete, see [M62](M62.md) | complete | M38/M39/M41/M43 | 64–128 h |
-| **M63 — Legacy identity and signature compatibility** | Legacy DSA/ECDSA/RSA identity verification/signing, offline signing records, legacy key import/export and compatibility identities | blocked | M09/M10/M11/M16 + provider review | 96–192 h |
+| **M63 — Legacy identity and signature compatibility** | Pure-Rust DSA-SHA1, ECDSA P-256/P-384/P-521 and RSA PKCS#1 v1.5 signing/verification, legacy `LegacyPrivateKeys` records import/export/Base64, offline delegation records and compatibility identities — complete, see [M63](M63.md); live legacy i2pd interop remains external, RSA identity types have no upstream verifier | complete | M09/M10/M11/M16 | 96–192 h |
 | **M64 — Legacy encryption and ElGamal precomputation** | Legacy ECIES-P256/AES-256-CBC blocks, bounded ElGamal fixed-base precomputation config/API, built-in ElGamal/ECIES-P256 legacy bootstrap providers and documented constant-time residual review — complete, see [M64](M64.md) | complete | M12/M36 | 48–96 h |
 | **M65 — B33 offline keys and blinded naming** | B33OfflineKeys generation/parse/select, master/B33 offline LeaseSet2 builders, direct `.b33.i2p` SOCKS/HTTP/SAM resolution with encrypted LeaseSet lookup/decrypt/admission — complete, see [M65](M65.md) | complete | M13/M18/M41 | 48–96 h |
 | **M66 — Yggdrasil mesh transport and reseed** | Active `meshnets.yggdrasil`, mesh `yggaddress`/interface selection, NTCP2 mesh RouterInfo publication/validation coexistence, plain-HTTP mesh reseed fetching and tests — complete, see [M66](M66.md) | complete | M04/M25/M26/M53 | 96–192 h |
@@ -741,9 +741,9 @@ implementation can proceed; **unstarted** = no scoped implementation yet.
 | **M69 — Deferred Slint UI completion** | Active UI-03..UI-07 polish: offline country flags and config diff preview landed; service/destination editing depth, schema config editor, vector map/virtualization, logs/accessibility polish, deployment validation remain | partial | M50/M52/UI core | 80–160 h |
 
 **Expansion module counts (module-count percentages, not effort):**
-- Router/daemon full-parity modules M54–M68: **15 total — 13 complete (M54–M61, M62, M64, M65, M66, M68), 0 partial, 2 blocked, 0 unstarted; remaining 2/15 = 13.3% (complete 13/15 = 86.7%; started 13/15 = 86.7% under the ledger convention).**
-- Including UI module M69: **16 total — 13 complete, 1 partial, 2 blocked, 0 unstarted/deferred; remaining 3/16 = 18.8% (complete 13/16 = 81.3%; started 14/16 = 87.5%).**
-- Combined with the 49 complete modern-core modules: **65 total — 62 complete, 1 partial, 2 blocked, 0 unstarted/deferred; remaining = 3/65 = 4.6% by module count; started = 63/65 = 96.9%; complete = 62/65 = 95.4%.**
+- Router/daemon full-parity modules M54–M68: **15 total — 14 complete (M54–M61, M62, M63, M64, M65, M66, M68), 0 partial, 1 blocked (M67), 0 unstarted; remaining 1/15 = 6.7% (complete 14/15 = 93.3%; started 14/15 = 93.3% under the ledger convention).**
+- Including UI module M69: **16 total — 14 complete, 1 partial (M69), 1 blocked (M67), 0 unstarted/deferred; remaining 2/16 = 12.5% (complete 14/16 = 87.5%; started 15/16 = 93.8%).**
+- Combined with the 49 complete modern-core modules: **65 total — 63 complete, 1 partial, 1 blocked, 0 unstarted/deferred; remaining = 2/65 = 3.1% by module count; started = 64/65 = 98.5%; complete = 63/65 = 96.9%.**
 - Preliminary base engineering estimate for M54–M69: **1,064–2,128 hours** (M54–M68: 984–1,968 h; M69: 80–160 h), before the 35–50% system reserve. These are planning ranges, not commitments; provider availability and upstream feature scope may move them.
 
 **External validation/deployment gates (not counted as modules):** public Java

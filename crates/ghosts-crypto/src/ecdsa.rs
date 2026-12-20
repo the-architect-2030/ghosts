@@ -49,6 +49,54 @@ impl Curve {
             Self::P521 => Sha512::digest(message).to_vec(),
         }
     }
+    /// I2P raw public-key length (`x || y`, no SEC1 prefix).
+    pub const fn raw_public_key_len(self) -> usize {
+        match self {
+            Self::P256 => 64,
+            Self::P384 => 96,
+            Self::P521 => 132,
+        }
+    }
+    /// I2P raw signature length (`r || s`, fixed-width big-endian).
+    pub const fn raw_signature_len(self) -> usize {
+        self.raw_public_key_len()
+    }
+    /// Private scalar / coordinate width (`order_len`).
+    pub const fn scalar_len(self) -> usize {
+        match self {
+            Self::P256 => 32,
+            Self::P384 => 48,
+            Self::P521 => 66,
+        }
+    }
+    fn hash_len(self) -> usize {
+        match self {
+            Self::P256 => 32,
+            Self::P384 => 48,
+            Self::P521 => 64,
+        }
+    }
+    fn hmac(self, key: &[u8], parts: &[&[u8]]) -> Vec<u8> {
+        match self {
+            Self::P256 => hmac_sha256(key, parts).to_vec(),
+            Self::P384 => {
+                let mut mac = <Hmac<Sha384> as Mac>::new_from_slice(key)
+                    .expect("HMAC accepts any key length");
+                for part in parts {
+                    mac.update(part);
+                }
+                mac.finalize().into_bytes().to_vec()
+            }
+            Self::P521 => {
+                let mut mac = <Hmac<Sha512> as Mac>::new_from_slice(key)
+                    .expect("HMAC accepts any key length");
+                for part in parts {
+                    mac.update(part);
+                }
+                mac.finalize().into_bytes().to_vec()
+            }
+        }
+    }
 }
 
 struct CurveParams {
@@ -769,4 +817,197 @@ pub fn p256_public_key_from_spki(spki: &[u8]) -> Result<P256PublicKey, Error> {
         return Err(Error::Der);
     }
     P256PublicKey::from_sec1(&bits[1..])
+}
+
+/// Generic validated raw `x || y` public key for all I2P NIST curves.
+#[derive(Clone)]
+pub struct EcdsaPublicKey {
+    curve: Curve,
+    point: JacPoint,
+    bytes: Vec<u8>,
+}
+impl std::fmt::Debug for EcdsaPublicKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "EcdsaPublicKey({:?}, ..)", self.curve)
+    }
+}
+impl EcdsaPublicKey {
+    pub fn from_raw(curve: Curve, bytes: &[u8]) -> Result<Self, Error> {
+        let params = curve_params(curve);
+        let expected = params.field_len * 2;
+        if bytes.len() != expected {
+            return Err(Error::PublicKey);
+        }
+        let x = BigUint::from_bytes_be(&bytes[..params.field_len]);
+        let y = BigUint::from_bytes_be(&bytes[params.field_len..]);
+        if x >= params.p || y >= params.p {
+            return Err(Error::PublicKey);
+        }
+        let lhs = mod_mul(&y, &y, &params.p);
+        let x2 = mod_mul(&x, &x, &params.p);
+        let x3 = mod_mul(&x2, &x, &params.p);
+        let ax = mod_mul(&params.a, &x, &params.p);
+        let rhs = mod_add(&mod_add(&x3, &ax, &params.p), &params.b, &params.p);
+        if lhs != rhs {
+            return Err(Error::PublicKey);
+        }
+        Ok(Self {
+            curve,
+            point: JacPoint {
+                x,
+                y,
+                z: BigUint::from(1u8),
+            },
+            bytes: bytes.to_vec(),
+        })
+    }
+    pub fn curve(&self) -> Curve {
+        self.curve
+    }
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+    pub fn verify_raw(&self, message: &[u8], signature: &[u8]) -> bool {
+        let params = curve_params(self.curve);
+        if signature.len() != params.order_len * 2 {
+            return false;
+        }
+        let (r, s) = raw_signature_components(signature, params.order_len);
+        let digest = self.curve.digest(message);
+        verify_point(self.curve, &self.point, &digest, &r, &s)
+    }
+}
+
+/// Legacy I2P ECDSA private scalar for P-256/P-384/P-521 identities.
+pub struct EcdsaPrivateKey {
+    curve: Curve,
+    scalar: Zeroizing<Vec<u8>>,
+}
+impl std::fmt::Debug for EcdsaPrivateKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "EcdsaPrivateKey({:?}, ..)", self.curve)
+    }
+}
+impl EcdsaPrivateKey {
+    pub fn from_scalar_bytes(curve: Curve, bytes: &[u8]) -> Result<Self, Error> {
+        let width = curve.scalar_len();
+        if bytes.is_empty() || bytes.len() > width {
+            return Err(Error::KeyRange);
+        }
+        let mut scalar = Zeroizing::new(vec![0u8; width]);
+        scalar[width - bytes.len()..].copy_from_slice(bytes);
+        let value = BigUint::from_bytes_be(&scalar);
+        let params = curve_params(curve);
+        if value == BigUint::from(0u8) || value >= params.n {
+            return Err(Error::KeyRange);
+        }
+        Ok(Self { curve, scalar })
+    }
+    pub fn generate(curve: Curve) -> Result<Self, Error> {
+        let width = curve.scalar_len();
+        let limit = &curve_params(curve).n;
+        let excess = width * 8 - limit.bits() as usize;
+        for _ in 0..256 {
+            let mut bytes = Zeroizing::new(vec![0u8; width]);
+            getrandom::getrandom(&mut bytes).map_err(|_| Error::KeyRange)?;
+            if excess > 0 {
+                bytes[0] &= 0xffu8 >> excess;
+            }
+            let value = BigUint::from_bytes_be(&bytes);
+            if value != BigUint::from(0u8) && value < *limit {
+                return Ok(Self {
+                    curve,
+                    scalar: bytes,
+                });
+            }
+        }
+        Err(Error::KeyRange)
+    }
+    pub fn curve(&self) -> Curve {
+        self.curve
+    }
+    pub fn scalar_bytes(&self) -> Zeroizing<Vec<u8>> {
+        Zeroizing::new(self.scalar.to_vec())
+    }
+    pub fn public_key(&self) -> EcdsaPublicKey {
+        let params = curve_params(self.curve);
+        let scalar = BigUint::from_bytes_be(&self.scalar);
+        let point = point_mul(&scalar, &params.generator(), params);
+        let (x, y) = point.affine(params).expect("nonzero scalar");
+        let mut bytes = vec![0u8; self.curve.raw_public_key_len()];
+        right_aligned(&x, &mut bytes[..params.field_len]);
+        right_aligned(&y, &mut bytes[params.field_len..]);
+        EcdsaPublicKey {
+            curve: self.curve,
+            point,
+            bytes,
+        }
+    }
+    /// Deterministic RFC 6979 raw fixed-width `r || s` signature.
+    pub fn sign_raw(&self, message: &[u8]) -> Result<Vec<u8>, Error> {
+        let curve = self.curve;
+        let params = curve_params(curve);
+        let d = BigUint::from_bytes_be(&self.scalar);
+        let digest = curve.digest(message);
+        let z = BigUint::from_bytes_be(&digest) % &params.n;
+        let hlen = curve.hash_len();
+        let order_len = params.order_len;
+        let x_octets = &self.scalar[..];
+        let h1_octets = bits2octets_generic(&digest, params);
+        let mut v = vec![0x01u8; hlen];
+        let mut k = vec![0x00u8; hlen];
+        k = curve.hmac(&k, &[&v, &[0x00], x_octets, &h1_octets]);
+        v = curve.hmac(&k, &[&v]);
+        k = curve.hmac(&k, &[&v, &[0x01], x_octets, &h1_octets]);
+        v = curve.hmac(&k, &[&v]);
+        for _ in 0..128 {
+            let mut t = Vec::with_capacity(hlen * 2);
+            while t.len() * 8 < params.n.bits() as usize {
+                v = curve.hmac(&k, &[&v]);
+                t.extend_from_slice(&v);
+            }
+            let candidate = bits2int_generic(&t, params.n.bits() as usize);
+            if candidate != BigUint::from(0u8) && candidate < params.n {
+                let r_point = point_mul(&candidate, &params.generator(), params);
+                if let Some((x, _)) = r_point.affine(params) {
+                    let r = x % &params.n;
+                    if r != BigUint::from(0u8) {
+                        let k_inv = candidate.modpow(&(&params.n - BigUint::from(2u8)), &params.n);
+                        let s = (k_inv * ((&z + &r * &d) % &params.n)) % &params.n;
+                        if s != BigUint::from(0u8) {
+                            let mut out = vec![0u8; order_len * 2];
+                            right_aligned(&r, &mut out[..order_len]);
+                            right_aligned(&s, &mut out[order_len..]);
+                            return Ok(out);
+                        }
+                    }
+                }
+            }
+            k = curve.hmac(&k, &[&v, &[0x00]]);
+            v = curve.hmac(&k, &[&v]);
+        }
+        Err(Error::Signature)
+    }
+}
+
+fn bits2int_generic(bytes: &[u8], qlen: usize) -> BigUint {
+    let value = BigUint::from_bytes_be(bytes);
+    let bit_len = bytes.len() * 8;
+    if bit_len > qlen {
+        value >> (bit_len - qlen)
+    } else {
+        value
+    }
+}
+
+fn bits2octets_generic(digest: &[u8], params: &CurveParams) -> Vec<u8> {
+    let z = BigUint::from_bytes_be(digest) % &params.n;
+    let mut out = vec![0u8; params.order_len];
+    right_aligned(&z, &mut out);
+    out
+}
+
+/// Verify a raw fixed-width `r || s` signature against a raw `x || y` key.
+pub fn verify_raw(curve: Curve, public_key: &[u8], message: &[u8], signature: &[u8]) -> bool {
+    EcdsaPublicKey::from_raw(curve, public_key).is_ok_and(|key| key.verify_raw(message, signature))
 }

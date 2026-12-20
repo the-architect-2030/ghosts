@@ -11,6 +11,7 @@
 //! misuse, leaving protocol composition to later modules.
 
 pub mod blinding;
+pub mod dsa;
 pub mod ecdsa;
 pub mod ecies_p256;
 pub mod legacy_encryption;

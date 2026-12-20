@@ -12,18 +12,18 @@ and [full-parity roadmap](FULL-PARITY.md).
   validation/deployment gate.
 - **Modules:** **49 / 49** Linux modern-core modules implementation-complete
   within their documented scopes.
-- **Full-parity expansion (M54–M69):** 16 planning modules — 13 complete
-  (M54–M61, M62, M64, M65, M66, M68), 1 partial (M69), 2 blocked, 0
-  unstarted/deferred; remaining 3/16 = 18.8% (complete 13/16 = 81.3%; started
-  14/16 = 87.5% under the ledger convention). Combined with the modern core: 65
-  modules — 62 complete, 1 partial, 2 blocked, 0 unstarted/deferred; remaining
-  3/65 = 4.6% by module count; started 63/65 = 96.9%; complete 62/65 = 95.4%.
+- **Full-parity expansion (M54–M69):** 16 planning modules — 14 complete
+  (M54–M61, M62, M63, M64, M65, M66, M68), 1 partial (M69), 1 blocked (M67), 0
+  unstarted/deferred; remaining 2/16 = 12.5% (complete 14/16 = 87.5%; started
+  15/16 = 93.8% under the ledger convention). Combined with the modern core: 65
+  modules — 63 complete, 1 partial, 1 blocked, 0 unstarted/deferred; remaining
+  2/65 = 3.1% by module count; started 64/65 = 98.5%; complete 63/65 = 96.9%.
   M54–M68 are router/daemon parity; M69 is active Slint UI polish.
   See [MODULES.md](MODULES.md#full-parity-expansion-modules--planning-m54m69)
   and [FULL-PARITY.md](FULL-PARITY.md).
 - **Configuration catalog:** **193 names** classified as **177 supported /
   0 deferred / 16 rejected legacy or deprecated aliases**.
-- **Tests:** **742 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
+- **Tests:** **749 passed, 3 ignored**, plus **6 doctests**; strict Clippy,
   formatting, release build and `mdbook build .` pass.
 - **Not claimed:** production anonymity, full public-network interoperability,
   independent security review, real systemd/KDE installation or package signing.
@@ -42,10 +42,10 @@ and [full-parity roadmap](FULL-PARITY.md).
 | `[x]` | **M08** Compression, HTTP and archives | Bounded DEFLATE/gzip, HTTP/URL/chunked parsing, safe ZIP extraction | M25 owns signature trust; full HTTP edge-case matrix remains follow-up |
 | `[x]` | **M09** Symmetric crypto and Noise | Reviewed RustCrypto/dalek adapters, Noise transcript state, nonce/tag bounds | Independent review/per-target backend checks external |
 | `[x]` | **M10** Modern key agreement and Ed25519 | OS CSPRNG, X25519, Ed25519/Ed25519ph verification paths | Provider review/MSRV/target matrix external |
-| `[x]` | **M11** Historical signature subset | RSA-raw SHA-512 SU3 verifier, X.509 issuer-CN/RSA extraction | Legacy DSA/ECDSA signatures and RSA signing/key import not implemented (TLS ECDSA cert verification is separate) |
+| `[x]` | **M11** Historical signature subset | RSA-raw SHA-512 SU3 verifier, X.509 issuer-CN/RSA extraction, plus M63 DSA/ECDSA/RSA PKCS#1 v1.5 pure-Rust signing/verification/key import | Legacy i2pd interop external |
 | `[x]` | **M12** Legacy encryption subset | Fixed-width ElGamal block operations and ECIES-P256/AES-256-CBC blocks (M64) with independent vectors | Legacy big-integer/P-256 operations are not constant-time (reviewed residual risk) |
 | `[x]` | **M13** Blinding, RedDSA and Elligator | Elligator2, RedDSA, blinding, credentials/subcredentials, store hashes, B33 encode/decode and M65 B33 offline keys/blinded-name runtime | Public i2pd/Java B33 interop external |
-| `[x]` | **M16** Identity and certificates | Modern identity/cert parsing, hashing, Ed25519/Ed25519ph verification, online PrivateKeys and M65 B33 offline records/signing material | Legacy verifier types await M63; public B33 interop external |
+| `[x]` | **M16** Identity and certificates | Identity/cert parsing, hashing, Ed25519/Ed25519ph/RedDSA verification, modern PrivateKeys, M63 legacy DSA/ECDSA/RSA verification/key records/offline delegation and M65 B33 material | GOST verifier M67; public B33/legacy interop external |
 | `[x]` | **M17** RouterInfo and addresses | Parse/verify/check records, build signed RouterInfo with validated addresses/options | Public peer acceptance is an external gate |
 | `[x]` | **M18** LeaseSet formats | Standard/legacy LS2, encrypted/meta LeaseSets, lease windows and key binding | None in documented scope |
 | `[x]` | **M19** I2NP messages and envelope | Bounded framing, message kinds/options/payloads, tunnel/garlic/store envelopes | None in documented scope |
@@ -100,8 +100,8 @@ remain complete within their documented scopes.
 | `[x]` | **M60** | Web console and i18n | complete — [M60.md](M60.md) | Six built-in languages; public console exposure remains operator responsibility |
 | `[x]` | **M61** | Torrent service | complete — [M61.md](M61.md) | Full live/offline torrent service complete; public i2pd/Java I2P tracker/peer/DHT interop remains external |
 | `[x]` | **M62** | BOB service | complete — [M62.md](M62.md) | Cached LeaseSet lookup/ping only; public i2pd/Java BOB interop external |
-| `[ ]` | **M63** | Legacy identity/signature compatibility | blocked | Provider/dependency decision |
-| `[x]` | **M64** | Legacy encryption and ElGamal precomputation | complete — [M64.md](M64.md) | Not constant-time (documented legacy residual risk); legacy live routing awaits M63 |
+| `[x]` | **M63** | Legacy identity/signature compatibility | complete — [M63.md](M63.md) | Pure-Rust DSA/ECDSA/RSA signing/verification, legacy key records/Base64, offline delegation; live i2pd legacy interop external |
+| `[x]` | **M64** | Legacy encryption and ElGamal precomputation | complete — [M64.md](M64.md) | Not constant-time (documented legacy residual risk); M63 adds compatibility identity signatures/records |
 | `[x]` | **M65** | B33 offline keys and blinded naming runtime | complete — [M65.md](M65.md) | Public i2pd/Java B33 interop external |
 | `[x]` | **M66** | Yggdrasil mesh transport and reseed | complete — [M66.md](M66.md) | Host-interface/daemon and public mesh interop external |
 | `[ ]` | **M67** | GOST and post-quantum providers | blocked | Provider/dependency decision |
@@ -150,6 +150,7 @@ remain complete within their documented scopes.
 - [x] BOB service (M62): bounded `BOB 00.00.10` command engine and complete command matrix, `bob.enabled/address/port` configuration, live command listener with persistent named destinations, standard inbound/outbound I2P stream tunnels, SOCKS/HTTP proxy tunnel types, address-book/cached LeaseSet lookup and status/list/help/clear lifecycle.
 - [x] Client option matrices and I2PControl detail (M68): SAM SAM-3.3 gating, option validation, transient destinations, SILENT/ME, live process-wide master/subsession sharing; I2CP Mapping/Destination.h validation, message reliability/expires, HOST/DEST lookup and live option application; HTTP Host/target/Connection edge validation; SOCKS error-code edge matrix; control destination/service detail and expanded ConfigGet flags.
 - [x] Legacy encryption and precomputation (M64): ECIES-P256/AES-256-CBC blocks and legacy padded key layouts, bounded ElGamal fixed-base precomputation with `precomputation.elgamal=true`, built-in ElGamal/ECIES-P256 tagged-session bootstrap/receipt/continuation providers, and documented non-constant-time legacy residual review.
+- [x] Legacy identity/signature compatibility (M63): pure-Rust DSA-SHA1, ECDSA P-256/P-384/P-521 and RSA PKCS#1 v1.5 signing/verification with independent OpenSSL/Python vectors; legacy `LegacyPrivateKeys` byte/Base64 import/export, offline delegation signatures/expiry checks and compatibility identities. Live legacy i2pd interop remains external.
 - [x] Destination/transport hardening (M59): fresh-ephemeral NS retry and byte-identical NSR `ReplyFlight` retry with deadlines/bounds and payload deduplication; expired-lease filtering, cached LeaseSet re-adoption and withdrawal suppression/timestamp advance; `maxConcurrentStreams`, `maxConnsPerMinute`, configured `maxResends`, `answerPings` echo pongs, duplicate-SYN stream reuse, bounded inbound buffers/idle cleanup; opt-in public floodfill/`stats.i2p`/SSU2 probe harness.
 - [x] Per-destination streaming policy: configured sender window, interactive profile flag and one-second outbound/inbound rate budgets.
 - [x] Shared gzip/Data-envelope dispatcher for stream, datagram, raw, I2CP and forwarder traffic.
@@ -244,8 +245,9 @@ runtime activation is partial or deliberately fails closed:
 - [x] Torrent support — complete within documented bounded scope: protocol/bencode/metainfo/tracker/peer-wire/piece engines, resume/disk I/O, `type=torrents` config and live activation, HTTP RPC/web UI, HTTP/UDP trackers, outbound/inbound/magnet peers, BEP10/ut_metadata/BEP6/PEX/DHT extensions, local DHT routing/KRPC/store + iterative find_node discovery/announce loop, and Torrents control actions. Public i2pd/Java I2P tracker/peer/DHT interoperability remains an external deployment validation gate.
 - [ ] Provider-reviewed pure-Rust GOST algorithms.
 - [ ] Provider-reviewed pure-Rust post-quantum algorithms.
-- [ ] Legacy DSA/ECDSA/RSA identity signing and full compatibility identity
-  support.
+- [x] Legacy DSA/ECDSA/RSA identity signing and compatibility identity key
+  records/offline delegation (M63); live legacy i2pd interoperability remains
+  an external validation gate.
 - [x] Complete I2CP/HTTP/SAM option matrices and I2PControl destination/service/
   config detail coverage (M68); SAM `STREAM FORWARD` remains explicit unsupported.
 - [ ] Slint UI polish slices (richer maps, config diff/schema editing, runtime

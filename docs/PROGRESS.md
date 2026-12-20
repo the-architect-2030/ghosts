@@ -17,9 +17,9 @@
   M25 local SU3/ZIP plus pure-Rust TLS 1.3/1.2 HTTPS reseed, M13
   RedDSA/blinding/b33, M18 encrypted/meta LeaseSets, and M53 UPnP/NAT-PMP plus
   live SSDP discovery/config. DSA/ECDSA and mesh/Yggdrasil selection are
-  planned for the full-parity phase and currently fail closed; legacy
+  planned for the full-parity phase; legacy DSA/ECDSA/RSA identities,
   ElGamal/ECIES-P256 blocks/precomputation and B33 offline keys/blinded naming
-  are restored under M64/M65. M21 covers the offline
+  are restored under M63/M64/M65. M21 covers the offline
   Kademlia index with routing keys, XOR order, bounded buckets/prefixes,
   migration, expiry, removal and bounded closest queries; M03 covers clocks,
   consensus, SNTP scheduling and the runtime pump adapter; M31 covers AES
@@ -31,16 +31,16 @@
   ZIP safety, with signature trust in restored M25; M09 is the reviewed
   symmetric/Noise transcript foundation.
 - **Full-parity expansion modules (added 2026-12-19):** **M54–M69 — 16
-  modules: 13 complete (M54–M61, M62, M64, M65, M66, M68), 1 partial (M69),
-  2 blocked, 0 unstarted/deferred.** M54–M68 are router/daemon full-parity work;
-  M69 is active Slint UI polish. Combined ledger: **65 modules — 62 complete, 1
-  partial, 2 blocked, 0 unstarted/deferred; remaining 3/65 = 4.6% by module
-  count; started 63/65 = 96.9%; complete 62/65 = 95.4%.** See `docs/MODULES.md`
-  and `docs/FULL-PARITY.md`.
+  modules: 14 complete (M54–M61, M62, M63, M64, M65, M66, M68), 1 partial
+  (M69), 1 blocked (M67), 0 unstarted/deferred.** M54–M68 are router/daemon
+  full-parity work; M69 is active Slint UI polish. Combined ledger: **65
+  modules — 63 complete, 1 partial, 1 blocked, 0 unstarted/deferred; remaining
+  2/65 = 3.1% by module count; started 64/65 = 98.5%; complete 63/65 = 96.9%.**
+  See `docs/MODULES.md` and `docs/FULL-PARITY.md`.
 - **Partial/blocked modules:** none in the documented modern Linux core scope;
-  the full-parity expansion adds 2 provider-blocked modules (M63/M67).
-  Remaining full-parity work is tracked in `docs/FULL-PARITY.md` (GOST/PQ,
-  legacy crypto, M63/M67 provider-blocked modules and M69 UI polish). Public-network reseed/interoperability and live
+  the full-parity expansion has M67 (GOST/PQ) open and M69 UI polish partial.
+  Remaining full-parity work is tracked in `docs/FULL-PARITY.md` (GOST/PQ M67
+  and M69 UI polish). Public-network reseed/interoperability and live
   controlled-gateway validation remain external deployment gates. All active
   modern logic is implemented, including live SNTP, SAM datagram/raw,
   config-driven forwarders, expanded I2PControl, the first UI-01 revisioned
@@ -114,7 +114,7 @@
   the BOB command service, configuration and live tunnel/proxy bridges; M66
   activates Yggdrasil mesh address publication and bounded mesh reseed (see
   the latest ledger entry).
-- **Tests:** **742 passed, 3 ignored + 6 doctests**; three intentionally ignored
+- **Tests:** **749 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 193 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -212,10 +212,10 @@ are implemented.
 
 ## Next two-module batch
 
-Next immediately ready task: **M69 Slint UI polish** (partial — offline flags
-and config diff preview landed). M54–M61, M62, M64, M65, M66 and M68 are
-complete; M63/M67 remain provider-blocked with external validation gates
-pending explicit environments/network authorization. Actual systemd/KDE user-session
+Next immediately ready task: **M67 GOST and post-quantum algorithms** (identity
+signing/hash/negotiation integration and vectors), followed by remaining M69 UI
+polish. M54–M61, M62, M63, M64, M65, M66 and M68 are complete; only M67 is
+open in router/daemon parity, with external validation gates pending. Actual systemd/KDE user-session
 installation, public-network interop (including running the M59 probe against
 `stats.i2p`) and Java I2P comparison remain external gates pending explicit
 environments/network authorization.
@@ -4309,6 +4309,25 @@ environments/network authorization.
   **13 complete, 1 partial, 2 blocked, 0 unstarted/deferred**; combined **65
   modules: 62 complete, 1 partial, 2 blocked, 0 unstarted/deferred; remaining
   3/65 = 4.6%; started 63/65 = 96.9%; complete 62/65 = 95.4%.**
+
+## 2026-12-20 — M63 legacy identity/signature compatibility complete
+
+- Implemented pure-Rust fixed-parameter DSA-SHA1 (keygen, RFC 6979 signing,
+  raw r/s verify), generic ECDSA P-256/P-384/P-521 raw key/signature
+  generation/signing/verification with RFC 6979 and OpenSSL vectors, and RSA
+  PKCS#1 v1.5 SHA-256/384/512 signing/verification/keygen plus PKCS#1/PKCS#8/
+  SPKI DER import/export. Extended `IdentityEx::verify` and signing/crypto key
+  type tables; added `LegacyPrivateKeys` reference-layout byte/Base64 records
+  with offline delegation/expiry/signature validation for legacy identities.
+- Added independent OpenSSL/Python vector tests for DSA/ECDSA/RSA and protocol
+  legacy key/offline-delegation tests. Workspace tests: **749 passed, 3 ignored
+  + 6 doctests**. M63 is complete; M54–M68 now **14 complete / 0 partial / 1
+  blocked (M67)**; including partial M69 **14 complete, 1 partial, 1 blocked,
+  0 unstarted/deferred**; combined **65 modules: 63 complete, 1 partial, 1
+  blocked, 0 unstarted/deferred; remaining 2/65 = 3.1%; started 64/65 = 98.5%;
+  complete 63/65 = 96.9%.** Legacy big-integer secret operations are not
+  constant-time (documented residual risk); live legacy i2pd interop remains
+  external and RSA identity wire types have no upstream verifier.
 
 ## Future session template
 

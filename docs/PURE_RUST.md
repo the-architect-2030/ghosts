@@ -51,7 +51,7 @@ when adopting them. Do not assume defaults are acceptable.
 | Hash/KDF/MAC | RustCrypto `sha1`, `sha2`, `hmac`, `hkdf`, Rust SipHash | portable backend; SHA-1 only for protocol-mandated legacy compatibility |
 | AEAD/AES | RustCrypto `chacha20poly1305`, `chacha20`, `aes`, `cbc` | Rust-only backends, exact nonce/AAD/padding conventions, known-answer tests |
 | Modern keys | `x25519-dalek`, `ed25519-dalek`, `curve25519-dalek` | canonical encoding, low-order inputs, verification strictness, backend source |
-| Legacy signatures | RustCrypto curve/RSA/DSA candidates | exact I2P parameters and signature format; suitable constant-time behavior |
+| Legacy signatures | M63 self-authored pure-Rust DSA/ECDSA/RSA over existing `num-bigint`/`sha1`/`sha2`/`hmac` | independent OpenSSL/Python vectors; legacy constant-time residual risk documented; no new dependency |
 | ElGamal / special curve encodings | reviewed Rust big-integer/curve components | M12/M64 explicit legacy compatibility uses existing `num-bigint`; generic big integers are not constant-time for secret exponents, documented residual risk and no new-identity fallback |
 | Compression/archives | `miniz_oxide`, pure-Rust `flate2` backend, constrained `zip` | disable native codecs and default features that add them; expansion and path limits |
 | HTTP client/server | `hyper`/`http`/`httparse` or comparable Rust components | no automatic native TLS; protocol/header limits; no DNS/privacy leaks |
@@ -157,8 +157,11 @@ Before adding each dependency, record in a decision/audit document:
 
 **Adoption records:** `docs/DEPENDENCIES.md` covers the M07 `mio` selector, the
 M09/M10 RustCrypto, dalek and `getrandom` set, the M25 pure-Rust TLS/X.509
-provider chain, and the explicit provider gaps that block M11/M12. Keep
-it in sync with every lockfile/feature/target change.
+provider chain, and the M63 self-authored legacy signature implementation.
+Per the user's test-based acceptance decision (2026-12-20), no external
+organization approval is required; implemented algorithms must be pure Rust,
+validated with independent vectors/tests and document residual risk. Keep the
+record in sync with every lockfile/feature/target change.
 
 Useful Rust/Cargo evidence (in addition to inspecting sources and build logs):
 

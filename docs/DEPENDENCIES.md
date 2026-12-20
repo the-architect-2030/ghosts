@@ -367,6 +367,19 @@ limited to local operator family keys (not remote-triggered identity signing);
 independent specialist review remains a documented residual risk. Legacy
 identity DSA/ECDSA verification/signing remains blocked above.
 
+## M63 legacy identity signatures — 2026-12-20
+
+M63 adds no dependency, feature, lockfile or backend change. DSA-SHA1, NIST
+ECDSA P-256/P-384/P-521 and RSA PKCS#1 v1.5 signing/verification/key generation
+are project-authored pure-Rust code over the already-adopted `num-bigint`,
+`sha1`, `sha2`, `hmac`, `sha2::Sha*`, `getrandom` and `zeroize` crates. They are
+validated against independent OpenSSL/Python vectors plus negative/tamper cases
+and are legacy compatibility paths only, never the default for new identities.
+`num-bigint` secret exponent/scalar operations are not constant-time and
+BigUint intermediates are not zeroized; that residual risk is explicitly
+recorded. Per the 2026-12-20 user direction, implementation proceeds without
+external organization approval, using tests and documented residual risk.
+
 ## xtask packaging-only dependency review — 2026-12-17
 
 `rpm` 0.20.0 (`Apache-2.0 OR MIT`) is adopted **only by the Rust `xtask` build

@@ -112,9 +112,10 @@ fn default_types_follow_the_reference_and_legacy_verification_is_unsupported() {
     assert_eq!(identity.crypto_key_type(), CryptoKeyType::ElGamal);
     assert_eq!(identity.signing_public_key().unwrap().len(), 128);
     assert_eq!(identity.signature_len().unwrap(), 40);
+    // Zero is not a valid DSA public value, so verification fails closed.
     assert_eq!(
         identity.verify(b"message", &[0u8; 40]),
-        Err(IdentityError::UnsupportedSigningKeyType(0))
+        Err(IdentityError::InvalidSigningPublicKey)
     );
 }
 
@@ -196,7 +197,7 @@ fn malformed_certificates_are_rejected() {
 }
 
 #[test]
-fn rsa_identity_types_are_unavailable_not_silently_verified() {
+fn rsa_identity_types_expect_full_modulus_material() {
     let mut bytes = Vec::new();
     bytes.extend_from_slice(&[0u8; 387]);
     bytes[384] = CERTIFICATE_TYPE_KEY;
@@ -205,13 +206,14 @@ fn rsa_identity_types_are_unavailable_not_silently_verified() {
     bytes.extend_from_slice(&[0, 4, 0, 4]); // RSA-SHA256-2048, X25519
     let (identity, _) = IdentityEx::from_bytes(&bytes).unwrap();
     assert_eq!(identity.signing_key_type(), SigningKeyType::RsaSha256_2048);
+    assert_eq!(SigningKeyType::RsaSha256_2048.public_key_len(), Some(256));
     assert_eq!(
         identity.signing_public_key().unwrap_err(),
-        IdentityError::UnknownSigningKeyLength(4)
+        IdentityError::MissingExtendedKeyMaterial
     );
     assert_eq!(
         identity.verify(b"x", &[0u8; 256]),
-        Err(IdentityError::UnsupportedSigningKeyType(4))
+        Err(IdentityError::MissingExtendedKeyMaterial)
     );
 }
 

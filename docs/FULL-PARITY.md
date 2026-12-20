@@ -13,10 +13,9 @@ workstream is intentionally deferred until router/daemon parity is solid.
   177 supported, 0 deferred, 16 rejected runtime/legacy aliases)
 - Web console and i18n (`http.*`) in pure Rust
 - Torrent support (complete under M61) and BOB
-- GOST and post-quantum features (requires approved pure-Rust providers and
-  dependency review; no native/assembly fallback)
-- Legacy DSA/ECDSA/RSA identity verification/signing
-- Provider-reviewed GOST/PQ and remaining client/p2p surfaces (B33 offline keys/name runtime are restored under M65; client option matrices/I2PControl detail under M68)
+- GOST and post-quantum features (self-authored pure-Rust implementation in M67; no native/assembly fallback)
+- Legacy DSA/ECDSA/RSA identity verification/signing (complete under M63)
+- Remaining client/p2p surfaces (B33 offline keys/name runtime are restored under M65; client option matrices/I2PControl detail under M68)
 - OpenBSD/platform option compatibility where applicable (Yggdrasil mesh
   interface/address handling is complete under M66)
 - Runtime depth for proxy/shared-destination policies, SAM/I2CP option
@@ -30,10 +29,10 @@ until implemented those keys remain fail-closed (`UnsupportedOption`).
 
 The remaining full-parity work is decomposed as **M54–M69** with status and
 planning estimates (16 modules total: M54–M68 router/daemon parity plus M69
-Slint UI polish). M54–M61, M62, M64, M65, M66 and M68 are complete and
-M69 is partially implemented; the combined ledger is **65 modules: 62
-complete, 1 partial, 2 blocked, 0 unstarted/deferred; remaining 3/65 = 4.6%
-by module count** (started 63/65 = 96.9%; complete 62/65 = 95.4%).
+Slint UI polish). M54–M61, M62, M63, M64, M65, M66 and M68 are complete and
+M69 is partially implemented; the combined ledger is **65 modules: 63
+complete, 1 partial, 1 blocked (M67), 0 unstarted/deferred; remaining 2/65 = 3.1%
+by module count** (started 64/65 = 98.5%; complete 63/65 = 96.9%).
 The full table, dependency notes and exit scope live in
 [MODULES.md](MODULES.md#full-parity-expansion-modules--planning-m54m69).
 
@@ -47,9 +46,9 @@ The full table, dependency notes and exit scope live in
    matrix, edge matrices and I2PControl detail).
 4. Web console/i18n (complete under M60), BOB (complete under M62), torrent
    service (complete under M61) and top-level/network options.
-5. Provider-reviewed pure-Rust PQ/GOST and legacy identity support (legacy
-   ElGamal/ECIES-P256 blocks are complete under M64 and B33 offline keys/name
-   runtime under M65).
+5. Self-authored pure-Rust PQ/GOST (M67) and legacy identity support (M63
+   legacy signatures/keys complete; legacy ElGamal/ECIES-P256 blocks are
+   complete under M64 and B33 offline keys/name runtime under M65).
 6. Remaining limits/platform options and full config/section parity tests
    (Yggdrasil mesh transport/reseed complete under M66).
 7. Only after router parity: return to deferred Slint UI polish.
