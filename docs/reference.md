@@ -22,6 +22,9 @@ client services, NAT/reseed and UI/control boundaries.
 - [Implementation plan](PLAN.md): module roadmap, milestones and effort model.
 - [Module catalog](MODULES.md): all 49 module IDs with status, source mapping,
   targets, slices and exit criteria.
+- [Reading the Ghosts code](development/reading-the-code.md): crate map,
+  protocol glossary, API-documentation conventions, tracing a message and
+  previewing rustdoc/Markdown docs.
 - [Building and packaging guide](guide/build-and-package.md): build commands,
   individual package formats, reproducibility options and installation.
 - [Packaging reference](PACKAGING.md): package contents, install paths and

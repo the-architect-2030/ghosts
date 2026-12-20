@@ -1,5 +1,19 @@
-//! Whole-message XK handshake (standard version 2 and ML-KEM hybrid versions
-//! 3/4/5), with whole-message padding and no socket parsing.
+//! Whole-message NTCP2 XK handshake (standard version 2 and ML-KEM hybrid
+//! versions 3/4/5), with whole-message padding and no socket parsing.
+//!
+//! # Overview
+//!
+//! In NTCP2 the initiator sends `SessionRequest`, the responder replies with
+//! `SessionCreated`, and the initiator finishes with `SessionConfirmed`. Each
+//! message is processed whole: this module validates signed `RouterInfo`
+//! bindings, runs the Noise XK transcript (with an ML-KEM encapsulation frame
+//! in versions 3/4/5), applies the configured padding and derives the data
+//! phase [`Session`]. Socket framing and buffering live in the caller; bounded
+//! length helpers let a nonblocking adapter decide how many bytes to wait for.
+//!
+//! Version 2 uses X25519 only; version 3 adds ML-KEM-512, version 4 ML-KEM-768
+//! and version 5 ML-KEM-1024. New sessions default to version 2 for
+//! compatibility unless a caller/config selects a hybrid version.
 use super::{Error, Session};
 use ghosts_core::{
     time::{Deadline, Monotonic, Timestamp},
@@ -20,6 +34,8 @@ use ghosts_crypto::{
 use ghosts_protocol::router_info::{RouterInfo, Transport, TransportKeys};
 use std::{collections::BTreeMap, time::Duration};
 
+/// Default NTCP2 handshake version used when no explicit version is selected
+/// (standard X25519 without ML-KEM).
 pub const VERSION: u8 = 2;
 const MAX_HANDSHAKE: usize = 944;
 const MAX_PQ_EXTRA: usize = 1584;
@@ -53,6 +69,12 @@ pub struct ReplayCache {
     seen: BTreeMap<[u8; 32], Deadline>,
 }
 impl ReplayCache {
+    /// Create a replay cache holding at most `capacity` unexpired ephemeral
+    /// hashes (`1..=4096`).
+    ///
+    /// The cache is shared by incoming handshake attempts at one router; it
+    /// never evicts unexpired entries, so a full cache rejects new attempts
+    /// rather than forgetting a seen ephemeral key.
     pub fn new(capacity: usize) -> Result<Self, Error> {
         if !(1..=4096).contains(&capacity) {
             return Err(Error::Capacity);
@@ -84,10 +106,15 @@ impl ReplayCache {
     }
 }
 
-/// Clock values must come from the same domains for all transitions.
+/// Wall and monotonic clock sample supplied to each handshake transition.
+///
+/// All samples for a handshake must come from the same clock domains so the
+/// module can enforce timestamp freshness and the bounded handshake deadline.
 #[derive(Clone, Copy)]
 pub struct Time {
+    /// Wall-clock timestamp used for RouterInfo/timestamp freshness checks.
     pub wall: Timestamp,
+    /// Monotonic time used to enforce the handshake deadline.
     pub mono: Monotonic,
 }
 impl Time {
@@ -242,6 +269,10 @@ fn read_options_at(
     Ok(opts)
 }
 
+/// Initiator-side NTCP2 handshake state after `SessionRequest` has been built.
+///
+/// Call [`Self::confirm`] with the responder's `SessionCreated` to authenticate
+/// it, produce `SessionConfirmed` and derive the data-phase [`Session`].
 pub struct Initiator {
     start: Time,
     noise: SymmetricState,
@@ -283,6 +314,11 @@ impl Initiator {
         Self::start_inner(local, record, remote, network, time, padding, version, true)
     }
 
+    /// Like [`Self::start`], with control over reserved-address checks.
+    ///
+    /// `check_reserved = true` rejects loopback/private advertised endpoints;
+    /// `false` permits them for controlled local tests while still rejecting
+    /// unspecified/broadcast/multicast addresses.
     pub fn start_with_reserved_policy(
         local: &X25519Private,
         record: &[u8],
@@ -304,6 +340,8 @@ impl Initiator {
         )
     }
 
+    /// Start a handshake with both an explicit protocol version and
+    /// reserved-address policy.
     #[allow(clippy::too_many_arguments)]
     pub fn start_with_reserved_policy_and_version(
         local: &X25519Private,
@@ -400,6 +438,7 @@ impl Initiator {
         ))
     }
 
+    /// Return the NTCP2 handshake version selected for this attempt.
     pub fn version(&self) -> u8 {
         self.version
     }
@@ -497,6 +536,10 @@ impl Initiator {
     }
 }
 
+/// Responder-side NTCP2 handshake state after accepting `SessionRequest`.
+///
+/// Call [`Self::finish`] with the initiator's `SessionConfirmed` to authenticate
+/// its RouterInfo and derive the data-phase [`Session`].
 pub struct Responder {
     start: Time,
     noise: SymmetricState,
@@ -508,9 +551,15 @@ pub struct Responder {
     check_reserved: bool,
 }
 impl Responder {
+    /// Return the NTCP2 handshake version selected for this response.
     pub fn version(&self) -> u8 {
         self.version
     }
+    /// Validate a `SessionRequest` and build the responder's `SessionCreated`.
+    ///
+    /// The returned [`Self`] carries handshake state and the `Vec<u8>` is the
+    /// reply to send. Uses the standard version 2 and reserved-address checks.
+    /// `replays` records the initiator ephemeral and rejects duplicates.
     pub fn accept(
         local: &X25519Private,
         record: &[u8],
@@ -525,6 +574,7 @@ impl Responder {
         )
     }
 
+    /// Like [`Self::accept`] with an explicit reserved-address policy.
     #[allow(clippy::too_many_arguments)]
     pub fn accept_with_reserved_policy(
         local: &X25519Private,
@@ -549,6 +599,9 @@ impl Responder {
         )
     }
 
+    /// Like [`Self::accept`] with both explicit version and reserved-address
+    /// policy. Incoming requests may negotiate at or below
+    /// `configured_version`.
     #[allow(clippy::too_many_arguments)]
     pub fn accept_with_reserved_policy_and_version(
         local: &X25519Private,
@@ -657,6 +710,11 @@ impl Responder {
     pub fn confirmation_len(&self) -> usize {
         48 + self.expected
     }
+    /// Authenticate `SessionConfirmed`, validate the initiator's RouterInfo and
+    /// derive the responder-side data-phase [`Session`].
+    ///
+    /// Wrong lengths, expired handshakes, block/auth failures or a RouterInfo
+    /// that matches the local identity are rejected.
     pub fn finish(mut self, confirmation: &[u8], time: Time) -> Result<Session, Error> {
         self.start.check(time)?;
         if confirmation.len() != 48 + self.expected {
@@ -711,6 +769,7 @@ pub fn responder_request_len(
     responder_request_len_with_reserved_policy(local, record, prefix, network, time, true)
 }
 
+/// Like [`responder_request_len`] with an explicit reserved-address policy.
 pub fn responder_request_len_with_reserved_policy(
     local: &X25519Private,
     record: &[u8],

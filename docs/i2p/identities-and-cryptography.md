@@ -47,8 +47,11 @@ signatures, Noise transcript operations, RedDSA/blinding and Elligator2,
 ECIES-X25519-AEAD ratchet sessions, layered tunnel encryption, and SU3 RSA-raw
 signature verification for bootstrap archives. Legacy ECIES-P256/AES-256-CBC
 blocks and explicit legacy bootstrap providers are restored under M64 for
-compatibility; legacy DSA/ECDSA identities are still not used for new
-identities and fail closed.
+compatibility, and legacy DSA/ECDSA/RSA identity signing and key records are
+implemented in pure Rust under M63. GOST R 34.11/34.10 and FIPS 203 ML-KEM
+hybrid identities are implemented under M67. Legacy identities are
+compatibility paths only, use non-constant-time big-integer arithmetic, and are
+never selected for new identities.
 
 ## How Ghosts implements it
 
@@ -60,17 +63,22 @@ identities and fail closed.
   ChaCha20-Poly1305, X25519, Ed25519) behind protocol-specific modules and
   explicit nonce/transcript contracts.
 - **M16 identity and certificates** parse modern identities/certificates,
-  compute hashes and verify Ed25519/Ed25519ph signatures; legacy verifiers and
-  offline B33 keys fail closed.
+  compute hashes and verify all implemented signing types through pure-Rust
+  verifiers: Ed25519/Ed25519ph, RedDSA, DSA-SHA1, NIST ECDSA P-256/P-384/P-521,
+  RSA compatibility types 4–6 and GOST R 34.10 CryptoPro-A/TC26-A-512. Unknown
+  key types fail closed. Modern and hybrid private-key records, legacy key
+  records/offline delegation (M63) and B33 daily offline keys (M65) have
+  explicit bounded import/export paths.
 - **M17 RouterInfo** parses signed envelopes, validates transport addresses and
   constructs signed records. **M18 LeaseSet** verifies standard, encrypted and
   meta LeaseSets with lease windows and DatabaseStore key binding.
-- **M11/M12/M64 compatibility subsets** restore only what bootstrap/document
-  compatibility requires: the SU3 RSA-raw SHA-512 verifier plus X.509
+- **M11/M12/M64 compatibility subsets** restore what bootstrap and old-record
+  compatibility require: the SU3 RSA-raw SHA-512 verifier plus X.509
   issuer/key extraction, fixed-width ElGamal block operations, bounded ElGamal
   precomputation and ECIES-P256/AES-256-CBC blocks with explicit legacy
-  bootstrap providers; M65 adds B33 daily offline-key records and offline
-  LeaseSet2 builders. DSA/ECDSA identities remain unsupported explicit errors.
+  bootstrap providers; M63 adds DSA/ECDSA/RSA signing/verification and legacy
+  key records, and M65 adds B33 daily offline-key records and offline LeaseSet2
+  builders.
 - **Private key storage** lives in the daemon's private M05 store. The parent must
   not be group- or world-writable, the store directory is mode `0700`, and
   records are mode `0600` with atomic replacement and locks.
@@ -88,11 +96,15 @@ policy is recorded in [PURE_RUST.md](../PURE_RUST.md).
   family || identity hash. Missing/mismatched family material fails startup;
   invalid claims for known families fail admission. This uses the shared
   project-authored P-256 verification arithmetic also used for HTTPS/TLS
-  certificate chains; legacy DSA/ECDSA identity signatures remain unsupported.
-- The ElGamal and ECIES-P256 compatibility subsets use big-integer modular
-  exponentiation/P-256 scalar multiplication via `num-bigint` and are not
-  claimed to be constant-time; that remains a recorded residual risk for legacy
-  paths.
+  certificate chains. Legacy DSA/ECDSA/RSA identity signatures use dedicated
+  pure-Rust compatibility verifiers under M63 (RSA identity types 4–6 use a
+  project-defined representation because reference i2pd has no RSA identity
+  verifier).
+- The ElGamal, ECIES-P256 and legacy signature/GOST compatibility subsets use
+  big-integer modular exponentiation/P-256 scalar multiplication via
+  `num-bigint` and are not claimed to be constant-time; ML-KEM uses ordinary
+  integer polynomial arithmetic without a constant-time claim. These remain
+  recorded residual risks for legacy/post-quantum paths.
 - `trust.hidden` suppresses publication of the local RouterInfo and its lookup
   responses, but authenticated transport handshakes still reveal identity to
   trusted peers. It is a publication policy, not an anonymity guarantee.

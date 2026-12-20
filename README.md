@@ -17,8 +17,8 @@ Ghosts is an independent Rust rewrite of an I2P router. It ships as a
 long-running headless daemon (`ghosts`) with a separate Slint desktop client
 (`ghosts-ui`). The daemon owns the router identity, sockets, NetDb, tunnels,
 destinations, client listeners, timers and control API; closing or crashing the
-UI never stops the daemon. UI polish is intentionally deferred while router and
-daemon parity work continues.
+UI never stops the daemon. Router and daemon parity work (M54–M68) is complete;
+Slint UI polish (M69) is the remaining partial module.
 
 See the [documentation book](docs/introduction.md) (built with `mdbook`) for the
 full architecture, configuration, operation and security notes.
@@ -34,17 +34,19 @@ full architecture, configuration, operation and security notes.
   TLS 1.3/1.2 HTTPS reseed support.
 - Bounded Unix-socket JSON-RPC control API with an optional HTTPS I2PControl
   listener.
-- Typed, fail-closed INI/CLI configuration: **174 supported**, **0 deferred**,
+- Typed, fail-closed INI/CLI configuration: **177 supported**, **0 deferred**,
   **16 rejected/aliases** out of the i2pd option inventory. Retired or
   unsupported settings fail explicitly instead of being silently ignored. See
   [docs/M04.md](docs/M04.md) for the live inventory.
-- Workspace tests currently record **637 passed, 3 ignored**, plus **6
+- Workspace tests currently record **761 passed, 3 ignored**, plus **14
   doctests**; CI and local checks also cover strict Clippy, formatting and
   release builds.
-- Full pure-Rust i2pd router parity is the long-term target (remaining work:
-  web console/i18n, torrents, BOB, GOST/PQ, legacy crypto, mesh/Yggdrasil
-  transport and runtime activation for compatibility-gated options). See
-  [docs/FULL-PARITY.md](docs/FULL-PARITY.md) and
+- Pure-Rust i2pd router/daemon full-parity modules M54–M68 are complete,
+  including web console/i18n, torrents, BOB, GOST/Streebog and ML-KEM, legacy
+  DSA/ECDSA/RSA compatibility, B33 offline keys and Yggdrasil mesh
+  transport/reseed. M69 Slint UI polish remains partial; public-network
+  interoperability and independent security review remain external validation
+  gates. See [docs/FULL-PARITY.md](docs/FULL-PARITY.md) and
   [docs/PROGRESS.md](docs/PROGRESS.md).
 
 ## Quick start
@@ -162,10 +164,14 @@ and [docs/M04.md](docs/M04.md). Deferred/future configuration work is tracked in
 - [Online book](https://the-architect-2030.github.io/ghosts/) — published via GitHub Pages once enabled for the repository.
 - [Status and scope](docs/status-and-scope.md) — what is implemented and what is not.
 - [Progress ledger](docs/PROGRESS.md) — canonical evidence and current work.
-- [Full-parity roadmap](docs/FULL-PARITY.md) — planned pure-Rust i2pd parity.
+- [Full-parity roadmap](docs/FULL-PARITY.md) — pure-Rust i2pd parity scope and status.
 - [Pure-Rust policy](docs/PURE_RUST.md) and [dependency review](docs/DEPENDENCIES.md).
 - [Live runtime notes](docs/LIVE-RUNTIME.md) and [module catalog](docs/MODULES.md).
 - [Security model](docs/development/security-model.md).
+- [Reading the Ghosts code](docs/development/reading-the-code.md) — guided tour
+  and API-documentation conventions for new and experienced Rust developers.
+- [Rustdoc API reference](docs/development/reading-the-code.md#build-and-preview-api-documentation)
+  — build locally with `cargo doc --locked --offline --workspace --no-deps --open`.
 
 ## Credits
 

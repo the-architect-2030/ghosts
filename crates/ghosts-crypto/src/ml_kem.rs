@@ -1,13 +1,48 @@
-//! Pure-Rust FIPS 203 ML-KEM (512/768/1024) for I2P post-quantum hybrid
-//! identities and Noise handshakes.
+//! Pure-Rust FIPS 203 ML-KEM (512/768/1024) for post-quantum I2P features.
 //!
-//! The polynomial arithmetic uses ordinary modular integers (no Montgomery
-//! representation) and SHA-3/SHAKE from the already-locked pure-Rust `sha3`
-//! crate. Key generation, encapsulation, decapsulation, implicit rejection and
-//! canonical public-key validation follow FIPS 203. Secret seeds and decrypted
-//! randomness use zeroizing storage; deterministic seed/encapsulation entry
-//! points exist for independent known-answer tests while production uses OS
-//! entropy only.
+//! # What this module does
+//!
+//! ML-KEM (formerly Kyber) is a key-encapsulation mechanism: a sender uses a
+//! peer's public key to produce a ciphertext and a 32-byte shared secret, and
+//! the peer uses its private key to recover the same secret. Ghosts uses it as
+//! the post-quantum half of hybrid identities and Noise handshakes.
+//!
+//! # Design and formats
+//!
+//! The implementation follows FIPS 203 exactly: NTT polynomial arithmetic over
+//! the ordinary modular ring, SHA-3/SHAKE from the locked `sha3` crate, matrix
+//! and secret sampling, compression, deterministic seed key generation,
+//! encapsulation, decapsulation with implicit rejection (`J(z || ciphertext)`),
+//! and canonical public-key modulus validation. Parameter sets and byte sizes
+//! are exposed by [`MlKemVariant`].
+//!
+//! Production entry points use OS entropy only. Deterministic seed and
+//! encapsulation entry points exist for known-answer tests and interoperability
+//! vectors; they must not be fed predictable bytes in live operation.
+//!
+//! # Security notes
+//!
+//! Polynomial operations are ordinary integer operations without a
+//! constant-time claim, and intermediate values are not fully zeroized. Secret
+//! seeds and randomness buffers use zeroizing wrappers. This is a documented
+//! local side-channel residual risk, not a correctness shortcut; public and
+//! private APIs still reject malformed lengths and non-canonical keys.
+//!
+//! # Example
+//!
+//! ```
+//! use ghosts_crypto::ml_kem::{MlKemPrivateKey, MlKemVariant};
+//!
+//! // Deterministic seed shown only for a compact, offline doctest.
+//! let key = MlKemPrivateKey::from_seed_bytes(MlKemVariant::MlKem768, &[7u8; 64])
+//!     .expect("valid seed length");
+//! let (ciphertext, shared) = key
+//!     .public_key()
+//!     .encapsulate_deterministic(&[9u8; 32])
+//!     .expect("encapsulate");
+//! let recovered = key.decapsulate(&ciphertext).expect("decapsulate");
+//! assert_eq!(shared, recovered);
+//! ```
 use sha3::{
     Digest, Sha3_256, Sha3_512, Shake128, Shake256,
     digest::{ExtendableOutput, Update, XofReader},
@@ -15,20 +50,31 @@ use sha3::{
 use subtle::{ConditionallySelectable, ConstantTimeEq};
 use zeroize::Zeroizing;
 
+/// Length of an ML-KEM shared secret in bytes.
 pub const SHARED_SECRET_LEN: usize = 32;
+/// Length of the FIPS 203 key-generation seed `d || z` in bytes.
 pub const SEED_LEN: usize = 64;
 const N: usize = 256;
 const Q: i32 = 3329;
 const Q_U16: u16 = 3329;
 const INV_128: i16 = 3303;
 
+/// FIPS 203 ML-KEM parameter set.
+///
+/// Larger variants add security margin at the cost of larger keys and
+/// ciphertexts. I2P NTCP2 versions 3/4/5 map to 512/768/1024, SSU2 versions
+/// 3/4 map to 512/768, and ratchet IK supports all three.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MlKemVariant {
+    /// NIST security category 1 (512-bit parameter set, `k = 2`).
     MlKem512,
+    /// NIST security category 3 (768-bit parameter set, `k = 3`).
     MlKem768,
+    /// NIST security category 5 (1024-bit parameter set, `k = 4`).
     MlKem1024,
 }
 impl MlKemVariant {
+    /// Number of module-lattice rows/columns `k` (2, 3 or 4).
     pub const fn k(self) -> usize {
         match self {
             Self::MlKem512 => 2,
@@ -36,36 +82,44 @@ impl MlKemVariant {
             Self::MlKem1024 => 4,
         }
     }
+    /// Secret-vector noise parameter `eta1`.
     pub const fn eta1(self) -> usize {
         match self {
             Self::MlKem512 => 3,
             Self::MlKem768 | Self::MlKem1024 => 2,
         }
     }
+    /// Error-vector noise parameter `eta2` (always 2 in FIPS 203).
     pub const fn eta2(self) -> usize {
         2
     }
+    /// Ciphertext vector compression width `du` in bits per coefficient.
     pub const fn du(self) -> usize {
         match self {
             Self::MlKem512 | Self::MlKem768 => 10,
             Self::MlKem1024 => 11,
         }
     }
+    /// Ciphertext scalar compression width `dv` in bits per coefficient.
     pub const fn dv(self) -> usize {
         match self {
             Self::MlKem512 | Self::MlKem768 => 4,
             Self::MlKem1024 => 5,
         }
     }
+    /// Encoded encapsulation-key length in bytes (`384*k + 32`).
     pub const fn public_key_len(self) -> usize {
         self.k() * 384 + 32
     }
+    /// Encoded ciphertext length in bytes.
     pub const fn ciphertext_len(self) -> usize {
         self.k() * 32 * self.du() + 32 * self.dv()
     }
+    /// Length of the K-PKE decryption-key portion in bytes (`384*k`).
     pub const fn secret_key_len(self) -> usize {
         self.k() * 384
     }
+    /// Human-readable FIPS 203 parameter-set name.
     pub const fn name(self) -> &'static str {
         match self {
             Self::MlKem512 => "ML-KEM-512",
@@ -78,12 +132,18 @@ impl MlKemVariant {
     }
 }
 
+/// Failure while importing or using an ML-KEM key/ciphertext.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MlKemError {
+    /// A public key or ciphertext had an unexpected length.
     Length,
+    /// A public key failed the canonical modulus-coefficient check.
     PublicKey,
+    /// A ciphertext had the wrong length for the selected variant.
     Ciphertext,
+    /// A key-generation seed was not [`SEED_LEN`] bytes.
     Seed,
+    /// The operating system did not provide usable random bytes.
     Entropy,
 }
 impl std::fmt::Display for MlKemError {
@@ -573,6 +633,11 @@ impl std::fmt::Debug for MlKemPublicKey {
     }
 }
 impl MlKemPublicKey {
+    /// Import an encoded public key and verify that every 12-bit polynomial
+    /// coefficient is canonical (`< q`).
+    ///
+    /// Returns [`MlKemError::Length`] for the wrong size and
+    /// [`MlKemError::PublicKey`] for non-canonical coefficient bytes.
     pub fn from_bytes(variant: MlKemVariant, bytes: &[u8]) -> Result<Self, MlKemError> {
         if bytes.len() != variant.public_key_len() {
             return Err(MlKemError::Length);
@@ -589,12 +654,19 @@ impl MlKemPublicKey {
             bytes: bytes.to_vec(),
         })
     }
+    /// Return the parameter set this key was parsed with.
     pub fn variant(&self) -> MlKemVariant {
         self.variant
     }
+    /// Borrow the encoded public-key bytes.
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
     }
+    /// Encapsulate a fresh shared secret using OS randomness.
+    ///
+    /// Returns `(ciphertext, shared_secret)`. The ciphertext must be sent to
+    /// the private-key holder; the shared secret is used locally and never
+    /// transmitted.
     pub fn encapsulate(&self) -> Result<(Vec<u8>, [u8; SHARED_SECRET_LEN]), MlKemError> {
         let mut randomness = [0u8; 32];
         crate::modern::rng::fill_random(&mut randomness).map_err(|_| MlKemError::Entropy)?;
@@ -633,6 +705,10 @@ impl std::fmt::Debug for MlKemPrivateKey {
     }
 }
 impl MlKemPrivateKey {
+    /// Generate a fresh key from a 64-byte OS-random seed.
+    ///
+    /// Returns [`MlKemError::Entropy`] if the OS random source fails; there is
+    /// no deterministic fallback.
     pub fn generate(variant: MlKemVariant) -> Result<Self, MlKemError> {
         let mut seed = Zeroizing::new([0u8; SEED_LEN]);
         crate::modern::rng::fill_random(&mut *seed).map_err(|_| MlKemError::Entropy)?;
@@ -658,12 +734,18 @@ impl MlKemPrivateKey {
             h_public,
         })
     }
+    /// Return the parameter set this key was generated with.
     pub fn variant(&self) -> MlKemVariant {
         self.variant
     }
+    /// Return a copy of the matching public key for encapsulation.
     pub fn public_key(&self) -> MlKemPublicKey {
         self.public.clone()
     }
+    /// Export the 64-byte `d || z` seed in zeroizing storage.
+    ///
+    /// This is the full key-generation seed; treat it with the same care as
+    /// the private key itself.
     pub fn seed_bytes(&self) -> Zeroizing<[u8; SEED_LEN]> {
         Zeroizing::new(*self.seed)
     }

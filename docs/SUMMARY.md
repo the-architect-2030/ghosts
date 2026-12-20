@@ -43,6 +43,7 @@
 # Development and security
 
 - [Security model and limitations](development/security-model.md)
+- [Reading the Ghosts code](development/reading-the-code.md)
 - [Building and testing](development/building-and-testing.md)
 - [Pure-Rust implementation policy](PURE_RUST.md)
 - [Dependencies](DEPENDENCIES.md)

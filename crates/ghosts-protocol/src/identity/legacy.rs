@@ -1,13 +1,51 @@
-//! Legacy I2P identity key records and offline signing delegation for
-//! DSA-SHA1, NIST ECDSA P-256/P-384/P-521 and RSA identity signing types.
+//! Legacy I2P identity key records and offline delegation for compatibility
+//! signing types (DSA-SHA1, NIST ECDSA, RSA and GOST).
+//!
+//! # What this module does
+//!
+//! [`LegacyPrivateKeys`] holds a compatibility identity together with its
+//! private encryption slot and signing key. It can generate, import, export
+//! (raw bytes or canonical I2P Base64), sign messages and create time-limited
+//! offline delegation records whose transient key signs on behalf of the master
+//! identity.
+//!
+//! New Ghosts identities should use [`super::PrivateKeys`] (Ed25519/X25519)
+//! instead. This module exists so older identities and records can be parsed,
+//! verified and managed without a native crypto provider.
+//!
+//! # Wire format
 //!
 //! The serialized private-key record follows pinned `Identity.cpp`: identity
-//! bytes, crypto private key slot, signing private key slot, and (when the
-//! signing slot is all zero) the offline delegation header, master signature
+//! bytes, crypto private key slot, signing private key slot, and — when the
+//! signing slot is all zero — the offline delegation header, master signature
 //! and transient private key. RSA compatibility identities store the raw
 //! modulus in their signing key area and the fixed-width private exponent in
-//! the signing slot; this module is self-contained and does not depend on a
-//! native provider.
+//! the signing slot.
+//!
+//! # Security notes
+//!
+//! Secret buffers are kept in zeroizing storage where practical, but legacy
+//! big-integer arithmetic is not constant-time and intermediate values are not
+//! fully wiped. Callers own plaintext import/export buffers and must wipe them
+//! after use. Malformed records, suffix bytes, expired delegations and key
+//! mismatches fail closed with [`LegacyKeysError`].
+//!
+//! # Example
+//!
+//! ```
+//! use ghosts_protocol::identity::{
+//!     CryptoKeyType, KeyRole, LegacyPrivateKeys, SigningKeyType,
+//! };
+//!
+//! let keys = LegacyPrivateKeys::generate(
+//!     KeyRole::Router,
+//!     SigningKeyType::DsaSha1,
+//!     CryptoKeyType::ElGamal,
+//! )
+//! .expect("OS entropy");
+//! let signature = keys.sign(b"legacy router").expect("sign");
+//! assert!(keys.identity().verify(b"legacy router", &signature).expect("supported"));
+//! ```
 use super::{
     CERTIFICATE_TYPE_KEY, DEFAULT_IDENTITY_SIZE, Identity, IdentityError, IdentityEx, KeyRole,
     SigningKeyType,
@@ -24,23 +62,38 @@ use ghosts_crypto::{
 };
 use zeroize::Zeroizing;
 
+/// Maximum accepted serialized legacy key record size, in bytes.
 pub const MAX_LEGACY_KEYS_LEN: usize = 64 * 1024;
 const OFFLINE_HEADER_LEN: usize = 6;
 
+/// Failure while generating, importing, exporting or using legacy keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LegacyKeysError {
+    /// A record was empty, truncated, oversized or had trailing bytes.
     Length,
+    /// The signing key type is not implemented by this compatibility path.
     UnsupportedSigningKeyType(u16),
+    /// The encryption key type is not valid for legacy records.
     UnsupportedCryptoKeyType(u16),
+    /// A signing key was malformed or did not match its public key.
     InvalidSigningKey,
+    /// An encryption key was malformed or incompatible with the key type.
     InvalidCryptoKey,
+    /// An offline delegation signature did not verify.
     SignatureMismatch,
+    /// An offline delegation record was already expired.
     OfflineExpired,
+    /// The operation required offline signing material.
     OfflineRequired,
+    /// An offline delegation was requested on a key that is already offline.
     InvalidState,
+    /// OS entropy was unavailable.
     Entropy,
+    /// A timestamp was invalid or out of range.
     Time,
+    /// Base64 input or output was invalid.
     Encoding,
+    /// Decoded/encoded output exceeded the bounded record size.
     OutputTooLarge,
 }
 impl std::fmt::Display for LegacyKeysError {
@@ -349,8 +402,11 @@ enum SigningState {
     },
 }
 
-/// Legacy private keys for compatibility identities (DSA/ECDSA/RSA) with
+/// Legacy private keys for compatibility identities (DSA/ECDSA/RSA/GOST) with
 /// reference-style private record serialization and offline delegation.
+///
+/// The type intentionally omits `Clone` and uses redacted `Debug` output so
+/// long-lived secrets are not copied or logged accidentally.
 pub struct LegacyPrivateKeys {
     role: KeyRole,
     identity: IdentityEx,
@@ -367,6 +423,12 @@ impl std::fmt::Debug for LegacyPrivateKeys {
     }
 }
 impl LegacyPrivateKeys {
+    /// Generate a fresh legacy identity and matching private keys.
+    ///
+    /// `signing_type` selects DSA/ECDSA/RSA/GOST; `crypto_type` selects the
+    /// encryption key slot. Standard DSA-SHA1 identities must use
+    /// [`super::CryptoKeyType::ElGamal`] because they have no `KEY` certificate
+    /// to carry an alternative type. Key generation uses OS entropy only.
     pub fn generate(
         role: KeyRole,
         signing_type: SigningKeyType,
@@ -388,21 +450,29 @@ impl LegacyPrivateKeys {
         })
     }
 
+    /// Borrow the public identity represented by these keys.
     pub fn identity(&self) -> &IdentityEx {
         &self.identity
     }
+    /// Return whether these keys belong to a router or destination.
     pub fn role(&self) -> KeyRole {
         self.role
     }
+    /// Return the identity's signing key type from its certificate.
     pub fn signing_type(&self) -> SigningKeyType {
         self.identity.signing_key_type()
     }
+    /// Return the identity's encryption key type from its certificate.
     pub fn crypto_key_type(&self) -> super::CryptoKeyType {
         self.identity.crypto_key_type()
     }
+    /// Whether this record signs with an offline transient key instead of a
+    /// direct master signing key.
     pub fn is_offline(&self) -> bool {
         matches!(self.signing, SigningState::Offline { .. })
     }
+    /// Return the delegation prefix plus master signature when this is an
+    /// offline key record, or `None` for direct-signing keys.
     pub fn offline_signature(&self) -> Option<&[u8]> {
         match &self.signing {
             SigningState::Offline {
@@ -411,6 +481,8 @@ impl LegacyPrivateKeys {
             SigningState::Direct(_) => None,
         }
     }
+    /// Return the byte length of signatures produced by [`Self::sign`]
+    /// (the transient key length when signing offline).
     pub fn signature_len(&self) -> usize {
         match &self.signing {
             SigningState::Direct(material) => material
@@ -423,6 +495,11 @@ impl LegacyPrivateKeys {
         }
     }
 
+    /// Sign `message` with the active signing or transient key.
+    ///
+    /// The returned bytes have a type-specific raw format (for example `r || s`
+    /// for ECDSA/DSA or a fixed-width modulus-size value for RSA). Verify them
+    /// with [`IdentityEx::verify`].
     pub fn sign(&self, message: &[u8]) -> Result<Vec<u8>, LegacyKeysError> {
         match &self.signing {
             SigningState::Direct(material) => material.sign(message),
@@ -464,6 +541,8 @@ impl LegacyPrivateKeys {
         })
     }
 
+    /// Serialize the record (public identity, private slots and offline
+    /// delegation material when present) into zeroizing storage.
     pub fn to_bytes(&self) -> Zeroizing<Vec<u8>> {
         let identity = self.identity.to_bytes();
         let crypto_len = crypto_private_len(self.crypto_key_type()).unwrap_or(0);
@@ -488,6 +567,10 @@ impl LegacyPrivateKeys {
         Zeroizing::new(out)
     }
 
+    /// Parse a serialized legacy key record using the current wall clock to
+    /// reject expired offline delegations.
+    ///
+    /// `bytes` is a caller-owned plaintext buffer; wipe it after import.
     pub fn from_bytes(role: KeyRole, bytes: &[u8]) -> Result<Self, LegacyKeysError> {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -496,6 +579,11 @@ impl LegacyPrivateKeys {
         Self::from_bytes_at(role, bytes, now)
     }
 
+    /// Parse a serialized legacy key record with an explicit `now_secs`
+    /// Unix timestamp (seconds) for deterministic expiry tests.
+    ///
+    /// Rejects wrong key types, mismatched public/private keys, expired offline
+    /// records, invalid delegation signatures, truncation and trailing bytes.
     pub fn from_bytes_at(
         role: KeyRole,
         bytes: &[u8],
@@ -599,6 +687,10 @@ impl LegacyPrivateKeys {
         })
     }
 
+    /// Encode the serialized record as canonical I2P Base64.
+    ///
+    /// The result still contains private key material and must be handled with
+    /// the same care as [`Self::to_bytes`].
     pub fn to_base64(&self) -> Result<String, LegacyKeysError> {
         let bytes = self.to_bytes();
         let capacity =
@@ -614,6 +706,10 @@ impl LegacyPrivateKeys {
         String::from_utf8(out).map_err(|_| LegacyKeysError::Encoding)
     }
 
+    /// Decode and validate a legacy key record from canonical I2P Base64.
+    ///
+    /// Expired offline delegations are rejected using the current wall clock;
+    /// use [`Self::from_bytes_at`] when a deterministic clock is needed.
     pub fn from_base64(role: KeyRole, text: &str) -> Result<Self, LegacyKeysError> {
         let input = text.as_bytes();
         let limits = Limits {

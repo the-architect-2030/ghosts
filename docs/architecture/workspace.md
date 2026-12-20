@@ -14,7 +14,8 @@ We need crate boundaries that:
 - separate pure protocol logic from live sockets and OS integration;
 - allow unit/property tests with virtual clocks and scripted transports;
 - keep dependencies reviewed and minimal;
-- map clearly to the 49 tracked module IDs.
+- map clearly to the tracked module IDs (49 modern-core modules plus the 16
+  full-parity expansion modules M54–M69).
 
 ## How Ghosts solves it
 
@@ -23,7 +24,7 @@ We need crate boundaries that:
 | Path | Responsibilities | Main module IDs |
 | --- | --- | --- |
 | `crates/ghosts-core` | wire, encoding, time, config, storage, telemetry/limits, runtime, compression | M01–M08 |
-| `crates/ghosts-crypto` | symmetric/Noise, modern key agreement/signatures, blinding, legacy subsets | M09–M13 |
+| `crates/ghosts-crypto` | symmetric/Noise, modern key agreement/signatures, blinding, legacy DSA/ECDSA/RSA/ElGamal/ECIES-P256, GOST/Streebog and ML-KEM | M09–M13, M63, M64, M67 |
 | `crates/ghosts-protocol` | identity/certificates, RouterInfo, LeaseSets, I2NP, garlic, ratchet/datagrams | M16–M19, M36–M40 |
 | `crates/ghosts-netdb` | Kademlia, store, requests/publication, profiles/selection, reseed | M21–M25 |
 | `crates/ghosts-transport` | NTCP2, SSU2 handshake/data, supervision, NAT/relay | M26–M30 |

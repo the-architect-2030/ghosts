@@ -1,8 +1,26 @@
-//! Offline SSU2 X25519 (version 2) handshake: SessionRequest, SessionCreated,
-//! SessionConfirmed and Retry on token mismatch. No sockets, token table,
-//! server dispatch, SessionConfirmed fragmentation or TokenRequest and no extension
-//! version negotiation. Inputs are full datagrams from an explicit peer; the
-//! caller supplies signed RouterInfo records and never trusts implicit state.
+//! Offline SSU2 handshake: SessionRequest, SessionCreated, SessionConfirmed
+//! and Retry on token mismatch, for standard X25519 (version 2) and ML-KEM
+//! hybrid versions 3/4.
+//!
+//! # Overview
+//!
+//! SSU2 runs over UDP, so each handshake message is a complete datagram. The
+//! initiator sends a masked `SessionRequest` carrying a token; when the
+//! responder's token is wrong it replies with `Retry` so the initiator repeats
+//! the request with the new token. Otherwise the responder returns
+//! `SessionCreated` and the initiator finishes with `SessionConfirmed`, after
+//! which [`Established::data_phase`] yields directional packet streams.
+//!
+//! Versions 3 and 4 insert ML-KEM-512/768 encapsulation frames into the same
+//! three-flight transcript. Version 2 is standard X25519-only.
+//!
+//! # Scope and caller responsibilities
+//!
+//! This module opens no sockets and owns no token table or server dispatch.
+//! Inputs are full datagrams from an explicit peer; the caller supplies signed
+//! RouterInfo records and never relies on implicit state. SessionConfirmed
+//! fragmentation and TokenRequest/extension negotiation are outside this
+//! module; callers enforce packet/MTU budgets before handing bytes in.
 use super::{
     blocks::{self, Block},
     packet::{self, Endpoint, Error, Receiver, Role, Sender},
@@ -25,6 +43,8 @@ use ghosts_protocol::router_info::{RouterInfo, Transport, TransportKeys};
 use std::{net::SocketAddr, time::Duration};
 use zeroize::Zeroizing;
 
+/// Default SSU2 handshake version used when no explicit version is selected
+/// (standard X25519 without ML-KEM).
 pub const VERSION: u8 = 2;
 const REQUEST: u8 = 0;
 const CREATED: u8 = 1;
@@ -204,10 +224,15 @@ fn init_noise(version: u8, static_key: &[u8; 32]) -> Result<SymmetricState, Erro
 
 /// Handshake output. The final chaining key feeds [`packet::data_phase`].
 pub struct Established {
+    /// Which side of the handshake this endpoint is (initiator or responder).
     pub role: Role,
+    /// Local introductory key hash and connection identifier.
     pub local: Endpoint,
+    /// Remote introductory key hash and connection identifier.
     pub remote: Endpoint,
+    /// Final Noise chaining key in zeroizing storage; used to derive data keys.
     pub chain: Zeroizing<[u8; 32]>,
+    /// Router hash of the authenticated peer.
     pub remote_id: RouterHash,
     /// Advertised peer wall-clock seconds from the authenticated handshake.
     pub remote_datetime: Option<u32>,
@@ -222,6 +247,7 @@ impl Established {
         };
         packet::data_phase(self.chain, self.role, self.local, self.remote, first)
     }
+    /// Return the peer's RouterHash after successful authentication.
     pub fn remote_id(&self) -> RouterHash {
         self.remote_id
     }
@@ -229,13 +255,22 @@ impl Established {
 
 /// What the initiator should send next after an incoming reply.
 pub enum InitiatorReply {
+    /// The responder rejected the token: send this new `SessionRequest`.
     Retry(Vec<u8>),
+    /// The responder authenticated: send `SessionConfirmed`, keep the
+    /// established session state for the data phase.
     Confirmed {
+        /// Serialized `SessionConfirmed` datagram to send to the peer.
         packet: Vec<u8>,
+        /// Authenticated handshake endpoints and data-phase key material.
         established: Established,
     },
 }
 
+/// Initiator-side SSU2 handshake state after building `SessionRequest`.
+///
+/// Feed incoming datagrams to [`Self::open_reply`] until it returns
+/// [`InitiatorReply::Confirmed`].
 pub struct Initiator {
     local_private: X25519Private,
     local_record: Vec<u8>,
@@ -306,6 +341,10 @@ impl Initiator {
         )
     }
 
+    /// Like [`Self::start`] with an explicit reserved-address policy.
+    ///
+    /// `check_reserved = true` rejects private/loopback advertised endpoints;
+    /// `false` permits them for controlled loopback tests.
     #[allow(clippy::too_many_arguments)]
     pub fn start_with_reserved_policy(
         local_private: &X25519Private,
@@ -330,6 +369,8 @@ impl Initiator {
         )
     }
 
+    /// Start an SSU2 handshake with both an explicit protocol version and
+    /// reserved-address policy.
     #[allow(clippy::too_many_arguments)]
     pub fn start_with_reserved_policy_and_version(
         local_private: &X25519Private,
@@ -628,12 +669,19 @@ impl Initiator {
     }
 }
 
+/// Configuration for validating and answering an incoming SSU2 request.
 pub struct ResponderOptions {
     /// Correct token bytes for this peer; zero is rejected.
     pub token: [u8; 8],
+    /// Optional observed peer socket address included as an Address block in
+    /// the responder's authenticated reply (and Retry packet).
     pub address: Option<SocketAddr>,
+    /// Optional relay tag included as a RelayTag block in the reply.
     pub relay_tag: Option<u32>,
+    /// Optional replacement token `(expiry_seconds, token_bytes)` included as a
+    /// NewToken block for future requests.
     pub new_token: Option<(u32, [u8; 8])>,
+    /// Padding bytes added to the reply packet (bounded by the packet budget).
     pub padding: usize,
     /// Apply reserved/public endpoint checks (false permits private/loopback
     /// endpoints for controlled local networks).
@@ -643,6 +691,8 @@ pub struct ResponderOptions {
     pub version: u8,
 }
 impl ResponderOptions {
+    /// Create options for the supplied non-zero token with default version 2,
+    /// zero padding and strict reserved-address checks.
     pub fn new(token: [u8; 8]) -> Self {
         Self {
             token,
@@ -663,11 +713,20 @@ impl ResponderOptions {
     }
 }
 
+/// Outcome of [`Responder::accept`] for an incoming `SessionRequest`.
 pub enum ResponderReply {
+    /// The token was stale/wrong; send this `Retry` datagram and keep no
+    /// handshake state.
     Retry(Vec<u8>),
+    /// The request was authentic; send the `SessionCreated` bytes and keep the
+    /// responder state until `SessionConfirmed` arrives.
     Created(Box<Responder>, Vec<u8>),
 }
 
+/// Responder-side SSU2 handshake state after building `SessionCreated`.
+///
+/// Call [`Self::finish`] with the initiator's `SessionConfirmed` datagram to
+/// validate its signed RouterInfo and obtain [`Established`] data-phase keys.
 pub struct Responder {
     local_static_public: [u8; 32],
     local_intro: [u8; 32],
@@ -681,6 +740,7 @@ pub struct Responder {
 }
 
 impl Responder {
+    /// Return the SSU2 handshake version negotiated for this attempt.
     pub fn version(&self) -> u8 {
         self.version
     }

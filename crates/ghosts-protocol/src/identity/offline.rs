@@ -1,9 +1,50 @@
 //! B33 daily offline key records and offline signing delegation material.
 //!
-//! Format mirrors pinned `Identity.h`/`Identity.cpp`: version 1, destination
-//! identity hash, big-endian entry count, then per-day entries containing the
-//! delegation header signed by the day's blinded RedDSA key and the transient
-//! Ed25519 private seed.
+//! # What this module does
+//!
+//! Offline signing lets a destination publish LeaseSet updates from a machine
+//! that does not hold the long-term destination private key. A short-lived
+//! transient key signs data records, and a delegation header proves that the
+//! master identity authorized that transient key until an expiry time.
+//!
+//! Two forms are supported here:
+//!
+//! * [`OfflineSigningMaterial`]: a single master-signed transient Ed25519 key
+//!   for standard offline LeaseSet2 publishing.
+//! * [`B33OfflineKeys`]: the B33 daily record container, where each day's
+//!   transient Ed25519 key is delegated by that day's blinded RedDSA key
+//!   derived from the destination's Ed25519 master seed.
+//!
+//! # Wire format
+//!
+//! B33 records mirror pinned `Identity.h`/`Identity.cpp`: version 1 byte,
+//! destination identity hash, big-endian entry count, then per-day entries
+//! containing the delegation prefix (`expires || transient type || transient
+//! public`) signed by the day's blinded RedDSA key and the transient Ed25519
+//! private seed. Parsing is bounded by [`MAX_B33_OFFLINE_KEYS_LEN`] and
+//! [`MAX_B33_OFFLINE_ENTRIES`], and signatures/expiries are checked when an
+//! entry is selected.
+//!
+//! # Security notes
+//!
+//! Transient seeds are held in zeroizing storage inside the material object.
+//! [`B33OfflineKeys::parse`] and [`OfflineSigningMaterial::for_master`] operate
+//! on identity/key material supplied by the caller; callers remain responsible
+//! for wiping any plaintext buffers they own. Invalid signatures, wrong
+//! identity hashes and unsupported key types fail closed.
+//!
+//! # Example
+//!
+//! ```
+//! use ghosts_core::time::Timestamp;
+//! use ghosts_protocol::identity::{KeyRole, OfflineSigningMaterial, PrivateKeys};
+//!
+//! let keys = PrivateKeys::generate(KeyRole::Destination).expect("OS entropy");
+//! let expires = Timestamp::from_seconds(1_800_000_000).expect("valid timestamp");
+//! let material = OfflineSigningMaterial::for_master(&keys, expires).expect("delegate");
+//! let signature = material.sign(b"lease set").expect("sign");
+//! assert_eq!(signature.len(), 64);
+//! ```
 use super::{IdentityError, IdentityEx, KeyRole, PrivateKeys, SigningKeyType};
 use ghosts_core::time::Timestamp;
 use ghosts_crypto::{
@@ -15,9 +56,14 @@ use ghosts_crypto::{
 };
 use zeroize::Zeroizing;
 
+/// B33 offline-key record format version byte.
 pub const B33_OFFLINE_KEYS_VERSION: u8 = 1;
+/// Length of the delegation prefix before the transient public key:
+/// 4-byte expiry seconds plus 2-byte signing key type.
 pub const OFFLINE_SIGNATURE_HEADER_LEN: usize = 6;
+/// Maximum accepted serialized B33 offline-key container size, in bytes.
 pub const MAX_B33_OFFLINE_KEYS_LEN: usize = 64 * 1024;
+/// Maximum number of daily entries accepted in one B33 container.
 pub const MAX_B33_OFFLINE_ENTRIES: usize = 256;
 const SECONDS_PER_DAY: u64 = 86_400;
 const ED25519_TYPE: u16 = 7;
@@ -25,16 +71,27 @@ const EDDSA_PUBLIC_LEN: usize = 32;
 const EDDSA_PRIVATE_LEN: usize = 32;
 const REDDSA_SIGNATURE_LEN: usize = 64;
 
+/// Failure while creating, parsing or selecting offline signing material.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OfflineError {
+    /// A record was truncated, oversized or had trailing bytes.
     Length,
+    /// The record version byte was not supported (version 1 is expected).
     Version,
+    /// The record's identity hash did not match the supplied identity.
     Identity,
+    /// The entry count was zero or above [`MAX_B33_OFFLINE_ENTRIES`].
     Count,
+    /// A transient signing key type was unsupported or not Ed25519.
     KeyType,
+    /// A delegation signature was invalid or did not verify.
     Signature,
+    /// OS entropy was unavailable.
     Entropy,
+    /// A timestamp was invalid, not whole seconds or out of range.
     Time,
+    /// The supplied key had the wrong role (for example a router key where a
+    /// destination key is required).
     Role,
 }
 impl std::fmt::Display for OfflineError {
@@ -51,8 +108,11 @@ impl From<IdentityError> for OfflineError {
 
 /// One verified transient-key delegation ready to sign a LeaseSet2 record.
 pub struct OfflineSigningMaterial {
+    /// UTC expiry time of the transient key's authorization.
     pub expires: Timestamp,
+    /// Signing algorithm of the transient key (Ed25519 for this module).
     pub transient_type: SigningKeyType,
+    /// 32-byte Ed25519 public key of the transient signer.
     pub transient_public: [u8; 32],
     /// Delegation bytes (`expires || type || transient public`) followed by
     /// the parent signature (master identity or daily blinded key).
@@ -98,6 +158,9 @@ impl OfflineSigningMaterial {
         })
     }
 
+    /// Sign `message` with the transient Ed25519 key and return the 64-byte
+    /// signature. Non-Ed25519 transient types fail with
+    /// [`OfflineError::KeyType`].
     pub fn sign(&self, message: &[u8]) -> Result<[u8; 64], OfflineError> {
         match self.transient_type {
             SigningKeyType::EdDsaSha512Ed25519 => {
@@ -190,6 +253,7 @@ impl B33OfflineKeys {
         Ok(keys)
     }
 
+    /// Borrow the validated serialized B33 container bytes.
     pub fn as_bytes(&self) -> &[u8] {
         &self.raw
     }

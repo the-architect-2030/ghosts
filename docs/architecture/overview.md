@@ -48,7 +48,7 @@ the library crates:
 | Layer | Responsibility |
 | --- | --- |
 | `ghosts-core` | checked wire primitives, encodings, clocks, config, private storage, budgets/telemetry, runtime kernel, compression |
-| `ghosts-crypto` | reviewed cryptographic adapters, Noise transcripts, modern keys/signatures, blinding/ratchet helpers, legacy verifier subsets |
+| `ghosts-crypto` | reviewed Rust crypto adapters, Noise transcripts, modern keys/signatures, blinding, and pure-Rust legacy/GOST/ML-KEM implementations |
 | `ghosts-protocol` | identities/certificates, RouterInfo, LeaseSet formats, I2NP, garlic, destination/ratchet and datagram envelopes |
 | `ghosts-netdb` | validated store, Kademlia routing, lookup/publication state machines, profiles/selection, reseed/SU3/HTTPS policy |
 | `ghosts-transport` | NTCP2/SSU2 handshakes/data, ACK/window/fragmentation, relay/peer-test messages, supervisor |

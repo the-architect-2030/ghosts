@@ -26,7 +26,7 @@ cargo build --locked --offline --release --workspace
 ```
 
 The current ledger records **761 passed, 3 ignored** workspace tests and
-**6 doctests**, with strict Clippy, formatting and release build passing.
+**14 doctests**, with strict Clippy, formatting and release build passing.
 
 ### Test layers
 
@@ -84,7 +84,17 @@ mdbook serve . --open
 
 `mdbook` is a documentation tool installed separately, not a runtime
 dependency. Verify local Markdown links and summary targets whenever chapters
-are added or renamed.
+are added or renamed. Rust API docs and their compiled examples can be checked
+with:
+
+```bash
+cargo doc --locked --offline --workspace --no-deps
+cargo test --locked --offline --workspace --doc
+```
+
+Generated rustdoc HTML goes under `target/doc/` and is not committed. See
+[Reading the Ghosts code](reading-the-code.md) for documentation conventions
+and reading paths for beginners and experienced Rust developers.
 
 ### Batch discipline
 

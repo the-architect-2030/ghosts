@@ -1,16 +1,31 @@
 //! I2P protocol wire objects.
 //!
-//! This crate holds the serialized I2P objects that sit above the raw wire
-//! primitives in `ghosts-core` and the cryptographic adapters in `ghosts-crypto`.
-//! It is deliberately parsing/serialization first: containers, exact sizes and
-//! hashes are reconstructed from independently expected bytes, and cryptographic
-//! operations are delegated to `ghosts-crypto`.
+//! # Overview
 //!
-//! M16 ([`identity`]) covers the identity/certificate container. Signing types
-//! whose verifier provider is not yet approved (DSA, ECDSA, RSA, RedDSA,
-//! Ed25519ph) parse and serialize faithfully but return an explicit
-//! [`identity::IdentityError::UnsupportedSigningKeyType`] instead of a silent
-//! `false`; see `docs/DEPENDENCIES.md` and `docs/M16.md`.
+//! This crate sits above the raw byte primitives in `ghosts-core` and the
+//! cryptography in `ghosts-crypto`. It parses, validates, builds and hashes the
+//! structured objects that I2P peers exchange:
+//!
+//! * [`identity`] — router/destination identities, certificates, signing and
+//!   crypto key types, modern/hybrid private-key records, legacy compatibility
+//!   key records and offline signing material.
+//! * [`router_info`] — signed router descriptors, transport addresses and keys.
+//! * [`lease_set`] — standard, encrypted and meta LeaseSet records.
+//! * [`i2np`] — I2NP message framing and payloads.
+//!
+//! The crate is deliberately parsing/serialization first: containers, exact
+//! sizes and hashes are checked against independently expected bytes, and
+//! cryptographic operations are delegated to `ghosts-crypto`.
+//!
+//! # Verification behavior
+//!
+//! [`identity::IdentityEx::verify`] dispatches every implemented signing type
+//! (DSA-SHA1, ECDSA, RSA compatibility types, Ed25519/ph, RedDSA and GOST) to
+//! its pure-Rust verifier. Unknown signing types preserve their wire value but
+//! fail closed with [`identity::IdentityError::UnsupportedSigningKeyType`]
+//! instead of silently returning `false`.
+//!
+//! Build API docs locally with `cargo doc -p ghosts-protocol --no-deps --open`.
 
 pub mod i2np;
 pub mod identity;

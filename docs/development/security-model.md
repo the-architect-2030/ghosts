@@ -58,18 +58,18 @@ controlled local networks while still rejecting unspecified, broadcast and
 multicast addresses. SSU2 outbound proxy mode validates unauthenticated SOCKS5
 URLs, wraps datagrams to the authenticated SOCKS5 relay association, accepts
 only non-fragmented relay-origin replies and rejects direct packets while
-proxied; Relay/PeerTest direct-only probes are disabled. Compatibility-gated
-settings (mesh transport) fail closed rather than silently weakening policy;
-`floodfill=true` (M54), router-family policy (M55), web console/i18n (M60) and
-legacy ElGamal precomputation/ECIES-P256 blocks (M64) are active with bounded
-validation paths. Tunnel-section explicit/trusted peer
+proxied; Relay/PeerTest direct-only probes are disabled. Unsupported or retired
+compatibility settings fail closed rather than silently weakening policy.
+Active bounded compatibility paths include mesh transport/reseed (M66),
+`floodfill=true` (M54), router-family policy (M55), web console/i18n (M60),
+legacy ElGamal precomputation/ECIES-P256 blocks (M64), legacy identity/GOST/PQ
+support (M63/M67), torrent/BOB services (M61/M62) and destination
+nicknames/encrypted LeaseSet policy (M56). Tunnel-section explicit/trusted peer
 selection and ordering-key rules are applied to exploratory and
-per-destination tunnel construction
-(conflicting policies fail closed); nicknames and LeaseSet private/auth keys
-parse and validate but fail activation with `UnsupportedOption` instead of
-being ignored. `i2cp.dontPublishLeaseSet=true` builds unpublished LeaseSets
-and blocks publication, and configurable ratchet receive tag windows stay
-within 24–800 positions. With `unix.handle_sigtstp=true`, reviewed
+per-destination tunnel construction (conflicting policies fail closed);
+`i2cp.dontPublishLeaseSet=true` builds unpublished LeaseSets and blocks
+publication, and configurable ratchet receive tag windows stay within 24–800
+positions. With `unix.handle_sigtstp=true`, reviewed
 `signal-hook` actions only update an atomic online state; SIGTSTP/SIGCONT
 disconnect and resume transports on the poll loop without releasing keys,
 control listeners or local service sockets.
@@ -81,22 +81,25 @@ control listeners or local service sockets.
 - Online reseed uses pure-Rust TLS 1.3/1.2 with certificate verification and
   trusted roots; disabled verification and unsupported cipher suites fail
   closed.
-- Legacy DSA/ECDSA identities are outside scope and fail explicitly. M64
-  restores ECIES-P256/AES-256-CBC blocks, bounded ElGamal
-  fixed-base precomputation and explicit offline bootstrap providers. The
-  ElGamal/P-256 compatibility paths use big-integer arithmetic that is not
-  constant-time and BigUint intermediates are not zeroized; timing and
-  secret-erasure risk remains a documented residual deployment risk, and no
-  live legacy identity routing is enabled. M65 adds bounded B33 offline key
-  records (transient seeds zeroized, daily blinded RedDSA verification, invalid
-  signatures fail closed) and encrypted-LeaseSet blinded-name resolution with
-  verified destination caching. M68 bounds SAM/I2CP option parsing and live
-  session sharing, rejects HTTP Host/URI ambiguity and dynamic hop-by-hop header
-  leakage, maps SOCKS policy/command errors to proper reply codes and never
-  exposes destination private keys through control detail. M66 restricts
-  Yggdrasil reseed transport plaintext HTTP to literal IPv6 mesh-range endpoints
-  and continues to verify downloaded SU3 archives against trusted signers;
-  mesh endpoint validation rejects non-mesh privileged/test ranges.
+- M63 implements legacy DSA-SHA1, NIST ECDSA P-256/P-384/P-521 and RSA
+  PKCS#1 v1.5 signing/verification, legacy key records and offline delegation;
+  M67 implements Streebog/GOST R 34.10 and FIPS 203 ML-KEM with PQ Noise and
+  transport/ratchet integration; M64 restores ECIES-P256/AES-256-CBC blocks,
+  bounded ElGamal fixed-base precomputation and explicit offline bootstrap
+  providers. These legacy/post-quantum paths use generic big-integer or integer
+  arithmetic without a constant-time claim and some intermediates are not
+  fully zeroized; timing and secret-erasure risk remains a documented residual
+  deployment risk. Default router/identity paths continue to use Ed25519 and
+  ECIES-X25519. M65 adds bounded B33 offline key records (transient seeds
+  zeroized, daily blinded RedDSA verification, invalid signatures fail closed)
+  and encrypted-LeaseSet blinded-name resolution with verified destination
+  caching. M68 bounds SAM/I2CP option parsing and live session sharing, rejects
+  HTTP Host/URI ambiguity and dynamic hop-by-hop header leakage, maps SOCKS
+  policy/command errors to proper reply codes and never exposes destination
+  private keys through control detail. M66 restricts Yggdrasil reseed transport
+  plaintext HTTP to literal IPv6 mesh-range endpoints and continues to verify
+  downloaded SU3 archives against trusted signers; mesh endpoint validation
+  rejects non-mesh privileged/test ranges.
 
 ### Evidence and verification
 
@@ -118,8 +121,8 @@ tests never contact the public network.
 - Timing/confirmation attacks, malicious applications, OS compromise,
   third-party library behavior and network-level metadata leaks are outside
   what loopback tests can prove.
-- Compatibility-gated and unsupported legacy/mesh runtime options fail
-  closed rather than silently downgrading security.
+- Unsupported or retired compatibility options fail closed rather than
+  silently downgrading security.
 
 See [PURE_RUST.md](../PURE_RUST.md), [PARITY-REVIEW.md](../PARITY-REVIEW.md) and
 [PROGRESS.md](../PROGRESS.md).

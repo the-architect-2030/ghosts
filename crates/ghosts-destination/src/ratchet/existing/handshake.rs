@@ -1,4 +1,26 @@
-//! Offline IK flights. Elligator2 representatives are wire-only; transcripts use decoded keys.
+//! Offline ECIES-X25519-AEAD ratchet IK handshake flights.
+//!
+//! # Overview
+//!
+//! Existing destinations establish a ratchet session with a three-part IK
+//! exchange: the initiator sends a New Session (`Initiation`), the responder
+//! answers with a New Session Reply (`Reply`), and both sides derive the
+//! `Existing` session state. Optional ML-KEM-512/768/1024 variants insert a
+//! post-quantum encapsulation frame into the same flights.
+//!
+//! Elligator2 representatives are wire-only encodings; Noise transcripts mix
+//! the decoded X25519 public keys. Parsing validates frame lengths, variant
+//! consistency, expiries and replay state before accepting a flight:
+//!
+//! * [`initiate`]/[`initiate_cloves`] create the first flight and a [`Waiting`]
+//!   object holding expected reply tags.
+//! * [`Listener::accept`] verifies the first flight and returns [`Accepted`]
+//!   plus the decrypted message payload.
+//! * [`Accepted::respond`] builds the [`Reply`] and responder session.
+//! * [`Waiting::finish`] validates the reply and returns the initiator session.
+//!
+//! No sockets or timers live here; callers supply wall/monotonic clock samples
+//! and bound all payloads with the supplied budget.
 use super::{
     Chain, DEFAULT_RECEIVE_WINDOW, Error, Existing, Key, MAX_PAYLOAD, Message, Monotonic, Role,
     SessionId, Timestamp, aead_decrypt, aead_encrypt, split,
@@ -16,6 +38,12 @@ use ghosts_crypto::{
 use std::collections::BTreeMap;
 use zeroize::Zeroizing;
 
+/// Parsed or constructed first ratchet flight (New Session / NS).
+///
+/// Holds the wire-only Elligator2 representative, ephemeral key, optional
+/// ML-KEM frame and encrypted static/payload fields. It is not a finished
+/// session; the sender keeps a [`Waiting`] and the responder processes the
+/// initiation through [`Listener::accept`].
 pub struct Initiation {
     representative: [u8; 32],
     ephemeral: Public,
@@ -24,6 +52,11 @@ pub struct Initiation {
     payload: Vec<u8>,
     pq_variant: Option<MlKemVariant>,
 }
+/// Parsed or constructed responder flight (New Session Reply / NSR).
+///
+/// Carries the selected 8-byte reply tag, responder Elligator2 representative,
+/// optional ML-KEM ciphertext frame, proof and encrypted payload. The initiator
+/// accepts it through [`Waiting::finish`].
 pub struct Reply {
     representative: [u8; 32],
     tag: [u8; 8],
@@ -35,6 +68,11 @@ pub struct Reply {
 }
 // Pinned ECIESX25519_NSR_NUM_GENERATED_TAGS. Accept one winner only.
 pub(crate) const REPLY_WINDOW: usize = 12;
+/// Initiator state after sending an [`Initiation`], awaiting a [`Reply`].
+///
+/// Holds the generated receive tags, Noise transcript, ephemeral key and
+/// optional ML-KEM private key. A failed reply check consumes this state; do
+/// not retry a modified transcript with the same object.
 pub struct Waiting {
     tags: [[u8; 8]; REPLY_WINDOW],
     identity: Private,
@@ -44,6 +82,11 @@ pub struct Waiting {
     pq_private: Option<MlKemPrivateKey>,
     pq_variant: Option<MlKemVariant>,
 }
+/// Verified initiator first flight ready to produce one responder flight.
+///
+/// Produced by [`Listener::accept`] after replay, clock, length, key and
+/// authentication checks. Consumed by [`Accepted::respond`] to build the
+/// [`Reply`] and responder-side session.
 pub struct Accepted {
     peer: Public,
     ephemeral: Public,
@@ -52,6 +95,10 @@ pub struct Accepted {
     pq_remote: Option<MlKemPublicKey>,
     pq_variant: Option<MlKemVariant>,
 }
+/// Per-static-key replay window for incoming ratchet initiations.
+///
+/// Tracks seen ephemeral representative hashes with a bounded 256-entry cap
+/// and enforces monotonic wall/monotonic clocks across calls.
 pub struct Listener {
     identity: Private,
     seen: BTreeMap<[u8; 32], u64>,
@@ -110,9 +157,15 @@ impl Initiation {
             )
         }
     }
+    /// Parse a standard (no ML-KEM frame) `Initiation` from an I2NP Garlic
+    /// message, validating lengths and decoding the Elligator2 representative.
     pub fn parse(message: &Message<'_>, wall: Timestamp) -> Result<Self, Error> {
         Self::parse_with_variant(message, wall, None)
     }
+    /// Parse an `Initiation` for an optional ML-KEM hybrid variant.
+    ///
+    /// The variant determines the expected encapsulation-key frame size; a
+    /// mismatch, short payload or invalid representative fails closed.
     pub fn parse_with_variant(
         message: &Message<'_>,
         wall: Timestamp,
@@ -142,9 +195,12 @@ impl Initiation {
     }
 }
 impl Reply {
+    /// Return the 8-byte reply tag selected by the responder.
     pub fn tag(&self) -> [u8; 8] {
         self.tag
     }
+    /// Encode the reply payload with its 4-byte length prefix, rejecting
+    /// messages that exceed `budget` or the protocol payload bound.
     pub fn encode(&self, budget: usize) -> Result<Vec<u8>, Error> {
         if let Some(pq_cipher) = &self.pq_cipher {
             frame(
@@ -164,9 +220,15 @@ impl Reply {
             )
         }
     }
+    /// Parse a standard (no ML-KEM frame) `Reply` from an I2NP Garlic message,
+    /// checking the tag/representative/proof field bounds.
     pub fn parse(message: &Message<'_>, wall: Timestamp) -> Result<Self, Error> {
         Self::parse_with_variant(message, wall, None)
     }
+    /// Parse a `Reply` for an optional ML-KEM hybrid variant.
+    ///
+    /// The variant fixes the expected ML-KEM ciphertext frame size; wrong
+    /// lengths, invalid representatives or truncated fields fail closed.
     pub fn parse_with_variant(
         message: &Message<'_>,
         wall: Timestamp,
@@ -365,6 +427,12 @@ impl Listener {
             clock: Monotonic::from_micros(0),
         }
     }
+    /// Validate a standard first flight from `expected` and decrypt its payload.
+    ///
+    /// Enforces monotonic clocks, bounded replay state, field lengths, sender
+    /// authentication and payload freshness before returning [`Accepted`] and
+    /// the closure's decoded message. A failed attempt does not record a replay
+    /// entry.
     pub fn accept<T>(
         &mut self,
         first: &Initiation,

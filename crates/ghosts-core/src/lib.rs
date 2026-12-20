@@ -1,11 +1,21 @@
-//! Foundational types for the ghosts I2P router rewrite.
+//! Foundational, I/O-light types for the Ghosts I2P router.
 //!
-//! Bounded wire primitives and encodings, injectable time engines, offline
-//! configuration parsing, private Linux x86_64 storage, resource/telemetry APIs,
-//! a cooperative runtime kernel with a `mio`-backed I/O reactor, and
-//! dependency-free compression/HTTP/ZIP safety. Cryptography lives in
-//! `ghosts-crypto` and protocol objects in `ghosts-protocol`. No TLS and no
-//! working router.
+//! # Overview
+//!
+//! This crate provides the shared foundation used by every protocol crate:
+//! bounded byte cursors and endian codecs ([`wire`]), I2P Base64/Base32 text
+//! encodings ([`encoding`]), injectable wall/monotonic clocks and timestamp
+//! checks ([`time`]), fail-closed INI/CLI configuration ([`config`]), private
+//! Linux x86_64 record storage ([`storage`]), bounded logging/metrics/budgets
+//! ([`telemetry`], [`limits`]), a cooperative task kernel with a `mio`-backed
+//! reactor ([`runtime`]), and dependency-free compression/HTTP/ZIP safety
+//! ([`compression`], [`http`]). Small support modules cover family claims,
+//! translation helpers and CRC32.
+//!
+//! For newcomers: start with [`wire`] to understand how untrusted byte slices
+//! are parsed safely, then read the module of the layer you want to trace.
+//! Cryptography lives in `ghosts-crypto`; protocol objects live in
+//! `ghosts-protocol`. This crate contains no TLS and no running router.
 
 mod crc32;
 

@@ -1,4 +1,22 @@
-//! Offline tunnel building and fixed-size data transforms.
+//! Tunnel building, layered encryption, pools and transit forwarding.
+//!
+//! # Overview
+//!
+//! I2P tunnels are unidirectional paths through several routers. A message is
+//! wrapped in layers of encryption so each hop can remove one layer and learn
+//! only the next hop, not the full path. This crate implements the tunnel
+//! layers without sockets:
+//!
+//! * [`crypto`] — AES tunnel layers, IV handling and cell transforms.
+//! * [`build`] — short tunnel-build request/reply encoding and layered build.
+//! * [`config`] and [`pool`] — exploratory/per-destination pools, rotation,
+//!   length/quantity and latency policy.
+//! * [`data`] — fixed-size tunnel data message transforms and validation.
+//! * [`transit`] — participant forwarding, credits, replay and expiry.
+//!
+//! For newcomers: start with [`crypto`] to see how a cell is wrapped, then
+//! [`build`] and [`pool`] for how tunnels are created and maintained. Live
+//! network glue lives in the root daemon crate; see `docs/i2p/tunnels.md`.
 pub mod build;
 pub mod config;
 pub mod crypto;

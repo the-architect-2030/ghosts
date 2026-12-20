@@ -20,8 +20,18 @@
 //! (`DSA_PUBLIC_KEY_LENGTH`/`DSA_SIGNATURE_LENGTH`, `ECDSAP{256,384,521}_KEY_LENGTH`,
 //! `EDDSA25519_*`).
 //!
-//! Only Ed25519 verification is wired up in this module; the other signing types
-//! are provider-blocked (M11) and fail loudly rather than verifying incorrectly.
+//! # Verification and key types
+//!
+//! [`IdentityEx::verify`] dispatches every implemented signing type to its
+//! pure-Rust verifier: DSA-SHA1, ECDSA P-256/P-384/P-521, RSA PKCS#1 v1.5
+//! types 4–6 (project-defined compatibility representation), Ed25519/ph,
+//! RedDSA and GOST R 34.10 CryptoPro-A/TC26-A-512. Unknown signing key types
+//! fail closed with [`IdentityError::UnsupportedSigningKeyType`] instead of
+//! silently returning `false`. The key-type enums preserve unknown wire values
+//! so records can round-trip losslessly for diagnostics.
+//!
+//! Encryption/crypto key types cover legacy ElGamal, ECIES-P256, modern
+//! ECIES-X25519-AEAD and M67 hybrid X25519 + ML-KEM-512/768/1024 variants.
 
 mod legacy;
 mod offline;
@@ -84,12 +94,17 @@ pub enum IdentityError {
     UnknownSigningKeyLength(u16),
     /// The signature length is unknown for this signing type.
     UnknownSignatureLength(u16),
-    /// The signing type has no approved verifier (DSA/ECDSA/RSA/RedDSA/ph).
+    /// The signing type is unknown or has no implemented verifier.
     UnsupportedSigningKeyType(u16),
-    /// The embedded Ed25519 public key is not a valid compressed point.
+    /// The embedded signing public key is malformed for its signing type.
     InvalidSigningPublicKey,
     /// The supplied signature length does not match the signing type.
-    SignatureLength { expected: usize, actual: usize },
+    SignatureLength {
+        /// Required raw signature length for the identity's signing key type.
+        expected: usize,
+        /// Length of the signature slice that was supplied.
+        actual: usize,
+    },
     /// Base64 input or output was invalid.
     Encoding,
     /// The Base64 output buffer arithmetic overflowed the policy limit.

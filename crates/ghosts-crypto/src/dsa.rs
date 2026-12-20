@@ -1,18 +1,50 @@
-//! I2P legacy DSA-SHA1 identity signatures (fixed 1024/160 domain parameters).
+//! Legacy I2P DSA-SHA1 identity signatures (fixed 1024/160 domain parameters).
 //!
-//! The domain parameters match the legacy I2P defaults used by identities with
-//! signing key type 0. Signing uses deterministic RFC 6979 nonces derived with
-//! HMAC-SHA-1 so local output is reproducible; nonce secrets and private scalars
-//! use zeroizing buffers. Big-integer arithmetic is not constant-time and this
-//! legacy compatibility path is never selected for new identities.
+//! # What this module does
+//!
+//! I2P's original identity format used the Digital Signature Algorithm (DSA)
+//! with SHA-1. New Ghosts identities use Ed25519, but legacy routers and
+//! destinations must still be parsed, verified and occasionally imported. This
+//! module implements that compatibility path in pure Rust.
+//!
+//! # Wire format
+//!
+//! * Public key: 128-byte big-endian `y`, zero-padded on the left.
+//! * Private key: 20-byte big-endian scalar `x` with `0 < x < q`.
+//! * Signature: 40-byte raw `r || s`, each component 20 bytes big-endian.
+//!
+//! The fixed domain parameters match legacy I2P identities with signing key
+//! type 0. Signing uses deterministic RFC 6979 nonces derived with HMAC-SHA-1,
+//! so signing the same message with the same key is reproducible.
+//!
+//! # Security notes
+//!
+//! Private scalars and nonce state use zeroizing buffers. Big-integer
+//! arithmetic uses `num-bigint` and is **not constant-time**, and intermediate
+//! `BigUint` values are not fully wiped; this is a documented compatibility
+//! residual risk. Never choose DSA-SHA1 for a new identity.
+//!
+//! # Example
+//!
+//! ```
+//! use ghosts_crypto::dsa::{DsaPrivateKey, verify_sha1};
+//!
+//! let key = DsaPrivateKey::generate().expect("OS entropy");
+//! let message = b"legacy router identity";
+//! let signature = key.sign_sha1(message);
+//! assert!(verify_sha1(&key.public_key().to_bytes(), message, &signature));
+//! ```
 use hmac::{Hmac, Mac};
 use num_bigint::BigUint;
 use sha1::{Digest, Sha1};
 use std::sync::OnceLock;
 use zeroize::Zeroizing;
 
+/// Size in bytes of an I2P DSA public key (`y`, big-endian, zero padded).
 pub const PUBLIC_KEY_LEN: usize = 128;
+/// Size in bytes of an I2P DSA private scalar (`x`, big-endian).
 pub const PRIVATE_KEY_LEN: usize = 20;
+/// Size in bytes of a raw DSA signature (`r || s`, 20 bytes each).
 pub const SIGNATURE_LEN: usize = 40;
 
 const P_BYTES: [u8; 128] = [
@@ -40,11 +72,16 @@ const G_BYTES: [u8; 128] = [
     0xb3, 0xdb, 0xb1, 0x4a, 0x90, 0x5e, 0x7b, 0x2b, 0x3e, 0x93, 0xbe, 0x47, 0x08, 0xcb, 0xcc, 0x82,
 ];
 
+/// Reasons a DSA key could not be imported or generated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DsaError {
+    /// The public key has the wrong length or is outside `1 < y < p - 1`.
     PublicKey,
+    /// The private scalar has the wrong length or is outside `0 < x < q`.
     PrivateKey,
+    /// A signature component could not be encoded in its fixed width.
     Signature,
+    /// The operating system did not provide usable random bytes.
     Entropy,
 }
 impl std::fmt::Display for DsaError {
@@ -89,6 +126,10 @@ pub struct DsaPublicKey {
     y: BigUint,
 }
 impl DsaPublicKey {
+    /// Import a 128-byte big-endian I2P DSA public key.
+    ///
+    /// Returns [`DsaError::PublicKey`] when the slice has the wrong length or
+    /// the value is outside the valid range `1 < y < p - 1`.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, DsaError> {
         if bytes.len() != PUBLIC_KEY_LEN {
             return Err(DsaError::PublicKey);
@@ -100,9 +141,15 @@ impl DsaPublicKey {
         }
         Ok(Self { y })
     }
+    /// Export the public key as 128 big-endian bytes, zero-padded on the left.
     pub fn to_bytes(&self) -> Vec<u8> {
         fixed(&self.y, PUBLIC_KEY_LEN).expect("validated public key")
     }
+    /// Verify a raw 40-byte `r || s` DSA-SHA1 signature over `message`.
+    ///
+    /// Malformed lengths and out-of-range components return `false` rather
+    /// than panicking; callers handling untrusted input should treat `false`
+    /// as a failed signature check.
     pub fn verify_sha1(&self, message: &[u8], signature: &[u8]) -> bool {
         if signature.len() != SIGNATURE_LEN {
             return false;
@@ -135,6 +182,11 @@ impl std::fmt::Debug for DsaPrivateKey {
     }
 }
 impl DsaPrivateKey {
+    /// Import a 20-byte big-endian private scalar.
+    ///
+    /// Returns [`DsaError::PrivateKey`] for the wrong length or a value outside
+    /// the valid range `0 < x < q`. The source slice is copied into zeroizing
+    /// storage; callers should still wipe their own buffer after use.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, DsaError> {
         if bytes.len() != PRIVATE_KEY_LEN {
             return Err(DsaError::PrivateKey);
@@ -147,6 +199,10 @@ impl DsaPrivateKey {
         out.copy_from_slice(bytes);
         Ok(Self { x: out })
     }
+    /// Generate a fresh private scalar from OS entropy.
+    ///
+    /// Retries a bounded number of times when a sample falls outside `0 < x < q`
+    /// and returns [`DsaError::Entropy`] if the OS random source fails.
     pub fn generate() -> Result<Self, DsaError> {
         let q = &params().q;
         for _ in 0..64 {
@@ -159,9 +215,12 @@ impl DsaPrivateKey {
         }
         Err(DsaError::Entropy)
     }
+    /// Export the private scalar as 20 big-endian bytes inside a zeroizing
+    /// wrapper. The wrapper wipes the bytes when dropped.
     pub fn to_bytes(&self) -> Zeroizing<[u8; PRIVATE_KEY_LEN]> {
         Zeroizing::new(*self.x)
     }
+    /// Compute the matching public key `y = g^x mod p`.
     pub fn public_key(&self) -> DsaPublicKey {
         let p = params();
         let x = BigUint::from_bytes_be(&*self.x);

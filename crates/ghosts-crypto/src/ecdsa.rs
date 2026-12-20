@@ -1,17 +1,50 @@
-//! NIST ECDSA curve arithmetic used by TLS certificate verification (M25) and
-//! router-family certificates (M55).
+//! NIST ECDSA (P-256, P-384, P-521) verification, signing and P-256 helpers.
 //!
-//! Verification is public-key-only arithmetic over `num-bigint` with on-curve,
-//! range and DER checks. P-256 signing uses deterministic RFC 6979 nonces and
-//! supports local family-membership claims; the scalar arithmetic is generic
-//! big-integer code without a constant-time claim, matching the documented
-//! residual risk for local RSA signing. No foreign backend or assembly is used.
+//! # What this module does
+//!
+//! Elliptic Curve Digital Signature Algorithm (ECDSA) is used in several
+//! places: TLS certificate verification (M25), router-family certificates
+//! (M55), legacy I2P identities (M63), and legacy ECIES-P256 encryption (M64).
+//! The module implements the curve arithmetic in pure Rust
+//! over `num-bigint` and never calls a native crypto library.
+//!
+//! # Supported formats
+//!
+//! * **I2P raw keys/signatures:** public keys are `x || y` with no SEC1 prefix
+//!   (`64/96/132` bytes for P-256/P-384/P-521); signatures are fixed-width raw
+//!   `r || s` (`64/96/132` bytes).
+//! * **TLS / X.509:** uncompressed SEC1 public keys (`0x04 || x || y`), DER
+//!   signatures and SubjectPublicKeyInfo parsing.
+//! * **Digests:** P-256 uses SHA-256, P-384 uses SHA-384 and P-521 uses SHA-512.
+//!
+//! Signing uses deterministic RFC 6979 nonces. Verification rejects off-curve
+//! points, out-of-range coordinates, zero or oversized signature components
+//! and malformed DER.
+//!
+//! # Security notes
+//!
+//! Scalar arithmetic is generic big-integer code and is **not constant-time**;
+//! intermediate `BigUint` values are not fully wiped. This is a documented
+//! residual risk for legacy compatibility and local certificate/family signing.
+//! No foreign backend or assembly is used.
+//!
+//! # Example
+//!
+//! ```
+//! use ghosts_crypto::ecdsa::{Curve, EcdsaPrivateKey, verify_raw};
+//!
+//! let key = EcdsaPrivateKey::from_scalar_bytes(Curve::P256, &[1]).expect("valid scalar");
+//! let signature = key.sign_raw(b"router family proof").expect("sign");
+//! let public = key.public_key();
+//! assert!(verify_raw(Curve::P256, public.as_bytes(), b"router family proof", &signature));
+//! ```
 use hmac::{Hmac, Mac};
 use num_bigint::BigUint;
 use sha2::{Digest, Sha256, Sha384, Sha512};
 use std::sync::OnceLock;
 use zeroize::Zeroizing;
 
+/// Maximum accepted DER input size, in bytes, for keys and signatures.
 pub const MAX_DER_LEN: usize = 16 * 1024;
 const P256_FIELD_LEN: usize = 32;
 const P256_ORDER_LEN: usize = 32;
@@ -19,13 +52,20 @@ const P256_ORDER_LEN: usize = 32;
 const P256_OID: &[u8] = &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07];
 const EC_PUBLIC_KEY_OID: &[u8] = &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01];
 
+/// Failure while parsing a key/signature or performing an ECDSA operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
+    /// A DER structure was malformed, non-canonical or had the wrong tags.
     Der,
+    /// A public key had the wrong length, was off-curve or out of range.
     PublicKey,
+    /// A private key encoding was invalid or did not match its public key.
     PrivateKey,
+    /// A signature was invalid, malformed or out of range.
     Signature,
+    /// A scalar was zero, out of range or could not be generated.
     KeyRange,
+    /// An input exceeded the bounded DER size limit.
     Oversized,
 }
 impl std::fmt::Display for Error {
@@ -35,10 +75,17 @@ impl std::fmt::Display for Error {
 }
 impl std::error::Error for Error {}
 
+/// NIST prime curves supported by this module.
+///
+/// The curve determines coordinate width, hash algorithm and order length; a
+/// key or signature must always be used with the curve it was created for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Curve {
+    /// NIST P-256 (`secp256r1`) with SHA-256 and 32-byte scalars.
     P256,
+    /// NIST P-384 (`secp384r1`) with SHA-384 and 48-byte scalars.
     P384,
+    /// NIST P-521 (`secp521r1`) with SHA-512 and 66-byte scalars.
     P521,
 }
 impl Curve {
@@ -344,11 +391,16 @@ impl std::fmt::Debug for P256PublicKey {
     }
 }
 impl P256PublicKey {
+    /// Parse an uncompressed SEC1 P-256 public key (`0x04 || x || y`, 65 bytes).
+    ///
+    /// The point must lie on the P-256 curve; otherwise [`Error::PublicKey`]
+    /// is returned.
     pub fn from_sec1(bytes: &[u8]) -> Result<Self, Error> {
         let point = parse_uncompressed_public_key(Curve::P256, bytes)?;
         let bytes: [u8; 65] = bytes.try_into().map_err(|_| Error::PublicKey)?;
         Ok(Self { point, bytes })
     }
+    /// Borrow the canonical 65-byte uncompressed SEC1 encoding.
     pub fn as_bytes(&self) -> &[u8; 65] {
         &self.bytes
     }
@@ -368,6 +420,9 @@ impl P256PublicKey {
         out.copy_from_slice(&self.bytes[1..]);
         out
     }
+    /// Verify a 64-byte raw `r || s` P-256/SHA-256 signature over `message`.
+    ///
+    /// Returns `false` for a wrong signature length or invalid signature.
     pub fn verify_sha256_raw(&self, message: &[u8], signature: &[u8]) -> bool {
         let Ok(raw): Result<[u8; 64], _> = signature.try_into() else {
             return false;
@@ -632,6 +687,7 @@ impl P256PrivateKey {
         Self::from_sec1_der(private)
     }
 
+    /// Derive the matching uncompressed SEC1 public key (`0x04 || x || y`).
     pub fn public_key_sec1(&self) -> [u8; 65] {
         let params = curve_params(Curve::P256);
         let scalar = BigUint::from_bytes_be(&*self.scalar);
@@ -644,6 +700,7 @@ impl P256PrivateKey {
         out
     }
 
+    /// Export the fixed-width 32-byte private scalar in zeroizing storage.
     pub fn scalar_bytes(&self) -> Zeroizing<[u8; 32]> {
         Zeroizing::new(*self.scalar)
     }
@@ -832,6 +889,8 @@ impl std::fmt::Debug for EcdsaPublicKey {
     }
 }
 impl EcdsaPublicKey {
+    /// Parse an I2P raw `x || y` public key for `curve`, validating that both
+    /// coordinates are in range and the point lies on the curve.
     pub fn from_raw(curve: Curve, bytes: &[u8]) -> Result<Self, Error> {
         let params = curve_params(curve);
         let expected = params.field_len * 2;
@@ -861,12 +920,16 @@ impl EcdsaPublicKey {
             bytes: bytes.to_vec(),
         })
     }
+    /// Return the curve this key belongs to.
     pub fn curve(&self) -> Curve {
         self.curve
     }
+    /// Borrow the raw `x || y` bytes supplied at construction.
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
     }
+    /// Verify a fixed-width raw `r || s` signature using the curve-matched SHA-2
+    /// digest. Wrong lengths and invalid signatures return `false`.
     pub fn verify_raw(&self, message: &[u8], signature: &[u8]) -> bool {
         let params = curve_params(self.curve);
         if signature.len() != params.order_len * 2 {
@@ -889,6 +952,8 @@ impl std::fmt::Debug for EcdsaPrivateKey {
     }
 }
 impl EcdsaPrivateKey {
+    /// Import a big-endian scalar of at most the curve's width (shorter values
+    /// are left-padded with zero). Rejects zero and values `>= n`.
     pub fn from_scalar_bytes(curve: Curve, bytes: &[u8]) -> Result<Self, Error> {
         let width = curve.scalar_len();
         if bytes.is_empty() || bytes.len() > width {
@@ -903,6 +968,8 @@ impl EcdsaPrivateKey {
         }
         Ok(Self { curve, scalar })
     }
+    /// Generate a private scalar from OS entropy, rejecting samples outside
+    /// `0 < d < n`. Returns [`Error::KeyRange`] if entropy or sampling fails.
     pub fn generate(curve: Curve) -> Result<Self, Error> {
         let width = curve.scalar_len();
         let limit = &curve_params(curve).n;
@@ -923,12 +990,15 @@ impl EcdsaPrivateKey {
         }
         Err(Error::KeyRange)
     }
+    /// Return the curve this key belongs to.
     pub fn curve(&self) -> Curve {
         self.curve
     }
+    /// Export the fixed-width scalar in zeroizing storage.
     pub fn scalar_bytes(&self) -> Zeroizing<Vec<u8>> {
         Zeroizing::new(self.scalar.to_vec())
     }
+    /// Derive the matching public key in I2P raw `x || y` form.
     pub fn public_key(&self) -> EcdsaPublicKey {
         let params = curve_params(self.curve);
         let scalar = BigUint::from_bytes_be(&self.scalar);

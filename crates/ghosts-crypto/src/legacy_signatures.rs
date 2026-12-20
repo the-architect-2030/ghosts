@@ -1,20 +1,57 @@
-//! Legacy signature verifier subset required for SU3/reseed: raw RSA modular
-//! verification with SHA-512 right-aligned digest (RSA-SHA512-4096 in i2pd)
-//! plus minimal DER X.509/SubjectPublicKeyInfo RSA public-key extraction.
-//! No signing, no PKCS#1 padding; inputs are bounded and public-key only.
+//! RSA helpers for SU3 reseed archives and legacy identity signatures.
+//!
+//! # What this module does
+//!
+//! RSA appears in two different compatibility roles:
+//!
+//! 1. **SU3/reseed verification (M25):** i2pd signs the archive digest by raw
+//!    RSA modular exponentiation of the right-aligned SHA-512 digest (no
+//!    PKCS#1 padding). [`RsaPublicKey::verify_su3`] implements that check, and
+//!    minimal DER X.509/SPKI parsing extracts the signer key from bundled
+//!    certificates.
+//! 2. **Legacy identity signatures (M63):** RSASSA-PKCS1-v1_5 with SHA-256,
+//!    SHA-384 or SHA-512, key generation, signing and PKCS#1/PKCS#8/SPKI DER
+//!    import/export for compatibility identities.
+//!
+//! # Security notes
+//!
+//! Parsing and verification are bounded and fail closed on malformed DER or
+//! out-of-range keys. Private-key operations use generic `num-bigint`
+//! arithmetic and are **not constant-time**; intermediate big integers are not
+//! fully wiped. RSA identity wire types 4–6 are a documented Ghosts
+//! compatibility representation because reference i2pd has no RSA identity
+//! verifier.
+//!
+//! # Example
+//!
+//! ```
+//! use ghosts_crypto::legacy_signatures::{RsaHash, RsaPrivateKey};
+//!
+//! let key = RsaPrivateKey::generate(512).expect("OS entropy");
+//! let signature = key.sign_pkcs1v15(RsaHash::Sha256, b"legacy identity").expect("sign");
+//! assert!(key.public_key().verify_pkcs1v15(RsaHash::Sha256, b"legacy identity", &signature));
+//! ```
 use num_bigint::BigUint;
 use sha2::{Digest, Sha256, Sha384, Sha512};
 use zeroize::{Zeroize, Zeroizing};
 
+/// Largest RSA modulus accepted, in bits.
 pub const MAX_RSA_BITS: usize = 8192;
+/// Maximum DER input length for certificates, keys and signatures, in bytes.
 pub const MAX_DER_LEN: usize = 16 * 1024;
+/// SHA-512 digest length used by SU3 verification, in bytes.
 pub const SHA512_LEN: usize = 64;
 
+/// Failure while parsing an RSA key/certificate or producing a signature.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
+    /// A DER structure was malformed, truncated or had non-canonical fields.
     Der,
+    /// The key size, exponent or CRT component set is unsupported or invalid.
     UnsupportedKey,
+    /// An encoded signing block did not fit the modulus size.
     SignatureLength,
+    /// A signature value was outside the allowed range or could not be encoded.
     InvalidSignature,
 }
 impl std::fmt::Display for Error {
@@ -24,6 +61,7 @@ impl std::fmt::Display for Error {
 }
 impl std::error::Error for Error {}
 
+/// Validated RSA public key (`n`, `e`) for SU3 and PKCS#1 v1.5 verification.
 #[derive(Clone)]
 pub struct RsaPublicKey {
     modulus: BigUint,
@@ -31,6 +69,10 @@ pub struct RsaPublicKey {
     size_bytes: usize,
 }
 impl RsaPublicKey {
+    /// Build a public key from big-endian modulus and exponent bytes.
+    ///
+    /// Accepts 512–8192-bit odd moduli and odd exponents >= 3. Leading zero
+    /// bytes are ignored; other malformed values return [`Error::UnsupportedKey`].
     pub fn new(modulus: &[u8], exponent: &[u8]) -> Result<Self, Error> {
         let modulus = strip_positive(modulus)?;
         let exponent = strip_positive(exponent)?;
@@ -52,6 +94,10 @@ impl RsaPublicKey {
             size_bytes,
         })
     }
+    /// Parse an RSA public key from a DER SubjectPublicKeyInfo structure.
+    ///
+    /// The SubjectPublicKeyInfo bit string must contain an RSAPublicKey
+    /// sequence; trailing bytes and oversized inputs are rejected.
     pub fn from_der_spki(der: &[u8]) -> Result<Self, Error> {
         if der.len() > MAX_DER_LEN {
             return Err(Error::Der);
@@ -107,6 +153,9 @@ impl RsaPublicKey {
         buffer[signature.len() - recovered.len()..].copy_from_slice(&recovered);
         buffer[signature.len() - SHA512_LEN..] == digest[..]
     }
+    /// Verify an i2pd SU3 archive signature over `signed` with raw SHA-512
+    /// modular recovery (no PKCS#1 padding). Any length/range failure returns
+    /// `false`.
     pub fn verify_su3(&self, signed: &[u8], signature: &[u8]) -> bool {
         let digest: [u8; SHA512_LEN] = Sha512::digest(signed).into();
         self.verify_raw_digest(&digest, signature)
@@ -170,6 +219,12 @@ pub struct RsaCertificate {
     key: RsaPublicKey,
 }
 impl RsaCertificate {
+    /// Parse the issuer common name and RSA public key from an X.509
+    /// certificate in DER form.
+    ///
+    /// This is a deliberately minimal view for SU3 trust, not a full X.509
+    /// validity/chain validator. Missing, malformed or non-UTF-8 issuer CN
+    /// fields are rejected.
     pub fn from_x509_der(der: &[u8]) -> Result<Self, Error> {
         if der.len() > MAX_DER_LEN {
             return Err(Error::Der);
@@ -220,9 +275,12 @@ impl RsaCertificate {
         let key = RsaPublicKey::from_spki_content(spki)?;
         Ok(Self { common_name, key })
     }
+    /// Return the certificate issuer's common name (CN), used for SU3 signer
+    /// matching.
     pub fn common_name(&self) -> &str {
         &self.common_name
     }
+    /// Borrow the extracted RSA public key.
     pub fn public_key(&self) -> &RsaPublicKey {
         &self.key
     }
@@ -272,8 +330,11 @@ fn issuer_common_name(name: &[u8]) -> Result<String, Error> {
 /// Hash algorithm for RSA identity signature types 4/5/6.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RsaHash {
+    /// SHA-256, used with 2048-bit identity keys (type 4).
     Sha256,
+    /// SHA-384, used with 3072-bit identity keys (type 5).
     Sha384,
+    /// SHA-512, used with 4096-bit identity keys (type 6).
     Sha512,
 }
 impl RsaHash {
@@ -303,12 +364,15 @@ impl RsaHash {
 }
 
 impl RsaPublicKey {
+    /// Export the modulus as minimal big-endian bytes (no sign-padding zero).
     pub fn modulus_bytes(&self) -> Vec<u8> {
         self.modulus.to_bytes_be()
     }
+    /// Export the public exponent as minimal big-endian bytes.
     pub fn exponent_bytes(&self) -> Vec<u8> {
         self.exponent.to_bytes_be()
     }
+    /// Return the modulus size in bytes (the expected signature length).
     pub fn size_bytes(&self) -> usize {
         self.size_bytes
     }
@@ -398,6 +462,7 @@ impl std::fmt::Debug for RsaPrivateKey {
     }
 }
 impl RsaPrivateKey {
+    /// Derive the matching public key (`n`, `e`).
     pub fn public_key(&self) -> RsaPublicKey {
         RsaPublicKey {
             modulus: self.n.clone(),
@@ -414,6 +479,10 @@ impl RsaPrivateKey {
         }
         Zeroizing::new(out)
     }
+    /// Build a private key from big-endian `n`, `e` and `d` bytes.
+    ///
+    /// CRTs (`p`, `q`) are not included, so the key can sign but cannot export
+    /// PKCS#1/PKCS#8 DER until reconstructed via [`Self::from_pkcs1_der`].
     pub fn from_components(n: &[u8], e: &[u8], d: &[u8]) -> Result<Self, Error> {
         let n = BigUint::from_bytes_be(strip_positive(n)?);
         let e = BigUint::from_bytes_be(strip_positive(e)?);
@@ -435,6 +504,10 @@ impl RsaPrivateKey {
             size_bytes,
         })
     }
+    /// Parse a DER PKCS#1 `RSAPrivateKey` structure.
+    ///
+    /// Optional CRT parameters are validated to multiply back to the modulus;
+    /// malformed numbers, trailing bytes and oversized input are rejected.
     pub fn from_pkcs1_der(der: &[u8]) -> Result<Self, Error> {
         if der.is_empty() || der.len() > MAX_DER_LEN {
             return Err(Error::Der);
@@ -492,6 +565,10 @@ impl RsaPrivateKey {
         }
         Ok(key)
     }
+    /// Parse a DER PKCS#8 `PrivateKeyInfo` structure containing a PKCS#1 RSA key.
+    ///
+    /// The algorithm OID must be `rsaEncryption`; version 1/attributes are not
+    /// supported.
     pub fn from_pkcs8_der(der: &[u8]) -> Result<Self, Error> {
         if der.is_empty() || der.len() > MAX_DER_LEN {
             return Err(Error::Der);
@@ -525,6 +602,11 @@ impl RsaPrivateKey {
         }
         Self::from_pkcs1_der(private)
     }
+    /// Export the key as DER PKCS#1 `RSAPrivateKey`.
+    ///
+    /// Requires prime factors `p` and `q` (present for generated and
+    /// PKCS#1-imported keys); keys built only from `n`/`e`/`d` return
+    /// [`Error::Der`].
     pub fn to_pkcs1_der(&self) -> Result<Vec<u8>, Error> {
         let (p, q) = match (&self.p, &self.q) {
             (Some(p), Some(q)) => (p, q),
@@ -552,6 +634,7 @@ impl RsaPrivateKey {
         }
         Ok(encode_der(0x30, &body))
     }
+    /// Export the key as DER PKCS#8 `PrivateKeyInfo` wrapping PKCS#1.
     pub fn to_pkcs8_der(&self) -> Result<Vec<u8>, Error> {
         let mut body = encode_der(0x02, &[0]);
         let oid = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01];
@@ -561,6 +644,10 @@ impl RsaPrivateKey {
         body.extend_from_slice(&encode_der(0x04, &self.to_pkcs1_der()?));
         Ok(encode_der(0x30, &body))
     }
+    /// Create a fixed-width RSASSA-PKCS1-v1_5 signature over `message`.
+    ///
+    /// The signature has `size_bytes()` bytes, matching the modulus width.
+    /// Private exponentiation is not constant-time (documented legacy risk).
     pub fn sign_pkcs1v15(&self, hash: RsaHash, message: &[u8]) -> Result<Vec<u8>, Error> {
         let public = self.public_key();
         let mut em = public.pkcs1_encoded(hash, message);

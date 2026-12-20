@@ -1,4 +1,35 @@
-//! Online Ed25519/X25519 records (Identity.cpp, CryptoKey.h).
+//! Online Ed25519/X25519 identity key records (Identity.cpp, CryptoKey.h).
+//!
+//! # What this module does
+//!
+//! A modern Ghosts router or destination identity uses Ed25519 for signing and
+//! X25519 for static encryption. This module owns both private keys, builds the
+//! matching 391-byte standard identity (387 identity bytes + 4-byte key-type
+//! certificate), signs messages, and imports/exports the reference-compatible
+//! online private record.
+//!
+//! Hybrid `cryptoKeyType` values (M67) keep the same X25519 static key in the
+//! identity slot and record the selected ML-KEM parameter set in the
+//! certificate; the ML-KEM component is generated per handshake rather than
+//! stored here.
+//!
+//! # Security notes
+//!
+//! [`PrivateKeys`] intentionally has no `Debug` or `Clone` implementation and
+//! holds secrets in zeroizing wrappers where extracted. `from_bytes` and
+//! `write_secret` operate on caller-owned plaintext buffers which the caller
+//! must wipe after use.
+//!
+//! # Example
+//!
+//! ```
+//! use ghosts_protocol::identity::{KeyRole, PrivateKeys};
+//!
+//! let keys = PrivateKeys::generate(KeyRole::Destination).expect("OS entropy");
+//! let message = b"destination record";
+//! let signature = keys.sign(message);
+//! assert!(keys.identity().verify(message, &signature).expect("supported type"));
+//! ```
 use super::{CERTIFICATE_TYPE_KEY, CryptoKeyType, DEFAULT_IDENTITY_SIZE, Identity, IdentityEx};
 use ghosts_crypto::modern::{ed25519::Ed25519Private, rng::random_array, x25519::X25519Private};
 use zeroize::Zeroizing;
@@ -6,21 +37,33 @@ use zeroize::Zeroizing;
 const SIGNING_TYPE: u16 = 7;
 const PUBLIC_LEN: usize = DEFAULT_IDENTITY_SIZE + 4;
 
-/// The role is external to the file. Never infer it from a failed key check.
+/// Whether a key record belongs to a router or a local destination.
+///
+/// The role is external to the on-disk record and must be supplied by the
+/// caller; never infer it from a failed key check.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum KeyRole {
+    /// Router identity; its X25519 public key occupies the first identity slot.
     Router,
-    /// i2pd destinations reserve the encryption slots for opaque padding.
+    /// Destination identity; i2pd destinations reserve the first encryption
+    /// slots for opaque padding, so the key is not stored there.
     Destination,
 }
 
+/// Failure while generating, importing or exporting modern private keys.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PrivateKeysError {
+    /// The operating system did not provide usable random bytes.
     Entropy,
+    /// The serialized record had the wrong length.
     Length,
+    /// The certificate/signing/crypto key type is unsupported for this record.
     UnsupportedCertificate,
+    /// The Ed25519 signing seed was all zero (offline signing key marker).
     OfflineSigningKey,
+    /// The secret signing seed does not match the identity's public key.
     SigningKeyMismatch,
+    /// The X25519 secret does not match the router identity's public key.
     EncryptionKeyMismatch,
 }
 impl std::fmt::Display for PrivateKeysError {
@@ -30,7 +73,11 @@ impl std::fmt::Display for PrivateKeysError {
 }
 impl std::error::Error for PrivateKeysError {}
 
-/// No Debug or Clone: the record contains long-lived secrets.
+/// Online Ed25519/X25519 identity with its private keys.
+///
+/// This type intentionally does not implement `Debug` or `Clone` because it
+/// contains long-lived secrets. Use [`Self::identity`] to inspect or publish
+/// the public identity and [`Self::sign`] to sign protocol records.
 pub struct PrivateKeys {
     role: KeyRole,
     identity: IdentityEx,
@@ -38,8 +85,13 @@ pub struct PrivateKeys {
     signing: Ed25519Private,
 }
 impl PrivateKeys {
+    /// Total plaintext record size in bytes: 391 public identity bytes plus
+    /// 32-byte X25519 and 32-byte Ed25519 secrets.
     pub const SERIALIZED_LEN: usize = PUBLIC_LEN + 64;
 
+    /// Generate a standard Ed25519/X25519 identity (no ML-KEM hybrid type).
+    ///
+    /// Fails with [`PrivateKeysError::Entropy`] if OS entropy is unavailable.
     pub fn generate(role: KeyRole) -> Result<Self, PrivateKeysError> {
         Self::generate_with_crypto(role, CryptoKeyType::EciesX25519Aead)
     }
@@ -82,6 +134,8 @@ impl PrivateKeys {
         })
     }
 
+    /// Return the encryption/crypto key type recorded in the identity
+    /// certificate (X25519 or one of the hybrid ML-KEM types).
     pub fn crypto_key_type(&self) -> CryptoKeyType {
         self.identity.crypto_key_type()
     }
@@ -130,6 +184,7 @@ impl PrivateKeys {
         out[PUBLIC_LEN + 32..].copy_from_slice(&*Zeroizing::new(self.signing.to_seed()));
     }
 
+    /// Borrow the public identity (hash, key types and public key bytes).
     pub fn identity(&self) -> &IdentityEx {
         &self.identity
     }
@@ -137,9 +192,13 @@ impl PrivateKeys {
     pub fn encryption_key(&self) -> &X25519Private {
         &self.encryption
     }
+    /// Return whether these keys were generated/imported as router or
+    /// destination keys.
     pub fn role(&self) -> KeyRole {
         self.role
     }
+    /// Sign `message` with the Ed25519 signing key and return the 64-byte
+    /// signature. Use [`IdentityEx::verify`] on [`Self::identity`] to check it.
     pub fn sign(&self, message: &[u8]) -> [u8; 64] {
         self.signing.sign(message)
     }

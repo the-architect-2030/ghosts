@@ -33,6 +33,10 @@ cryptography.
   tarball packages.
 - [Development and security](development/security-model.md) records the
   pure-Rust boundary, testing workflow, limitations and threat assumptions.
+  [Reading the Ghosts code](development/reading-the-code.md) is a guided tour
+  for both new Rust programmers and experienced developers: crate map,
+  protocol glossary, API-doc conventions, tracing a message end to end and
+  building/previewing rustdoc.
 - [Reference](reference.md) links the complete module specifications, progress
   ledger, parity review and upstream-comparison notes.
 
@@ -41,13 +45,18 @@ cryptography.
 As recorded in the [progress ledger](PROGRESS.md):
 
 - **49 of 49** Linux modern-core modules are implementation-complete within
-  their documented modern Linux scopes. External public-network/interoperability
-  and deployment validation gates remain explicitly separate.
+  their documented modern Linux scopes. Full-parity modules M54–M68 (router and
+  daemon work, including torrents, BOB, legacy signatures/encryption, B33
+  offline keys, Yggdrasil mesh and GOST/ML-KEM) are also complete. M69 Slint UI
+  polish is the only partial module (combined ledger: **64 complete, 1 partial**
+  out of 65 modules). External public-network/interoperability and deployment
+  validation gates remain explicitly separate.
 - The configuration inventory currently supports **177** schema keys, defers
   **0**, and explicitly rejects **16** retired/deprecated keys rather than
   silently ignoring them.
-- Offline workspace tests: **637 passed, 3 ignored**, plus **6 doctests**.
-  Strict Clippy, formatting and release workspace builds pass.
+- Offline workspace tests: **761 passed, 3 ignored**, plus **14 doctests**.
+  Strict Clippy, formatting and release workspace builds pass. The progress
+  ledger is the canonical snapshot if these counts change.
 
 These numbers are a snapshot. `docs/PROGRESS.md` is the canonical ledger.
 
@@ -83,14 +92,20 @@ repository `CREDITS.md` and `NOTICE.md` files for details.
   are out of scope.
 - The project forbids project-authored `unsafe`, C/C++/FFI implementations,
   native TLS and assembly protocol backends.
-- Legacy DSA/ECDSA identities fail closed or are outside scope; legacy
-  ElGamal/ECIES-P256 encryption blocks/precomputation are
+- Legacy DSA/ECDSA/RSA identities, key records and offline delegation are
+  implemented as a pure-Rust compatibility path under M63, and GOST/ML-KEM are
+  implemented under M67. New identities still default to Ed25519/X25519. The
+  legacy big-integer paths are not constant-time (see each module's security
+  notes); legacy ElGamal/ECIES-P256 encryption blocks/precomputation are
   restored under M64 without a constant-time claim, and B33 offline keys/blinded
-  naming runtime under M65.
+  naming runtime is implemented under M65.
 - Compatibility-gated settings whose runtime is not yet active fail closed
-  (`UnsupportedOption`/`UnsafeSetting`), including Yggdrasil mesh transport;
-  floodfill (M54), router-family policy (M55), web console/i18n (M60) and legacy
-  ElGamal/ECIES-P256 compatibility (M64) are active; platform compatibility
-  settings are preserved without applying foreign-platform behavior on Linux.
-- Public-network testing and interoperability comparison require explicit
-  operator approval and a controlled test environment.
+  (`UnsupportedOption`/`UnsafeSetting`); floodfill (M54), router-family policy
+  (M55), web console/i18n (M60), Yggdrasil mesh transport/reseed (M66), legacy
+  ElGamal/ECIES-P256 compatibility (M64), legacy identity/GOST/PQ support
+  (M63/M67) and the torrent/BOB services (M61/M62) are active. Platform
+  compatibility settings are preserved without applying foreign-platform
+  behavior on Linux.
+- Public-network testing and interoperability comparison require a controlled
+  test environment; public-network interoperability and independent security
+  review remain external validation gates, not claims made by offline tests.

@@ -16,10 +16,11 @@
   interoperability scopes: M11 RSA-SU3 verifier subset, M12 ElGamal subset,
   M25 local SU3/ZIP plus pure-Rust TLS 1.3/1.2 HTTPS reseed, M13
   RedDSA/blinding/b33, M18 encrypted/meta LeaseSets, and M53 UPnP/NAT-PMP plus
-  live SSDP discovery/config. DSA/ECDSA and mesh/Yggdrasil selection are
-  planned for the full-parity phase; legacy DSA/ECDSA/RSA identities,
-  ElGamal/ECIES-P256 blocks/precomputation and B33 offline keys/blinded naming
-  are restored under M63/M64/M65. M21 covers the offline
+  live SSDP discovery/config. Legacy DSA/ECDSA/RSA identities, key records and
+  offline delegation (M63), ElGamal/ECIES-P256 blocks/precomputation (M64),
+  B33 offline keys/blinded naming (M65) and Yggdrasil mesh transport/reseed
+  (M66) are implemented in pure Rust; GOST/Streebog/ML-KEM and PQ transport
+  integration are complete under M67. M21 covers the offline
   Kademlia index with routing keys, XOR order, bounded buckets/prefixes,
   migration, expiry, removal and bounded closest queries; M03 covers clocks,
   consensus, SNTP scheduling and the runtime pump adapter; M31 covers AES
@@ -112,7 +113,7 @@
   the BOB command service, configuration and live tunnel/proxy bridges; M66
   activates Yggdrasil mesh address publication and bounded mesh reseed (see
   the latest ledger entry).
-- **Tests:** **761 passed, 3 ignored + 6 doctests**; three intentionally ignored
+- **Tests:** **761 passed, 3 ignored + 14 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 193 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -125,16 +126,16 @@
   Java I2P and all i2pd peers (the authorized live pilot validated NTCP2 peers,
   NetDB, tunnels, local i2pd 3.0.0 HTTP/SOCKS and public `blossom.i2p`; fresh
   NSR to `stats.i2p` before M59's retry/harness work; the public probe has not
-  been rerun and full SSU2/Java I2P coverage remains open), actual
-  systemd/KDE user-session installation and cross-distro
-  package validation, full-parity modules (torrents, BOB,
-  GOST/PQ, legacy DSA/ECDSA/RSA, mesh/Yggdrasil),
-  runtime activation for compatibility-gated options (Yggdrasil mesh
-  transport; floodfill and router-family policy are active under M54/M55),
-  non-Linux-x86_64 filesystem backends,
-  actual power-loss testing, legacy identity offline signing, or anonymity
-  protection. TLS 1.3 and TLS 1.2 reseed are implemented (public endpoints
-  remain unvalidated).
+  been rerun and full SSU2/Java I2P and public PQ peer coverage remain open),
+  actual systemd/KDE user-session installation and cross-distro package
+  validation, remaining M69 Slint UI-03..UI-07 polish, non-Linux-x86_64
+  filesystem backends, actual power-loss testing, and anonymity protection.
+  Router/daemon full-parity modules M54–M68 (including web console/i18n,
+  torrents, BOB, GOST/PQ, legacy DSA/ECDSA/RSA, mesh/Yggdrasil, floodfill and
+  router-family policy) are complete within their documented scopes; live
+  legacy/PQ i2pd interop, independent security/timing review and public
+  endpoints validation remain external gates. TLS 1.3 and TLS 1.2 reseed are
+  implemented (public endpoints remain unvalidated).
 - **Dependencies:** external crates adopted for M07/M09/M10 (OS selector `mio`,
   RustCrypto, dalek and `getrandom`), the M25 pure-Rust TLS chain (`rustls`,
   `rustls-webpki`, `rustls-pki-types`, `untrusted`, `webpki-roots`), OS resource
@@ -4344,6 +4345,37 @@ environments/network authorization.
   0 unstarted/deferred; remaining 1/65 = 1.5%; started 65/65 = 100%; complete
   64/65 = 98.5%.** Defaults remain version 2; public PQ peer interop and
   independent timing review remain external gates.
+
+## 2026-12-20 — Documentation clarity and API rustdoc batch
+
+- Added a developer reading guide (`docs/development/reading-the-code.md`) and
+  linked it from the book summary, introduction, reference map, README and
+  building/testing guide. It explains reading paths for beginners and
+  experienced Rust developers, the crate map, protocol glossary, message
+  tracing examples, API-doc conventions, rustdoc commands and documentation
+  truthfulness rules.
+- Documented the M63/M67 public APIs with plain-language summaries plus wire
+  formats, error behavior, invariants and security/constant-time notes:
+  `ghosts-crypto::{dsa,ecdsa,legacy_signatures,gost,ml_kem}`,
+  `ghosts-protocol::identity` (including `legacy`, `private_keys`, `offline`)
+  and the NTCP2/SSU2/ratchet handshake public types and PQ-version helpers.
+  Expanded crate-level rustdoc for all workspace crates and added runnable
+  examples (8 new doctests, total 6 → 14). Targeted files now have no
+  `missing_docs` warnings.
+- Corrected stale documentation that still described M61–M67 features (torrents,
+  BOB, legacy DSA/ECDSA/RSA, Yggdrasil mesh, GOST/ML-KEM) as planned/blocked,
+  updated the configuration count to 177 supported/16 rejected, test/doctest
+  snapshots to 761 passed/3 ignored + 14 doctests, and documented PQ handshake
+  versions/defaults/residual risks in the I2P transports and security chapters.
+- Validation: `cargo fmt --all -- --check`; `cargo test --locked --offline
+  --workspace --all-targets` (761 passed, 0 failed, 3 ignored); `cargo test
+  --locked --offline --workspace --doc` (14 doctests passed); `cargo clippy
+  --locked --offline --workspace --all-targets -- -D warnings`; `cargo build
+  --locked --offline --release --workspace`; `cargo doc --locked --offline
+  --workspace --no-deps`; `mdbook build .`; and `git diff --check` all pass.
+  No dependency or behavior changes. M69 Slint UI polish remains the only
+  partial module and the next ready task; public-network/interop and
+  independent security/timing review remain external gates.
 
 ## Future session template
 

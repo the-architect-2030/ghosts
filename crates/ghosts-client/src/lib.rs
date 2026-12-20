@@ -1,4 +1,25 @@
-//! Offline client-service engines: address book, manager, proxy codecs.
+//! Local client-service engines and codecs: address book, proxies, SAM,
+//! I2CP, forwarders, BOB, torrents and daemon control client.
+//!
+//! # Overview
+//!
+//! Applications and desktop programs reach the I2P network through local
+//! services. This crate contains bounded, mostly socket-free protocol engines
+//! for those services so their parsing, policies and state machines can be
+//! tested offline:
+//!
+//! * Local interfaces: [`sam`], [`i2cp`], [`http_proxy`], [`socks_proxy`],
+//!   [`bob`], [`tcp_tunnel`], [`udp_tunnel`].
+//! * Name resolution and service lifecycle: [`address_book`], [`manager`].
+//! * Torrent service: [`torrent`] plus tracker/peer/DHT/extension/storage
+//!   modules.
+//! * UI/daemon IPC: [`daemon_client`] decodes control-API snapshots and sends
+//!   bounded requests to the daemon's Unix socket from a separate process.
+//!
+//! For newcomers: every service engine validates limits and fails closed on
+//! malformed client input; live sockets are owned by the root daemon. See the
+//! user guide in `docs/guide/client-services.md` and
+//! `docs/i2p/client-interfaces.md`.
 pub mod address_book;
 pub mod bob;
 pub mod daemon_client;

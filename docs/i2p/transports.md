@@ -61,6 +61,12 @@ the router layer independently of whether the bytes arrived over TCP or UDP.
 - **M28 SSU2 handshake and packet protection** implements X25519 handshakes,
   packet encryption/authentication and typed blocks. **M29** adds bounded
   ACK/window/recovery, fragmentation/reassembly and timeout handling.
+- **M67 post-quantum hybrid handshakes** add ML-KEM frames to NTCP2 versions
+  3/4/5 (ML-KEM-512/768/1024), SSU2 versions 3/4 (ML-KEM-512/768) and ratchet
+  IK variants, with pinned PQ Noise initializers and pure-Rust FIPS 203
+  ML-KEM. Defaults remain version 2 for compatibility; SSU2 ML-KEM-768 requires
+  an MTU budget of at least 1258 bytes. Public PQ peer interoperability and
+  independent timing review remain external validation gates.
 - **M30 SSU2 NAT/relay** implements relay tags, incoming tokens, PeerTest
   correlation, reachability state, hole-punch/relay messages and out-of-session
   policy.
@@ -76,7 +82,11 @@ the router layer independently of whether the bytes arrived over TCP or UDP.
 ## Failure modes and limits
 
 - Oversized datagrams, bad tokens, replayed handshake packets, stale handshakes,
-  expired records and untrusted peers are rejected.
+  expired records, mismatched PQ variant frames and untrusted peers are
+  rejected.
+- Legacy/GOST big-integer scalar arithmetic and ML-KEM polynomial arithmetic
+  are implemented without a constant-time claim (documented residual risk);
+  public PQ peer validation is still external.
 - Handshake, relay, PeerTest and pending-connect tables have explicit caps and
   timeout cleanup.
 - SSU2 can attempt NAT introduction/relay testing, but real controlled-gateway
