@@ -2,7 +2,8 @@
 //! configured `type=torrents` tunnel sections. Runs directly on the mio poll
 //! loop without clearnet proxies or external dependencies.
 use super::*;
-use ghosts_client::torrent::{AnnounceEvent, TrackerRequest};
+use crate::control::{TorrentAction, TorrentStatus};
+use ghosts_client::torrent::{AnnounceEvent, TrackerRequest, parse_magnet};
 use ghosts_client::torrent::{MAX_TRACKER_PEERS, PeerMessage, encode_peer_message};
 use ghosts_client::torrent_datagram::{
     DatagramTrackerResponse, encode_datagram_announce_request, encode_datagram_connect_request,
@@ -18,8 +19,8 @@ use ghosts_client::torrent_magnet::{MetadataPeer, MetadataPeerEvent};
 use ghosts_client::torrent_peer::{PeerEvent, PeerTransfer};
 use ghosts_client::torrent_rpc::{MAX_RPC_REQUEST, TorrentRpcHandler};
 use ghosts_client::torrent_storage::{
-    initialize_torrent_files, load_torrent_directory, read_torrent_piece, save_torrent_metadata,
-    write_torrent_piece,
+    initialize_torrent_files, load_torrent_directory, read_torrent_piece, save_magnet_file,
+    save_torrent_metadata, verify_torrent_files, write_torrent_piece,
 };
 use ghosts_client::torrent_tracker::{
     MAX_TRACKER_HEADER_BYTES, MAX_TRACKER_RESPONSE_BYTES, TrackerHttpRequest,
@@ -139,13 +140,41 @@ pub(super) struct TorrentDatagram {
     pub(super) received: Instant,
 }
 
+struct DhtTorrentRuntime {
+    peers: DhtTorrentPeers,
+    next_discovery: Instant,
+    announce_tokens: Vec<(Hash32, u16, [u8; 8], Instant)>,
+}
+impl DhtTorrentRuntime {
+    fn new(now: Instant) -> Self {
+        Self {
+            peers: DhtTorrentPeers::default(),
+            next_discovery: now,
+            announce_tokens: Vec::new(),
+        }
+    }
+}
+
+enum DhtPendingKind {
+    Ping,
+    GetPeers { info_hash: [u8; 20] },
+    AnnouncePeer,
+}
+
+struct DhtPendingQuery {
+    peer: Hash32,
+    port: u16,
+    kind: DhtPendingKind,
+    expires: Instant,
+}
+
 pub(super) struct DhtRuntime {
     node_id: NodeId,
     port: u16,
     table: RoutingTable,
-    torrents: BTreeMap<[u8; 20], DhtTorrentPeers>,
-    tokens: BTreeMap<u64, (Hash32, u16, Instant)>,
-    pending: BTreeMap<u64, (Hash32, u16, Instant)>,
+    torrents: BTreeMap<[u8; 20], DhtTorrentRuntime>,
+    incoming_tokens: BTreeMap<u64, (Hash32, u16, Instant)>,
+    pending: BTreeMap<u64, DhtPendingQuery>,
     next_tx: u64,
     next_token: u64,
     store_path: Option<std::path::PathBuf>,
@@ -1375,6 +1404,56 @@ impl LiveNode {
         true
     }
 
+    fn queue_dht_ping(&mut self, tunnel_index: usize, peer: Hash32, port: u16) {
+        let Some(local_destination) = self
+            .torrent_tunnels
+            .get(tunnel_index)
+            .map(|tunnel| tunnel.local_destination)
+        else {
+            return;
+        };
+        let Some(mut runtime) = self.torrent_dht.remove(&tunnel_index) else {
+            return;
+        };
+        if port == 0 || runtime.pending.len() >= 64 {
+            self.torrent_dht.insert(tunnel_index, runtime);
+            return;
+        }
+        let now = Instant::now();
+        runtime.next_tx = runtime.next_tx.wrapping_add(1).max(1);
+        let transaction = runtime.next_tx;
+        let from_port = runtime.port;
+        let encoded = (KrpcMessage::Query {
+            transaction: transaction.to_be_bytes().to_vec(),
+            query: KrpcQuery::Ping {
+                id: runtime.node_id,
+            },
+        })
+        .encode();
+        self.torrent_dht.insert(tunnel_index, runtime);
+        if let Ok(encoded) = encoded {
+            if let Some(runtime) = self.torrent_dht.get_mut(&tunnel_index) {
+                runtime.pending.insert(
+                    transaction,
+                    DhtPendingQuery {
+                        peer,
+                        port,
+                        kind: DhtPendingKind::Ping,
+                        expires: now + Duration::from_secs(25),
+                    },
+                );
+            }
+            let _ = self.send_sam_datagram(
+                local_destination,
+                peer,
+                ghosts_client::sam::Style::Datagram(3),
+                &encoded,
+                from_port,
+                port,
+            );
+        }
+    }
+
     fn process_peer_batch(
         &mut self,
         tunnel_index: usize,
@@ -1384,6 +1463,8 @@ impl LiveNode {
         torrents_dir: &str,
     ) -> Result<(), ()> {
         let mut outgoing = batch.outgoing;
+        let remote_peer = self.stream_peer(stream_id).map(|(_, remote)| remote);
+        let mut dht_ports = Vec::new();
         if let Some(handler) = self.torrent_handler_mut(tunnel_index) {
             let Some(id) = handler.registry().find_id(&info_hash) else {
                 return Err(());
@@ -1440,6 +1521,9 @@ impl LiveNode {
                             }
                         }
                     }
+                    PeerEvent::DhtPorts(ports) => {
+                        dht_ports.push(ports.port);
+                    }
                     PeerEvent::PieceRejected { .. } => return Err(()),
                     _ => {}
                 }
@@ -1449,6 +1533,11 @@ impl LiveNode {
         }
         for message in outgoing {
             self.stream_write(stream_id, &message).map_err(|_| ())?;
+        }
+        if let Some(remote_peer) = remote_peer {
+            for port in dht_ports {
+                self.queue_dht_ping(tunnel_index, remote_peer, port);
+            }
         }
         Ok(())
     }
@@ -1950,7 +2039,7 @@ impl LiveNode {
                 port,
                 table,
                 torrents: BTreeMap::new(),
-                tokens: BTreeMap::new(),
+                incoming_tokens: BTreeMap::new(),
                 pending: BTreeMap::new(),
                 next_tx: seed,
                 next_token: seed ^ 0x9e37_79b9_7f4a_7c15,
@@ -1985,6 +2074,32 @@ impl LiveNode {
         }
     }
 
+    pub fn torrent_dht_torrent_count(&self, tunnel_index: usize) -> Option<usize> {
+        self.torrent_dht
+            .get(&tunnel_index)
+            .map(|runtime| runtime.torrents.len())
+    }
+
+    fn apply_dht_peers(&mut self, tunnel_index: usize, info_hash: [u8; 20], peers: &[[u8; 32]]) {
+        if let Some(handler) = self.torrent_handler_mut(tunnel_index)
+            && let Some(id) = handler.registry().find_id(&info_hash)
+        {
+            if let Some(state) = handler.registry_mut().get_mut(id) {
+                for peer in peers {
+                    if !state.peers.contains(peer) && state.peers.len() < MAX_TRACKER_PEERS {
+                        state.peers.push(*peer);
+                    }
+                }
+            } else if let Some(pending) = handler.registry_mut().get_pending_mut(id) {
+                for peer in peers {
+                    if !pending.peers.contains(peer) && pending.peers.len() < MAX_TRACKER_PEERS {
+                        pending.peers.push(*peer);
+                    }
+                }
+            }
+        }
+    }
+
     fn handle_dht_datagram(&mut self, tunnel_index: usize, datagram: &TorrentDatagram) {
         let Some(mut runtime) = self.torrent_dht.remove(&tunnel_index) else {
             return;
@@ -1997,7 +2112,8 @@ impl LiveNode {
         let now_secs = self.wall().map(|wall| wall.seconds()).unwrap_or(0);
         let now = Instant::now();
         let from_port = runtime.port;
-        let mut outgoing: Option<(Vec<u8>, u16)> = None;
+        let mut outgoing: Vec<(Hash32, u16, Vec<u8>)> = Vec::new();
+        let mut discovered: Vec<([u8; 20], Vec<[u8; 32]>)> = Vec::new();
         match message {
             KrpcMessage::Query { transaction, query } => {
                 let node_port = datagram.from_port;
@@ -2032,14 +2148,14 @@ impl LiveNode {
                     KrpcQuery::GetPeers { info_hash, .. } => {
                         runtime.next_token = runtime.next_token.wrapping_add(1).max(1);
                         let token = runtime.next_token;
-                        runtime.tokens.insert(
+                        runtime.incoming_tokens.insert(
                             token,
                             (datagram.remote, node_port, now + Duration::from_secs(600)),
                         );
                         let peers = runtime
                             .torrents
                             .get(&info_hash)
-                            .map(|store| store.peers(now_secs, 3 * 3600))
+                            .map(|entry| entry.peers.peers(now_secs, 3 * 3600))
                             .unwrap_or_default();
                         if !peers.is_empty() {
                             Some(KrpcResponse {
@@ -2065,14 +2181,15 @@ impl LiveNode {
                     } => {
                         let key = u64::from_be_bytes(token);
                         let valid = runtime
-                            .tokens
+                            .incoming_tokens
                             .get(&key)
                             .is_some_and(|(_, _, expires)| *expires > now);
                         if valid {
                             runtime
                                 .torrents
                                 .entry(info_hash)
-                                .or_default()
+                                .or_insert_with(|| DhtTorrentRuntime::new(now))
+                                .peers
                                 .add(remote_bytes, now_secs);
                             Some(KrpcResponse {
                                 id: runtime.node_id,
@@ -2092,33 +2209,88 @@ impl LiveNode {
                     })
                     .encode()
                 {
-                    outgoing = Some((encoded, node_port.saturating_add(1)));
+                    outgoing.push((datagram.remote, node_port.saturating_add(1), encoded));
                 }
             }
             KrpcMessage::Response {
                 transaction,
                 response,
             } => {
+                let mut valid_pending: Option<(Hash32, u16, DhtPendingKind)> = None;
                 if transaction.len() == 8 {
                     let key = u64::from_be_bytes(transaction[..8].try_into().expect("8 bytes"));
-                    if let Some((peer, port, expires)) = runtime.pending.remove(&key)
-                        && expires > now
-                        && peer == datagram.remote
-                        && verify_node_id(&response.id, &remote_bytes, port)
+                    if let Some(pending) = runtime.pending.remove(&key)
+                        && pending.expires > now
+                        && pending.peer == datagram.remote
+                        && verify_node_id(&response.id, &remote_bytes, pending.port)
                     {
                         runtime.table.add(
                             DhtNodeInfo {
                                 id: response.id,
                                 peer: remote_bytes,
-                                port,
+                                port: pending.port,
                             },
                             now_secs,
                         );
+                        valid_pending = Some((pending.peer, pending.port, pending.kind));
                     }
                 }
-                for node in response.nodes {
-                    if node.id != runtime.node_id {
-                        runtime.table.add(node, now_secs);
+                if let Some((peer, port, kind)) = valid_pending {
+                    for node in &response.nodes {
+                        if node.id != runtime.node_id {
+                            runtime.table.add(*node, now_secs);
+                        }
+                    }
+                    if let DhtPendingKind::GetPeers { info_hash } = kind {
+                        let mut token_to_announce = None;
+                        {
+                            let entry = runtime
+                                .torrents
+                                .entry(info_hash)
+                                .or_insert_with(|| DhtTorrentRuntime::new(now));
+                            if let Some(token) = response.token {
+                                token_to_announce = Some(token);
+                                entry.announce_tokens.push((
+                                    peer,
+                                    port.wrapping_add(1),
+                                    token,
+                                    now + Duration::from_secs(600),
+                                ));
+                            }
+                            if !response.values.is_empty() {
+                                for discovered_peer in &response.values {
+                                    entry.peers.add(*discovered_peer, now_secs);
+                                }
+                                discovered.push((info_hash, response.values.clone()));
+                            }
+                        }
+                        if token_to_announce.is_some() {
+                            runtime.next_tx = runtime.next_tx.wrapping_add(1).max(1);
+                            let transaction = runtime.next_tx;
+                            if let Some(token) = token_to_announce
+                                && let Ok(encoded) = (KrpcMessage::Query {
+                                    transaction: transaction.to_be_bytes().to_vec(),
+                                    query: KrpcQuery::AnnouncePeer {
+                                        id: runtime.node_id,
+                                        info_hash,
+                                        token,
+                                    },
+                                })
+                                .encode()
+                            {
+                                let target_port = port.wrapping_add(1);
+                                outgoing.push((peer, target_port, encoded));
+                                runtime.pending.insert(
+                                    transaction,
+                                    DhtPendingQuery {
+                                        peer,
+                                        port,
+                                        kind: DhtPendingKind::AnnouncePeer,
+                                        expires: now + Duration::from_secs(25),
+                                    },
+                                );
+                            }
+                        }
                     }
                 }
             }
@@ -2130,10 +2302,13 @@ impl LiveNode {
             }
         }
         self.torrent_dht.insert(tunnel_index, runtime);
-        if let Some((payload, to_port)) = outgoing {
+        for (info_hash, peers) in discovered {
+            self.apply_dht_peers(tunnel_index, info_hash, &peers);
+        }
+        for (target, to_port, payload) in outgoing {
             let _ = self.send_sam_datagram(
                 datagram.local,
-                datagram.remote,
+                target,
                 ghosts_client::sam::Style::Datagram(3),
                 &payload,
                 from_port,
@@ -2150,19 +2325,53 @@ impl LiveNode {
         let now_secs = self.wall().map(|wall| wall.seconds()).unwrap_or(0);
         let indexes: Vec<usize> = self.torrent_dht.keys().copied().collect();
         for tunnel_index in indexes {
+            let active_hashes: Vec<[u8; 20]> = self
+                .torrent_handler(tunnel_index)
+                .map(|handler| {
+                    let mut hashes = Vec::new();
+                    for state in handler
+                        .registry()
+                        .entries()
+                        .into_iter()
+                        .map(|(_, state)| state)
+                    {
+                        if state.status != ghosts_client::torrent::TorrentStatus::Stopped {
+                            hashes.push(state.meta.info_hash);
+                        }
+                    }
+                    for pending in handler
+                        .registry()
+                        .pending_entries()
+                        .into_iter()
+                        .map(|(_, pending)| pending)
+                    {
+                        hashes.push(pending.info_hash);
+                    }
+                    hashes
+                })
+                .unwrap_or_default();
             let Some(mut runtime) = self.torrent_dht.remove(&tunnel_index) else {
                 continue;
             };
             let mut outgoing: Vec<(Hash32, u16, Vec<u8>)> = Vec::new();
-            runtime.tokens.retain(|_, (_, _, expires)| *expires > now);
-            runtime.pending.retain(|_, (_, _, expires)| *expires > now);
+            runtime
+                .incoming_tokens
+                .retain(|_, (_, _, expires)| *expires > now);
+            runtime.pending.retain(|_, pending| pending.expires > now);
             if now.duration_since(runtime.last_tick) >= Duration::from_secs(5) {
                 runtime.last_tick = now;
                 runtime.table.delete_expired(now_secs, 855);
-                for store in runtime.torrents.values_mut() {
-                    store.cleanup(now_secs, 3 * 3600);
+                for entry in runtime.torrents.values_mut() {
+                    entry.peers.cleanup(now_secs, 3 * 3600);
+                    entry
+                        .announce_tokens
+                        .retain(|(_, _, _, expires)| *expires > now);
                 }
-                runtime.torrents.retain(|_, store| store.has_peers());
+                runtime.torrents.retain(|hash, entry| {
+                    active_hashes.contains(hash)
+                        || entry.peers.has_peers()
+                        || !entry.announce_tokens.is_empty()
+                });
                 if runtime.pending.len() < 16 {
                     for node in runtime.table.nodes() {
                         if now_secs <= node.last_seen.saturating_add(740) {
@@ -2185,7 +2394,58 @@ impl LiveNode {
                             outgoing.push((target, node.info.port, encoded));
                             runtime.pending.insert(
                                 transaction,
-                                (target, node.info.port, now + Duration::from_secs(25)),
+                                DhtPendingQuery {
+                                    peer: target,
+                                    port: node.info.port,
+                                    kind: DhtPendingKind::Ping,
+                                    expires: now + Duration::from_secs(25),
+                                },
+                            );
+                        }
+                    }
+                }
+            }
+            for info_hash in &active_hashes {
+                let should_discover = {
+                    let entry = runtime
+                        .torrents
+                        .entry(*info_hash)
+                        .or_insert_with(|| DhtTorrentRuntime::new(now));
+                    let due = now >= entry.next_discovery;
+                    if due {
+                        entry.next_discovery = now + Duration::from_secs(60);
+                    }
+                    due
+                };
+                if should_discover {
+                    let nodes = runtime.table.find_bucket_nodes(info_hash, 4);
+                    for node in nodes {
+                        if runtime.pending.len() >= 64 {
+                            break;
+                        }
+                        runtime.next_tx = runtime.next_tx.wrapping_add(1).max(1);
+                        let transaction = runtime.next_tx;
+                        if let Ok(encoded) = (KrpcMessage::Query {
+                            transaction: transaction.to_be_bytes().to_vec(),
+                            query: KrpcQuery::GetPeers {
+                                id: runtime.node_id,
+                                info_hash: *info_hash,
+                            },
+                        })
+                        .encode()
+                        {
+                            let target = Hash32::from_bytes(node.peer);
+                            outgoing.push((target, node.port, encoded));
+                            runtime.pending.insert(
+                                transaction,
+                                DhtPendingQuery {
+                                    peer: target,
+                                    port: node.port,
+                                    kind: DhtPendingKind::GetPeers {
+                                        info_hash: *info_hash,
+                                    },
+                                    expires: now + Duration::from_secs(25),
+                                },
                             );
                         }
                     }
@@ -2215,6 +2475,210 @@ impl LiveNode {
                         to_port,
                     );
                 }
+            }
+        }
+    }
+
+    pub(super) fn collect_torrent_statuses(&self) -> Vec<TorrentStatus> {
+        let mut statuses = Vec::new();
+        for (tunnel_index, tunnel) in self.torrent_tunnels.iter().enumerate() {
+            let Some(handler) = self.torrent_handler(tunnel_index) else {
+                continue;
+            };
+            let dht = handler.dht_enabled();
+            let common_trackers = handler.trackers().len();
+            for (id, state) in handler.registry().entries() {
+                statuses.push(TorrentStatus {
+                    tunnel: tunnel.name.clone(),
+                    id,
+                    info_hash: hex_bytes(&state.meta.info_hash),
+                    name: state.meta.name.clone(),
+                    status: match state.status {
+                        ghosts_client::torrent::TorrentStatus::Stopped => 0,
+                        ghosts_client::torrent::TorrentStatus::Verifying => 2,
+                        ghosts_client::torrent::TorrentStatus::Downloading => 4,
+                        ghosts_client::torrent::TorrentStatus::Seeding => 6,
+                    },
+                    pending: false,
+                    downloaded: state.downloaded,
+                    total: state.meta.total_length,
+                    uploaded: state.uploaded,
+                    peers: state.peers.len(),
+                    trackers: common_trackers.saturating_add(state.meta.trackers.len()),
+                    dht,
+                });
+            }
+            for (id, pending) in handler.registry().pending_entries() {
+                statuses.push(TorrentStatus {
+                    tunnel: tunnel.name.clone(),
+                    id,
+                    info_hash: hex_bytes(&pending.info_hash),
+                    name: pending.name.clone().unwrap_or_default(),
+                    status: 4,
+                    pending: true,
+                    downloaded: 0,
+                    total: 0,
+                    uploaded: 0,
+                    peers: pending.peers.len(),
+                    trackers: common_trackers.saturating_add(pending.trackers.len()),
+                    dht,
+                });
+            }
+        }
+        statuses
+    }
+
+    fn torrent_tunnel_index_by_name(&self, name: &str) -> Result<usize, String> {
+        self.torrent_tunnels
+            .iter()
+            .position(|tunnel| tunnel.name == name)
+            .ok_or_else(|| "torrent tunnel not found".to_owned())
+    }
+
+    pub(super) fn apply_torrent_action(&mut self, action: TorrentAction) -> Result<String, String> {
+        match action {
+            TorrentAction::Start { tunnel, id } => {
+                let index = self.torrent_tunnel_index_by_name(&tunnel)?;
+                let handler = self
+                    .torrent_handler_mut(index)
+                    .ok_or_else(|| "torrent tunnel unavailable".to_owned())?;
+                if handler.registry_mut().start(id) {
+                    Ok(format!("torrent {id} started"))
+                } else {
+                    Err("torrent not found".to_owned())
+                }
+            }
+            TorrentAction::Stop { tunnel, id } => {
+                let index = self.torrent_tunnel_index_by_name(&tunnel)?;
+                let handler = self
+                    .torrent_handler_mut(index)
+                    .ok_or_else(|| "torrent tunnel unavailable".to_owned())?;
+                if handler.registry_mut().stop(id) {
+                    Ok(format!("torrent {id} stopped"))
+                } else {
+                    Err("torrent not found".to_owned())
+                }
+            }
+            TorrentAction::Verify { tunnel, id } => {
+                let index = self.torrent_tunnel_index_by_name(&tunnel)?;
+                let dir = self.torrent_tunnels[index].torrents_dir.clone();
+                let handler = self
+                    .torrent_handler_mut(index)
+                    .ok_or_else(|| "torrent tunnel unavailable".to_owned())?;
+                let state = handler
+                    .registry_mut()
+                    .get_mut(id)
+                    .ok_or_else(|| "torrent not found".to_owned())?;
+                let verified = verify_torrent_files(std::path::Path::new(&dir), state)
+                    .map_err(|_| "torrent verification failed".to_owned())?;
+                Ok(format!("torrent {id} verified {verified} pieces"))
+            }
+            TorrentAction::Reannounce { tunnel, id } => {
+                let index = self.torrent_tunnel_index_by_name(&tunnel)?;
+                let info_hash = {
+                    let handler = self
+                        .torrent_handler(index)
+                        .ok_or_else(|| "torrent tunnel unavailable".to_owned())?;
+                    handler
+                        .registry()
+                        .entries()
+                        .into_iter()
+                        .find_map(|(current, state)| {
+                            (current == id).then_some(state.meta.info_hash)
+                        })
+                        .or_else(|| {
+                            handler.registry().pending_entries().into_iter().find_map(
+                                |(current, pending)| (current == id).then_some(pending.info_hash),
+                            )
+                        })
+                        .ok_or_else(|| "torrent not found".to_owned())?
+                };
+                let tasks = std::mem::take(&mut self.torrent_tracker_tasks);
+                let mut kept = Vec::new();
+                for task in tasks {
+                    if task.tunnel_index == index && task.info_hash == info_hash {
+                        if let Some(stream_id) = task.stream_id {
+                            self.finish_tracker_stream(stream_id);
+                        }
+                    } else {
+                        kept.push(task);
+                    }
+                }
+                self.torrent_tracker_tasks = kept;
+                Ok(format!("torrent {id} reannounce scheduled"))
+            }
+            TorrentAction::Remove { tunnel, id } => {
+                let index = self.torrent_tunnel_index_by_name(&tunnel)?;
+                let handler = self
+                    .torrent_handler_mut(index)
+                    .ok_or_else(|| "torrent tunnel unavailable".to_owned())?;
+                if handler.registry_mut().remove(id) {
+                    Ok(format!("torrent {id} removed"))
+                } else {
+                    Err("torrent not found".to_owned())
+                }
+            }
+            TorrentAction::AddMagnet { tunnel, magnet } => {
+                let index = self.torrent_tunnel_index_by_name(&tunnel)?;
+                let parsed = parse_magnet(&magnet).map_err(|_| "invalid magnet URI".to_owned())?;
+                let dir = self.torrent_tunnels[index].torrents_dir.clone();
+                let handler = self
+                    .torrent_handler_mut(index)
+                    .ok_or_else(|| "torrent tunnel unavailable".to_owned())?;
+                let (id, created) = handler
+                    .registry_mut()
+                    .add_pending(
+                        parsed.info_hash,
+                        parsed.name.clone(),
+                        parsed.trackers.clone(),
+                    )
+                    .map_err(|_| "torrent limit reached".to_owned())?;
+                let _ = save_magnet_file(
+                    std::path::Path::new(&dir),
+                    &parsed.info_hash,
+                    parsed.name.as_deref().unwrap_or(""),
+                    parsed.trackers.first().map(String::as_str),
+                );
+                Ok(format!(
+                    "magnet {} id {id}",
+                    if created { "added" } else { "exists" }
+                ))
+            }
+            TorrentAction::AddTracker { tunnel, tracker } => {
+                let index = self.torrent_tunnel_index_by_name(&tunnel)?;
+                let handler = self
+                    .torrent_handler_mut(index)
+                    .ok_or_else(|| "torrent tunnel unavailable".to_owned())?;
+                if handler.add_tracker(&tracker) {
+                    Ok("tracker added".to_owned())
+                } else {
+                    Err("invalid or duplicate tracker".to_owned())
+                }
+            }
+            TorrentAction::SetDht { tunnel, enabled } => {
+                let index = self.torrent_tunnel_index_by_name(&tunnel)?;
+                let local_bytes = {
+                    let info = self
+                        .torrent_tunnels
+                        .get(index)
+                        .ok_or_else(|| "torrent tunnel not found".to_owned())?;
+                    *info.local_destination.as_bytes()
+                };
+                let handler = self
+                    .torrent_handler_mut(index)
+                    .ok_or_else(|| "torrent tunnel unavailable".to_owned())?;
+                handler.set_dht_enabled(enabled);
+                if enabled {
+                    if !self.torrent_dht.contains_key(&index) {
+                        self.init_torrent_dht(index);
+                    }
+                } else if let Some(runtime) = self.torrent_dht.remove(&index) {
+                    Self::save_dht_runtime(&runtime, &local_bytes);
+                }
+                Ok(format!(
+                    "torrent tunnel DHT {}",
+                    if enabled { "enabled" } else { "disabled" }
+                ))
             }
         }
     }

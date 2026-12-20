@@ -115,7 +115,7 @@
   the BOB command service, configuration and live tunnel/proxy bridges; M66
   activates Yggdrasil mesh address publication and bounded mesh reseed (see
   the latest ledger entry).
-- **Tests:** **739 passed, 3 ignored + 6 doctests**; three intentionally ignored
+- **Tests:** **740 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 193 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -4267,6 +4267,20 @@ environments/network authorization.
   release build, mdBook build and `git diff --check` pass. M61 remains partial;
   outgoing live DHT discovery/announce exploration, detailed control actions
   and public interoperability remain.
+
+## 2026-12-20 — M61 live DHT discovery/announce and Torrents control slice
+
+- Extended live DHT runtime with typed pending queries and per-torrent runtime
+  state: periodic closest-node get_peers discovery, token caching, announce_peer
+  sends, returned-peer application to full/pending torrents, node ingestion and
+  cleanup; PEX i2p_dht port advertisements trigger bounded ping queries.
+- Added I2PControl `Torrents` list/status and queued start/stop/verify/
+  reannounce/remove/add-magnet/add-tracker/set-dht actions with validation,
+  live action application/logging and status publishing. Added a Torrents
+  control test.
+- Workspace tests: **740 passed, 3 ignored + 6 doctests**; strict Clippy, fmt,
+  release build, mdBook build and `git diff --check` pass. M61 remains partial;
+  iterative find_node exploration and public interoperability validation remain.
 
 ## Future session template
 

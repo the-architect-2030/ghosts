@@ -1453,3 +1453,144 @@ fn control_destination_and_service_info_details() {
     );
     assert!(bad_kind.contains("Unsupported service kind"), "{bad_kind}");
 }
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn control_torrents_list_status_and_actions() {
+    use ghosts::control::{Control, TorrentAction, TorrentStatus};
+    let mut control = Control::local();
+    let list =
+        String::from_utf8(control.handle(br#"{"id":1,"method":"Torrents","params":{}}"#, 10))
+            .unwrap();
+    assert!(list.contains(r#""Torrents":[]"#), "{list}");
+    assert!(list.contains(r#""Count":0"#), "{list}");
+
+    control.set_torrent_statuses(vec![TorrentStatus {
+        tunnel: "Torrents".to_owned(),
+        id: 2,
+        info_hash: "ab".repeat(20),
+        name: "file.bin".to_owned(),
+        status: 4,
+        pending: false,
+        downloaded: 10,
+        total: 20,
+        uploaded: 3,
+        peers: 4,
+        trackers: 2,
+        dht: true,
+    }]);
+    let list = String::from_utf8(control.handle(
+        br#"{"id":2,"method":"Torrents","params":{"Action":"list"}}"#,
+        11,
+    ))
+    .unwrap();
+    assert!(list.contains(r#""name":"file.bin""#), "{list}");
+    assert!(list.contains(r#""tunnel":"Torrents""#), "{list}");
+    assert!(
+        list.contains(r#""infoHash":"abababababababababababababababababababab""#),
+        "{list}"
+    );
+    assert!(list.contains(r#""dht":true"#), "{list}");
+
+    let take = |control: &mut Control, request: &str| -> Vec<TorrentAction> {
+        let response = String::from_utf8(control.handle(request.as_bytes(), 20)).unwrap();
+        assert!(response.contains(r#""Accepted":true"#), "{response}");
+        control.take_torrent_actions()
+    };
+    assert_eq!(
+        take(
+            &mut control,
+            r#"{"id":3,"method":"Torrents","params":{"Action":"start","Tunnel":"Torrents","Id":2}}"#
+        ),
+        vec![TorrentAction::Start {
+            tunnel: "Torrents".to_owned(),
+            id: 2
+        }]
+    );
+    assert_eq!(
+        take(
+            &mut control,
+            r#"{"id":4,"method":"Torrents","params":{"Action":"stop","Tunnel":"Torrents","Id":2}}"#
+        ),
+        vec![TorrentAction::Stop {
+            tunnel: "Torrents".to_owned(),
+            id: 2
+        }]
+    );
+    assert_eq!(
+        take(
+            &mut control,
+            r#"{"id":5,"method":"Torrents","params":{"Action":"verify","Tunnel":"Torrents","Id":2}}"#
+        ),
+        vec![TorrentAction::Verify {
+            tunnel: "Torrents".to_owned(),
+            id: 2
+        }]
+    );
+    assert_eq!(
+        take(
+            &mut control,
+            r#"{"id":6,"method":"Torrents","params":{"Action":"reannounce","Tunnel":"Torrents","Id":2}}"#
+        ),
+        vec![TorrentAction::Reannounce {
+            tunnel: "Torrents".to_owned(),
+            id: 2
+        }]
+    );
+    assert_eq!(
+        take(
+            &mut control,
+            r#"{"id":7,"method":"Torrents","params":{"Action":"remove","Tunnel":"Torrents","Id":2}}"#
+        ),
+        vec![TorrentAction::Remove {
+            tunnel: "Torrents".to_owned(),
+            id: 2
+        }]
+    );
+    let magnet = "magnet:?xt=urn:btih:0102030405060708090a0b0c0d0e0f1011121314";
+    assert_eq!(
+        take(
+            &mut control,
+            &format!(
+                r#"{{"id":8,"method":"Torrents","params":{{"Action":"add-magnet","Tunnel":"Torrents","Magnet":"{magnet}"}}}}"#
+            )
+        ),
+        vec![TorrentAction::AddMagnet {
+            tunnel: "Torrents".to_owned(),
+            magnet: magnet.to_owned()
+        }]
+    );
+    assert_eq!(
+        take(
+            &mut control,
+            r#"{"id":9,"method":"Torrents","params":{"Action":"add-tracker","Tunnel":"Torrents","Tracker":"http://tracker.i2p/announce"}}"#
+        ),
+        vec![TorrentAction::AddTracker {
+            tunnel: "Torrents".to_owned(),
+            tracker: "http://tracker.i2p/announce".to_owned()
+        }]
+    );
+    assert_eq!(
+        take(
+            &mut control,
+            r#"{"id":10,"method":"Torrents","params":{"Action":"set-dht","Tunnel":"Torrents","Enabled":false}}"#
+        ),
+        vec![TorrentAction::SetDht {
+            tunnel: "Torrents".to_owned(),
+            enabled: false
+        }]
+    );
+
+    for bad in [
+        r#"{"id":11,"method":"Torrents","params":{"Action":"start","Tunnel":"","Id":2}}"#,
+        r#"{"id":12,"method":"Torrents","params":{"Action":"start","Tunnel":"Torrents","Id":0}}"#,
+        r#"{"id":13,"method":"Torrents","params":{"Action":"add-magnet","Tunnel":"Torrents","Magnet":"magnet:bad"}}"#,
+        r#"{"id":14,"method":"Torrents","params":{"Action":"unknown"}}"#,
+    ] {
+        let response = String::from_utf8(control.handle(bad.as_bytes(), 30)).unwrap();
+        assert!(
+            response.contains(r#""error":"#) && !response.contains(r#""error":null"#),
+            "{response}"
+        );
+    }
+}

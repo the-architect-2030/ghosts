@@ -274,6 +274,7 @@ fn torrent_tunnel_serves_live_rpc_and_web_with_directory_activation() {
     assert_eq!(node.torrent_tunnel_count(), 1);
     assert_eq!(node.torrent_dht_node_count(0), Some(0));
     node.poll_once(Duration::from_millis(1)).unwrap();
+    assert_eq!(node.torrent_dht_torrent_count(0), Some(2));
     assert_eq!(node.torrent_tracker_task_count(), 4);
     assert_eq!(node.torrent_peer_task_count(), 0);
     assert_eq!(node.torrent_magnet_task_count(), 0);

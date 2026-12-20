@@ -655,6 +655,9 @@ impl TorrentRpcHandler {
     pub fn dht_enabled(&self) -> bool {
         self.dht_enabled
     }
+    pub fn set_dht_enabled(&mut self, enabled: bool) {
+        self.dht_enabled = enabled;
+    }
     pub fn trackers(&self) -> &[String] {
         &self.trackers
     }

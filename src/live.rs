@@ -10358,6 +10358,21 @@ impl LiveNode {
                 }
             }
         }
+        let torrent_actions = self
+            .control
+            .as_mut()
+            .map(|control| control.take_torrent_actions())
+            .unwrap_or_default();
+        for action in torrent_actions {
+            let result = self.apply_torrent_action(action);
+            let now = self.wall().map(|wall| wall.seconds()).unwrap_or(0);
+            if let Some(control) = self.control.as_mut() {
+                match result {
+                    Ok(message) => control.push_log(now, "info", "torrents", message),
+                    Err(message) => control.push_log(now, "warn", "torrents", message),
+                }
+            }
+        }
         let peer_actions = self
             .control
             .as_mut()
@@ -10408,6 +10423,7 @@ impl LiveNode {
         let current_config = config_view(&self.config, self.config_path.is_some())?;
         let peers = self.collect_peer_statuses();
         let services = self.collect_service_statuses();
+        let torrents = self.collect_torrent_statuses();
         let tunnel_details = self.collect_tunnel_details();
         let tunnels = TunnelStatus {
             outbound: self.tunnel_active(),
@@ -10429,6 +10445,7 @@ impl LiveNode {
             control.set_local_destinations(destinations);
             control.set_peer_statuses(peers);
             control.set_service_statuses(services);
+            control.set_torrent_statuses(torrents);
             control.set_tunnel_details(tunnel_details);
             control.set_tunnel_status(tunnels);
             control.set_config_snapshot(current_config);

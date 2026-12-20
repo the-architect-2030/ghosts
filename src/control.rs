@@ -322,6 +322,34 @@ pub enum ServiceAction {
     },
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TorrentStatus {
+    pub tunnel: String,
+    pub id: u32,
+    pub info_hash: String,
+    pub name: String,
+    pub status: i64,
+    pub pending: bool,
+    pub downloaded: u64,
+    pub total: u64,
+    pub uploaded: u64,
+    pub peers: usize,
+    pub trackers: usize,
+    pub dht: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TorrentAction {
+    Start { tunnel: String, id: u32 },
+    Stop { tunnel: String, id: u32 },
+    Verify { tunnel: String, id: u32 },
+    Reannounce { tunnel: String, id: u32 },
+    Remove { tunnel: String, id: u32 },
+    AddMagnet { tunnel: String, magnet: String },
+    AddTracker { tunnel: String, tracker: String },
+    SetDht { tunnel: String, enabled: bool },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TunnelAction {
     Rebuild,
@@ -515,9 +543,11 @@ pub struct Control {
     destinations: Vec<LocalDestinationStatus>,
     peers: Vec<PeerStatus>,
     services: Vec<ServiceStatus>,
+    torrents: Vec<TorrentStatus>,
     tunnels: TunnelStatus,
     geoip: GeoIpView,
     service_actions: VecDeque<ServiceAction>,
+    torrent_actions: VecDeque<TorrentAction>,
     destination_actions: VecDeque<DestinationAction>,
     tunnel_details: Vec<TunnelDetail>,
     tunnel_actions: VecDeque<TunnelAction>,
@@ -552,9 +582,11 @@ impl Control {
             destinations: Vec::new(),
             peers: Vec::new(),
             services: Vec::new(),
+            torrents: Vec::new(),
             tunnels: TunnelStatus::default(),
             geoip: GeoIpView::default(),
             service_actions: VecDeque::new(),
+            torrent_actions: VecDeque::new(),
             destination_actions: VecDeque::new(),
             tunnel_details: Vec::new(),
             tunnel_actions: VecDeque::new(),
@@ -714,8 +746,21 @@ impl Control {
             self.touch();
         }
     }
+    pub fn set_torrent_statuses(&mut self, mut torrents: Vec<TorrentStatus>) {
+        torrents.sort_by(|a, b| (&a.tunnel, a.id).cmp(&(&b.tunnel, b.id)));
+        if torrents.len() > MAX_SNAPSHOT_SERVICES {
+            torrents.truncate(MAX_SNAPSHOT_SERVICES);
+        }
+        if self.torrents != torrents {
+            self.torrents = torrents;
+            self.touch();
+        }
+    }
     pub fn take_service_actions(&mut self) -> Vec<ServiceAction> {
         self.service_actions.drain(..).collect()
+    }
+    pub fn take_torrent_actions(&mut self) -> Vec<TorrentAction> {
+        self.torrent_actions.drain(..).collect()
     }
     pub fn take_destination_actions(&mut self) -> Vec<DestinationAction> {
         self.destination_actions.drain(..).collect()
@@ -1352,6 +1397,31 @@ impl Control {
             destination.leasesets.len(),
             destination.streams.len()
         ));
+        out
+    }
+    fn torrents_json(&self) -> String {
+        let mut out = String::from("[");
+        for (index, torrent) in self.torrents.iter().enumerate() {
+            if index > 0 {
+                out.push(',');
+            }
+            out.push_str(&format!(
+                "{{\"tunnel\":{},\"id\":{},\"infoHash\":{},\"name\":{},\"status\":{},\"pending\":{},\"downloaded\":{},\"total\":{},\"uploaded\":{},\"peers\":{},\"trackers\":{},\"dht\":{}}}",
+                string_json(&torrent.tunnel),
+                torrent.id,
+                string_json(&torrent.info_hash),
+                string_json(&torrent.name),
+                torrent.status,
+                torrent.pending,
+                torrent.downloaded,
+                torrent.total,
+                torrent.uploaded,
+                torrent.peers,
+                torrent.trackers,
+                torrent.dht
+            ));
+        }
+        out.push(']');
         out
     }
     fn service_json(service: &ServiceStatus) -> String {
@@ -2219,6 +2289,146 @@ impl Control {
                         )
                     }
                     _ => error_response(id, -32601, "Unsupported service action"),
+                }
+            }
+            "Torrents" => {
+                let action = match params.get("Action") {
+                    None | Some(Value::Null) => "list",
+                    Some(Value::String(action)) => action.as_str(),
+                    _ => return error_response(id, -32602, "Invalid torrent action"),
+                };
+                let parse_tunnel = || -> Result<String, String> {
+                    match params.get("Tunnel") {
+                        Some(Value::String(value))
+                            if !value.is_empty()
+                                && value.len() <= 128
+                                && value.is_ascii()
+                                && !value.bytes().any(|byte| byte.is_ascii_control()) =>
+                        {
+                            Ok(value.clone())
+                        }
+                        _ => Err("Invalid Tunnel".to_owned()),
+                    }
+                };
+                let parse_id = || -> Result<u32, String> {
+                    match params.get("Id") {
+                        Some(Value::Number(value)) if (1..=i64::from(u32::MAX)).contains(value) => {
+                            Ok(*value as u32)
+                        }
+                        _ => Err("Invalid Id".to_owned()),
+                    }
+                };
+                match action {
+                    "list" => result_response(
+                        id,
+                        &format!(
+                            "{{\"Torrents\":{},\"Count\":{},\"Revision\":{}}}",
+                            self.torrents_json(),
+                            self.torrents.len(),
+                            self.revision
+                        ),
+                    ),
+                    "start" | "stop" | "verify" | "reannounce" | "remove" => {
+                        let tunnel = match parse_tunnel() {
+                            Ok(tunnel) => tunnel,
+                            Err(message) => return error_response(id, -32602, &message),
+                        };
+                        let torrent_id = match parse_id() {
+                            Ok(torrent_id) => torrent_id,
+                            Err(message) => return error_response(id, -32602, &message),
+                        };
+                        if self.torrent_actions.len() >= 16 {
+                            return error_response(id, -32000, "Torrent action queue is full");
+                        }
+                        self.torrent_actions.push_back(match action {
+                            "start" => TorrentAction::Start {
+                                tunnel,
+                                id: torrent_id,
+                            },
+                            "stop" => TorrentAction::Stop {
+                                tunnel,
+                                id: torrent_id,
+                            },
+                            "verify" => TorrentAction::Verify {
+                                tunnel,
+                                id: torrent_id,
+                            },
+                            "reannounce" => TorrentAction::Reannounce {
+                                tunnel,
+                                id: torrent_id,
+                            },
+                            _ => TorrentAction::Remove {
+                                tunnel,
+                                id: torrent_id,
+                            },
+                        });
+                        result_response(
+                            id,
+                            &format!("{{\"Accepted\":true,\"Action\":{}}}", string_json(action)),
+                        )
+                    }
+                    "add-magnet" => {
+                        let tunnel = match parse_tunnel() {
+                            Ok(tunnel) => tunnel,
+                            Err(message) => return error_response(id, -32602, &message),
+                        };
+                        let magnet = match params.get("Magnet") {
+                            Some(Value::String(value))
+                                if value.starts_with("magnet:?")
+                                    && value.len() <= 4096
+                                    && !value.bytes().any(|byte| byte.is_ascii_control()) =>
+                            {
+                                value.clone()
+                            }
+                            _ => return error_response(id, -32602, "Invalid Magnet"),
+                        };
+                        if self.torrent_actions.len() >= 16 {
+                            return error_response(id, -32000, "Torrent action queue is full");
+                        }
+                        self.torrent_actions
+                            .push_back(TorrentAction::AddMagnet { tunnel, magnet });
+                        result_response(id, "{\"Accepted\":true,\"Action\":\"add-magnet\"}")
+                    }
+                    "add-tracker" => {
+                        let tunnel = match parse_tunnel() {
+                            Ok(tunnel) => tunnel,
+                            Err(message) => return error_response(id, -32602, &message),
+                        };
+                        let tracker = match params.get("Tracker") {
+                            Some(Value::String(value))
+                                if !value.is_empty()
+                                    && value.len() <= 2048
+                                    && value.is_ascii()
+                                    && !value.bytes().any(|byte| byte.is_ascii_control()) =>
+                            {
+                                value.clone()
+                            }
+                            _ => return error_response(id, -32602, "Invalid Tracker"),
+                        };
+                        if self.torrent_actions.len() >= 16 {
+                            return error_response(id, -32000, "Torrent action queue is full");
+                        }
+                        self.torrent_actions
+                            .push_back(TorrentAction::AddTracker { tunnel, tracker });
+                        result_response(id, "{\"Accepted\":true,\"Action\":\"add-tracker\"}")
+                    }
+                    "set-dht" => {
+                        let tunnel = match parse_tunnel() {
+                            Ok(tunnel) => tunnel,
+                            Err(message) => return error_response(id, -32602, &message),
+                        };
+                        let enabled = match params.get("Enabled") {
+                            Some(Value::Bool(enabled)) => *enabled,
+                            _ => return error_response(id, -32602, "Invalid Enabled"),
+                        };
+                        if self.torrent_actions.len() >= 16 {
+                            return error_response(id, -32000, "Torrent action queue is full");
+                        }
+                        self.torrent_actions
+                            .push_back(TorrentAction::SetDht { tunnel, enabled });
+                        result_response(id, "{\"Accepted\":true,\"Action\":\"set-dht\"}")
+                    }
+                    _ => error_response(id, -32601, "Unsupported torrent action"),
                 }
             }
             "ConfigGet" => result_response(id, &self.config_json()),
