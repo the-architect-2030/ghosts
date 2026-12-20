@@ -4708,6 +4708,22 @@ environments/network authorization.
   write-only password/config-preset polish, UI-05 vector-map polish,
   remaining UI-03 polish and UI-07 benchmarks/deployment validation.
 
+## 2026-12-20 — M69 UI-06 tray reopen geometry fix
+
+- Fixed reopening from the tray after close-to-tray shrinking a maximized
+  dashboard: showing the window now reapplies the saved maximized/normal
+  geometry after `show()` (and unhides/unminimizes consistently), while
+  hiding, close-to-tray and quit synchronously persist current visible geometry
+  so resizes are not lost between sampler ticks.
+- Refactored window geometry sampling into a shared persistence helper used by
+  the timer, hide, close-request and quit paths. Updated UI architecture docs;
+  no backend/dependency changes.
+- Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
+  ui/dashboard.slint`; workspace all-targets tests (769 passed, 3 ignored);
+  workspace doctests (14); strict Clippy; release workspace build;
+  `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
+  `git diff --check` all pass.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:
