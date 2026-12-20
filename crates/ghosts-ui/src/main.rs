@@ -1291,6 +1291,11 @@ fn show_dashboard_window(
         // Hiding a window to the tray can drop the compositor's maximized
         // state, so reapply the saved geometry when showing it again.
         if state.maximized {
+            // On Wayland Slint recreates the window hidden/shown and caches the
+            // old maximized state in the adapter; toggling forces winit to ask
+            // the compositor to maximize the new window so KDE shows the
+            // restored frame instead of a screen-sized normal window.
+            window.set_maximized(false);
             window.set_maximized(true);
         } else {
             window.set_maximized(false);

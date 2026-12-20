@@ -4724,6 +4724,23 @@ environments/network authorization.
   `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
   `git diff --check` all pass.
 
+## 2026-12-20 — M69 UI-06 tray reopen maximize-compositor fix
+
+- Fixed Wayland/KDE showing a screen-sized normal window (maximize chevron
+  instead of restored/maximized button) after hiding to the tray: Slint
+  recreates Wayland windows on hide/show and reused cached maximized state, so
+  showing a saved-maximized window now forces a false→true maximize transition
+  for the compositor. Bumped persisted window geometry format to version 2 so
+  stale pre-fix files (normal flags at full-screen dimensions) are ignored and
+  replaced on the next saved change.
+- Extended geometry tests for versioned parsing and stale-version rejection;
+  updated UI architecture docs; no backend/dependency changes.
+- Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
+  ui/dashboard.slint`; workspace all-targets tests (769 passed, 3 ignored);
+  workspace doctests (14); strict Clippy; release workspace build;
+  `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
+  `git diff --check` all pass.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

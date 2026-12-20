@@ -599,6 +599,7 @@ pub fn parse_window_geometry(text: &str) -> Option<WindowGeometry> {
     if text.len() > 1024 {
         return None;
     }
+    let mut version = None;
     let mut width = None;
     let mut height = None;
     let mut maximized = None;
@@ -609,6 +610,7 @@ pub fn parse_window_geometry(text: &str) -> Option<WindowGeometry> {
         }
         let (key, value) = line.split_once('=')?;
         match key.trim() {
+            "version" => version = Some(value.trim().parse::<u32>().ok()?),
             "width" => width = Some(value.trim().parse::<u32>().ok()?),
             "height" => height = Some(value.trim().parse::<u32>().ok()?),
             "maximized" => {
@@ -621,6 +623,9 @@ pub fn parse_window_geometry(text: &str) -> Option<WindowGeometry> {
             _ => return None,
         }
     }
+    if version? != 2 {
+        return None;
+    }
     Some(WindowGeometry {
         width: width?.clamp(MIN_WINDOW_WIDTH, MAX_WINDOW_DIMENSION),
         height: height?.clamp(MIN_WINDOW_HEIGHT, MAX_WINDOW_DIMENSION),
@@ -630,7 +635,7 @@ pub fn parse_window_geometry(text: &str) -> Option<WindowGeometry> {
 
 pub fn format_window_geometry(geometry: WindowGeometry) -> String {
     format!(
-        "width={}\nheight={}\nmaximized={}\n",
+        "version=2\nwidth={}\nheight={}\nmaximized={}\n",
         geometry.width.clamp(MIN_WINDOW_WIDTH, MAX_WINDOW_DIMENSION),
         geometry
             .height
@@ -2257,7 +2262,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         assert!(WindowGeometry::default().maximized);
         assert_eq!(
-            parse_window_geometry("width=900\nheight=800\nmaximized=false\n"),
+            parse_window_geometry("version=2\nwidth=900\nheight=800\nmaximized=false\n"),
             Some(WindowGeometry {
                 width: 900,
                 height: 800,
@@ -2265,15 +2270,21 @@ mod tests {
             })
         );
         assert_eq!(
-            parse_window_geometry("width=10\nheight=20\nmaximized=true\n"),
+            parse_window_geometry("version=2\nwidth=10\nheight=20\nmaximized=true\n"),
             Some(WindowGeometry {
                 width: MIN_WINDOW_WIDTH,
                 height: MIN_WINDOW_HEIGHT,
                 maximized: true
             })
         );
-        assert!(parse_window_geometry("width=abc\nheight=800\nmaximized=false\n").is_none());
-        assert!(parse_window_geometry("width=900\nheight=800\n").is_none());
+        assert!(parse_window_geometry("width=900\nheight=800\nmaximized=false\n").is_none());
+        assert!(
+            parse_window_geometry("version=1\nwidth=900\nheight=800\nmaximized=true\n").is_none()
+        );
+        assert!(
+            parse_window_geometry("version=2\nwidth=abc\nheight=800\nmaximized=false\n").is_none()
+        );
+        assert!(parse_window_geometry("version=2\nwidth=900\nheight=800\n").is_none());
         let current = WindowGeometry::default();
         assert_eq!(next_window_geometry(current, true, 1920, 1080), None);
         assert!(tray_click_should_hide(true, false));
