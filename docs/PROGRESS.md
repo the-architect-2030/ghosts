@@ -115,7 +115,7 @@
   the BOB command service, configuration and live tunnel/proxy bridges; M66
   activates Yggdrasil mesh address publication and bounded mesh reseed (see
   the latest ledger entry).
-- **Tests:** **729 passed, 3 ignored + 6 doctests**; three intentionally ignored
+- **Tests:** **731 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 193 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -4169,6 +4169,19 @@ environments/network authorization.
   release build, mdBook build and `git diff --check` pass. M61 remains partial;
   live extension negotiation/magnet metadata transfer, datagram tracker/DHT
   transport, local torrent DHT, detailed control actions and public
+  interoperability remain.
+
+## 2026-12-20 — M61 datagram tracker codec slice
+
+- Added `ghosts_client::torrent_datagram`: i2pd-compatible connect/announce
+  datagram request encoding and outer-action connect/announce/error response
+  parsing (transaction IDs, lifetime, interval clamp, seeder/leecher counts,
+  32-byte destination peers with zero-tail stop, error text and packet/peer
+  bounds). Added `torrent_datagram.rs` (2 tests).
+- Workspace tests: **731 passed, 3 ignored + 6 doctests**; strict Clippy, fmt,
+  release build, mdBook build and `git diff --check` pass. M61 remains partial;
+  live extension negotiation/magnet metadata transfer, live datagram tracker/
+  DHT transport, local torrent DHT, detailed control actions and public
   interoperability remain.
 
 ## Future session template
