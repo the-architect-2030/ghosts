@@ -787,6 +787,30 @@ impl LiveNode {
         target: Hash32,
         target_port: u16,
     ) -> Result<SocketAddr, LiveError> {
+        self.enable_tcp_client_forwarder_with_limit(
+            name,
+            listen,
+            local_destination,
+            target,
+            target_port,
+            16,
+        )
+    }
+
+    /// Bind a TCP client forwarder with an explicit per-forward connection limit
+    /// (`1..=64`). The caller supplies the local destination and remote target.
+    pub fn enable_tcp_client_forwarder_with_limit(
+        &mut self,
+        name: &str,
+        listen: SocketAddr,
+        local_destination: Hash32,
+        target: Hash32,
+        target_port: u16,
+        max_connections: usize,
+    ) -> Result<SocketAddr, LiveError> {
+        if !(1..=ghosts_client::tcp_tunnel::MAX_PER_FORWARD).contains(&max_connections) {
+            return Err(LiveError::Config);
+        }
         if !self.local_destinations.contains_key(&local_destination) {
             return Err(LiveError::NotConfigured);
         }
@@ -799,7 +823,7 @@ impl LiveNode {
                 hash: DestinationHash::from_bytes(*target.as_bytes()),
                 port: target_port,
             },
-            max_connections: 16,
+            max_connections,
             allowed_peers: None,
         };
         let forward_id = self
@@ -828,6 +852,22 @@ impl LiveNode {
         local_destination: Hash32,
         target: SocketAddr,
     ) -> Result<SocketAddr, LiveError> {
+        self.enable_tcp_server_forwarder_with_limit(name, listen, local_destination, target, 16)
+    }
+
+    /// Bind a TCP server forwarder with an explicit per-forward connection limit
+    /// (`1..=64`). The caller supplies the local destination and local target.
+    pub fn enable_tcp_server_forwarder_with_limit(
+        &mut self,
+        name: &str,
+        listen: SocketAddr,
+        local_destination: Hash32,
+        target: SocketAddr,
+        max_connections: usize,
+    ) -> Result<SocketAddr, LiveError> {
+        if !(1..=ghosts_client::tcp_tunnel::MAX_PER_FORWARD).contains(&max_connections) {
+            return Err(LiveError::Config);
+        }
         if !self.local_destinations.contains_key(&local_destination) {
             return Err(LiveError::NotConfigured);
         }
@@ -835,7 +875,7 @@ impl LiveNode {
             name: name.to_owned(),
             listen,
             target: TcpTunnelTarget::Local(target),
-            max_connections: 16,
+            max_connections,
             allowed_peers: None,
         };
         let forward_id = self

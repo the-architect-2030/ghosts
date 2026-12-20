@@ -300,6 +300,7 @@ pub enum ServiceAction {
         listen: String,
         target: String,
         target_port: u16,
+        max_connections: u16,
     },
     Remove {
         kind: String,
@@ -319,6 +320,7 @@ pub enum ServiceAction {
         listen: String,
         target: String,
         target_port: u16,
+        max_connections: u16,
     },
 }
 
@@ -1007,6 +1009,13 @@ impl Control {
             _ => return Err("Invalid TargetPort".to_owned()),
         };
         Ok((target, target_port))
+    }
+    fn parse_service_max_connections(params: &BTreeMap<String, Value>) -> Result<u16, String> {
+        match params.get("MaxConnections") {
+            None | Some(Value::Null) => Ok(0),
+            Some(Value::Number(value)) if (0..=64).contains(value) => Ok(*value as u16),
+            _ => Err("MaxConnections must be 0..64".to_owned()),
+        }
     }
     fn validate_config_proposal(
         &self,
@@ -2139,6 +2148,19 @@ impl Control {
                             }
                             _ => return error_response(id, -32602, "Invalid TargetPort"),
                         };
+                        let max_connections = match Self::parse_service_max_connections(params) {
+                            Ok(value) => value,
+                            Err(message) => return error_response(id, -32602, &message),
+                        };
+                        if max_connections != 0
+                            && !matches!(kind.as_str(), "tcp-client" | "tcp-server")
+                        {
+                            return error_response(
+                                id,
+                                -32602,
+                                "MaxConnections requires tcp-client or tcp-server",
+                            );
+                        }
                         match kind.as_str() {
                             "tcp-client" | "udp" | "tcp-server" if target.is_empty() => {
                                 return error_response(id, -32602, "Target is required");
@@ -2157,6 +2179,7 @@ impl Control {
                             listen,
                             target,
                             target_port,
+                            max_connections,
                         });
                         result_response(
                             id,
@@ -2261,6 +2284,19 @@ impl Control {
                             Ok(value) => value,
                             Err(message) => return error_response(id, -32602, &message),
                         };
+                        let max_connections = match Self::parse_service_max_connections(params) {
+                            Ok(value) => value,
+                            Err(message) => return error_response(id, -32602, &message),
+                        };
+                        if max_connections != 0
+                            && !matches!(kind.as_str(), "tcp-client" | "tcp-server")
+                        {
+                            return error_response(
+                                id,
+                                -32602,
+                                "MaxConnections requires tcp-client or tcp-server",
+                            );
+                        }
                         match kind.as_str() {
                             "tcp-client" | "udp" | "tcp-server" if target.is_empty() => {
                                 return error_response(id, -32602, "Target is required");
@@ -2279,6 +2315,7 @@ impl Control {
                             listen,
                             target,
                             target_port,
+                            max_connections,
                         });
                         result_response(
                             id,

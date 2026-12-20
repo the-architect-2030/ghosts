@@ -321,7 +321,7 @@ fn daemon_client_sends_service_add_and_remove_actions() {
     });
     let client = DaemonClient::new(&path);
     client
-        .add_service("udp", "dns", "127.0.0.1:5353", "abcdef.b32.i2p", 53)
+        .add_service("udp", "dns", "127.0.0.1:5353", "abcdef.b32.i2p", 53, 0)
         .unwrap();
     client.remove_service("udp", "UDP forward 1").unwrap();
     let requests = server.join().unwrap();
@@ -333,12 +333,17 @@ fn daemon_client_sends_service_add_and_remove_actions() {
         requests[0]
     );
     assert!(
+        requests[0].contains(r#""MaxConnections":0"#),
+        "{}",
+        requests[0]
+    );
+    assert!(
         requests[1].contains(r#""Action":"remove""#),
         "{}",
         requests[1]
     );
     assert!(requests[1].contains("UDP forward 1"), "{}", requests[1]);
-    assert!(client.add_service("udp", "", "bad\n", "", 0).is_err());
+    assert!(client.add_service("udp", "", "bad\n", "", 0, 0).is_err());
     let _ = std::fs::remove_file(&path);
 }
 
@@ -508,7 +513,7 @@ fn daemon_client_sends_service_lifecycle_actions() {
     client.stop_service("tcp-server", "web").unwrap();
     client.start_service("tcp-server", "web").unwrap();
     client
-        .update_service("tcp-server", "web", "127.0.0.1:9001", "127.0.0.1", 9002)
+        .update_service("tcp-server", "web", "127.0.0.1:9001", "127.0.0.1", 9002, 12)
         .unwrap();
     let requests = server.join().unwrap();
     assert!(
@@ -528,6 +533,11 @@ fn daemon_client_sends_service_lifecycle_actions() {
     );
     assert!(
         requests[2].contains(r#""TargetPort":9002"#),
+        "{}",
+        requests[2]
+    );
+    assert!(
+        requests[2].contains(r#""MaxConnections":12"#),
         "{}",
         requests[2]
     );

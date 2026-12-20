@@ -639,6 +639,7 @@ fn control_client_services_actions_validate_and_queue() {
             listen: "127.0.0.1:0".into(),
             target: String::new(),
             target_port: 0,
+            max_connections: 0,
         }]
     );
     let missing_target = String::from_utf8(control.handle(
@@ -671,6 +672,41 @@ fn control_client_services_actions_validate_and_queue() {
     assert!(
         bad_action.contains("Unsupported service action"),
         "{bad_action}"
+    );
+    let tcp_add = String::from_utf8(control.handle(
+        br#"{"id":8,"method":"ClientServices","params":{"Action":"add","Kind":"tcp-client","Name":"web","Listen":"127.0.0.1:9001","Target":"site.i2p","TargetPort":80,"MaxConnections":32}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(tcp_add.contains(r#""Accepted":true"#), "{tcp_add}");
+    assert_eq!(
+        control.take_service_actions(),
+        vec![ServiceAction::Add {
+            kind: "tcp-client".into(),
+            name: "web".into(),
+            listen: "127.0.0.1:9001".into(),
+            target: "site.i2p".into(),
+            target_port: 80,
+            max_connections: 32,
+        }]
+    );
+    let max_kind = String::from_utf8(control.handle(
+        br#"{"id":9,"method":"ClientServices","params":{"Action":"add","Kind":"socks","Listen":"127.0.0.1:0","MaxConnections":8}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        max_kind.contains("MaxConnections requires tcp-client or tcp-server"),
+        "{max_kind}"
+    );
+    let max_range = String::from_utf8(control.handle(
+        br#"{"id":10,"method":"ClientServices","params":{"Action":"add","Kind":"tcp-client","Name":"web","Listen":"127.0.0.1:9001","Target":"site.i2p","TargetPort":80,"MaxConnections":65}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        max_range.contains("MaxConnections must be 0..64"),
+        "{max_range}"
     );
 }
 
@@ -1082,7 +1118,7 @@ fn control_client_services_lifecycle_actions_validate_and_queue() {
         "{update_missing_name}"
     );
     let update = String::from_utf8(control.handle(
-        br#"{"id":4,"method":"ClientServices","params":{"Action":"update","Kind":"tcp-server","Name":"web","Listen":"127.0.0.1:9001","Target":"127.0.0.1","TargetPort":9002}}"#,
+        br#"{"id":4,"method":"ClientServices","params":{"Action":"update","Kind":"tcp-server","Name":"web","Listen":"127.0.0.1:9001","Target":"127.0.0.1","TargetPort":9002,"MaxConnections":12}}"#,
         10,
     ))
     .unwrap();
@@ -1104,6 +1140,7 @@ fn control_client_services_lifecycle_actions_validate_and_queue() {
                 listen: "127.0.0.1:9001".into(),
                 target: "127.0.0.1".into(),
                 target_port: 9002,
+                max_connections: 12,
             }
         ]
     );

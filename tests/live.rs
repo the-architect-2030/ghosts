@@ -5890,7 +5890,7 @@ fn live_node_adds_and_removes_client_services_via_control() {
     let add_tcp = call(
         &mut node,
         &socket,
-        r#"{"id":4,"method":"ClientServices","params":{"Action":"add","Kind":"tcp-server","Name":"web","Listen":"127.0.0.1:19001","Target":"127.0.0.1","TargetPort":9000}}"#,
+        r#"{"id":4,"method":"ClientServices","params":{"Action":"add","Kind":"tcp-server","Name":"web","Listen":"127.0.0.1:19001","Target":"127.0.0.1","TargetPort":9000,"MaxConnections":24}}"#,
     );
     assert!(add_tcp.contains(r#""Accepted":true"#), "{add_tcp}");
     node.poll_once(Duration::from_millis(5)).unwrap();
@@ -5903,6 +5903,7 @@ fn live_node_adds_and_removes_client_services_via_control() {
         snapshot.contains(r#""name":"web","kind":"tcp-server","enabled":true"#),
         "{snapshot}"
     );
+    assert!(snapshot.contains(r#""maxConnections":24"#), "{snapshot}");
 
     // Stopping keeps the service in the snapshot as disabled; starting restores it.
     let stop = call(
@@ -5931,7 +5932,7 @@ fn live_node_adds_and_removes_client_services_via_control() {
     let update = call(
         &mut node,
         &socket,
-        r#"{"id":13,"method":"ClientServices","params":{"Action":"update","Kind":"tcp-server","Name":"web","Listen":"127.0.0.1:19002","Target":"127.0.0.1","TargetPort":9002}}"#,
+        r#"{"id":13,"method":"ClientServices","params":{"Action":"update","Kind":"tcp-server","Name":"web","Listen":"127.0.0.1:19002","Target":"127.0.0.1","TargetPort":9002,"MaxConnections":12}}"#,
     );
     assert!(update.contains(r#""Accepted":true"#), "{update}");
     node.poll_once(Duration::from_millis(5)).unwrap();
@@ -5948,6 +5949,7 @@ fn live_node_adds_and_removes_client_services_via_control() {
         snapshot.contains(r#""target":"127.0.0.1:9002""#),
         "{snapshot}"
     );
+    assert!(snapshot.contains(r#""maxConnections":12"#), "{snapshot}");
 
     // Fixed listeners support stop/start retention as well.
     let stop_socks = call(

@@ -8459,8 +8459,20 @@ impl LiveNode {
         listen: &str,
         target: &str,
         target_port: u16,
+        max_connections: u16,
         local_override: Option<Hash32>,
     ) -> Result<StoppedService, String> {
+        if max_connections > 64 {
+            return Err("max connections must be 0..64".to_owned());
+        }
+        if max_connections != 0 && !matches!(kind, "tcp-client" | "tcp-server") {
+            return Err("max connections requires tcp-client or tcp-server".to_owned());
+        }
+        let tcp_connections = if max_connections == 0 {
+            16
+        } else {
+            usize::from(max_connections)
+        };
         let listen: SocketAddr = listen
             .parse()
             .map_err(|_| "invalid listen address".to_owned())?;
@@ -8507,7 +8519,7 @@ impl LiveNode {
                     target_port,
                     local_target: None,
                     acl: "open".to_owned(),
-                    max_connections: 16,
+                    max_connections: tcp_connections,
                 })
             }
             "tcp-server" => {
@@ -8533,7 +8545,7 @@ impl LiveNode {
                     target_port,
                     local_target: Some(target_addr),
                     acl: "open".to_owned(),
-                    max_connections: 16,
+                    max_connections: tcp_connections,
                 })
             }
             "udp" => {
@@ -8608,12 +8620,13 @@ impl LiveNode {
                     .destination
                     .ok_or_else(|| "destination target missing".to_owned())?;
                 let addr = self
-                    .enable_tcp_client_forwarder(
+                    .enable_tcp_client_forwarder_with_limit(
                         &spec.name,
                         spec.listen,
                         local,
                         target,
                         spec.target_port,
+                        spec.max_connections,
                     )
                     .map_err(|_| "cannot create TCP client forwarder".to_owned())?;
                 Ok(format!(
@@ -8626,7 +8639,13 @@ impl LiveNode {
                     .local_target
                     .ok_or_else(|| "local target missing".to_owned())?;
                 let addr = self
-                    .enable_tcp_server_forwarder(&spec.name, spec.listen, local, target)
+                    .enable_tcp_server_forwarder_with_limit(
+                        &spec.name,
+                        spec.listen,
+                        local,
+                        target,
+                        spec.max_connections,
+                    )
                     .map_err(|_| "cannot create TCP server forwarder".to_owned())?;
                 Ok(format!(
                     "TCP server forwarder {} active on {addr}",
@@ -8812,9 +8831,17 @@ impl LiveNode {
                 listen,
                 target,
                 target_port,
+                max_connections,
             } => {
-                let spec =
-                    self.build_stopped_service(&kind, &name, &listen, &target, target_port, None)?;
+                let spec = self.build_stopped_service(
+                    &kind,
+                    &name,
+                    &listen,
+                    &target,
+                    target_port,
+                    max_connections,
+                    None,
+                )?;
                 self.activate_service(&spec)
             }
             ServiceAction::Remove { kind, name } => {
@@ -8863,6 +8890,7 @@ impl LiveNode {
                 listen,
                 target,
                 target_port,
+                max_connections,
             } => {
                 if name.is_empty() {
                     return Err("service name is required".to_owned());
@@ -8874,6 +8902,7 @@ impl LiveNode {
                         &listen,
                         &target,
                         target_port,
+                        max_connections,
                         Some(old.local_destination),
                     );
                     let new = match new {
@@ -8904,6 +8933,7 @@ impl LiveNode {
                         &listen,
                         &target,
                         target_port,
+                        max_connections,
                         Some(old.local_destination),
                     );
                     let new = match new {

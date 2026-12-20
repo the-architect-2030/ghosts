@@ -4442,6 +4442,30 @@ environments/network authorization.
   schema editing, UI-03 service option depth, UI-05 map/virtualization, final
   UI-06 polish and UI-07 benchmarks/deployment validation remain.
 
+## 2026-12-20 — M69 UI-03 service max-connections editing slice
+
+- Extended `ClientServices` add/update control actions with bounded
+  `MaxConnections` (0..=64, 0 = default 16), accepted only for TCP forwarders,
+  and carried the value through `ServiceAction`, `StoppedService`, live
+  add/update/stop/start snapshots and the new
+  `enable_tcp_client_forwarder_with_limit`/`enable_tcp_server_forwarder_with_limit`
+  live methods (existing APIs keep the default 16). The Slint Services form
+  adds a Max conn field with client-side range parsing; `DaemonClient` sends the
+  field for add/update.
+- Extended existing control, daemon-client and live service tests to cover
+  range/kind rejection, request encoding, and live add/update `maxConnections`
+  snapshots. Fixed explicit x/y card anchors on the Destinations, Services and
+  Logs pages after a Services screenshot exposed overlapping stacked cards, and
+  verified the corrected Services layout with a fresh 1080×760 screenshot.
+  Updated UI architecture docs; no new dependencies or test counts.
+- Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
+  ui/dashboard.slint`; workspace all-targets tests (761 passed, 3 ignored);
+  workspace doctests (14); strict Clippy; release workspace build;
+  `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
+  `git diff --check` all pass. M69 remains partial; next UI-03 depth is ACL
+  editing, with UI-04 tunnel/client schema editing, UI-05 map/virtualization,
+  final UI-06 polish and UI-07 benchmarks/deployment validation still open.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

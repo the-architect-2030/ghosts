@@ -549,6 +549,20 @@ fn save_diagnostics_file(socket: Option<&Path>, state_home: &Path) -> Result<Pat
     write_diagnostics_file(state_home, now, std::process::id(), &report)
 }
 
+fn parse_service_max_connections(text: &str) -> Result<u16, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(0);
+    }
+    let value = text
+        .parse::<u16>()
+        .map_err(|_| "Max connections must be 0..64".to_owned())?;
+    if value > 64 {
+        return Err("Max connections must be 0..64".to_owned());
+    }
+    Ok(value)
+}
+
 fn toast_tone(note: &str) -> i32 {
     let lower = note.to_ascii_lowercase();
     if lower.is_empty() {
@@ -1307,13 +1321,26 @@ fn main() {
                 }
             }
         };
+        let max_connections =
+            match parse_service_max_connections(&dashboard.get_service_max_connections_input()) {
+                Ok(value) => value,
+                Err(note) => {
+                    dashboard.set_service_note(note.into());
+                    return;
+                }
+            };
         let weak = update_service_weak.clone();
         let path = update_service_socket.clone();
         thread::spawn(move || {
             let (note, footer) = match path {
-                Some(path) => match DaemonClient::new(path)
-                    .update_service(&kind, &name, &listen, &target, port)
-                {
+                Some(path) => match DaemonClient::new(path).update_service(
+                    &kind,
+                    &name,
+                    &listen,
+                    &target,
+                    port,
+                    max_connections,
+                ) {
                     Ok(()) => (
                         format!("Update requested: {} {}", kind, name),
                         format!("Service update requested: {kind} {name}"),
@@ -1546,13 +1573,26 @@ fn main() {
                 }
             }
         };
+        let max_connections =
+            match parse_service_max_connections(&dashboard.get_service_max_connections_input()) {
+                Ok(value) => value,
+                Err(note) => {
+                    dashboard.set_service_note(note.into());
+                    return;
+                }
+            };
         let weak = add_service_weak.clone();
         let path = add_service_socket.clone();
         thread::spawn(move || {
             let (note, footer) = match path {
-                Some(path) => match DaemonClient::new(path)
-                    .add_service(&kind, &name, &listen, &target, port)
-                {
+                Some(path) => match DaemonClient::new(path).add_service(
+                    &kind,
+                    &name,
+                    &listen,
+                    &target,
+                    port,
+                    max_connections,
+                ) {
                     Ok(()) => (
                         format!("Add requested: {} on {}", kind, listen),
                         format!("Service add requested: {kind}"),

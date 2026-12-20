@@ -335,9 +335,10 @@ impl DaemonClient {
         listen: &str,
         target: &str,
         target_port: u16,
+        max_connections: u16,
     ) -> Result<(), Error> {
         let request = format!(
-            "{{\"id\":20,\"method\":\"ClientServices\",\"params\":{{\"Action\":\"update\",\"Kind\":{},\"Name\":{},\"Listen\":{},\"Target\":{},\"TargetPort\":{target_port}}}}}",
+            "{{\"id\":20,\"method\":\"ClientServices\",\"params\":{{\"Action\":\"update\",\"Kind\":{},\"Name\":{},\"Listen\":{},\"Target\":{},\"TargetPort\":{target_port},\"MaxConnections\":{max_connections}}}}}",
             json_string(kind)?,
             json_string(name)?,
             json_string(listen)?,
@@ -495,9 +496,10 @@ impl DaemonClient {
         listen: &str,
         target: &str,
         target_port: u16,
+        max_connections: u16,
     ) -> Result<(), Error> {
         let request = format!(
-            "{{\"id\":11,\"method\":\"ClientServices\",\"params\":{{\"Action\":\"add\",\"Kind\":{},\"Name\":{},\"Listen\":{},\"Target\":{},\"TargetPort\":{target_port}}}}}",
+            "{{\"id\":11,\"method\":\"ClientServices\",\"params\":{{\"Action\":\"add\",\"Kind\":{},\"Name\":{},\"Listen\":{},\"Target\":{},\"TargetPort\":{target_port},\"MaxConnections\":{max_connections}}}}}",
             json_string(kind)?,
             json_string(name)?,
             json_string(listen)?,

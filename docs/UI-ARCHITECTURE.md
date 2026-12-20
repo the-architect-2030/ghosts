@@ -320,6 +320,19 @@ benchmark coverage exercises source filtering, and the compact row fits the
 minimum window width. Remaining UI-06 work is final accessibility/focus and
 tray/reconnect lifecycle polish.
 
+**UI-03 service max-connections progress (2026-12-20):** `ClientServices`
+`add`/`update` accept bounded optional `MaxConnections` (`0..=64`, `0` means
+default 16) for `tcp-client`/`tcp-server` forwarders only; control validation
+rejects wrong kinds/ranges, `DaemonClient` carries the field, and live
+forwarder registration enforces `1..=64` while snapshots report the effective
+limit. The Slint Services page adds a Max conn field and client-side range
+validation. Tests cover control validation/queueing, client request encoding,
+live add/update snapshot values and UI compile/check. Also fixed explicit
+card anchors on the Destinations, Services and Logs pages so stacked cards no
+longer overlap in headless/desktop rendering, verified with a Services-page
+screenshot. Remaining UI-03 work is ACL/destination-bound option depth and
+remaining service/destination polish.
+
 Remaining UI slices: full service/destination actions (UI-03), remaining
 schema config editor for tunnel/client sections (UI-04), remaining
 peer/tunnel/GeoIP UI-05 (vector map and true virtualization),

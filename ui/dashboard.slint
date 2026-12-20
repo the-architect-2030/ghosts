@@ -325,7 +325,8 @@ export component Dashboard inherits Window {
     in-out property <string> service-listen-input: "127.0.0.1:4447";
     in-out property <string> service-target-input: "";
     in-out property <string> service-port-input: "0";
-    in property <string> service-note: "Kind: socks/http/sam/i2cp/tcp-client/tcp-server/udp";
+    in-out property <string> service-max-connections-input: "0";
+    in property <string> service-note: "Kind: socks/http/sam/i2cp/tcp-client/tcp-server/udp · Max conn: 0=default/16, 1..64 TCP only";
     in property <string> destinations-list-text: "";
     in property <string> peers-list-text: "";
     in property <string> tunnels-list-text: "";
@@ -509,7 +510,7 @@ export component Dashboard inherits Window {
             StatCard { title: "ADDRESS BOOK"; tip: "Local hosts/address-book entries used to resolve I2P names"; value: root.live ? root.hosts-text : "—"; subtitle: "local hosts entries"; spark: root.tunnels-spark; stroke: Theme.good; }
         }
         Card {
-            y: 154px; width: 100%; height: parent.height - 158px; heading: "Peers & local country attribution"; tip: "Connected peers, filters, lookup/actions and optional local-only offline GeoIP attribution.";
+            x: 0px; y: 154px; width: 100%; height: parent.height - 158px; heading: "Peers & local country attribution"; tip: "Connected peers, filters, lookup/actions and optional local-only offline GeoIP attribution.";
             hint: root.peer-note;
             Text { x: 20px; y: 54px; text: "Search peer fields"; color: Theme.dim; font-size: 10px; font-weight: 700; }
             FieldInput { x: 20px; y: 68px; width: 210px; label: "Peer search"; placeholder: "endpoint, router, country, version"; text <=> root.peer-search-input; }
@@ -544,7 +545,7 @@ export component Dashboard inherits Window {
             StatCard { title: "STREAMS"; tip: "Active destination streaming connections"; value: root.live ? root.streams-text : "—"; subtitle: "active destination streams"; spark: root.streams-spark; stroke: #ffb86b; }
         }
         Card {
-            y: 154px; width: 100%; height: parent.height - 158px; heading: "Tunnel pools"; tip: "Outbound/inbound tunnel entries with first hop, hop count, age and ID; rebuild drains/recreates pools.";
+            x: 0px; y: 154px; width: 100%; height: parent.height - 158px; heading: "Tunnel pools"; tip: "Outbound/inbound tunnel entries with first hop, hop count, age and ID; rebuild drains/recreates pools.";
             hint: "Outbound/inbound entries with first hop, hop count and age";
             ActionButton { x: parent.width - 166px; y: 12px; width: 146px; label: "Rebuild pools"; tip: "Drain/recreate outbound tunnel pools and clear inbound pools"; secondary: true; activate => { root.rebuild-tunnels(); } }
             Rectangle {
@@ -565,7 +566,7 @@ export component Dashboard inherits Window {
     if root.page == 3: Rectangle {
         x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
         Card {
-            width: 100%; height: 206px; heading: "Manage local destinations"; tip: "Create, import, publish, withdraw or remove daemon-owned local destinations; keys never leave the daemon.";
+            x: 0px; y: 0px; width: 100%; height: 206px; heading: "Manage local destinations"; tip: "Create, import, publish, withdraw or remove daemon-owned local destinations; keys never leave the daemon.";
             hint: "Private keys never leave the daemon; import reads an explicit daemon-local key file";
             Text { x: 20px; y: 54px; text: "Destination alias or b32"; color: Theme.dim; font-size: 10px; font-weight: 700; }
             FieldInput { x: 20px; y: 68px; width: 300px; label: "Destination alias or b32"; placeholder: "site.i2p or ....b32.i2p"; text <=> root.destination-input; }
@@ -585,7 +586,7 @@ export component Dashboard inherits Window {
             ActionButton { x: 348px; y: 158px; width: 92px; label: "Import"; tip: "Import a daemon-local binary or Base64 modern destination private-key file"; secondary: true; activate => { root.import-destination(); } }
         }
         Card {
-            y: 218px; width: 100%; height: parent.height - 218px; heading: "Destinations, leases & streams"; tip: "Public destination addresses, active LeaseSets and stream byte counters.";
+            x: 0px; y: 218px; width: 100%; height: parent.height - 218px; heading: "Destinations, leases & streams"; tip: "Public destination addresses, active LeaseSets and stream byte counters.";
             hint: "Public addresses and counters from the daemon snapshot";
             ScrollText {
                 x: 20px; y: 64px; width: parent.width - 40px; height: parent.height - 84px;
@@ -597,7 +598,7 @@ export component Dashboard inherits Window {
     if root.page == 4: Rectangle {
         x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
         Card {
-            width: 100%; height: 244px; heading: "Manage client services"; tip: "Add, update, start, stop or remove local SOCKS/HTTP/SAM/I2CP/TCP/UDP client services.";
+            x: 0px; y: 0px; width: 100%; height: 244px; heading: "Manage client services"; tip: "Add, update, start, stop or remove local SOCKS/HTTP/SAM/I2CP/TCP/UDP client services.";
             hint: "Add, stop, start, update or remove by kind and name; changes apply in the daemon poll loop";
             Text { x: 20px; y: 58px; text: "Kind"; color: Theme.dim; font-size: 10px; font-weight: 700; }
             FieldInput { x: 20px; y: 72px; width: 118px; label: "Service kind"; placeholder: "socks"; text <=> root.service-kind-input; }
@@ -606,9 +607,11 @@ export component Dashboard inherits Window {
             Text { x: 304px; y: 58px; text: "Listen"; color: Theme.dim; font-size: 10px; font-weight: 700; }
             FieldInput { x: 304px; y: 72px; width: 176px; label: "Service listen address"; placeholder: "127.0.0.1:4447"; text <=> root.service-listen-input; }
             Text { x: 20px; y: 110px; text: "Target (destination or local IP)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 20px; y: 124px; width: 270px; label: "Service target destination or local IP"; placeholder: "destination.i2p or 127.0.0.1"; text <=> root.service-target-input; }
-            Text { x: 300px; y: 110px; text: "Port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 300px; y: 124px; width: 64px; label: "Service target port"; placeholder: "0"; text <=> root.service-port-input; }
+            FieldInput { x: 20px; y: 124px; width: 204px; label: "Service target destination or local IP"; placeholder: "destination.i2p or 127.0.0.1"; text <=> root.service-target-input; }
+            Text { x: 232px; y: 110px; text: "Port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+            FieldInput { x: 232px; y: 124px; width: 60px; label: "Service target port"; placeholder: "0"; text <=> root.service-port-input; }
+            Text { x: 300px; y: 110px; text: "Max conn"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+            FieldInput { x: 300px; y: 124px; width: 68px; label: "Service max connections"; placeholder: "0"; text <=> root.service-max-connections-input; }
             ActionButton { x: 376px; y: 122px; width: 66px; label: "Add"; activate => { root.add-service(); } }
             ActionButton { x: 448px; y: 122px; width: 74px; label: "Remove"; tip: "Remove the client service identified by kind and name"; danger: true; activate => {
                 root.confirm-title = "Remove client service?";
@@ -623,7 +626,7 @@ export component Dashboard inherits Window {
             Text { x: 264px; y: 162px; width: parent.width - 284px; text: root.service-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
         }
         Card {
-            y: 256px; width: 100%; height: parent.height - 256px; heading: "Services & forwarders (running or stopped)"; tip: "Running and dormant client-service listener details, bound destinations and ACL summaries.";
+            x: 0px; y: 256px; width: 100%; height: parent.height - 256px; heading: "Services & forwarders (running or stopped)"; tip: "Running and dormant client-service listener details, bound destinations and ACL summaries.";
             hint: "Live listener addresses, bound destinations, targets and ACL summaries from the daemon snapshot";
             ScrollText {
                 x: 20px; y: 64px; width: parent.width - 40px; height: parent.height - 84px;
@@ -635,7 +638,7 @@ export component Dashboard inherits Window {
     if root.page == 5: Rectangle {
         x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
         Card {
-            width: 100%; height: parent.height; heading: "Logs & diagnostics"; tip: "Bounded redacted daemon log ring with filtering, pause/copy and private diagnostics export.";
+            x: 0px; y: 0px; width: 100%; height: parent.height; heading: "Logs & diagnostics"; tip: "Bounded redacted daemon log ring with filtering, pause/copy and private diagnostics export.";
             hint: "Bounded redacted in-memory ring; filter by level/source/search, newest entries at the bottom";
             Text { x: 20px; y: 58px; text: "Level"; color: Theme.dim; font-size: 10px; font-weight: 700; }
             FieldInput { x: 20px; y: 72px; width: 76px; label: "Log level filter"; placeholder: "warn"; text <=> root.log-level-input; }
