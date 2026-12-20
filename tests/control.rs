@@ -642,6 +642,7 @@ fn control_client_services_actions_validate_and_queue() {
             target_port: 0,
             max_connections: 0,
             allowed_peers: None,
+            local_destination: None,
         }]
     );
     let missing_target = String::from_utf8(control.handle(
@@ -691,11 +692,12 @@ fn control_client_services_actions_validate_and_queue() {
             target_port: 80,
             max_connections: 32,
             allowed_peers: None,
+            local_destination: None,
         }]
     );
     let peer = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
     let acl_add = String::from_utf8(control.handle(
-        br#"{"id":11,"method":"ClientServices","params":{"Action":"add","Kind":"tcp-server","Name":"web2","Listen":"127.0.0.1:9002","Target":"127.0.0.1","TargetPort":80,"AllowedPeers":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="]}}"#,
+        br#"{"id":11,"method":"ClientServices","params":{"Action":"add","Kind":"tcp-server","Name":"web2","Listen":"127.0.0.1:9002","Target":"127.0.0.1","TargetPort":80,"AllowedPeers":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"LocalDestination":"site.i2p"}}"#,
         10,
     ))
     .unwrap();
@@ -710,6 +712,7 @@ fn control_client_services_actions_validate_and_queue() {
             target_port: 80,
             max_connections: 0,
             allowed_peers: Some(vec![peer.into()]),
+            local_destination: Some("site.i2p".into()),
         }]
     );
     let acl_kind = String::from_utf8(control.handle(
@@ -727,6 +730,15 @@ fn control_client_services_actions_validate_and_queue() {
     ))
     .unwrap();
     assert!(acl_bad.contains("Invalid AllowedPeers"), "{acl_bad}");
+    let local_bad = String::from_utf8(control.handle(
+        br#"{"id":14,"method":"ClientServices","params":{"Action":"add","Kind":"socks","Listen":"127.0.0.1:0","LocalDestination":"bad name"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        local_bad.contains("Invalid LocalDestination"),
+        "{local_bad}"
+    );
     let max_kind = String::from_utf8(control.handle(
         br#"{"id":9,"method":"ClientServices","params":{"Action":"add","Kind":"socks","Listen":"127.0.0.1:0","MaxConnections":8}}"#,
         10,
@@ -1155,7 +1167,7 @@ fn control_client_services_lifecycle_actions_validate_and_queue() {
         "{update_missing_name}"
     );
     let update = String::from_utf8(control.handle(
-        br#"{"id":4,"method":"ClientServices","params":{"Action":"update","Kind":"tcp-server","Name":"web","Listen":"127.0.0.1:9001","Target":"127.0.0.1","TargetPort":9002,"MaxConnections":12}}"#,
+        br#"{"id":4,"method":"ClientServices","params":{"Action":"update","Kind":"tcp-server","Name":"web","Listen":"127.0.0.1:9001","Target":"127.0.0.1","TargetPort":9002,"MaxConnections":12,"LocalDestination":"site.i2p"}}"#,
         10,
     ))
     .unwrap();
@@ -1179,6 +1191,7 @@ fn control_client_services_lifecycle_actions_validate_and_queue() {
                 target_port: 9002,
                 max_connections: 12,
                 allowed_peers: None,
+                local_destination: Some("site.i2p".into()),
             }
         ]
     );

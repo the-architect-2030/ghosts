@@ -330,8 +330,7 @@ validation. Tests cover control validation/queueing, client request encoding,
 live add/update snapshot values and UI compile/check. Also fixed explicit
 card anchors on the Destinations, Services and Logs pages so stacked cards no
 longer overlap in headless/desktop rendering, verified with a Services-page
-screenshot. Remaining UI-03 work is ACL/destination-bound option depth and
-remaining service/destination polish.
+screenshot. Remaining UI-03 work is remaining service/destination polish.
 
 **UI-03 TCP server allowlist progress (2026-12-20):** `ClientServices`
 `add`/`update` accept optional `AllowedPeers` arrays of canonical 44-character
@@ -343,9 +342,19 @@ and preserve the allowlist across stop/start/update, and server tunnel-config
 `accesslist` policy now passes into the live forwarder. Tests cover
 control/client request validation, live add/update allowlist snapshots and
 existing TCP forwarder ACL/quota engine tests. Remaining UI-03 work is
-destination-bound service option depth and remaining polish.
+remaining service/destination polish.
 
-Remaining UI slices: full service/destination actions (UI-03), remaining
+**UI-03 service destination binding progress (2026-12-20):** `ClientServices`
+`add`/`update` accept an optional `LocalDestination` alias, b32 address or
+nickname resolved against daemon-local destinations; add defaults to the first
+persistent destination when blank, while update preserves the existing binding
+when blank. Unknown or malformed names fail closed. `DaemonClient` and the Slint
+Services form carry and validate the field, and live build/update resolves it
+through the same nickname/address-book/b32 lookup used by destination actions.
+Tests cover control validation/queueing, request encoding and live add/update
+binding snapshots; the Services layout was verified with a fresh screenshot.
+
+Remaining UI slices: remaining service/destination polish (UI-03), remaining
 schema config editor for tunnel/client sections (UI-04), remaining
 peer/tunnel/GeoIP UI-05 (vector map and true virtualization),
 logs/accessibility polish (UI-06), and perf/packaging/GUI benchmarks (UI-07).

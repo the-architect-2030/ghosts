@@ -563,6 +563,19 @@ fn parse_service_max_connections(text: &str) -> Result<u16, String> {
     Ok(value)
 }
 
+fn parse_service_local_destination(text: &str) -> Result<String, String> {
+    let text = text.trim();
+    if text.len() > 128
+        || !text.is_ascii()
+        || text
+            .bytes()
+            .any(|byte| byte.is_ascii_control() || byte.is_ascii_whitespace())
+    {
+        return Err("Local destination must be a bounded alias or b32 address".to_owned());
+    }
+    Ok(text.to_owned())
+}
+
 fn parse_service_allowed_peers(text: &str) -> Result<Vec<String>, String> {
     let peers = text
         .split(|character: char| character == ',' || character.is_whitespace())
@@ -1352,6 +1365,15 @@ fn main() {
                     return;
                 }
             };
+        let local_destination =
+            match parse_service_local_destination(&dashboard.get_service_local_destination_input())
+            {
+                Ok(value) => value,
+                Err(note) => {
+                    dashboard.set_service_note(note.into());
+                    return;
+                }
+            };
         let weak = update_service_weak.clone();
         let path = update_service_socket.clone();
         thread::spawn(move || {
@@ -1364,6 +1386,7 @@ fn main() {
                     port,
                     max_connections,
                     &allowed_peers,
+                    &local_destination,
                 ) {
                     Ok(()) => (
                         format!("Update requested: {} {}", kind, name),
@@ -1613,6 +1636,15 @@ fn main() {
                     return;
                 }
             };
+        let local_destination =
+            match parse_service_local_destination(&dashboard.get_service_local_destination_input())
+            {
+                Ok(value) => value,
+                Err(note) => {
+                    dashboard.set_service_note(note.into());
+                    return;
+                }
+            };
         let weak = add_service_weak.clone();
         let path = add_service_socket.clone();
         thread::spawn(move || {
@@ -1625,6 +1657,7 @@ fn main() {
                     port,
                     max_connections,
                     &allowed_peers,
+                    &local_destination,
                 ) {
                     Ok(()) => (
                         format!("Add requested: {} on {}", kind, listen),

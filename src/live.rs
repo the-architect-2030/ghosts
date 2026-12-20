@@ -8521,6 +8521,7 @@ impl LiveNode {
         target_port: u16,
         max_connections: u16,
         allowed_peers: Vec<DestinationHash>,
+        requested_local: Option<&str>,
         local_override: Option<Hash32>,
     ) -> Result<StoppedService, String> {
         if max_connections > 64 {
@@ -8540,16 +8541,21 @@ impl LiveNode {
         let listen: SocketAddr = listen
             .parse()
             .map_err(|_| "invalid listen address".to_owned())?;
-        let local_destination = match local_override {
-            Some(destination) => {
-                if !self.local_destinations.contains_key(&destination) {
-                    return Err("local destination unavailable".to_owned());
+        let local_destination = if let Some(requested) = requested_local {
+            self.resolve_local_destination(requested)
+                .ok_or_else(|| "local destination not found".to_owned())?
+        } else {
+            match local_override {
+                Some(destination) => {
+                    if !self.local_destinations.contains_key(&destination) {
+                        return Err("local destination unavailable".to_owned());
+                    }
+                    destination
                 }
-                destination
+                None => self
+                    .ensure_local_destination()
+                    .map_err(|_| "local destination unavailable".to_owned())?,
             }
-            None => self
-                .ensure_local_destination()
-                .map_err(|_| "local destination unavailable".to_owned())?,
         };
         if let Some(canonical) = Self::fixed_service_name(kind) {
             return Ok(StoppedService {
@@ -8904,6 +8910,7 @@ impl LiveNode {
                 target_port,
                 max_connections,
                 allowed_peers,
+                local_destination,
             } => {
                 let allowed_peers = match allowed_peers {
                     Some(peers) => decode_allowed_peers(&peers)?,
@@ -8917,6 +8924,7 @@ impl LiveNode {
                     target_port,
                     max_connections,
                     allowed_peers,
+                    local_destination.as_deref(),
                     None,
                 )?;
                 self.activate_service(&spec)
@@ -8969,6 +8977,7 @@ impl LiveNode {
                 target_port,
                 max_connections,
                 allowed_peers,
+                local_destination,
             } => {
                 if name.is_empty() {
                     return Err("service name is required".to_owned());
@@ -8992,6 +9001,7 @@ impl LiveNode {
                         target_port,
                         max_connections,
                         allowed_peers,
+                        local_destination.as_deref(),
                         Some(old.local_destination),
                     );
                     let new = match new {
@@ -9034,6 +9044,7 @@ impl LiveNode {
                         target_port,
                         max_connections,
                         allowed_peers,
+                        local_destination.as_deref(),
                         Some(old.local_destination),
                     );
                     let new = match new {

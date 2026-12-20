@@ -327,7 +327,8 @@ export component Dashboard inherits Window {
     in-out property <string> service-port-input: "0";
     in-out property <string> service-max-connections-input: "0";
     in-out property <string> service-allowed-peers-input: "";
-    in property <string> service-note: "Kind: socks/http/sam/i2cp/tcp-client/tcp-server/udp · Max conn 0=16, 1..64 TCP · Allowed peers TCP server only";
+    in-out property <string> service-local-destination-input: "";
+    in property <string> service-note: "Kind: socks/http/sam/i2cp/tcp-client/tcp-server/udp · Local dest blank=default · Max conn 0=16, 1..64 TCP · Allowed peers TCP server only";
     in property <string> destinations-list-text: "";
     in property <string> peers-list-text: "";
     in property <string> tunnels-list-text: "";
@@ -602,11 +603,13 @@ export component Dashboard inherits Window {
             x: 0px; y: 0px; width: 100%; height: 286px; heading: "Manage client services"; tip: "Add, update, start, stop or remove local SOCKS/HTTP/SAM/I2CP/TCP/UDP client services.";
             hint: "Add, stop, start, update or remove by kind and name; changes apply in the daemon poll loop";
             Text { x: 20px; y: 58px; text: "Kind"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 20px; y: 72px; width: 118px; label: "Service kind"; placeholder: "socks"; text <=> root.service-kind-input; }
-            Text { x: 148px; y: 58px; text: "Name"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 148px; y: 72px; width: 146px; label: "Service name"; placeholder: "SOCKS"; text <=> root.service-name-input; }
-            Text { x: 304px; y: 58px; text: "Listen"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 304px; y: 72px; width: 176px; label: "Service listen address"; placeholder: "127.0.0.1:4447"; text <=> root.service-listen-input; }
+            FieldInput { x: 20px; y: 72px; width: 90px; label: "Service kind"; placeholder: "socks"; text <=> root.service-kind-input; }
+            Text { x: 118px; y: 58px; text: "Name"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+            FieldInput { x: 118px; y: 72px; width: 110px; label: "Service name"; placeholder: "SOCKS"; text <=> root.service-name-input; }
+            Text { x: 236px; y: 58px; text: "Listen"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+            FieldInput { x: 236px; y: 72px; width: 140px; label: "Service listen address"; placeholder: "127.0.0.1:4447"; text <=> root.service-listen-input; }
+            Text { x: 384px; y: 58px; text: "Local destination"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+            FieldInput { x: 384px; y: 72px; width: parent.width - 404px; label: "Service local destination alias or b32"; placeholder: "alias/b32 (blank=keep)"; text <=> root.service-local-destination-input; }
             Text { x: 20px; y: 110px; text: "Target (destination or local IP)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
             FieldInput { x: 20px; y: 124px; width: 204px; label: "Service target destination or local IP"; placeholder: "destination.i2p or 127.0.0.1"; text <=> root.service-target-input; }
             Text { x: 232px; y: 110px; text: "Port"; color: Theme.dim; font-size: 10px; font-weight: 700; }

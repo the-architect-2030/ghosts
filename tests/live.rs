@@ -5886,12 +5886,16 @@ fn live_node_adds_and_removes_client_services_via_control() {
         snapshot.contains(r#""name":"SOCKS","kind":"socks","enabled":true"#),
         "{snapshot}"
     );
-
-    let add_tcp = call(
-        &mut node,
-        &socket,
-        r#"{"id":4,"method":"ClientServices","params":{"Action":"add","Kind":"tcp-server","Name":"web","Listen":"127.0.0.1:19001","Target":"127.0.0.1","TargetPort":9000,"MaxConnections":24,"AllowedPeers":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="]}}"#,
+    let local_destination = snapshot
+        .split_once(r#""name":"SOCKS","kind":"socks","enabled":true"#)
+        .and_then(|(_, rest)| rest.split_once(r#""localDestination":""#))
+        .and_then(|(_, rest)| rest.split_once('"'))
+        .map(|(value, _)| value.to_owned())
+        .expect("SOCKS local destination");
+    let add_tcp_request = format!(
+        r#"{{"id":4,"method":"ClientServices","params":{{"Action":"add","Kind":"tcp-server","Name":"web","Listen":"127.0.0.1:19001","Target":"127.0.0.1","TargetPort":9000,"MaxConnections":24,"AllowedPeers":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"LocalDestination":"{local_destination}"}}}}"#
     );
+    let add_tcp = call(&mut node, &socket, &add_tcp_request);
     assert!(add_tcp.contains(r#""Accepted":true"#), "{add_tcp}");
     node.poll_once(Duration::from_millis(5)).unwrap();
     let snapshot = call(
@@ -5907,6 +5911,10 @@ fn live_node_adds_and_removes_client_services_via_control() {
     assert!(snapshot.contains(r#""acl":"allowlist:1""#), "{snapshot}");
     assert!(
         snapshot.contains(r#""allowedPeers":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="]"#),
+        "{snapshot}"
+    );
+    assert!(
+        snapshot.contains(&format!(r#""localDestination":"{local_destination}""#)),
         "{snapshot}"
     );
 

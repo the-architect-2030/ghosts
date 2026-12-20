@@ -339,6 +339,7 @@ impl DaemonClient {
         target_port: u16,
         max_connections: u16,
         allowed_peers: &[String],
+        local_destination: &str,
     ) -> Result<(), Error> {
         let peers = allowed_peers
             .iter()
@@ -346,11 +347,12 @@ impl DaemonClient {
             .collect::<Result<Vec<_>, _>>()?
             .join(",");
         let request = format!(
-            "{{\"id\":20,\"method\":\"ClientServices\",\"params\":{{\"Action\":\"update\",\"Kind\":{},\"Name\":{},\"Listen\":{},\"Target\":{},\"TargetPort\":{target_port},\"MaxConnections\":{max_connections},\"AllowedPeers\":[{peers}]}}}}",
+            "{{\"id\":20,\"method\":\"ClientServices\",\"params\":{{\"Action\":\"update\",\"Kind\":{},\"Name\":{},\"Listen\":{},\"Target\":{},\"TargetPort\":{target_port},\"MaxConnections\":{max_connections},\"AllowedPeers\":[{peers}],\"LocalDestination\":{}}}}}",
             json_string(kind)?,
             json_string(name)?,
             json_string(listen)?,
             json_string(target)?,
+            json_string(local_destination)?,
         );
         let response = self.call(&request)?;
         if response.contains("\"error\":null") && response.contains("\"Accepted\":true") {
@@ -507,6 +509,7 @@ impl DaemonClient {
         target_port: u16,
         max_connections: u16,
         allowed_peers: &[String],
+        local_destination: &str,
     ) -> Result<(), Error> {
         let peers = allowed_peers
             .iter()
@@ -514,11 +517,12 @@ impl DaemonClient {
             .collect::<Result<Vec<_>, _>>()?
             .join(",");
         let request = format!(
-            "{{\"id\":11,\"method\":\"ClientServices\",\"params\":{{\"Action\":\"add\",\"Kind\":{},\"Name\":{},\"Listen\":{},\"Target\":{},\"TargetPort\":{target_port},\"MaxConnections\":{max_connections},\"AllowedPeers\":[{peers}]}}}}",
+            "{{\"id\":11,\"method\":\"ClientServices\",\"params\":{{\"Action\":\"add\",\"Kind\":{},\"Name\":{},\"Listen\":{},\"Target\":{},\"TargetPort\":{target_port},\"MaxConnections\":{max_connections},\"AllowedPeers\":[{peers}],\"LocalDestination\":{}}}}}",
             json_string(kind)?,
             json_string(name)?,
             json_string(listen)?,
             json_string(target)?,
+            json_string(local_destination)?,
         );
         let response = self.call(&request)?;
         if response.contains("\"error\":null") && response.contains("\"Accepted\":true") {

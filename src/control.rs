@@ -302,6 +302,7 @@ pub enum ServiceAction {
         target_port: u16,
         max_connections: u16,
         allowed_peers: Option<Vec<String>>,
+        local_destination: Option<String>,
     },
     Remove {
         kind: String,
@@ -323,6 +324,7 @@ pub enum ServiceAction {
         target_port: u16,
         max_connections: u16,
         allowed_peers: Option<Vec<String>>,
+        local_destination: Option<String>,
     },
 }
 
@@ -1055,6 +1057,24 @@ impl Control {
                 Ok(Some(peers))
             }
             _ => Err("Invalid AllowedPeers".to_owned()),
+        }
+    }
+    fn parse_service_local_destination(
+        params: &BTreeMap<String, Value>,
+    ) -> Result<Option<String>, String> {
+        match params.get("LocalDestination") {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(value)) if value.is_empty() => Ok(None),
+            Some(Value::String(value))
+                if value.len() <= 128
+                    && value.is_ascii()
+                    && !value
+                        .bytes()
+                        .any(|byte| byte.is_ascii_control() || byte.is_ascii_whitespace()) =>
+            {
+                Ok(Some(value.clone()))
+            }
+            _ => Err("Invalid LocalDestination".to_owned()),
         }
     }
     fn validate_config_proposal(
@@ -2202,6 +2222,11 @@ impl Control {
                             Ok(value) => value,
                             Err(message) => return error_response(id, -32602, &message),
                         };
+                        let local_destination = match Self::parse_service_local_destination(params)
+                        {
+                            Ok(value) => value,
+                            Err(message) => return error_response(id, -32602, &message),
+                        };
                         if max_connections != 0
                             && !matches!(kind.as_str(), "tcp-client" | "tcp-server")
                         {
@@ -2238,6 +2263,7 @@ impl Control {
                             target_port,
                             max_connections,
                             allowed_peers,
+                            local_destination,
                         });
                         result_response(
                             id,
@@ -2350,6 +2376,11 @@ impl Control {
                             Ok(value) => value,
                             Err(message) => return error_response(id, -32602, &message),
                         };
+                        let local_destination = match Self::parse_service_local_destination(params)
+                        {
+                            Ok(value) => value,
+                            Err(message) => return error_response(id, -32602, &message),
+                        };
                         if max_connections != 0
                             && !matches!(kind.as_str(), "tcp-client" | "tcp-server")
                         {
@@ -2386,6 +2417,7 @@ impl Control {
                             target_port,
                             max_connections,
                             allowed_peers,
+                            local_destination,
                         });
                         result_response(
                             id,

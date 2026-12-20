@@ -4490,6 +4490,27 @@ environments/network authorization.
   tunnel/client schema editing, UI-05 map/virtualization, final UI-06 polish,
   remaining UI-03 destination-bound options and UI-07 benchmarks/deployment.
 
+## 2026-12-20 — M69 UI-03 local-destination service binding slice
+
+- Extended `ClientServices` add/update control actions and `ServiceAction` with
+  optional bounded `LocalDestination` alias/b32/nickname (max 128 ASCII,
+  no whitespace/control). Add defaults to the first persistent local
+  destination when blank; update preserves the existing binding when blank;
+  explicit values resolve through the existing local-destination resolver and
+  fail closed when unknown. Added the field to `DaemonClient` add/update
+  requests and the Slint Services form with client-side validation.
+- Extended existing control, daemon-client and live service tests for
+  validation, request encoding and live snapshot binding; verified the updated
+  Services layout with a fresh 1080×760 screenshot. Updated UI architecture
+  docs; no new dependencies or test counts.
+- Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
+  ui/dashboard.slint`; workspace all-targets tests (761 passed, 3 ignored);
+  workspace doctests (14); strict Clippy; release workspace build;
+  `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
+  `git diff --check` all pass. M69 remains partial; next ready work is UI-04
+  tunnel/client schema editing, UI-05 map/virtualization, final UI-06 polish
+  and UI-07 benchmarks/deployment validation.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:
