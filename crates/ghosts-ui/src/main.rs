@@ -9,7 +9,7 @@ use ghosts_client::daemon_client::{
     ConfigSnapshot, ConfigUpdate, DaemonClient, TunnelConfigUpdate,
 };
 use model::{
-    ConfigEditorValues, DashboardModel, Series, WindowGeometry, clamp_dashboard_page,
+    ConfigEditorValues, ConfigPreset, DashboardModel, Series, WindowGeometry, clamp_dashboard_page,
     load_window_geometry, next_reconnect_backoff, next_window_geometry, save_window_geometry,
     tray_click_should_hide, worker_poll_interval_ms, write_diagnostics_file,
 };
@@ -649,6 +649,88 @@ fn publish(dashboard: &Dashboard, view: ViewData, init_editor: bool) {
         );
         dashboard.set_cfg_shareddest_profile_input(view.editor_shareddest_profile.into());
     }
+}
+
+/// Fill only the policy fields owned by a configuration preset. Nothing is
+/// sent to the daemon here; Preview/Validate/Apply remain explicit actions.
+fn fill_config_preset(dashboard: &Dashboard, name: &str) -> Result<String, String> {
+    let preset = ConfigPreset::from_value(name).ok_or_else(|| {
+        "Choose low bandwidth, balanced or high throughput to fill preset fields; custom leaves the editor unchanged."
+            .to_owned()
+    })?;
+    let values = preset.values();
+    let flag = |value: bool| if value { "true" } else { "false" };
+    dashboard.set_cfg_bandwidth_input(values.bandwidth.to_string().into());
+    dashboard.set_cfg_share_input(values.share.to_string().into());
+    dashboard.set_cfg_notransit_input(flag(values.notransit).into());
+    dashboard.set_cfg_max_transit_tunnels_input(values.max_transit_tunnels.to_string().into());
+    dashboard.set_cfg_exploratory_outbound_length_input(
+        values.exploratory_outbound_length.to_string().into(),
+    );
+    dashboard.set_cfg_exploratory_outbound_quantity_input(
+        values.exploratory_outbound_quantity.to_string().into(),
+    );
+    dashboard.set_cfg_exploratory_inbound_length_input(
+        values.exploratory_inbound_length.to_string().into(),
+    );
+    dashboard.set_cfg_exploratory_inbound_quantity_input(
+        values.exploratory_inbound_quantity.to_string().into(),
+    );
+    dashboard
+        .set_cfg_httpproxy_inbound_length_input(values.httpproxy_inbound_length.to_string().into());
+    dashboard.set_cfg_httpproxy_outbound_length_input(
+        values.httpproxy_outbound_length.to_string().into(),
+    );
+    dashboard.set_cfg_httpproxy_inbound_quantity_input(
+        values.httpproxy_inbound_quantity.to_string().into(),
+    );
+    dashboard.set_cfg_httpproxy_outbound_quantity_input(
+        values.httpproxy_outbound_quantity.to_string().into(),
+    );
+    dashboard.set_cfg_httpproxy_profile_input(values.httpproxy_profile.to_string().into());
+    dashboard.set_cfg_httpproxy_max_window_input(values.httpproxy_max_window.to_string().into());
+    dashboard
+        .set_cfg_httpproxy_close_idle_ms_input(values.httpproxy_close_idle_ms.to_string().into());
+    dashboard.set_cfg_httpproxy_new_dest_on_resume_input(
+        flag(values.httpproxy_new_dest_on_resume).into(),
+    );
+    dashboard.set_cfg_socksproxy_inbound_length_input(
+        values.socksproxy_inbound_length.to_string().into(),
+    );
+    dashboard.set_cfg_socksproxy_outbound_length_input(
+        values.socksproxy_outbound_length.to_string().into(),
+    );
+    dashboard.set_cfg_socksproxy_inbound_quantity_input(
+        values.socksproxy_inbound_quantity.to_string().into(),
+    );
+    dashboard.set_cfg_socksproxy_outbound_quantity_input(
+        values.socksproxy_outbound_quantity.to_string().into(),
+    );
+    dashboard.set_cfg_socksproxy_profile_input(values.socksproxy_profile.to_string().into());
+    dashboard.set_cfg_socksproxy_max_window_input(values.socksproxy_max_window.to_string().into());
+    dashboard
+        .set_cfg_socksproxy_close_idle_ms_input(values.socksproxy_close_idle_ms.to_string().into());
+    dashboard.set_cfg_socksproxy_new_dest_on_resume_input(
+        flag(values.socksproxy_new_dest_on_resume).into(),
+    );
+    dashboard.set_cfg_shareddest_inbound_length_input(
+        values.shareddest_inbound_length.to_string().into(),
+    );
+    dashboard.set_cfg_shareddest_outbound_length_input(
+        values.shareddest_outbound_length.to_string().into(),
+    );
+    dashboard.set_cfg_shareddest_inbound_quantity_input(
+        values.shareddest_inbound_quantity.to_string().into(),
+    );
+    dashboard.set_cfg_shareddest_outbound_quantity_input(
+        values.shareddest_outbound_quantity.to_string().into(),
+    );
+    dashboard.set_cfg_shareddest_profile_input(values.shareddest_profile.to_string().into());
+    Ok(format!(
+        "Loaded {} preset: {}. Policy fields only; choose Preview changes before Apply.",
+        preset.label(),
+        preset.description()
+    ))
 }
 
 fn read_config_editor(dashboard: &Dashboard) -> Result<ConfigEditorValues, String> {
@@ -1812,6 +1894,23 @@ fn main() {
         .unwrap_or_else(|| "No runtime socket".to_owned());
     dashboard.set_socket_text(socket_text.into());
     dashboard.set_control_note("Ready. Commands run in a background thread.".into());
+    let preset_weak = dashboard.as_weak();
+    dashboard.on_apply_config_preset(move || {
+        let Some(dashboard) = preset_weak.upgrade() else {
+            return;
+        };
+        let name = dashboard.get_cfg_preset_input().to_string();
+        match fill_config_preset(&dashboard, &name) {
+            Ok(note) => {
+                dashboard.set_config_editor_note(note.into());
+                dashboard.set_config_diff_text(
+                    "Preset fields filled; choose Preview changes to compare against the loaded configuration."
+                        .into(),
+                );
+            }
+            Err(note) => dashboard.set_config_editor_note(note.into()),
+        }
+    });
     let latest_config = Arc::new(Mutex::new(None::<ConfigSnapshot>));
     let preview_weak = dashboard.as_weak();
     let preview_config = latest_config.clone();
@@ -3283,6 +3382,10 @@ mod tests {
             "text <=> root.cfg-i2pcontrol-password-input;",
             "input-type: root.password ? InputType.password : InputType.text;",
             "accessible-value: root.password ? \"\" : root.text;",
+            "value <=> root.cfg-preset-input;",
+            "options: [\"custom\", \"low bandwidth\", \"balanced\", \"high throughput\"]",
+            "callback apply-config-preset();",
+            "root.apply-config-preset();",
         ] {
             assert!(
                 markup.contains(expected),

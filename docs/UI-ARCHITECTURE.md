@@ -426,6 +426,19 @@ saved-config persistence/redaction/restart isolation, diff/diagnostic redaction
 and markup password bindings; Settings was checked at 1080×760 and full-height
 1080×2702. Remaining UI-04 work is richer advanced-option/config presets.
 
+**UI-04 configuration presets completion (2026-12-20):** Settings adds a
+**Configuration preset** selector (`custom`, `low bandwidth`, `balanced`,
+`high throughput`) and an explicit **Load preset** action. Pure model
+definitions fill only bandwidth, transit participation/cap, exploratory pool
+and HTTP/SOCKS/shared-destination tunnel-policy fields; identity, trust,
+listener enablement/addresses/ports, web console settings, NTP, persistence,
+paths and write-only passwords stay under explicit operator control. Presets
+are client-side editor helpers and never bypass Preview/Validate/Apply or send
+changes to the daemon. Tests cover bounded preset values, preserved operator
+settings, expected/redacted diff preview lines and Settings selector/callback
+markup; verified Settings at 1080×760 and full-height 1080×2760 screenshots.
+UI-04 is complete within software scope.
+
 **UI-06 log source filter progress (2026-12-20):** the Logs page adds a
 separate Source filter beside level and message search, with Clear resetting all
 three fields; the pure model filters level/source/message independently,
@@ -496,10 +509,10 @@ Tests cover control validation/queueing, request encoding and live add/update
 binding snapshots; the Services layout was verified with a fresh screenshot.
 
 Remaining UI slices: remaining service/destination polish (UI-03), remaining
-config-preset polish (UI-04), remaining
-peer/tunnel/GeoIP UI-05 (vector map and true virtualization), and
-perf/packaging/GUI benchmarks plus external real-display/screen-reader/tray
-validation (UI-07).
+peer/tunnel/GeoIP UI-05 polish (optional offline vector map and true
+virtualization if lists outgrow bounded text rendering), and perf/packaging/GUI
+benchmarks plus external real-display/screen-reader/tray validation (UI-07).
+UI-04 is complete within software scope.
 See `docs/PACKAGING.md` for the CachyOS/Arch packaging plan.
 
 ## Full-control desktop product workstream (user decision, 2026-12-17)

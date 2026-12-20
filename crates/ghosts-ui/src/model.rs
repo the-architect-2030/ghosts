@@ -140,6 +140,228 @@ impl std::fmt::Debug for ConfigEditorValues {
     }
 }
 
+/// Typed set of editor fields touched by a configuration preset.
+///
+/// Presets intentionally edit only throughput, transit and tunnel-policy
+/// fields. Identity, trust, listener addresses/ports, credentials, paths and
+/// NTP configuration stay under explicit operator control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConfigPresetValues {
+    pub bandwidth: u64,
+    pub share: u64,
+    pub notransit: bool,
+    pub max_transit_tunnels: u32,
+    pub exploratory_outbound_length: u8,
+    pub exploratory_outbound_quantity: u8,
+    pub exploratory_inbound_length: u8,
+    pub exploratory_inbound_quantity: u8,
+    pub httpproxy_inbound_length: u8,
+    pub httpproxy_outbound_length: u8,
+    pub httpproxy_inbound_quantity: u8,
+    pub httpproxy_outbound_quantity: u8,
+    pub httpproxy_profile: u8,
+    pub httpproxy_max_window: u16,
+    pub httpproxy_close_idle_ms: u64,
+    pub httpproxy_new_dest_on_resume: bool,
+    pub socksproxy_inbound_length: u8,
+    pub socksproxy_outbound_length: u8,
+    pub socksproxy_inbound_quantity: u8,
+    pub socksproxy_outbound_quantity: u8,
+    pub socksproxy_profile: u8,
+    pub socksproxy_max_window: u16,
+    pub socksproxy_close_idle_ms: u64,
+    pub socksproxy_new_dest_on_resume: bool,
+    pub shareddest_inbound_length: u8,
+    pub shareddest_outbound_length: u8,
+    pub shareddest_inbound_quantity: u8,
+    pub shareddest_outbound_quantity: u8,
+    pub shareddest_profile: u8,
+}
+
+/// Client-side Settings presets that fill editor fields for explicit
+/// preview/validate/apply. They never submit changes to the daemon themselves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConfigPreset {
+    LowBandwidth,
+    Balanced,
+    HighThroughput,
+}
+
+impl ConfigPreset {
+    #[cfg(test)]
+    pub const ALL: [Self; 3] = [Self::LowBandwidth, Self::Balanced, Self::HighThroughput];
+
+    /// Parse the selector value used by the Slint Settings form. `"custom"`
+    /// and unknown values return `None` so they never modify editor fields.
+    pub fn from_value(value: &str) -> Option<Self> {
+        match value.trim() {
+            "low bandwidth" => Some(Self::LowBandwidth),
+            "balanced" => Some(Self::Balanced),
+            "high throughput" => Some(Self::HighThroughput),
+            _ => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::LowBandwidth => "low bandwidth",
+            Self::Balanced => "balanced",
+            Self::HighThroughput => "high throughput",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::LowBandwidth => {
+                "64 KiB/s, no transit, lightweight 2-hop client tunnels and 2-tunnel pools"
+            }
+            Self::Balanced => {
+                "512 KiB/s, 50% transit, default 3-hop proxy tunnels and 5-tunnel pools"
+            }
+            Self::HighThroughput => {
+                "2048 KiB/s, 75% transit, interactive proxy profile and larger tunnel pools"
+            }
+        }
+    }
+
+    /// Current bounded values for this preset. These are validated again by
+    /// the daemon through ConfigValidate/ConfigApply after preview.
+    pub fn values(self) -> ConfigPresetValues {
+        match self {
+            Self::LowBandwidth => ConfigPresetValues {
+                bandwidth: 64,
+                share: 0,
+                notransit: true,
+                max_transit_tunnels: 2,
+                exploratory_outbound_length: 2,
+                exploratory_outbound_quantity: 2,
+                exploratory_inbound_length: 2,
+                exploratory_inbound_quantity: 2,
+                httpproxy_inbound_length: 2,
+                httpproxy_outbound_length: 2,
+                httpproxy_inbound_quantity: 2,
+                httpproxy_outbound_quantity: 2,
+                httpproxy_profile: 1,
+                httpproxy_max_window: 128,
+                httpproxy_close_idle_ms: 0,
+                httpproxy_new_dest_on_resume: false,
+                socksproxy_inbound_length: 2,
+                socksproxy_outbound_length: 2,
+                socksproxy_inbound_quantity: 2,
+                socksproxy_outbound_quantity: 2,
+                socksproxy_profile: 1,
+                socksproxy_max_window: 128,
+                socksproxy_close_idle_ms: 0,
+                socksproxy_new_dest_on_resume: false,
+                shareddest_inbound_length: 2,
+                shareddest_outbound_length: 2,
+                shareddest_inbound_quantity: 2,
+                shareddest_outbound_quantity: 2,
+                shareddest_profile: 1,
+            },
+            Self::Balanced => ConfigPresetValues {
+                bandwidth: 512,
+                share: 50,
+                notransit: false,
+                max_transit_tunnels: 512,
+                exploratory_outbound_length: 2,
+                exploratory_outbound_quantity: 3,
+                exploratory_inbound_length: 2,
+                exploratory_inbound_quantity: 3,
+                httpproxy_inbound_length: 3,
+                httpproxy_outbound_length: 3,
+                httpproxy_inbound_quantity: 5,
+                httpproxy_outbound_quantity: 5,
+                httpproxy_profile: 1,
+                httpproxy_max_window: 512,
+                httpproxy_close_idle_ms: 0,
+                httpproxy_new_dest_on_resume: false,
+                socksproxy_inbound_length: 3,
+                socksproxy_outbound_length: 3,
+                socksproxy_inbound_quantity: 5,
+                socksproxy_outbound_quantity: 5,
+                socksproxy_profile: 1,
+                socksproxy_max_window: 512,
+                socksproxy_close_idle_ms: 0,
+                socksproxy_new_dest_on_resume: false,
+                shareddest_inbound_length: 3,
+                shareddest_outbound_length: 3,
+                shareddest_inbound_quantity: 3,
+                shareddest_outbound_quantity: 3,
+                shareddest_profile: 2,
+            },
+            Self::HighThroughput => ConfigPresetValues {
+                bandwidth: 2048,
+                share: 75,
+                notransit: false,
+                max_transit_tunnels: 4096,
+                exploratory_outbound_length: 3,
+                exploratory_outbound_quantity: 5,
+                exploratory_inbound_length: 3,
+                exploratory_inbound_quantity: 5,
+                httpproxy_inbound_length: 3,
+                httpproxy_outbound_length: 3,
+                httpproxy_inbound_quantity: 6,
+                httpproxy_outbound_quantity: 6,
+                httpproxy_profile: 2,
+                httpproxy_max_window: 512,
+                httpproxy_close_idle_ms: 0,
+                httpproxy_new_dest_on_resume: false,
+                socksproxy_inbound_length: 3,
+                socksproxy_outbound_length: 3,
+                socksproxy_inbound_quantity: 6,
+                socksproxy_outbound_quantity: 6,
+                socksproxy_profile: 2,
+                socksproxy_max_window: 512,
+                socksproxy_close_idle_ms: 0,
+                socksproxy_new_dest_on_resume: false,
+                shareddest_inbound_length: 3,
+                shareddest_outbound_length: 3,
+                shareddest_inbound_quantity: 5,
+                shareddest_outbound_quantity: 5,
+                shareddest_profile: 2,
+            },
+        }
+    }
+
+    /// Apply this preset to an editor draft while leaving all non-preset
+    /// fields (including write-only passwords and listener configuration)
+    /// untouched.
+    #[cfg(test)]
+    pub fn apply(self, draft: &mut ConfigEditorValues) {
+        let values = self.values();
+        draft.bandwidth = values.bandwidth;
+        draft.share = values.share;
+        draft.notransit = values.notransit;
+        draft.max_transit_tunnels = values.max_transit_tunnels;
+        draft.exploratory_outbound_length = values.exploratory_outbound_length;
+        draft.exploratory_outbound_quantity = values.exploratory_outbound_quantity;
+        draft.exploratory_inbound_length = values.exploratory_inbound_length;
+        draft.exploratory_inbound_quantity = values.exploratory_inbound_quantity;
+        draft.httpproxy_inbound_length = values.httpproxy_inbound_length;
+        draft.httpproxy_outbound_length = values.httpproxy_outbound_length;
+        draft.httpproxy_inbound_quantity = values.httpproxy_inbound_quantity;
+        draft.httpproxy_outbound_quantity = values.httpproxy_outbound_quantity;
+        draft.httpproxy_profile = values.httpproxy_profile;
+        draft.httpproxy_max_window = values.httpproxy_max_window;
+        draft.httpproxy_close_idle_ms = values.httpproxy_close_idle_ms;
+        draft.httpproxy_new_dest_on_resume = values.httpproxy_new_dest_on_resume;
+        draft.socksproxy_inbound_length = values.socksproxy_inbound_length;
+        draft.socksproxy_outbound_length = values.socksproxy_outbound_length;
+        draft.socksproxy_inbound_quantity = values.socksproxy_inbound_quantity;
+        draft.socksproxy_outbound_quantity = values.socksproxy_outbound_quantity;
+        draft.socksproxy_profile = values.socksproxy_profile;
+        draft.socksproxy_max_window = values.socksproxy_max_window;
+        draft.socksproxy_close_idle_ms = values.socksproxy_close_idle_ms;
+        draft.socksproxy_new_dest_on_resume = values.socksproxy_new_dest_on_resume;
+        draft.shareddest_inbound_length = values.shareddest_inbound_length;
+        draft.shareddest_outbound_length = values.shareddest_outbound_length;
+        draft.shareddest_inbound_quantity = values.shareddest_inbound_quantity;
+        draft.shareddest_outbound_quantity = values.shareddest_outbound_quantity;
+        draft.shareddest_profile = values.shareddest_profile;
+    }
+}
+
 /// Human-readable client-side diff preview between the loaded configuration
 /// snapshot and editor values, flagging restart-only network fields.
 pub fn config_diff_text(snapshot: &ConfigSnapshot, draft: &ConfigEditorValues) -> String {
@@ -2740,5 +2962,193 @@ mod ui_polish_tests {
         assert!(debug.contains("<redacted>"), "{debug}");
         assert!(!debug.contains("test-control-secret"), "{debug}");
         assert!(!debug.contains("test-http-secret"), "{debug}");
+    }
+
+    #[test]
+    fn config_presets_fill_bounded_policy_fields_and_preserve_operator_settings() {
+        let original = draft();
+        assert_eq!(
+            ConfigPreset::from_value("low bandwidth"),
+            Some(ConfigPreset::LowBandwidth)
+        );
+        assert_eq!(
+            ConfigPreset::from_value("balanced"),
+            Some(ConfigPreset::Balanced)
+        );
+        assert_eq!(
+            ConfigPreset::from_value("high throughput"),
+            Some(ConfigPreset::HighThroughput)
+        );
+        assert_eq!(ConfigPreset::from_value("custom"), None);
+        assert_eq!(ConfigPreset::from_value("unknown"), None);
+
+        for preset in ConfigPreset::ALL {
+            let values = preset.values();
+            assert!((1..=1_000_000).contains(&values.bandwidth));
+            assert!(values.share <= 100);
+            assert!((2..=25_000).contains(&values.max_transit_tunnels));
+            for length in [
+                values.exploratory_outbound_length,
+                values.exploratory_inbound_length,
+            ] {
+                assert!((1..=8).contains(&length));
+            }
+            for quantity in [
+                values.exploratory_outbound_quantity,
+                values.exploratory_inbound_quantity,
+            ] {
+                assert!(quantity <= 16);
+            }
+            for length in [
+                values.httpproxy_inbound_length,
+                values.httpproxy_outbound_length,
+                values.socksproxy_inbound_length,
+                values.socksproxy_outbound_length,
+                values.shareddest_inbound_length,
+                values.shareddest_outbound_length,
+            ] {
+                assert!((1..=7).contains(&length));
+            }
+            for quantity in [
+                values.httpproxy_inbound_quantity,
+                values.httpproxy_outbound_quantity,
+                values.socksproxy_inbound_quantity,
+                values.socksproxy_outbound_quantity,
+                values.shareddest_inbound_quantity,
+                values.shareddest_outbound_quantity,
+            ] {
+                assert!((1..=16).contains(&quantity));
+            }
+            for profile in [
+                values.httpproxy_profile,
+                values.socksproxy_profile,
+                values.shareddest_profile,
+            ] {
+                assert!(matches!(profile, 1 | 2));
+            }
+            for window in [values.httpproxy_max_window, values.socksproxy_max_window] {
+                assert!((1..=512).contains(&window));
+            }
+            assert!(values.httpproxy_close_idle_ms <= 86_400_000);
+            assert!(values.socksproxy_close_idle_ms <= 86_400_000);
+
+            let mut filled = original.clone();
+            preset.apply(&mut filled);
+            // Operator identity, trust, listener, console, NTP, persistence,
+            // paths and write-only credentials are untouched by presets.
+            assert_eq!(filled.log_level, original.log_level);
+            assert_eq!(filled.port, original.port);
+            assert_eq!(filled.ipv4, original.ipv4);
+            assert_eq!(filled.ipv6, original.ipv6);
+            assert_eq!(filled.ntp_enabled, original.ntp_enabled);
+            assert_eq!(filled.ntp_interval, original.ntp_interval);
+            assert_eq!(filled.servers, original.servers);
+            assert_eq!(filled.port, original.port);
+            assert_eq!(filled.persist_profiles, original.persist_profiles);
+            assert_eq!(filled.persist_addressbook, original.persist_addressbook);
+            assert_eq!(
+                filled.persist_netdb_interval_seconds,
+                original.persist_netdb_interval_seconds
+            );
+            assert_eq!(filled.trust_enabled, original.trust_enabled);
+            assert_eq!(filled.trust_hidden, original.trust_hidden);
+            assert_eq!(filled.trust_routers, original.trust_routers);
+            assert_eq!(filled.family, original.family);
+            assert_eq!(filled.trust_family, original.trust_family);
+            assert_eq!(filled.i2pcontrol_enabled, original.i2pcontrol_enabled);
+            assert_eq!(filled.i2pcontrol_address, original.i2pcontrol_address);
+            assert_eq!(filled.i2pcontrol_port, original.i2pcontrol_port);
+            assert_eq!(filled.i2pcontrol_cert, original.i2pcontrol_cert);
+            assert_eq!(filled.i2pcontrol_key, original.i2pcontrol_key);
+            assert_eq!(filled.i2pcontrol_password, original.i2pcontrol_password);
+            assert_eq!(filled.certs_dir, original.certs_dir);
+            assert_eq!(filled.httpproxy_enabled, original.httpproxy_enabled);
+            assert_eq!(filled.httpproxy_address, original.httpproxy_address);
+            assert_eq!(filled.httpproxy_port, original.httpproxy_port);
+            assert_eq!(filled.socksproxy_enabled, original.socksproxy_enabled);
+            assert_eq!(filled.socksproxy_address, original.socksproxy_address);
+            assert_eq!(filled.socksproxy_port, original.socksproxy_port);
+            assert_eq!(filled.http_enabled, original.http_enabled);
+            assert_eq!(filled.http_address, original.http_address);
+            assert_eq!(filled.http_port, original.http_port);
+            assert_eq!(filled.http_auth, original.http_auth);
+            assert_eq!(filled.http_user, original.http_user);
+            assert_eq!(filled.http_strict_headers, original.http_strict_headers);
+            assert_eq!(filled.http_hostname, original.http_hostname);
+            assert_eq!(filled.http_webroot, original.http_webroot);
+            assert_eq!(filled.http_lang, original.http_lang);
+            assert_eq!(filled.http_show_total_tcsr, original.http_show_total_tcsr);
+            assert_eq!(filled.http_theme, original.http_theme);
+            assert_eq!(filled.http_password, original.http_password);
+        }
+
+        let low = ConfigPreset::LowBandwidth.values();
+        assert_eq!(low.bandwidth, 64);
+        assert_eq!(low.share, 0);
+        assert!(low.notransit);
+        assert_eq!(low.max_transit_tunnels, 2);
+        assert_eq!(low.httpproxy_inbound_length, 2);
+        assert_eq!(low.httpproxy_inbound_quantity, 2);
+        assert_eq!(low.httpproxy_max_window, 128);
+        assert_eq!(low.shareddest_profile, 1);
+
+        let high = ConfigPreset::HighThroughput.values();
+        assert_eq!(high.bandwidth, 2048);
+        assert_eq!(high.share, 75);
+        assert!(!high.notransit);
+        assert_eq!(high.max_transit_tunnels, 4096);
+        assert_eq!(high.exploratory_outbound_length, 3);
+        assert_eq!(high.exploratory_outbound_quantity, 5);
+        assert_eq!(high.socksproxy_profile, 2);
+        assert_eq!(high.socksproxy_outbound_quantity, 6);
+        assert_eq!(high.shareddest_outbound_quantity, 5);
+
+        let mut preset_diff_draft = draft();
+        preset_diff_draft.http_password = "preset-secret-http".into();
+        preset_diff_draft.i2pcontrol_password = "preset-secret-control".into();
+        ConfigPreset::LowBandwidth.apply(&mut preset_diff_draft);
+        let diff = config_diff_text(&benchmark_snapshot(2).config, &preset_diff_draft);
+        for expected in [
+            "bandwidthKbps: 256 -> 64",
+            "share: 80 -> 0",
+            "notransit: false -> true",
+            "maxTransitTunnels: 25000 -> 2",
+            "exploratoryOutboundQuantity: 3 -> 2",
+            "exploratoryInboundQuantity: 3 -> 2",
+            "httpProxyInboundLength: 3 -> 2",
+            "httpProxyMaxWindow: 512 -> 128",
+            "socksProxyOutboundQuantity: 5 -> 2",
+            "sharedDestProfile: 2 -> 1",
+            "httpPassword: (write-only) set (restart)",
+            "i2pControlPassword: (write-only) set (restart)",
+        ] {
+            assert!(diff.contains(expected), "missing {expected}: {diff}");
+        }
+        for untouched in [
+            "logLevel:",
+            "ntpEnabled:",
+            "port:",
+            "ipv4:",
+            "trustEnabled:",
+            "family:",
+            "i2pControlEnabled:",
+            "certsDir:",
+            "httpProxyEnabled:",
+            "httpProxyAddress:",
+            "socksProxyEnabled:",
+            "socksProxyAddress:",
+            "httpEnabled:",
+            "httpAddress:",
+            "httpAuth:",
+            "httpUser:",
+            "httpHostname:",
+            "httpWebroot:",
+            "httpLang:",
+            "httpTheme:",
+        ] {
+            assert!(!diff.contains(untouched), "unexpected {untouched}: {diff}");
+        }
+        assert!(!diff.contains("preset-secret-http"), "{diff}");
+        assert!(!diff.contains("preset-secret-control"), "{diff}");
     }
 }

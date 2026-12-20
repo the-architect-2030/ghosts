@@ -4773,6 +4773,30 @@ environments/network authorization.
   config-preset polish, UI-05 vector-map polish, remaining UI-03 polish and
   UI-07 benchmarks/deployment validation.
 
+## 2026-12-20 — M69 UI-04 configuration presets completion slice
+
+- Added client-side Settings configuration presets (`low bandwidth`,
+  `balanced`, `high throughput`) plus `custom` no-op, with a typed pure model
+  `ConfigPreset`/`ConfigPresetValues` and an explicit **Load preset** action
+  beside the configuration editor. Presets fill only bounded bandwidth,
+  transit share/notransit/transit-cap, exploratory pool and HTTP/SOCKS/shared
+  destination tunnel-policy fields; identity, trust, listeners, web console,
+  NTP, persistence, paths and write-only credentials remain untouched. Loading
+  a preset only edits form fields and still requires Preview/Validate/Apply for
+  daemon validation and rollback.
+- Added model tests for preset bounds, preserved operator settings, expected
+  diff lines and write-only password redaction in preset previews, plus
+  Settings markup assertions for selector/callback wiring; verified Settings at
+  1080×760 and full-height 1080×2760 screenshots. Updated UI architecture docs
+  marking UI-04 complete within software scope; no backend/dependency changes.
+- Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
+  ui/dashboard.slint`; workspace all-targets tests (770 passed, 3 ignored);
+  workspace doctests (14); strict Clippy; release workspace build;
+  `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
+  `git diff --check` all pass. M69 remains partial; remaining work is UI-05
+  vector-map polish, remaining UI-03 polish and UI-07 benchmarks/deployment
+  validation.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:
