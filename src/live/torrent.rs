@@ -14,6 +14,7 @@ use ghosts_client::torrent_dht::{
     MAX_DHT_NODES_IN_PACKET, NodeId, RoutingTable, derive_node_id, load_dht_store, save_dht_store,
     verify_node_id,
 };
+use ghosts_client::torrent_extensions::I2pDhtPorts;
 use ghosts_client::torrent_http::{TorrentHttpResponse, TorrentHttpRouter};
 use ghosts_client::torrent_magnet::{MetadataPeer, MetadataPeerEvent};
 use ghosts_client::torrent_peer::{PeerEvent, PeerTransfer};
@@ -109,6 +110,25 @@ fn parse_udp_tracker_url(url: &str) -> Option<(String, u16)> {
     Some((host.to_owned(), port))
 }
 
+fn next_dht_explore_target(runtime: &mut DhtRuntime) -> NodeId {
+    runtime.next_token = runtime
+        .next_token
+        .wrapping_mul(6_364_136_223_846_793_005)
+        .wrapping_add(1_442_695_040_888_963_407);
+    let mut target = [0u8; 20];
+    let mut value = runtime.next_token;
+    for chunk in target.chunks_mut(8) {
+        let bytes = value.to_le_bytes();
+        for (index, byte) in chunk.iter_mut().enumerate() {
+            *byte = bytes[index] ^ runtime.node_id[index % 20];
+        }
+        value = value
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+    }
+    target
+}
+
 pub(super) struct TorrentConn {
     pub(super) server_index: usize,
     pub(super) stream: TcpStream,
@@ -157,6 +177,7 @@ impl DhtTorrentRuntime {
 
 enum DhtPendingKind {
     Ping,
+    FindNode { target: NodeId },
     GetPeers { info_hash: [u8; 20] },
     AnnouncePeer,
 }
@@ -180,6 +201,10 @@ pub(super) struct DhtRuntime {
     store_path: Option<std::path::PathBuf>,
     last_save: Instant,
     last_tick: Instant,
+    next_explore: Instant,
+    explore_target: Option<NodeId>,
+    explore_queried: BTreeSet<NodeId>,
+    explore_attempts: usize,
 }
 
 pub(super) struct MagnetPeerTask {
@@ -1303,6 +1328,7 @@ impl LiveNode {
         }
         if task.transfer.is_none() {
             let dht = self.torrent_tunnels[task.tunnel_index].dht;
+            let known_peers: Vec<[u8; 32]> = state.peers.iter().take(16).copied().collect();
             match PeerTransfer::new(
                 &state.meta,
                 Self::torrent_peer_id_bytes(local_destination),
@@ -1310,6 +1336,14 @@ impl LiveNode {
             ) {
                 Ok(mut transfer) => {
                     transfer.set_dht_enabled(dht);
+                    if dht {
+                        let port = 6881 + (u16::from(local_destination.as_bytes()[0]) % 1000);
+                        transfer.set_dht_ports(Some(I2pDhtPorts {
+                            port,
+                            rport: Some(port + 1),
+                        }));
+                    }
+                    transfer.set_known_pex_peers(&known_peers);
                     task.transfer = Some(transfer);
                 }
                 Err(_) => return false,
@@ -1631,10 +1665,16 @@ impl LiveNode {
                     .find_map(|(_, torrent)| {
                         (torrent.meta.info_hash == info_hash
                             && torrent.status != ghosts_client::torrent::TorrentStatus::Stopped)
-                            .then(|| (torrent.meta.clone(), torrent.bitfield.clone()))
+                            .then(|| {
+                                (
+                                    torrent.meta.clone(),
+                                    torrent.bitfield.clone(),
+                                    torrent.peers.iter().take(16).copied().collect::<Vec<_>>(),
+                                )
+                            })
                     })
             });
-            let Some((meta, bits)) = meta_and_bits else {
+            let Some((meta, bits, known_peers)) = meta_and_bits else {
                 let _ = self.stream_reset(stream_id);
                 self.cleanup_inbound_task(task);
                 return false;
@@ -1645,7 +1685,16 @@ impl LiveNode {
                 bits,
             ) {
                 Ok(mut transfer) => {
-                    transfer.set_dht_enabled(self.torrent_tunnels[task.tunnel_index].dht);
+                    let dht = self.torrent_tunnels[task.tunnel_index].dht;
+                    transfer.set_dht_enabled(dht);
+                    if dht {
+                        let port = 6881 + (u16::from(local_destination.as_bytes()[0]) % 1000);
+                        transfer.set_dht_ports(Some(I2pDhtPorts {
+                            port,
+                            rport: Some(port + 1),
+                        }));
+                    }
+                    transfer.set_known_pex_peers(&known_peers);
                     transfer
                 }
                 Err(_) => {
@@ -2046,6 +2095,10 @@ impl LiveNode {
                 store_path: info.dht_store.clone(),
                 last_save: Instant::now(),
                 last_tick: Instant::now(),
+                next_explore: Instant::now() + Duration::from_secs(90),
+                explore_target: None,
+                explore_queried: BTreeSet::new(),
+                explore_attempts: 0,
             },
         );
     }
@@ -2361,6 +2414,62 @@ impl LiveNode {
             if now.duration_since(runtime.last_tick) >= Duration::from_secs(5) {
                 runtime.last_tick = now;
                 runtime.table.delete_expired(now_secs, 855);
+                if runtime.explore_target.is_none() && now >= runtime.next_explore {
+                    runtime.explore_target = Some(next_dht_explore_target(&mut runtime));
+                    runtime.explore_queried.clear();
+                    runtime.explore_attempts = 0;
+                }
+                if let Some(target) = runtime.explore_target {
+                    let pending_find = runtime.pending.values().any(|pending| {
+                        matches!(pending.kind, DhtPendingKind::FindNode { target: active } if active == target)
+                    });
+                    if !pending_find {
+                        let candidates: Vec<_> = runtime
+                            .table
+                            .find_bucket_nodes(&target, 64)
+                            .into_iter()
+                            .filter(|node| !runtime.explore_queried.contains(&node.id))
+                            .take(3)
+                            .collect();
+                        if candidates.is_empty() || runtime.explore_attempts >= 8 {
+                            runtime.explore_target = None;
+                            runtime.explore_queried.clear();
+                            runtime.explore_attempts = 0;
+                            runtime.next_explore = now + Duration::from_secs(180);
+                        } else {
+                            for node in candidates {
+                                if runtime.pending.len() >= 64 {
+                                    break;
+                                }
+                                runtime.explore_queried.insert(node.id);
+                                runtime.explore_attempts += 1;
+                                runtime.next_tx = runtime.next_tx.wrapping_add(1).max(1);
+                                let transaction = runtime.next_tx;
+                                if let Ok(encoded) = (KrpcMessage::Query {
+                                    transaction: transaction.to_be_bytes().to_vec(),
+                                    query: KrpcQuery::FindNode {
+                                        id: runtime.node_id,
+                                        target,
+                                    },
+                                })
+                                .encode()
+                                {
+                                    let peer = Hash32::from_bytes(node.peer);
+                                    outgoing.push((peer, node.port, encoded));
+                                    runtime.pending.insert(
+                                        transaction,
+                                        DhtPendingQuery {
+                                            peer,
+                                            port: node.port,
+                                            kind: DhtPendingKind::FindNode { target },
+                                            expires: now + Duration::from_secs(25),
+                                        },
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
                 for entry in runtime.torrents.values_mut() {
                     entry.peers.cleanup(now_secs, 3 * 3600);
                     entry

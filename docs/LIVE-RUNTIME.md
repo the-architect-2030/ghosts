@@ -678,12 +678,12 @@ and serves bounded Unix control requests inside the poll loop.
   public-network deployment checks remain external gates. TLS 1.3/1.2 local
   interop covers RSA, Ed25519 and ECDSA chains; TLS 1.2 local interop covers
   RSA ChaCha20-Poly1305.
-- Full-parity features still open: torrents,
-  provider-reviewed pure-Rust GOST/PQ, and legacy DSA/ECDSA/RSA identities and
+- Full-parity features still open:
+  provider-reviewed pure-Rust GOST/PQ and legacy DSA/ECDSA/RSA identities and
   offline signing (legacy ElGamal/ECIES-P256 blocks/precomputation restored
   under M64; B33 offline keys/blinded-name runtime under M65; client option
   matrices/I2PControl detail under M68; BOB command/tunnel service under M62;
-  Yggdrasil mesh transport/reseed under M66).
+  Yggdrasil mesh transport/reseed under M66; torrent service under M61).
 - Configuration catalog classification is complete (177 supported / 0 deferred
   / 16 rejected aliases); remaining runtime activation is intentionally
   fail-closed only where not yet implemented. Floodfill (M54), router-family policy (M55),

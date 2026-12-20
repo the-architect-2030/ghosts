@@ -8,7 +8,8 @@ use crate::torrent::{
 };
 use crate::torrent_extensions::{
     EXTENSION_MSGID_I2P_DHT, EXTENSION_MSGID_I2P_PEX, EXTENSION_MSGID_UT_METADATA,
-    ExtendedHandshake, I2pDhtPorts, UtMetadataMessage, parse_i2p_dht, parse_i2p_pex,
+    EXTENSION_NAME_I2P_DHT, EXTENSION_NAME_I2P_PEX, ExtendedHandshake, I2pDhtPorts, MAX_PEX_PEERS,
+    UtMetadataMessage, encode_i2p_dht, encode_i2p_pex, parse_i2p_dht, parse_i2p_pex,
 };
 use ghosts_crypto::symmetric::hash::sha1;
 use std::collections::BTreeMap;
@@ -69,6 +70,10 @@ pub struct PeerTransfer {
     remote_extensions: Option<ExtendedHandshake>,
     remote_supports_fast: bool,
     suggested_piece: Option<u32>,
+    dht_ports: Option<I2pDhtPorts>,
+    advertised_dht_ports: bool,
+    known_pex_peers: Vec<[u8; 32]>,
+    advertised_pex: bool,
 }
 
 fn bit_is_set(bitfield: &[u8], index: usize) -> bool {
@@ -127,6 +132,10 @@ impl PeerTransfer {
             remote_extensions: None,
             remote_supports_fast: false,
             suggested_piece: None,
+            dht_ports: None,
+            advertised_dht_ports: false,
+            known_pex_peers: Vec::new(),
+            advertised_pex: false,
         })
     }
 
@@ -135,6 +144,12 @@ impl PeerTransfer {
     }
     pub fn set_dht_enabled(&mut self, enabled: bool) {
         self.dht_enabled = enabled;
+    }
+    pub fn set_dht_ports(&mut self, ports: Option<I2pDhtPorts>) {
+        self.dht_ports = ports;
+    }
+    pub fn set_known_pex_peers(&mut self, peers: &[[u8; 32]]) {
+        self.known_pex_peers = peers.iter().take(MAX_PEX_PEERS).copied().collect();
     }
     pub fn remote_extensions(&self) -> Option<&ExtendedHandshake> {
         self.remote_extensions.as_ref()
@@ -284,6 +299,40 @@ impl PeerTransfer {
                                 payload: local.encode()?,
                             })?);
                         self.extended_handshake_sent = true;
+                    }
+                    if !self.advertised_dht_ports
+                        && let Some(ports) = self.dht_ports
+                        && let Some(remote_id) = self
+                            .remote_extensions
+                            .as_ref()
+                            .and_then(|handshake| handshake.m.get(EXTENSION_NAME_I2P_DHT))
+                            .and_then(|value| u8::try_from(*value).ok())
+                            .filter(|id| *id != 0)
+                    {
+                        batch
+                            .outgoing
+                            .push(encode_peer_message(&PeerMessage::Extended {
+                                id: remote_id,
+                                payload: encode_i2p_dht(ports)?,
+                            })?);
+                        self.advertised_dht_ports = true;
+                    }
+                    if !self.advertised_pex
+                        && !self.known_pex_peers.is_empty()
+                        && let Some(remote_id) = self
+                            .remote_extensions
+                            .as_ref()
+                            .and_then(|handshake| handshake.m.get(EXTENSION_NAME_I2P_PEX))
+                            .and_then(|value| u8::try_from(*value).ok())
+                            .filter(|id| *id != 0)
+                    {
+                        batch
+                            .outgoing
+                            .push(encode_peer_message(&PeerMessage::Extended {
+                                id: remote_id,
+                                payload: encode_i2p_pex(&self.known_pex_peers)?,
+                            })?);
+                        self.advertised_pex = true;
                     }
                 } else {
                     match id {

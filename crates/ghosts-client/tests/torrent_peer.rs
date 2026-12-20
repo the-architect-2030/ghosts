@@ -294,6 +294,11 @@ fn peer_transfer_negotiates_bep10_and_decodes_extensions() {
         reqq: Some(128),
         version: Some("i2pd".to_owned()),
     };
+    transfer.set_dht_ports(Some(I2pDhtPorts {
+        port: 7000,
+        rport: Some(7001),
+    }));
+    transfer.set_known_pex_peers(&[[0x44; 32]]);
     let remote_msg = encode_peer_message(&PeerMessage::Extended {
         id: 0,
         payload: remote.encode().unwrap(),
@@ -307,6 +312,32 @@ fn peer_transfer_negotiates_bep10_and_decodes_extensions() {
             .iter()
             .any(|event| event == &PeerEvent::ExtendedHandshake(remote.clone()))
     );
+    let advertised = framer.feed(&flatten(&batch.outgoing)).unwrap();
+    let mut saw_ports = false;
+    let mut saw_pex = false;
+    for message in advertised {
+        let PeerMessage::Extended { id, payload } = message else {
+            panic!("expected extended message");
+        };
+        match id {
+            6 => {
+                assert_eq!(parse_i2p_pex(&payload).unwrap(), vec![[0x44; 32]]);
+                saw_pex = true;
+            }
+            7 => {
+                assert_eq!(
+                    parse_i2p_dht(&payload).unwrap(),
+                    I2pDhtPorts {
+                        port: 7000,
+                        rport: Some(7001)
+                    }
+                );
+                saw_ports = true;
+            }
+            _ => panic!("unexpected extended id {id}"),
+        }
+    }
+    assert!(saw_ports && saw_pex);
 
     let metadata_request = UtMetadataMessage::Request { piece: 0 }.encode().unwrap();
     let batch = transfer

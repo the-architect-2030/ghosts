@@ -31,17 +31,16 @@
   ZIP safety, with signature trust in restored M25; M09 is the reviewed
   symmetric/Noise transcript foundation.
 - **Full-parity expansion modules (added 2026-12-19):** **M54–M69 — 16
-  modules: 12 complete (M54–M60, M62, M64, M65, M66, M68), 1 partial (M61),
-  2 blocked, 1 unstarted/deferred.** M54–M68 are router/daemon full-parity work;
-  M69 is the deferred Slint UI track. Combined ledger: **65 modules — 61
-  complete, 1 partial, 2 blocked, 1 unstarted/deferred; remaining 4/65 = 6.2%
-  by module count; started 62/65 = 95.4%; complete 61/65 = 93.8%.** See `docs/MODULES.md`
+  modules: 13 complete (M54–M61, M62, M64, M65, M66, M68), 0 partial, 2
+  blocked, 1 unstarted/deferred.** M54–M68 are router/daemon full-parity work;
+  M69 is the deferred Slint UI track. Combined ledger: **65 modules — 62
+  complete, 0 partial, 2 blocked, 1 unstarted/deferred; remaining 3/65 = 4.6%
+  by module count; started 62/65 = 95.4%; complete 62/65 = 95.4%.** See `docs/MODULES.md`
   and `docs/FULL-PARITY.md`.
 - **Partial/blocked modules:** none in the documented modern Linux core scope;
   the full-parity expansion adds 2 provider-blocked modules (M63/M67).
-  Remaining full-parity work is tracked in `docs/FULL-PARITY.md` (torrents,
-  GOST/PQ, legacy crypto and remaining runtime depth for compatibility
-  options). Public-network reseed/interoperability and live
+  Remaining full-parity work is tracked in `docs/FULL-PARITY.md` (GOST/PQ,
+  legacy crypto, M63/M67 provider-blocked modules and deferred M69 UI). Public-network reseed/interoperability and live
   controlled-gateway validation remain external deployment gates. All active
   modern logic is implemented, including live SNTP, SAM datagram/raw,
   config-driven forwarders, expanded I2PControl, the first UI-01 revisioned
@@ -213,10 +212,10 @@ are implemented.
 
 ## Next two-module batch
 
-Next immediately ready task: **M61 — Torrent service** (partial; offline
-protocol core landed). M54–M60, M62, M64, M65, M66 and M68 are complete;
-M63/M67 remain provider-blocked; M69 UI work stays
-deferred until router parity is solid. Actual systemd/KDE user-session
+Next immediately ready task: none in the router/daemon expansion scope —
+M54–M61, M62, M64, M65, M66 and M68 are complete; M63/M67 remain
+provider-blocked; M69 UI work stays deferred until the blocked provider work
+and external validation gates are resolved. Actual systemd/KDE user-session
 installation, public-network interop (including running the M59 probe against
 `stats.i2p`) and Java I2P comparison remain external gates pending explicit
 environments/network authorization.
@@ -4281,6 +4280,22 @@ environments/network authorization.
 - Workspace tests: **740 passed, 3 ignored + 6 doctests**; strict Clippy, fmt,
   release build, mdBook build and `git diff --check` pass. M61 remains partial;
   iterative find_node exploration and public interoperability validation remain.
+
+## 2026-12-20 — M61 iterative find_node, DHT/PEX advertisement and completion ledger
+
+- Added live iterative `find_node` routing-table exploration (90s initial /
+  180s periodic cycles, up to 3 closest unqueried nodes per round, 8-attempt
+  bound, returned-node ingestion). Peer transfers now advertise local DHT
+  ports and known PEX peers once using remote-advertised extension IDs, with
+  live outbound/inbound peer setup configuring derived DHT port/rport and known
+  peers. Marked M61 complete in module/feature/status ledgers with public
+  tracker/peer/DHT interoperability documented as an external validation gate.
+- Workspace tests: **740 passed, 3 ignored + 6 doctests**; strict Clippy, fmt,
+  release build, mdBook build and `git diff --check` pass. Ledger now M54–M68:
+  **13 complete (M54–M61, M62, M64, M65, M66, M68), 0 partial, 2 blocked**;
+  including deferred M69 **13 complete, 0 partial, 2 blocked, 1 deferred**;
+  combined **65 modules: 62 complete, 0 partial, 2 blocked, 1 unstarted/
+  deferred; remaining 3/65 = 4.6%; complete 62/65 = 95.4%.**
 
 ## Future session template
 
