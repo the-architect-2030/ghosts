@@ -1,4 +1,7 @@
-use super::{ConfigError, Document, ParseLimits, RouterConfig, TunnelSpec, parse_tunnels};
+use super::{
+    ConfigError, Document, ParseLimits, RouterConfig, TorrentTunnelSpec, TunnelSpec,
+    parse_tunnels_config,
+};
 use crate::storage::StorageError;
 use std::collections::BTreeSet;
 use std::fmt;
@@ -44,11 +47,13 @@ impl From<StorageError> for SnapshotError {
 pub struct ConfigurationSnapshot {
     pub router: RouterConfig,
     pub tunnels: Vec<TunnelSpec>,
+    pub torrent_tunnels: Vec<TorrentTunnelSpec>,
 }
 impl fmt::Debug for ConfigurationSnapshot {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ConfigurationSnapshot")
             .field("tunnels", &self.tunnels.len())
+            .field("torrent_tunnels", &self.torrent_tunnels.len())
             .finish_non_exhaustive()
     }
 }
@@ -96,9 +101,11 @@ impl ConfigurationSnapshot {
         }
         let router = RouterConfig::load(main, args, limits)?;
         let mut tunnels = Vec::new();
+        let mut torrent_tunnels: Vec<TorrentTunnelSpec> = Vec::new();
         let mut names = BTreeSet::new();
         for text in tunnel_files {
-            for spec in parse_tunnels(text, limits)? {
+            let parsed = parse_tunnels_config(text, limits)?;
+            for spec in parsed.tcp {
                 if !names.insert(spec.name.clone()) {
                     return Err(ConfigError::Duplicate { location: 0 });
                 }
@@ -110,14 +117,30 @@ impl ConfigurationSnapshot {
                 }
                 tunnels.push(spec);
             }
+            for spec in parsed.torrents {
+                if !names.insert(spec.name.clone()) {
+                    return Err(ConfigError::Duplicate { location: 0 });
+                }
+                if spec.keys != "transient"
+                    && torrent_tunnels.iter().any(|other| other.keys == spec.keys)
+                {
+                    return Err(ConfigError::InvalidValue);
+                }
+                torrent_tunnels.push(spec);
+            }
         }
-        Ok(Self { router, tunnels })
+        Ok(Self {
+            router,
+            tunnels,
+            torrent_tunnels,
+        })
     }
 
     /// Conservative restart plan; no tunnel/key/ACL change is applied in place.
     pub fn requires_restart(&self, replacement: &Self) -> bool {
         self.router.reload_requires_restart(&replacement.router)
             || self.tunnels != replacement.tunnels
+            || self.torrent_tunnels != replacement.torrent_tunnels
     }
 
     /// Loads only named ghosts-format configuration records from a held private

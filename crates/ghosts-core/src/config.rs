@@ -16,7 +16,10 @@ pub use destination::{
     DESTINATION_OPTIONS, DestinationOptions, TunnelDemand, destination_option_status,
 };
 pub use snapshot::{ConfigurationSnapshot, MAIN_CONFIG_KIND, SnapshotError, TUNNEL_CONFIG_KIND};
-pub use tunnels::{AccessPolicy, ConfigWarning, TunnelSpec, parse_tunnels};
+pub use tunnels::{
+    AccessPolicy, ConfigWarning, ParsedTunnels, TorrentTunnelSpec, TunnelSpec,
+    parse_torrent_tunnels, parse_tunnels, parse_tunnels_config,
+};
 
 /// Pinned Config.cpp names, including platform/conditional options. Defaults and
 /// runtime behavior of deferred keys are not implemented by this inventory.

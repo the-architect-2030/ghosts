@@ -115,7 +115,7 @@
   the BOB command service, configuration and live tunnel/proxy bridges; M66
   activates Yggdrasil mesh address publication and bounded mesh reseed (see
   the latest ledger entry).
-- **Tests:** **711 passed, 3 ignored + 6 doctests**; three intentionally ignored
+- **Tests:** **714 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 193 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -4048,6 +4048,23 @@ environments/network authorization.
   live I2P tracker/peer streams, DHT/PEX/metadata wire exchange, disk I/O,
   torrents tunnel config, live HTTP RPC/web UI, control surfaces and public
   interoperability remain.
+
+## 2026-12-20 — M61 torrents tunnel config schema slice
+
+- Added `ghosts_core::config::TorrentTunnelSpec`, `ParsedTunnels`,
+  `parse_tunnels_config` and `parse_torrent_tunnels`: offline `type=torrents`
+  schema parsing for required `torrentsdir`, `keys` (transient default),
+  Ed25519-only `signaturetype`, bounded deduplicated http/https/udp `trackers`,
+  `dht`/`dhtfile`, `web`, RPC port/path/address/Basic-auth user+pass validation,
+  and I2CP `DestinationOptions` with redacted Debug. Extended
+  `ConfigurationSnapshot` with `torrent_tunnels`, cross-file names/keys/restart
+  plan handling; preserved fail-closed `parse_tunnels` for mixed sections.
+- Added `crates/ghosts-core/tests/torrent_config.rs` (3 tests).
+- Workspace tests: **714 passed, 3 ignored + 6 doctests**; strict Clippy, fmt,
+  release build, mdBook build and `git diff --check` pass. M61 remains partial;
+  live torrent tunnel/service activation, I2P tracker/peer streams, DHT/PEX/
+  metadata wire exchange, disk I/O, live HTTP RPC/web UI, control surfaces and
+  public interoperability remain.
 
 ## Future session template
 
