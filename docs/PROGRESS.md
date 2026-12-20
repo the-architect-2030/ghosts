@@ -4427,6 +4427,21 @@ environments/network authorization.
   `git diff --check` all pass. M69 remains partial; next UI-04 work is
   schema-driven tunnel/client section editing and config UI polish.
 
+## 2026-12-20 — M69 UI-06 log source filter slice
+
+- Added a separate source filter to the Logs page and `DashboardModel` log
+  formatting: level/source/message fields filter independently, the UI Clear
+  action resets all three inputs/state, and the compact filter row fits the
+  minimum window width. Updated benchmark/test coverage for source filtering.
+  No new dependencies or test count changes.
+- Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
+  ui/dashboard.slint`; workspace all-targets tests (761 passed, 3 ignored);
+  workspace doctests (14); strict Clippy; release workspace build;
+  `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
+  `git diff --check` all pass. M69 remains partial; remaining UI-04 tunnel/client
+  schema editing, UI-03 service option depth, UI-05 map/virtualization, final
+  UI-06 polish and UI-07 benchmarks/deployment validation remain.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

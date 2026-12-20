@@ -22,6 +22,7 @@ use std::{
 #[derive(Default)]
 struct LogFilter {
     level: String,
+    source: String,
     query: String,
     version: u64,
     paused: bool,
@@ -41,10 +42,16 @@ fn current_peer_filter(filter: &Arc<Mutex<PeerFilter>>) -> (String, String, u64)
         .unwrap_or_default()
 }
 
-fn current_log_filter(filter: &Arc<Mutex<LogFilter>>) -> (String, String) {
+fn current_log_filter(filter: &Arc<Mutex<LogFilter>>) -> (String, String, String) {
     filter
         .lock()
-        .map(|value| (value.level.clone(), value.query.clone()))
+        .map(|value| {
+            (
+                value.level.clone(),
+                value.source.clone(),
+                value.query.clone(),
+            )
+        })
         .unwrap_or_default()
 }
 
@@ -1106,9 +1113,11 @@ fn main() {
             return;
         };
         let level = dashboard.get_log_level_input().trim().to_owned();
+        let source = dashboard.get_log_source_input().trim().to_owned();
         let query = dashboard.get_log_search_input().trim().to_owned();
         if let Ok(mut filter) = apply_log_filter_state.lock() {
             filter.level = level;
+            filter.source = source;
             filter.query = query;
             filter.version = filter.version.wrapping_add(1);
         }
@@ -1122,9 +1131,11 @@ fn main() {
             return;
         };
         dashboard.set_log_level_input("".into());
+        dashboard.set_log_source_input("".into());
         dashboard.set_log_search_input("".into());
         if let Ok(mut filter) = clear_log_filter_state.lock() {
             filter.level.clear();
+            filter.source.clear();
             filter.query.clear();
             filter.version = filter.version.wrapping_add(1);
         }
@@ -1712,10 +1723,10 @@ fn main() {
                 }
                 if visible_now && needs_publish {
                     let view = if was_live == Some(true) {
-                        let (level, query) = current_log_filter(&worker_filter);
+                        let (level, source, query) = current_log_filter(&worker_filter);
                         ViewData::from_model(&model, &peer_query, &peer_transport).map(
                             |mut view| {
-                                view.logs = model.logs_text_filtered(&level, &query);
+                                view.logs = model.logs_text_filtered(&level, &source, &query);
                                 view
                             },
                         )
@@ -1748,9 +1759,16 @@ fn main() {
                     });
                 }
             }
-            let (filter_level, filter_query, filter_version) = worker_filter
+            let (filter_level, filter_source, filter_query, filter_version) = worker_filter
                 .lock()
-                .map(|value| (value.level.clone(), value.query.clone(), value.version))
+                .map(|value| {
+                    (
+                        value.level.clone(),
+                        value.source.clone(),
+                        value.query.clone(),
+                        value.version,
+                    )
+                })
                 .unwrap_or_default();
             if visible_now
                 && was_live == Some(true)
@@ -1758,7 +1776,7 @@ fn main() {
             {
                 last_filter_version = filter_version;
                 logs_dirty = false;
-                let text = model.logs_text_filtered(&filter_level, &filter_query);
+                let text = model.logs_text_filtered(&filter_level, &filter_source, &filter_query);
                 let weak = weak.clone();
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(dashboard) = weak.upgrade() {

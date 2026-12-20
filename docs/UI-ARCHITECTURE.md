@@ -313,6 +313,13 @@ totals/request fields, diff text and restart classification, and diagnostics
 include the expanded config values. Remaining UI-04 work is the schema-driven
 editor for tunnel/client files and richer config UI polish.
 
+**UI-06 log source filter progress (2026-12-20):** the Logs page adds a
+separate Source filter beside level and message search, with Clear resetting all
+three fields; the pure model filters level/source/message independently,
+benchmark coverage exercises source filtering, and the compact row fits the
+minimum window width. Remaining UI-06 work is final accessibility/focus and
+tray/reconnect lifecycle polish.
+
 Remaining UI slices: full service/destination actions (UI-03), remaining
 schema config editor for tunnel/client sections (UI-04), remaining
 peer/tunnel/GeoIP UI-05 (vector map and true virtualization),

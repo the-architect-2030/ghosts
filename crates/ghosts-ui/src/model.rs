@@ -476,27 +476,29 @@ impl DashboardModel {
     }
 
     pub fn logs_text(&self) -> String {
-        self.logs_text_filtered("", "")
+        self.logs_text_filtered("", "", "")
     }
 
-    pub fn logs_text_filtered(&self, level: &str, query: &str) -> String {
+    pub fn logs_text_filtered(&self, level: &str, source: &str, query: &str) -> String {
         if self.logs.is_empty() {
             return "No log entries yet.\n\nDaemon startup, reload, bandwidth and NTCP2 events appear here in a bounded redacted ring buffer.".to_owned();
         }
         let level = level.trim().to_ascii_lowercase();
+        let source = source.trim().to_ascii_lowercase();
         let query = query.trim().to_ascii_lowercase();
         let matching: Vec<&LogEntry> = self
             .logs
             .iter()
             .filter(|entry| {
                 (level.is_empty() || entry.level.eq_ignore_ascii_case(&level))
-                    && (query.is_empty()
-                        || entry.message.to_ascii_lowercase().contains(&query)
-                        || entry.source.to_ascii_lowercase().contains(&query))
+                    && (source.is_empty() || entry.source.to_ascii_lowercase().contains(&source))
+                    && (query.is_empty() || entry.message.to_ascii_lowercase().contains(&query))
             })
             .collect();
         if matching.is_empty() {
-            return format!("No log entries match filter (level='{level}', search='{query}').");
+            return format!(
+                "No log entries match filter (level='{level}', source='{source}', search='{query}')."
+            );
         }
         let start = matching.len().saturating_sub(28);
         matching[start..]
@@ -1066,7 +1068,8 @@ pub fn run_benchmark(iterations: usize) -> String {
         checksum += std::hint::black_box(model.tunnels_list_text().len());
         checksum += std::hint::black_box(model.destinations_list_text().len());
         checksum += std::hint::black_box(model.services_list_text().len());
-        checksum += std::hint::black_box(model.logs_text_filtered("warn", "site.i2p").len());
+        checksum +=
+            std::hint::black_box(model.logs_text_filtered("warn", "config", "site.i2p").len());
     }
     let format_ms = start.elapsed().as_secs_f64() * 1_000.0 / iterations as f64;
     let start = Instant::now();
@@ -1076,7 +1079,7 @@ pub fn run_benchmark(iterations: usize) -> String {
     let peers_filter_ms = start.elapsed().as_secs_f64() * 1_000.0 / iterations as f64;
     let start = Instant::now();
     for _ in 0..iterations {
-        let _ = std::hint::black_box(model.logs_text_filtered("warn", "site.i2p").len());
+        let _ = std::hint::black_box(model.logs_text_filtered("warn", "config", "site.i2p").len());
     }
     let logs_filter_ms = start.elapsed().as_secs_f64() * 1_000.0 / iterations as f64;
     let rss = rss_kib()
@@ -1295,11 +1298,17 @@ mod tests {
         assert!(text.contains("01:01:01"), "{text}");
         assert!(text.contains("WARN"), "{text}");
         assert!(text.contains("restart required"), "{text}");
-        let filtered = model.logs_text_filtered("warn", "restart");
+        let filtered = model.logs_text_filtered("warn", "config", "restart");
         assert!(filtered.contains("WARN"), "{filtered}");
+        assert!(filtered.contains("restart required"), "{filtered}");
         assert!(
             model
-                .logs_text_filtered("error", "")
+                .logs_text_filtered("warn", "router", "restart")
+                .contains("No log entries match")
+        );
+        assert!(
+            model
+                .logs_text_filtered("error", "", "")
                 .contains("No log entries match")
         );
         model.set_offline();

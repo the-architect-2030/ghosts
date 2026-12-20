@@ -336,6 +336,7 @@ export component Dashboard inherits Window {
     in-out property <string> peer-router-input: "";
     in property <string> peer-note: "Filter by endpoint/router/country/version, or enter a full 64-hex router hash for peer actions.";
     in-out property <string> log-level-input: "";
+    in-out property <string> log-source-input: "";
     in-out property <string> log-search-input: "";
     in property <string> logs-note: "Save a local redacted diagnostics report.";
     in property <bool> logs-paused: false;
@@ -635,13 +636,15 @@ export component Dashboard inherits Window {
         x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
         Card {
             width: 100%; height: parent.height; heading: "Logs & diagnostics"; tip: "Bounded redacted daemon log ring with filtering, pause/copy and private diagnostics export.";
-            hint: "Bounded redacted in-memory ring; newest entries at the bottom";
-            Text { x: 20px; y: 58px; text: "Level (blank = all)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 20px; y: 72px; width: 112px; label: "Log level filter"; placeholder: "warn"; text <=> root.log-level-input; }
-            Text { x: 144px; y: 58px; text: "Search message/source"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 144px; y: 72px; width: 224px; label: "Log search message or source"; placeholder: "message or source"; text <=> root.log-search-input; }
-            ActionButton { x: 378px; y: 70px; width: 70px; label: "Filter"; activate => { root.apply-log-filter(); } }
-            ActionButton { x: 456px; y: 70px; width: 70px; label: "Clear"; secondary: true; activate => { root.clear-log-filter(); } }
+            hint: "Bounded redacted in-memory ring; filter by level/source/search, newest entries at the bottom";
+            Text { x: 20px; y: 58px; text: "Level"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+            FieldInput { x: 20px; y: 72px; width: 76px; label: "Log level filter"; placeholder: "warn"; text <=> root.log-level-input; }
+            Text { x: 104px; y: 58px; text: "Source"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+            FieldInput { x: 104px; y: 72px; width: 120px; label: "Log source filter"; placeholder: "config"; text <=> root.log-source-input; }
+            Text { x: 232px; y: 58px; text: "Search message"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+            FieldInput { x: 232px; y: 72px; width: 180px; label: "Log search message"; placeholder: "message text"; text <=> root.log-search-input; }
+            ActionButton { x: 420px; y: 70px; width: 62px; label: "Filter"; activate => { root.apply-log-filter(); } }
+            ActionButton { x: 488px; y: 70px; width: 62px; label: "Clear"; secondary: true; activate => { root.clear-log-filter(); } }
             ActionButton { x: 20px; y: 110px; width: 150px; label: "Save diagnostics"; tip: "Write a bounded redacted diagnostics report under XDG state"; secondary: true; activate => { root.save-diagnostics(); } }
             ActionButton { x: 178px; y: 110px; width: 72px; label: root.logs-paused ? "Resume" : "Pause"; tip: "Pause/resume daemon log polling while keeping cached filtered entries"; secondary: true; activate => { root.toggle-log-pause(); } }
             ActionButton { x: 258px; y: 110px; width: 84px; label: "Copy logs"; tip: "Copy all rendered filtered logs to the system clipboard"; secondary: true; activate => { logs-scroll.copy-all(); } }
