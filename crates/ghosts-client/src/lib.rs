@@ -10,6 +10,7 @@ pub mod socks_proxy;
 pub mod tcp_tunnel;
 pub mod torrent;
 pub mod torrent_datagram;
+pub mod torrent_dht;
 pub mod torrent_extensions;
 pub mod torrent_http;
 pub mod torrent_peer;
