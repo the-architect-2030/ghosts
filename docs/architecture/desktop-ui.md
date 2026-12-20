@@ -51,6 +51,33 @@ auto-dismissing feedback toasts, tooltips/info buttons and keyboard shortcuts
 (`Ctrl+1`–`Ctrl+7`, `Ctrl+R`, `Escape`) so the operator can understand and
 undo mistakes quickly.
 
+### Slint source layout
+
+The UI source tree is split into focused Slint modules instead of one large
+file so the shell, reusable widgets, pages and settings groups can be edited
+independently:
+
+- `ui/dashboard.slint` — exported `Dashboard` shell, public properties/callbacks
+  consumed by Rust, sidebar/top/footer, page routing, toast and confirmation
+  overlay.
+- `ui/theme.slint` — `Theme` color/radius tokens.
+- `ui/components/foundation.slint` — `Spirit`, `InfoTip`, `Pill`.
+- `ui/components/controls.slint` — `NavItem`, `FieldInput`, `SelectField`,
+  `BoolField`, `ActionButton` (keyboard/focus/accessibility behavior).
+- `ui/components/display.slint` — `Card`, `KeyValue`, `StatCard`, `CountryMap`,
+  `ScrollText`.
+- `ui/pages/*.slint` — `DashboardPage`, `NetworkPage`, `TunnelsPage`,
+  `DestinationsPage`, `ServicesPage`, `LogsPage`, `SettingsPage`.
+- `ui/pages/settings/*.slint` — independent settings cards for the configuration
+  editor, persistence/transit, trust/family, control/GeoIP, proxy/web console,
+  credentials, tunnel policy, tunnel file sections, runtime policy, daemon
+  controls, network/transports and client listeners/address book.
+- `ui/tray.slint` — system tray icon and menu.
+
+Pages receive only the properties/callbacks they need from `Dashboard`; each
+component starts with a short purpose comment and the settings cards carry
+section-level comments so future field changes are easy to locate.
+
 ### Visibility-driven polling and offline features
 
 Window visibility drives poll cadence: 200 ms while visible, 5 s while hidden

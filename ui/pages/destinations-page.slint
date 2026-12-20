@@ -1,0 +1,71 @@
+// Local destinations page.
+//
+// Create, import from a daemon-local key path, publish, withdraw or remove
+// local destinations and inspect active LeaseSets/stream counters. Private keys
+// remain daemon-owned; the confirmation state is two-way bound to the root.
+import { Theme } from "../theme.slint";
+import { ActionButton, FieldInput } from "../components/controls.slint";
+import { Card, ScrollText } from "../components/display.slint";
+
+export component DestinationsPage inherits Rectangle {
+    // The page root is positioned by Dashboard; it fills the content area and
+    // exposes the main accessibility landmark just like the original inline page.
+    background: transparent;
+    accessible-role: main;
+    accessible-label: root.page-title;
+
+    // Supplied by the shell so this page exposes the active page title to accessibility.
+    in property <string> page-title;
+
+    // Actions forwarded to the root Dashboard callbacks.
+    callback create-destination();
+    callback publish-destination();
+    callback withdraw-destination();
+    callback import-destination();
+
+    // Two-way bound editable fields owned by the root Dashboard.
+    in-out property <string> destination-input;
+    in-out property <string> destination-import-path;
+    in-out property <bool> confirm-show;
+    in-out property <string> confirm-title;
+    in-out property <string> confirm-message;
+    in-out property <string> confirm-action-label;
+    in-out property <int> confirm-kind;
+
+    // Read-only snapshot data and labels passed down by the shell.
+    in property <string> destinations-list-text;
+    in property <string> destination-note;
+
+    // Create/import/publish/withdraw actions and the destructive removal trigger.
+    Card {
+        x: 0px; y: 0px; width: 100%; height: 206px; heading: "Manage local destinations"; tip: "Create, import, publish, withdraw or remove daemon-owned local destinations; keys never leave the daemon.";
+        hint: "Private keys never leave the daemon; import reads an explicit daemon-local key file";
+        Text { x: 20px; y: 54px; text: "Destination alias or b32"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 20px; y: 68px; width: 300px; label: "Destination alias or b32"; placeholder: "site.i2p or ....b32.i2p"; text <=> root.destination-input; }
+        ActionButton { x: 328px; y: 66px; width: 84px; label: "Publish"; tip: "Publish a LeaseSet for this destination to connected peers"; activate => { root.publish-destination(); } }
+        ActionButton { x: 420px; y: 66px; width: 108px; label: "Withdraw"; tip: "Publish an immediately-expiring zero-lease LeaseSet2 withdrawal"; secondary: true; activate => { root.withdraw-destination(); } }
+        ActionButton { x: 20px; y: 108px; width: 140px; label: "Create destination"; tip: "Create a new persisted local destination; private keys stay in the daemon"; secondary: true; activate => { root.create-destination(); } }
+        ActionButton { x: 170px; y: 108px; width: 96px; label: "Remove"; danger: true; activate => {
+            root.confirm-title = "Remove local destination?";
+            root.confirm-message = "The requested destination, its aliases and leases are removed from the daemon. Active streams or bound services block removal; destination keys cannot be exported.";
+            root.confirm-action-label = "Remove";
+            root.confirm-kind = 3;
+            root.confirm-show = true;
+        } }
+        Text { x: 276px; y: 108px; width: parent.width - 296px; text: root.destination-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+        Text { x: 20px; y: 146px; text: "Import key file (daemon-local path, binary or base64 private keys)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 20px; y: 160px; width: 320px; label: "Import key file path"; placeholder: "/home/.../privatekeys.dat"; text <=> root.destination-import-path; }
+        ActionButton { x: 348px; y: 158px; width: 92px; label: "Import"; tip: "Import a daemon-local binary or Base64 modern destination private-key file"; secondary: true; activate => { root.import-destination(); } }
+    }
+    // Read-only public addresses, LeaseSets and stream counters.
+    Card {
+        x: 0px; y: 218px; width: 100%; height: parent.height - 218px; heading: "Destinations, leases & streams"; tip: "Public destination addresses, active LeaseSets and stream byte counters.";
+        hint: "Public addresses and counters from the daemon snapshot";
+        ActionButton { x: parent.width - 166px; y: 12px; width: 146px; label: "Copy destinations"; tip: "Copy public destination addresses, LeaseSets and stream counters; private keys are never included"; secondary: true; activate => { destinations-scroll.copy-all(); } }
+        destinations-scroll := ScrollText {
+            x: 20px; y: 64px; width: parent.width - 40px; height: parent.height - 84px;
+            text: root.destinations-list-text; font-size: 12px;
+            label: "Local destinations, leases and streams";
+        }
+    }
+}

@@ -1,0 +1,92 @@
+// Network and peers page.
+//
+// Combines peer/NetDb/address-book counters with peer filters, full-router-hash
+// actions, the offline country map and the per-country summary. Local GeoIP
+// attribution is optional and never leaves the daemon/same-user control socket.
+import { Theme } from "../theme.slint";
+import { ActionButton, FieldInput } from "../components/controls.slint";
+import { Card, CountryMap, ScrollText, StatCard } from "../components/display.slint";
+
+export component NetworkPage inherits Rectangle {
+    // The page root is positioned by Dashboard; it fills the content area and
+    // exposes the main accessibility landmark just like the original inline page.
+    background: transparent;
+    accessible-role: main;
+    accessible-label: root.page-title;
+
+    // Supplied by the shell so this page exposes the active page title to accessibility.
+    in property <string> page-title;
+
+    // Actions forwarded to the root Dashboard callbacks.
+    callback apply-peer-filter();
+    callback clear-peer-filter();
+    callback disconnect-peer();
+    callback connect-peer();
+    callback reconnect-peer();
+    callback lookup-peer();
+
+    // Two-way bound editable fields owned by the root Dashboard.
+    in-out property <string> peer-search-input;
+    in-out property <string> peer-transport-input;
+    in-out property <string> peer-router-input;
+
+    // Read-only snapshot data and labels passed down by the shell.
+    in property <bool> live;
+    in property <string> peers-text;
+    in property <string> ntcp-text;
+    in property <string> netdb-text;
+    in property <string> ssu2-text;
+    in property <string> hosts-text;
+    in property <string> country-summary-text;
+    in property <string> country-map-commands;
+    in property <string> country-map-note;
+    in property <string> peers-spark;
+    in property <string> netdb-spark;
+    in property <string> tunnels-spark;
+    in property <string> peers-list-text;
+    in property <string> peer-note;
+
+    // Peer, NetDb and address-book summary cards.
+    HorizontalLayout {
+        width: 100%; height: 140px; spacing: 12px;
+        StatCard { title: "ACTIVE PEERS"; tip: "Established NTCP2/SSU2 transport sessions with connected I2P routers"; value: root.live ? root.peers-text : "—"; subtitle: "NTCP2 \{root.ntcp-text} · SSU2 \{root.ssu2-text}"; spark: root.peers-spark; }
+        StatCard { title: "NETDB"; tip: "Validated RouterInfo records currently stored in the local NetDb"; value: root.live ? root.netdb-text : "—"; subtitle: "validated RouterInfos"; spark: root.netdb-spark; stroke: #70b7ff; }
+        StatCard { title: "ADDRESS BOOK"; tip: "Local hosts/address-book entries used to resolve I2P names"; value: root.live ? root.hosts-text : "—"; subtitle: "local hosts entries"; spark: root.tunnels-spark; stroke: Theme.good; }
+    }
+    // Filters, peer actions and the split peer-list / country-map view.
+    Card {
+        x: 0px; y: 154px; width: 100%; height: parent.height - 158px; heading: "Peers & local country attribution"; tip: "Connected peers, filters, lookup/actions and optional local-only offline GeoIP attribution.";
+        hint: root.peer-note;
+        // Free-text and transport filters apply through the root callbacks.
+        Text { x: 20px; y: 54px; text: "Search peer fields"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 20px; y: 68px; width: 210px; label: "Peer search"; placeholder: "endpoint, router, country, version"; text <=> root.peer-search-input; }
+        Text { x: 240px; y: 54px; text: "Transport"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 240px; y: 68px; width: 88px; label: "Peer transport filter"; placeholder: "ntcp2/ssu2"; text <=> root.peer-transport-input; }
+        ActionButton { x: 338px; y: 66px; width: 68px; label: "Filter"; activate => { root.apply-peer-filter(); } }
+        ActionButton { x: 414px; y: 66px; width: 64px; label: "Clear"; secondary: true; activate => { root.clear-peer-filter(); } }
+        // Peer actions require a full 64-hex router hash to avoid accidental writes.
+        Text { x: 20px; y: 100px; text: "Peer action (full 64-hex router hash)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 20px; y: 114px; width: 200px; label: "Peer router hash"; placeholder: "64 hex characters"; text <=> root.peer-router-input; }
+        ActionButton { x: 228px; y: 112px; width: 74px; label: "Disconnect"; tip: "Disconnect matching NTCP2/SSU2 sessions for this full router hash"; danger: true; activate => { root.disconnect-peer(); } }
+        ActionButton { x: 308px; y: 112px; width: 64px; label: "Connect"; tip: "Dial a stored RouterInfo endpoint for this full router hash"; secondary: true; activate => { root.connect-peer(); } }
+        ActionButton { x: 378px; y: 112px; width: 78px; label: "Reconnect"; tip: "Disconnect if present, then dial the stored RouterInfo endpoint"; secondary: true; activate => { root.reconnect-peer(); } }
+        ActionButton { x: 462px; y: 112px; width: 70px; label: "Lookup"; tip: "Start a bounded iterative RouterInfo lookup for this router hash"; secondary: true; activate => { root.lookup-peer(); } }
+        // Left pane: scrollable peer rows.
+        ScrollText {
+            x: 20px; y: 152px; width: parent.width * 0.58; height: parent.height - 172px;
+            text: root.peers-list-text; font-size: 10px; label: "Peer details";
+        }
+        Rectangle { x: parent.width * 0.58 + 10px; y: 152px; width: 1px; height: parent.height - 172px; background: Theme.border; }
+        // Right pane: offline country map (no network/geolocation lookup).
+        CountryMap {
+            x: parent.width * 0.58 + 22px; y: 152px; width: parent.width * 0.42 - 42px; height: 120px;
+            markers: root.country-map-commands; caption: root.country-map-note;
+        }
+        // Right pane below the map: textual country summary and bars.
+        ScrollText {
+            x: parent.width * 0.58 + 22px; y: 282px; width: parent.width * 0.42 - 42px; height: parent.height - 302px;
+            text: root.country-summary-text; text-color: Theme.muted; font-size: 11px; mono: false;
+            label: "Country summary";
+        }
+    }
+}

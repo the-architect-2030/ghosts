@@ -113,7 +113,7 @@
   the BOB command service, configuration and live tunnel/proxy bridges; M66
   activates Yggdrasil mesh address publication and bounded mesh reseed (see
   the latest ledger entry).
-- **Tests:** **776 passed, 3 ignored + 14 doctests**; three intentionally ignored
+- **Tests:** **777 passed, 3 ignored + 14 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 193 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -5045,11 +5045,38 @@ environments/network authorization.
   (including APK). Foreign-architecture binaries were not executed here;
   target-distro installs/runtime validation remain external.
 - Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
-  ui/dashboard.slint`; workspace all-targets tests (**776 passed, 3 ignored**);
+  ui/dashboard.slint`; workspace all-targets tests (**777 passed, 3 ignored**);
   workspace doctests (**14 passed**); strict Clippy; release workspace build;
   `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
   `git diff --check` all pass. Package artifacts were not committed (under
   ignored `target/package/`).
+
+## 2026-12-20 — Modular Slint UI source split and comments
+
+- Split the monolithic 1,352-line `ui/dashboard.slint` into a focused Slint
+  source tree: `theme.slint`, `tray.slint`,
+  `components/{foundation,controls,display}.slint`, seven `pages/*.slint`
+  operational pages, and twelve independent `pages/settings/*.slint`
+  configuration cards. `dashboard.slint` now retains the exported Dashboard
+  shell, public Rust-facing properties/callbacks, sidebar/top/footer, page
+  routing, toast and confirmation overlay; pages project only the properties
+  and callbacks they consume and forward actions back through callbacks.
+- Added purpose/file comments and section comments across every Slint module,
+  including component responsibilities, control/accessibility behavior,
+  page/card sections, configuration field groups, settings card transitions,
+  and shell state/overlay behavior. Updated `crates/ghosts-ui/build.rs` to
+  document the root compile, and expanded the UI unit test to read the complete
+  `ui/` source tree, assert the modular file/import layout and comment presence,
+  while preserving the combined accessibility/tray markup checks.
+- Updated `docs/architecture/desktop-ui.md` and `docs/UI-ARCHITECTURE.md` with
+  the source layout and maintainability ledger entry. No runtime behavior,
+  daemon API, callback signatures, accessibility landmarks, dependencies or
+  packaging format changed.
+- Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
+  ui/dashboard.slint` (1.19.1); workspace all-targets tests (**777 passed, 3
+  ignored**); workspace doctests (**14 passed**); strict Clippy; release
+  workspace build; `cargo doc --locked --offline --workspace --no-deps`;
+  `mdbook build .`; and `git diff --check` all pass.
 
 ## Future session template
 

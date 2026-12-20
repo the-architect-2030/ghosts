@@ -1,0 +1,77 @@
+// Settings card: Configuration editor.
+//
+// Extracted from SettingsPage so each configuration group can be read and
+// edited independently. All values are projected from the page/root; this
+// component never talks to the daemon directly.
+import { Theme } from "../../theme.slint";
+import { Card } from "../../components/display.slint";
+import { ActionButton, BoolField, FieldInput, SelectField } from "../../components/controls.slint";
+
+export component ConfigEditorCard inherits Rectangle {
+    // Actions forwarded to the SettingsPage/root callbacks.
+    callback apply-config();
+    callback apply-config-preset();
+    callback preview-config();
+    callback reload-config();
+    callback validate-config();
+
+    // Two-way bound fields shared with SettingsPage.
+    in-out property <string> cfg-bandwidth-input;
+    in-out property <string> cfg-ipv4-input;
+    in-out property <string> cfg-ipv6-input;
+    in-out property <string> cfg-log-level-input;
+    in-out property <string> cfg-ntp-enabled-input;
+    in-out property <string> cfg-ntp-interval-input;
+    in-out property <string> cfg-ntp-servers-input;
+    in-out property <string> cfg-port-input;
+    in-out property <string> cfg-preset-input;
+    in-out property <string> cfg-share-input;
+
+    // Read-only values and status text passed down from SettingsPage.
+    in property <string> config-apply-note;
+    in property <string> config-diff-text;
+    in property <string> config-editor-note;
+    in property <string> config-network;
+    in property <string> config-note;
+    in property <string> config-ntp;
+    in property <string> config-path;
+
+    // The outer Rectangle is positioned by SettingsPage; the inner Card keeps
+    // the shared surface, heading, InfoTip and hint styling.
+    Card {
+        width: 100%; height: 100%;
+        heading: "Configuration editor"; tip: "Edit daemon-owned main configuration; live fields apply with rollback, network/trust fields persist for restart. Presets fill only throughput, transit and tunnel-policy fields for preview.";
+        hint: "Daemon-owned config: live fields apply with rollback; port/address families/trust/family require restart; presets fill policy fields only";
+        Text { x: 20px; y: 54px; text: "Log level"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        SelectField { x: 20px; y: 68px; width: 86px; label: "Config log level"; options: ["debug", "info", "warn", "error", "critical", "none"]; value <=> root.cfg-log-level-input; }
+        Text { x: 112px; y: 54px; text: "Bandwidth KiB/s"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 112px; y: 68px; width: 78px; label: "Config bandwidth KiB/s"; text <=> root.cfg-bandwidth-input; }
+        Text { x: 196px; y: 54px; text: "Share %"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 196px; y: 68px; width: 58px; label: "Config transit share percent"; text <=> root.cfg-share-input; }
+        Text { x: 260px; y: 54px; text: "Port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 260px; y: 68px; width: 58px; label: "Config listener port"; text <=> root.cfg-port-input; }
+        Text { x: 324px; y: 54px; text: "IPv4"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        BoolField { x: 324px; y: 68px; width: 58px; label: "Config IPv4 enabled"; value <=> root.cfg-ipv4-input; }
+        Text { x: 388px; y: 54px; text: "IPv6"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        BoolField { x: 388px; y: 68px; width: 58px; label: "Config IPv6 enabled"; value <=> root.cfg-ipv6-input; }
+        Text { x: 20px; y: 100px; text: "NTP enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        BoolField { x: 20px; y: 114px; width: 72px; label: "Config NTP enabled"; value <=> root.cfg-ntp-enabled-input; }
+        Text { x: 100px; y: 100px; text: "NTP hours"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 100px; y: 114px; width: 68px; label: "Config NTP interval hours"; text <=> root.cfg-ntp-interval-input; }
+        Text { x: 176px; y: 100px; text: "NTP servers (comma separated)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 176px; y: 114px; width: 306px; label: "Config NTP servers"; placeholder: "pool.ntp.org, time.example"; text <=> root.cfg-ntp-servers-input; }
+        Text { x: 20px; y: 158px; text: "Config file: \{root.config-path} · \{root.config-ntp} · \{root.config-network}"; color: Theme.muted; font-size: 11px; }
+        Text { x: 20px; y: 180px; text: "Configuration preset (fills policy fields only; preview before Apply)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        SelectField { x: 20px; y: 194px; width: 180px; label: "Configuration preset"; options: ["custom", "low bandwidth", "balanced", "high throughput"]; value <=> root.cfg-preset-input; }
+        ActionButton { x: 208px; y: 192px; width: 104px; label: "Load preset"; tip: "Fill bandwidth, transit and tunnel-policy fields from the selected preset without applying to the daemon"; secondary: true; activate => { root.apply-config-preset(); } }
+        Text { x: 322px; y: 192px; width: parent.width - 342px; height: 34px; text: "Policy fields only; preview before Apply."; color: Theme.muted; font-size: 11px; wrap: word-wrap; vertical-alignment: center; }
+        ActionButton { x: 20px; y: 238px; width: 92px; label: "Preview changes"; secondary: true; activate => { root.preview-config(); } }
+        ActionButton { x: 120px; y: 238px; width: 84px; label: "Validate"; secondary: true; activate => { root.validate-config(); } }
+        ActionButton { x: 212px; y: 238px; width: 82px; label: "Apply"; activate => { root.apply-config(); } }
+        ActionButton { x: 302px; y: 238px; width: 140px; label: "Reload config file"; secondary: true; activate => { root.reload-config(); } }
+        Text { x: 20px; y: 280px; width: parent.width - 40px; text: root.config-diff-text; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+        Text { x: 20px; y: 306px; width: parent.width - 40px; text: root.config-editor-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+        Text { x: 20px; y: 332px; width: parent.width - 40px; text: root.config-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+        Text { x: 20px; y: 356px; width: parent.width - 40px; text: root.config-apply-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+    }
+}

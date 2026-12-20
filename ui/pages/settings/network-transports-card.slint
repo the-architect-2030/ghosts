@@ -1,0 +1,55 @@
+// Settings card: Network, NAT & transports.
+//
+// Extracted from SettingsPage so each configuration group can be read and
+// edited independently. All values are projected from the page/root; this
+// component never talks to the daemon directly.
+import { Theme } from "../../theme.slint";
+import { Card } from "../../components/display.slint";
+import { BoolField, FieldInput } from "../../components/controls.slint";
+
+export component NetworkTransportsCard inherits Rectangle {
+    // Two-way bound fields shared with SettingsPage.
+    in-out property <string> cfg-host-input;
+    in-out property <string> cfg-http-address-input;
+    in-out property <string> cfg-http-port-input;
+    in-out property <string> cfg-nat-input;
+    in-out property <string> cfg-ntcp2-enabled-input;
+    in-out property <string> cfg-ntcp2-port-input;
+    in-out property <string> cfg-ntcp2-published-input;
+    in-out property <string> cfg-ssu2-enabled-input;
+    in-out property <string> cfg-ssu2-port-input;
+    in-out property <string> cfg-ssu2-published-input;
+    in-out property <string> cfg-upnp-enabled-input;
+    in-out property <string> cfg-upnp-name-input;
+
+    // The outer Rectangle is positioned by SettingsPage; the inner Card keeps
+    // the shared surface, heading, InfoTip and hint styling.
+    Card {
+        width: 100%; height: 100%;
+        heading: "Network, NAT & transports"; tip: "Restart-required NAT, UPnP discovery/mapping, manual host override, NTCP2/SSU2 transports and local web console listener settings; i2pd-compatible defaults are enabled unless overridden."; hint: "Restart-required network, NAT/UPnP, NTCP2/SSU2 and web console listener settings";
+        Text { x: 20px; y: 54px; text: "NAT enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        BoolField { x: 20px; y: 68px; width: 184px; label: "Config NAT enabled"; value <=> root.cfg-nat-input; }
+        Text { x: 212px; y: 54px; text: "UPnP enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        BoolField { x: 212px; y: 68px; width: 184px; label: "Config UPnP enabled"; value <=> root.cfg-upnp-enabled-input; }
+        Text { x: 404px; y: 54px; text: "UPnP mapping name"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 404px; y: 68px; width: 184px; label: "Config UPnP mapping name"; placeholder: "I2Pd"; text <=> root.cfg-upnp-name-input; }
+        Text { x: 596px; y: 54px; text: "Manual public host (blank = auto)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 596px; y: 68px; width: 184px; label: "Config manual public host"; placeholder: "blank or public IP"; text <=> root.cfg-host-input; }
+        Text { x: 20px; y: 94px; text: "NTCP2 enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        BoolField { x: 20px; y: 108px; width: 184px; label: "Config NTCP2 enabled"; value <=> root.cfg-ntcp2-enabled-input; }
+        Text { x: 212px; y: 94px; text: "NTCP2 published"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        BoolField { x: 212px; y: 108px; width: 184px; label: "Config NTCP2 published"; value <=> root.cfg-ntcp2-published-input; }
+        Text { x: 404px; y: 94px; text: "NTCP2 port (0 = default)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 404px; y: 108px; width: 184px; label: "Config NTCP2 port"; placeholder: "0"; text <=> root.cfg-ntcp2-port-input; }
+        Text { x: 596px; y: 94px; text: "SSU2 enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        BoolField { x: 596px; y: 108px; width: 184px; label: "Config SSU2 enabled"; value <=> root.cfg-ssu2-enabled-input; }
+        Text { x: 20px; y: 134px; text: "SSU2 published"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        BoolField { x: 20px; y: 148px; width: 184px; label: "Config SSU2 published"; value <=> root.cfg-ssu2-published-input; }
+        Text { x: 212px; y: 134px; text: "SSU2 port (0 = default)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 212px; y: 148px; width: 184px; label: "Config SSU2 port"; placeholder: "0"; text <=> root.cfg-ssu2-port-input; }
+        Text { x: 404px; y: 134px; text: "Web console address"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 404px; y: 148px; width: 184px; label: "Config web console address"; placeholder: "127.0.0.1"; text <=> root.cfg-http-address-input; }
+        Text { x: 596px; y: 134px; text: "Web console port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 596px; y: 148px; width: 184px; label: "Config web console port"; placeholder: "7070"; text <=> root.cfg-http-port-input; }
+    }
+}

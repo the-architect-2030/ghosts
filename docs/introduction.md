@@ -54,7 +54,7 @@ As recorded in the [progress ledger](PROGRESS.md):
 - The configuration inventory currently supports **177** schema keys, defers
   **0**, and explicitly rejects **16** retired/deprecated keys rather than
   silently ignoring them.
-- Offline workspace tests: **776 passed, 3 ignored**, plus **14 doctests**.
+- Offline workspace tests: **777 passed, 3 ignored**, plus **14 doctests**.
   Strict Clippy, formatting and release workspace builds pass. The progress
   ledger is the canonical snapshot if these counts change.
 

@@ -1,0 +1,52 @@
+// Settings card: Client listeners & address book.
+//
+// Extracted from SettingsPage so each configuration group can be read and
+// edited independently. All values are projected from the page/root; this
+// component never talks to the daemon directly.
+import { Theme } from "../../theme.slint";
+import { Card } from "../../components/display.slint";
+import { BoolField, FieldInput } from "../../components/controls.slint";
+
+export component ClientListenersCard inherits Rectangle {
+    // Two-way bound fields shared with SettingsPage.
+    in-out property <string> cfg-addressbook-enabled-input;
+    in-out property <string> cfg-bob-address-input;
+    in-out property <string> cfg-bob-enabled-input;
+    in-out property <string> cfg-bob-port-input;
+    in-out property <string> cfg-i2cp-address-input;
+    in-out property <string> cfg-i2cp-enabled-input;
+    in-out property <string> cfg-i2cp-port-input;
+    in-out property <string> cfg-sam-address-input;
+    in-out property <string> cfg-sam-enabled-input;
+    in-out property <string> cfg-sam-port-input;
+    in-out property <string> cfg-sam-udp-port-input;
+
+    // The outer Rectangle is positioned by SettingsPage; the inner Card keeps
+    // the shared surface, heading, InfoTip and hint styling.
+    Card {
+        width: 100%; height: 100%;
+        heading: "Client listeners & address book"; tip: "Restart-required local SAM/BOB/I2CP listener endpoints and address-book enable flag; proxies and web console are configured above."; hint: "Restart-required client listener endpoints and address-book toggle";
+        Text { x: 20px; y: 54px; text: "SAM enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        BoolField { x: 20px; y: 68px; width: 184px; label: "Config SAM enabled"; value <=> root.cfg-sam-enabled-input; }
+        Text { x: 212px; y: 54px; text: "SAM address"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 212px; y: 68px; width: 184px; label: "Config SAM address"; placeholder: "127.0.0.1"; text <=> root.cfg-sam-address-input; }
+        Text { x: 404px; y: 54px; text: "SAM TCP port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 404px; y: 68px; width: 184px; label: "Config SAM TCP port"; placeholder: "7656"; text <=> root.cfg-sam-port-input; }
+        Text { x: 596px; y: 54px; text: "SAM UDP port (0 = off)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 596px; y: 68px; width: 184px; label: "Config SAM UDP port"; placeholder: "0"; text <=> root.cfg-sam-udp-port-input; }
+        Text { x: 20px; y: 94px; text: "BOB enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        BoolField { x: 20px; y: 108px; width: 184px; label: "Config BOB enabled"; value <=> root.cfg-bob-enabled-input; }
+        Text { x: 212px; y: 94px; text: "BOB address"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 212px; y: 108px; width: 184px; label: "Config BOB address"; placeholder: "127.0.0.1"; text <=> root.cfg-bob-address-input; }
+        Text { x: 404px; y: 94px; text: "BOB port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 404px; y: 108px; width: 184px; label: "Config BOB port"; placeholder: "2827"; text <=> root.cfg-bob-port-input; }
+        Text { x: 596px; y: 94px; text: "Address book enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        BoolField { x: 596px; y: 108px; width: 184px; label: "Config address book enabled"; value <=> root.cfg-addressbook-enabled-input; }
+        Text { x: 20px; y: 134px; text: "I2CP enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        BoolField { x: 20px; y: 148px; width: 184px; label: "Config I2CP enabled"; value <=> root.cfg-i2cp-enabled-input; }
+        Text { x: 212px; y: 134px; text: "I2CP address"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 212px; y: 148px; width: 184px; label: "Config I2CP address"; placeholder: "127.0.0.1"; text <=> root.cfg-i2cp-address-input; }
+        Text { x: 404px; y: 134px; text: "I2CP port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 404px; y: 148px; width: 184px; label: "Config I2CP port"; placeholder: "7654"; text <=> root.cfg-i2cp-port-input; }
+    }
+}

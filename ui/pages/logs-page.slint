@@ -1,0 +1,60 @@
+// Logs and diagnostics page.
+//
+// Filter the bounded redacted in-memory log ring by level/source/message, pause
+// polling, copy the rendered view or export a private diagnostics report. The
+// log pane uses `ScrollText` so rows stay selectable and copyable.
+import { Theme } from "../theme.slint";
+import { ActionButton, FieldInput, SelectField } from "../components/controls.slint";
+import { Card, ScrollText } from "../components/display.slint";
+
+export component LogsPage inherits Rectangle {
+    // The page root is positioned by Dashboard; it fills the content area and
+    // exposes the main accessibility landmark just like the original inline page.
+    background: transparent;
+    accessible-role: main;
+    accessible-label: root.page-title;
+
+    // Supplied by the shell so this page exposes the active page title to accessibility.
+    in property <string> page-title;
+
+    // Actions forwarded to the root Dashboard callbacks.
+    callback apply-log-filter();
+    callback clear-log-filter();
+    callback toggle-log-pause();
+    callback save-diagnostics();
+
+    // Two-way bound editable fields owned by the root Dashboard.
+    in-out property <string> log-level-input;
+    in-out property <string> log-source-input;
+    in-out property <string> log-search-input;
+
+    // Read-only snapshot data and labels passed down by the shell.
+    in property <string> logs-text;
+    in property <string> logs-note;
+    in property <bool> logs-paused;
+
+    // Filter row, action buttons and the scrollable filtered log pane.
+    Card {
+        x: 0px; y: 0px; width: 100%; height: parent.height; heading: "Logs & diagnostics"; tip: "Bounded redacted daemon log ring with filtering, pause/copy and private diagnostics export.";
+        hint: "Bounded redacted in-memory ring; filter by level/source/search, newest entries at the bottom";
+        // Filter controls: level dropdown plus source and message text fields.
+        Text { x: 20px; y: 58px; text: "Level"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        SelectField { x: 20px; y: 72px; width: 76px; label: "Log level filter"; placeholder: "all"; options: ["debug", "info", "warn", "error"]; value <=> root.log-level-input; }
+        Text { x: 104px; y: 58px; text: "Source"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 104px; y: 72px; width: 120px; label: "Log source filter"; placeholder: "config"; text <=> root.log-source-input; }
+        Text { x: 232px; y: 58px; text: "Search message"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 232px; y: 72px; width: 180px; label: "Log search message"; placeholder: "message text"; text <=> root.log-search-input; }
+        ActionButton { x: 420px; y: 70px; width: 62px; label: "Filter"; activate => { root.apply-log-filter(); } }
+        ActionButton { x: 488px; y: 70px; width: 62px; label: "Clear"; secondary: true; activate => { root.clear-log-filter(); } }
+        // Polling, clipboard and diagnostics actions.
+        ActionButton { x: 20px; y: 110px; width: 150px; label: "Save diagnostics"; tip: "Write a bounded redacted diagnostics report under XDG state"; secondary: true; activate => { root.save-diagnostics(); } }
+        ActionButton { x: 178px; y: 110px; width: 72px; label: root.logs-paused ? "Resume" : "Pause"; tip: "Pause/resume daemon log polling while keeping cached filtered entries"; secondary: true; activate => { root.toggle-log-pause(); } }
+        ActionButton { x: 258px; y: 110px; width: 84px; label: "Copy logs"; tip: "Copy all rendered filtered logs to the system clipboard"; secondary: true; activate => { logs-scroll.copy-all(); } }
+        Text { x: 350px; y: 110px; width: parent.width - 370px; height: 34px; text: root.logs-note; color: Theme.muted; font-size: 11px; vertical-alignment: center; overflow: elide; }
+        // Filtered log pane; newest entries appear at the bottom.
+        logs-scroll := ScrollText {
+            x: 20px; y: 154px; width: parent.width - 40px; height: parent.height - 174px;
+            text: root.logs-text; font-size: 11px; label: "Filtered log entries";
+        }
+    }
+}

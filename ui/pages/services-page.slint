@@ -1,0 +1,89 @@
+// Client services and forwarders page.
+//
+// Adds, updates, stops, starts or removes local SOCKS/HTTP/SAM/I2CP/TCP/UDP
+// services. Listener changes apply in the daemon poll loop, and destructive
+// removal is routed through the root confirmation overlay.
+import { Theme } from "../theme.slint";
+import { ActionButton, FieldInput, SelectField } from "../components/controls.slint";
+import { Card, ScrollText } from "../components/display.slint";
+
+export component ServicesPage inherits Rectangle {
+    // The page root is positioned by Dashboard; it fills the content area and
+    // exposes the main accessibility landmark just like the original inline page.
+    background: transparent;
+    accessible-role: main;
+    accessible-label: root.page-title;
+
+    // Supplied by the shell so this page exposes the active page title to accessibility.
+    in property <string> page-title;
+
+    // Actions forwarded to the root Dashboard callbacks.
+    callback add-service();
+    callback stop-service();
+    callback start-service();
+    callback update-service();
+
+    // Two-way bound editable fields owned by the root Dashboard.
+    in-out property <string> service-kind-input;
+    in-out property <string> service-name-input;
+    in-out property <string> service-listen-input;
+    in-out property <string> service-target-input;
+    in-out property <string> service-port-input;
+    in-out property <string> service-max-connections-input;
+    in-out property <string> service-allowed-peers-input;
+    in-out property <string> service-local-destination-input;
+    in-out property <bool> confirm-show;
+    in-out property <string> confirm-title;
+    in-out property <string> confirm-message;
+    in-out property <string> confirm-action-label;
+    in-out property <int> confirm-kind;
+
+    // Read-only snapshot data and labels passed down by the shell.
+    in property <string> services-list-text;
+    in property <string> service-note;
+
+    // Add/update/stop/start/remove form for local client services.
+    Card {
+        x: 0px; y: 0px; width: 100%; height: 286px; heading: "Manage client services"; tip: "Add, update, start, stop or remove local SOCKS/HTTP/SAM/I2CP/TCP/UDP client services.";
+        hint: "Add, stop, start, update or remove by kind and name; changes apply in the daemon poll loop";
+        Text { x: 20px; y: 58px; text: "Kind"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        SelectField { x: 20px; y: 72px; width: 108px; label: "Service kind"; options: ["socks", "http", "sam", "i2cp", "tcp-client", "tcp-server", "udp"]; value <=> root.service-kind-input; }
+        Text { x: 136px; y: 58px; text: "Name"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 136px; y: 72px; width: 108px; label: "Service name"; placeholder: "SOCKS"; text <=> root.service-name-input; }
+        Text { x: 252px; y: 58px; text: "Listen"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 252px; y: 72px; width: 136px; label: "Service listen address"; placeholder: "127.0.0.1:4447"; text <=> root.service-listen-input; }
+        Text { x: 396px; y: 58px; text: "Local destination"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 396px; y: 72px; width: parent.width - 416px; label: "Service local destination alias or b32"; placeholder: "alias/b32 (blank=keep)"; text <=> root.service-local-destination-input; }
+        Text { x: 20px; y: 110px; text: "Target (destination or local IP)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 20px; y: 124px; width: 204px; label: "Service target destination or local IP"; placeholder: "destination.i2p or 127.0.0.1"; text <=> root.service-target-input; }
+        Text { x: 232px; y: 110px; text: "Port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 232px; y: 124px; width: 60px; label: "Service target port"; placeholder: "0"; text <=> root.service-port-input; }
+        Text { x: 300px; y: 110px; text: "Max conn"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 300px; y: 124px; width: 68px; label: "Service max connections"; placeholder: "0"; text <=> root.service-max-connections-input; }
+        ActionButton { x: 376px; y: 122px; width: 66px; label: "Add"; activate => { root.add-service(); } }
+        ActionButton { x: 448px; y: 122px; width: 74px; label: "Remove"; tip: "Remove the client service identified by kind and name"; danger: true; activate => {
+            root.confirm-title = "Remove client service?";
+            root.confirm-message = "The configured client service or forwarder is removed from the daemon. Running listeners for that service are closed.";
+            root.confirm-action-label = "Remove";
+            root.confirm-kind = 4;
+            root.confirm-show = true;
+        } }
+        Text { x: 20px; y: 158px; text: "Allowed peers (TCP server allowlist: 44-char Base64 DestinationHashes, comma or space separated)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 20px; y: 172px; width: parent.width - 40px; label: "Service allowed peers"; placeholder: "blank = open; Base64 destination hashes"; text <=> root.service-allowed-peers-input; }
+        ActionButton { x: 20px; y: 210px; width: 68px; label: "Stop"; tip: "Stop the service listener but retain its configuration as dormant"; secondary: true; activate => { root.stop-service(); } }
+        ActionButton { x: 96px; y: 210px; width: 68px; label: "Start"; tip: "Start a stopped client service"; secondary: true; activate => { root.start-service(); } }
+        ActionButton { x: 172px; y: 210px; width: 80px; label: "Update"; tip: "Rebuild the service with new listen/target fields, rolling back on failure"; secondary: true; activate => { root.update-service(); } }
+        Text { x: 264px; y: 210px; width: parent.width - 284px; text: root.service-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+    }
+    // Current running/dormant services and forwarders.
+    Card {
+        x: 0px; y: 298px; width: 100%; height: parent.height - 298px; heading: "Services & forwarders (running or stopped)"; tip: "Running and dormant client-service listener details, bound destinations and ACL summaries.";
+        hint: "Live listener addresses, bound destinations, targets and ACL summaries from the daemon snapshot";
+        ActionButton { x: parent.width - 140px; y: 12px; width: 120px; label: "Copy services"; tip: "Copy listener addresses, bound destinations, targets and ACL summaries to the clipboard"; secondary: true; activate => { services-scroll.copy-all(); } }
+        services-scroll := ScrollText {
+            x: 20px; y: 64px; width: parent.width - 40px; height: parent.height - 84px;
+            text: root.services-list-text; font-size: 12px;
+            label: "Client services and forwarders";
+        }
+    }
+}

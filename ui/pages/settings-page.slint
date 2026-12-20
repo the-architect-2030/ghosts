@@ -1,0 +1,387 @@
+// Settings, configuration and daemon-control page.
+//
+// The page is a vertically scrollable form. Live-editable fields apply with
+// daemon validation/rollback; network, NAT, transport, listener, trust and
+// tunnel-file changes are persisted for the next daemon restart. Configuration
+// values are bound two-way to the root so Rust can read/write them directly.
+import { ConfigEditorCard } from "settings/config-editor-card.slint";
+import { PersistenceTransitCard } from "settings/persistence-transit-card.slint";
+import { TrustFamilyCard } from "settings/trust-family-card.slint";
+import { ControlGeoipCard } from "settings/control-geoip-card.slint";
+import { ProxyWebConsoleCard } from "settings/proxy-web-console-card.slint";
+import { CredentialsCard } from "settings/credentials-card.slint";
+import { TunnelPolicyCard } from "settings/tunnel-policy-card.slint";
+import { TunnelSectionsCard } from "settings/tunnel-sections-card.slint";
+import { RuntimePolicyCard } from "settings/runtime-policy-card.slint";
+import { DaemonControlsCard } from "settings/daemon-controls-card.slint";
+import { NetworkTransportsCard } from "settings/network-transports-card.slint";
+import { ClientListenersCard } from "settings/client-listeners-card.slint";
+
+export component SettingsPage inherits Rectangle {
+    // The page root is positioned by Dashboard; it fills the content area and
+    // exposes the main accessibility landmark just like the original inline page.
+    background: transparent;
+    accessible-role: main;
+    accessible-label: root.page-title;
+
+    // Supplied by the shell so this page exposes the active page title to accessibility.
+    in property <string> page-title;
+
+    // Actions forwarded to the root Dashboard callbacks.
+    callback apply-bandwidth();
+    callback reload-config();
+    callback validate-config();
+    callback apply-config();
+    callback preview-config();
+    callback apply-config-preset();
+    callback tunnel-config-add();
+    callback tunnel-config-update();
+    callback geoip-load();
+    callback geoip-clear();
+
+    // Two-way bound editable fields owned by the root Dashboard.
+    in-out property <string> cfg-preset-input;
+    in-out property <string> cfg-log-level-input;
+    in-out property <string> cfg-bandwidth-input;
+    in-out property <string> cfg-share-input;
+    in-out property <string> cfg-ntp-enabled-input;
+    in-out property <string> cfg-ntp-interval-input;
+    in-out property <string> cfg-ntp-servers-input;
+    in-out property <string> cfg-port-input;
+    in-out property <string> cfg-ipv4-input;
+    in-out property <string> cfg-ipv6-input;
+    in-out property <string> cfg-nat-input;
+    in-out property <string> cfg-upnp-enabled-input;
+    in-out property <string> cfg-upnp-name-input;
+    in-out property <string> cfg-host-input;
+    in-out property <string> cfg-ntcp2-enabled-input;
+    in-out property <string> cfg-ntcp2-published-input;
+    in-out property <string> cfg-ntcp2-port-input;
+    in-out property <string> cfg-ssu2-enabled-input;
+    in-out property <string> cfg-ssu2-published-input;
+    in-out property <string> cfg-ssu2-port-input;
+    in-out property <string> cfg-addressbook-enabled-input;
+    in-out property <string> cfg-sam-enabled-input;
+    in-out property <string> cfg-sam-address-input;
+    in-out property <string> cfg-sam-port-input;
+    in-out property <string> cfg-sam-udp-port-input;
+    in-out property <string> cfg-bob-enabled-input;
+    in-out property <string> cfg-bob-address-input;
+    in-out property <string> cfg-bob-port-input;
+    in-out property <string> cfg-i2cp-enabled-input;
+    in-out property <string> cfg-i2cp-address-input;
+    in-out property <string> cfg-i2cp-port-input;
+    in-out property <string> cfg-persist-profiles-input;
+    in-out property <string> cfg-persist-addressbook-input;
+    in-out property <string> cfg-persist-netdb-interval-input;
+    in-out property <string> cfg-notransit-input;
+    in-out property <string> cfg-max-transit-tunnels-input;
+    in-out property <string> cfg-trust-enabled-input;
+    in-out property <string> cfg-trust-hidden-input;
+    in-out property <string> cfg-family-input;
+    in-out property <string> cfg-trust-family-input;
+    in-out property <string> cfg-trust-routers-input;
+    in-out property <string> cfg-i2pcontrol-enabled-input;
+    in-out property <string> cfg-i2pcontrol-address-input;
+    in-out property <string> cfg-i2pcontrol-port-input;
+    in-out property <string> cfg-i2pcontrol-cert-input;
+    in-out property <string> cfg-i2pcontrol-key-input;
+    in-out property <string> cfg-i2pcontrol-password-input;
+    in-out property <string> cfg-certs-dir-input;
+    in-out property <string> cfg-httpproxy-enabled-input;
+    in-out property <string> cfg-httpproxy-address-input;
+    in-out property <string> cfg-httpproxy-port-input;
+    in-out property <string> cfg-socksproxy-enabled-input;
+    in-out property <string> cfg-socksproxy-address-input;
+    in-out property <string> cfg-socksproxy-port-input;
+    in-out property <string> cfg-http-enabled-input;
+    in-out property <string> cfg-http-address-input;
+    in-out property <string> cfg-http-port-input;
+    in-out property <string> cfg-http-auth-input;
+    in-out property <string> cfg-http-user-input;
+    in-out property <string> cfg-http-strict-headers-input;
+    in-out property <string> cfg-http-hostname-input;
+    in-out property <string> cfg-http-webroot-input;
+    in-out property <string> cfg-http-lang-input;
+    in-out property <string> cfg-http-show-total-tcsr-input;
+    in-out property <string> cfg-http-theme-input;
+    in-out property <string> cfg-http-password-input;
+    in-out property <string> geoip-path-input;
+    in-out property <string> cfg-exploratory-outbound-length-input;
+    in-out property <string> cfg-exploratory-outbound-quantity-input;
+    in-out property <string> cfg-exploratory-inbound-length-input;
+    in-out property <string> cfg-exploratory-inbound-quantity-input;
+    in-out property <string> cfg-httpproxy-inbound-length-input;
+    in-out property <string> cfg-httpproxy-outbound-length-input;
+    in-out property <string> cfg-httpproxy-inbound-quantity-input;
+    in-out property <string> cfg-httpproxy-outbound-quantity-input;
+    in-out property <string> cfg-httpproxy-profile-input;
+    in-out property <string> cfg-httpproxy-max-window-input;
+    in-out property <string> cfg-httpproxy-close-idle-ms-input;
+    in-out property <string> cfg-httpproxy-new-dest-on-resume-input;
+    in-out property <string> cfg-socksproxy-inbound-length-input;
+    in-out property <string> cfg-socksproxy-outbound-length-input;
+    in-out property <string> cfg-socksproxy-inbound-quantity-input;
+    in-out property <string> cfg-socksproxy-outbound-quantity-input;
+    in-out property <string> cfg-socksproxy-profile-input;
+    in-out property <string> cfg-socksproxy-max-window-input;
+    in-out property <string> cfg-socksproxy-close-idle-ms-input;
+    in-out property <string> cfg-socksproxy-new-dest-on-resume-input;
+    in-out property <string> cfg-shareddest-inbound-length-input;
+    in-out property <string> cfg-shareddest-outbound-length-input;
+    in-out property <string> cfg-shareddest-inbound-quantity-input;
+    in-out property <string> cfg-shareddest-outbound-quantity-input;
+    in-out property <string> cfg-shareddest-profile-input;
+    in-out property <string> bandwidth-input;
+    in-out property <string> reseed-path-input;
+    in-out property <string> tf-name-input;
+    in-out property <string> tf-kind-input;
+    in-out property <string> tf-address-input;
+    in-out property <string> tf-listen-port-input;
+    in-out property <string> tf-endpoint-input;
+    in-out property <string> tf-endpoint-port-input;
+    in-out property <string> tf-keys-input;
+    in-out property <string> tf-inbound-length-input;
+    in-out property <string> tf-outbound-length-input;
+    in-out property <string> tf-inbound-quantity-input;
+    in-out property <string> tf-outbound-quantity-input;
+    in-out property <string> tf-profile-input;
+    in-out property <string> tf-max-window-input;
+    in-out property <string> tf-close-idle-input;
+    in-out property <string> tf-new-dest-input;
+    in-out property <string> tf-accesslist-input;
+    in-out property <string> tf-extra-input;
+    in-out property <bool> confirm-show;
+    in-out property <string> confirm-title;
+    in-out property <string> confirm-message;
+    in-out property <string> confirm-action-label;
+    in-out property <int> confirm-kind;
+
+    // Read-only snapshot data and labels passed down by the shell.
+    in property <string> bandwidth-current;
+    in property <string> config-ntp;
+    in property <string> config-path;
+    in property <string> config-network;
+    in property <string> config-note;
+    in property <string> config-apply-note;
+    in property <string> runtime-policy-text;
+    in property <string> credential-status-text;
+    in property <string> config-editor-note;
+    in property <string> config-diff-text;
+    in property <string> control-cert-note;
+    in property <string> bandwidth-note;
+    in property <string> tf-note;
+    in property <string> tf-list-text;
+
+    // Vertically scrollable settings form. Card heights are explicit so the
+    // content-height and scrollbar math stay deterministic across releases.
+    settings-flick := Flickable {
+        x: 0px; y: 0px; width: parent.width; height: parent.height;
+        accessible-role: region;
+        accessible-label: "Settings configuration form";
+        content-width: settings-flick.width;
+        content-height: max(settings-flick.height, 3120px);
+        // Card: Configuration editor
+        ConfigEditorCard {
+            x: 0px; y: 0px; width: settings-flick.width - 8px; height: 412px;
+            apply-config => { root.apply-config(); }
+            apply-config-preset => { root.apply-config-preset(); }
+            cfg-bandwidth-input <=> root.cfg-bandwidth-input;
+            cfg-ipv4-input <=> root.cfg-ipv4-input;
+            cfg-ipv6-input <=> root.cfg-ipv6-input;
+            cfg-log-level-input <=> root.cfg-log-level-input;
+            cfg-ntp-enabled-input <=> root.cfg-ntp-enabled-input;
+            cfg-ntp-interval-input <=> root.cfg-ntp-interval-input;
+            cfg-ntp-servers-input <=> root.cfg-ntp-servers-input;
+            cfg-port-input <=> root.cfg-port-input;
+            cfg-preset-input <=> root.cfg-preset-input;
+            cfg-share-input <=> root.cfg-share-input;
+            config-apply-note: root.config-apply-note;
+            config-diff-text: root.config-diff-text;
+            config-editor-note: root.config-editor-note;
+            config-network: root.config-network;
+            config-note: root.config-note;
+            config-ntp: root.config-ntp;
+            config-path: root.config-path;
+            preview-config => { root.preview-config(); }
+            reload-config => { root.reload-config(); }
+            validate-config => { root.validate-config(); }
+        }
+        // Card: Persistence & transit
+        PersistenceTransitCard {
+            x: 0px; y: 424px; width: settings-flick.width - 8px; height: 150px;
+            cfg-max-transit-tunnels-input <=> root.cfg-max-transit-tunnels-input;
+            cfg-notransit-input <=> root.cfg-notransit-input;
+            cfg-persist-addressbook-input <=> root.cfg-persist-addressbook-input;
+            cfg-persist-netdb-interval-input <=> root.cfg-persist-netdb-interval-input;
+            cfg-persist-profiles-input <=> root.cfg-persist-profiles-input;
+        }
+        // Card: Trust & family
+        TrustFamilyCard {
+            x: 0px; y: 586px; width: settings-flick.width - 8px; height: 176px;
+            cfg-family-input <=> root.cfg-family-input;
+            cfg-trust-enabled-input <=> root.cfg-trust-enabled-input;
+            cfg-trust-family-input <=> root.cfg-trust-family-input;
+            cfg-trust-hidden-input <=> root.cfg-trust-hidden-input;
+            cfg-trust-routers-input <=> root.cfg-trust-routers-input;
+        }
+        // Card: Control listener, certificates & GeoIP
+        ControlGeoipCard {
+            x: 0px; y: 774px; width: settings-flick.width - 8px; height: 194px;
+            cfg-certs-dir-input <=> root.cfg-certs-dir-input;
+            cfg-i2pcontrol-address-input <=> root.cfg-i2pcontrol-address-input;
+            cfg-i2pcontrol-cert-input <=> root.cfg-i2pcontrol-cert-input;
+            cfg-i2pcontrol-enabled-input <=> root.cfg-i2pcontrol-enabled-input;
+            cfg-i2pcontrol-key-input <=> root.cfg-i2pcontrol-key-input;
+            cfg-i2pcontrol-port-input <=> root.cfg-i2pcontrol-port-input;
+            control-cert-note: root.control-cert-note;
+            geoip-clear => { root.geoip-clear(); }
+            geoip-load => { root.geoip-load(); }
+            geoip-path-input <=> root.geoip-path-input;
+        }
+        // Card: Proxy listeners & web console
+        ProxyWebConsoleCard {
+            x: 0px; y: 980px; width: settings-flick.width - 8px; height: 244px;
+            cfg-http-auth-input <=> root.cfg-http-auth-input;
+            cfg-http-enabled-input <=> root.cfg-http-enabled-input;
+            cfg-http-hostname-input <=> root.cfg-http-hostname-input;
+            cfg-http-lang-input <=> root.cfg-http-lang-input;
+            cfg-http-show-total-tcsr-input <=> root.cfg-http-show-total-tcsr-input;
+            cfg-http-strict-headers-input <=> root.cfg-http-strict-headers-input;
+            cfg-http-theme-input <=> root.cfg-http-theme-input;
+            cfg-http-user-input <=> root.cfg-http-user-input;
+            cfg-http-webroot-input <=> root.cfg-http-webroot-input;
+            cfg-httpproxy-address-input <=> root.cfg-httpproxy-address-input;
+            cfg-httpproxy-enabled-input <=> root.cfg-httpproxy-enabled-input;
+            cfg-httpproxy-port-input <=> root.cfg-httpproxy-port-input;
+            cfg-socksproxy-address-input <=> root.cfg-socksproxy-address-input;
+            cfg-socksproxy-enabled-input <=> root.cfg-socksproxy-enabled-input;
+            cfg-socksproxy-port-input <=> root.cfg-socksproxy-port-input;
+        }
+        // Card: Write-only credentials
+        CredentialsCard {
+            x: 0px; y: 1236px; width: settings-flick.width - 8px; height: 150px;
+            cfg-http-password-input <=> root.cfg-http-password-input;
+            cfg-i2pcontrol-password-input <=> root.cfg-i2pcontrol-password-input;
+            credential-status-text: root.credential-status-text;
+        }
+        // Card: Tunnel & client policy
+        TunnelPolicyCard {
+            x: 0px; y: 1398px; width: settings-flick.width - 8px; height: 384px;
+            cfg-exploratory-inbound-length-input <=> root.cfg-exploratory-inbound-length-input;
+            cfg-exploratory-inbound-quantity-input <=> root.cfg-exploratory-inbound-quantity-input;
+            cfg-exploratory-outbound-length-input <=> root.cfg-exploratory-outbound-length-input;
+            cfg-exploratory-outbound-quantity-input <=> root.cfg-exploratory-outbound-quantity-input;
+            cfg-httpproxy-close-idle-ms-input <=> root.cfg-httpproxy-close-idle-ms-input;
+            cfg-httpproxy-inbound-length-input <=> root.cfg-httpproxy-inbound-length-input;
+            cfg-httpproxy-inbound-quantity-input <=> root.cfg-httpproxy-inbound-quantity-input;
+            cfg-httpproxy-max-window-input <=> root.cfg-httpproxy-max-window-input;
+            cfg-httpproxy-new-dest-on-resume-input <=> root.cfg-httpproxy-new-dest-on-resume-input;
+            cfg-httpproxy-outbound-length-input <=> root.cfg-httpproxy-outbound-length-input;
+            cfg-httpproxy-outbound-quantity-input <=> root.cfg-httpproxy-outbound-quantity-input;
+            cfg-httpproxy-profile-input <=> root.cfg-httpproxy-profile-input;
+            cfg-shareddest-inbound-length-input <=> root.cfg-shareddest-inbound-length-input;
+            cfg-shareddest-inbound-quantity-input <=> root.cfg-shareddest-inbound-quantity-input;
+            cfg-shareddest-outbound-length-input <=> root.cfg-shareddest-outbound-length-input;
+            cfg-shareddest-outbound-quantity-input <=> root.cfg-shareddest-outbound-quantity-input;
+            cfg-shareddest-profile-input <=> root.cfg-shareddest-profile-input;
+            cfg-socksproxy-close-idle-ms-input <=> root.cfg-socksproxy-close-idle-ms-input;
+            cfg-socksproxy-inbound-length-input <=> root.cfg-socksproxy-inbound-length-input;
+            cfg-socksproxy-inbound-quantity-input <=> root.cfg-socksproxy-inbound-quantity-input;
+            cfg-socksproxy-max-window-input <=> root.cfg-socksproxy-max-window-input;
+            cfg-socksproxy-new-dest-on-resume-input <=> root.cfg-socksproxy-new-dest-on-resume-input;
+            cfg-socksproxy-outbound-length-input <=> root.cfg-socksproxy-outbound-length-input;
+            cfg-socksproxy-outbound-quantity-input <=> root.cfg-socksproxy-outbound-quantity-input;
+            cfg-socksproxy-profile-input <=> root.cfg-socksproxy-profile-input;
+        }
+        // Card: Tunnel & client file sections
+        TunnelSectionsCard {
+            x: 0px; y: 1794px; width: settings-flick.width - 8px; height: 438px;
+            confirm-action-label <=> root.confirm-action-label;
+            confirm-kind <=> root.confirm-kind;
+            confirm-message <=> root.confirm-message;
+            confirm-show <=> root.confirm-show;
+            confirm-title <=> root.confirm-title;
+            tf-accesslist-input <=> root.tf-accesslist-input;
+            tf-address-input <=> root.tf-address-input;
+            tf-close-idle-input <=> root.tf-close-idle-input;
+            tf-endpoint-input <=> root.tf-endpoint-input;
+            tf-endpoint-port-input <=> root.tf-endpoint-port-input;
+            tf-extra-input <=> root.tf-extra-input;
+            tf-inbound-length-input <=> root.tf-inbound-length-input;
+            tf-inbound-quantity-input <=> root.tf-inbound-quantity-input;
+            tf-keys-input <=> root.tf-keys-input;
+            tf-kind-input <=> root.tf-kind-input;
+            tf-list-text: root.tf-list-text;
+            tf-listen-port-input <=> root.tf-listen-port-input;
+            tf-max-window-input <=> root.tf-max-window-input;
+            tf-name-input <=> root.tf-name-input;
+            tf-new-dest-input <=> root.tf-new-dest-input;
+            tf-note: root.tf-note;
+            tf-outbound-length-input <=> root.tf-outbound-length-input;
+            tf-outbound-quantity-input <=> root.tf-outbound-quantity-input;
+            tf-profile-input <=> root.tf-profile-input;
+            tunnel-config-add => { root.tunnel-config-add(); }
+            tunnel-config-update => { root.tunnel-config-update(); }
+        }
+        // Card: Runtime listeners & policy
+        RuntimePolicyCard {
+            x: 0px; y: 2244px; width: settings-flick.width - 8px; height: 136px;
+            runtime-policy-text: root.runtime-policy-text;
+        }
+        // Card: Daemon controls
+        DaemonControlsCard {
+            x: 0px; y: 2392px; width: settings-flick.width - 8px; height: 220px;
+            apply-bandwidth => { root.apply-bandwidth(); }
+            bandwidth-current: root.bandwidth-current;
+            bandwidth-input <=> root.bandwidth-input;
+            bandwidth-note: root.bandwidth-note;
+            confirm-action-label <=> root.confirm-action-label;
+            confirm-kind <=> root.confirm-kind;
+            confirm-message <=> root.confirm-message;
+            confirm-show <=> root.confirm-show;
+            confirm-title <=> root.confirm-title;
+            reseed-path-input <=> root.reseed-path-input;
+        }
+        // Card: Network, NAT & transports
+        NetworkTransportsCard {
+            x: 0px; y: 2624px; width: settings-flick.width - 8px; height: 216px;
+            cfg-host-input <=> root.cfg-host-input;
+            cfg-http-address-input <=> root.cfg-http-address-input;
+            cfg-http-port-input <=> root.cfg-http-port-input;
+            cfg-nat-input <=> root.cfg-nat-input;
+            cfg-ntcp2-enabled-input <=> root.cfg-ntcp2-enabled-input;
+            cfg-ntcp2-port-input <=> root.cfg-ntcp2-port-input;
+            cfg-ntcp2-published-input <=> root.cfg-ntcp2-published-input;
+            cfg-ssu2-enabled-input <=> root.cfg-ssu2-enabled-input;
+            cfg-ssu2-port-input <=> root.cfg-ssu2-port-input;
+            cfg-ssu2-published-input <=> root.cfg-ssu2-published-input;
+            cfg-upnp-enabled-input <=> root.cfg-upnp-enabled-input;
+            cfg-upnp-name-input <=> root.cfg-upnp-name-input;
+        }
+        // Card: Client listeners & address book
+        ClientListenersCard {
+            x: 0px; y: 2852px; width: settings-flick.width - 8px; height: 216px;
+            cfg-addressbook-enabled-input <=> root.cfg-addressbook-enabled-input;
+            cfg-bob-address-input <=> root.cfg-bob-address-input;
+            cfg-bob-enabled-input <=> root.cfg-bob-enabled-input;
+            cfg-bob-port-input <=> root.cfg-bob-port-input;
+            cfg-i2cp-address-input <=> root.cfg-i2cp-address-input;
+            cfg-i2cp-enabled-input <=> root.cfg-i2cp-enabled-input;
+            cfg-i2cp-port-input <=> root.cfg-i2cp-port-input;
+            cfg-sam-address-input <=> root.cfg-sam-address-input;
+            cfg-sam-enabled-input <=> root.cfg-sam-enabled-input;
+            cfg-sam-port-input <=> root.cfg-sam-port-input;
+            cfg-sam-udp-port-input <=> root.cfg-sam-udp-port-input;
+        }
+
+    }
+    // Slim proportional scrollbar thumb for the settings form.
+    if settings-flick.content-height > settings-flick.height: Rectangle {
+        x: parent.width - 5px;
+        y: clamp(0px, (-settings-flick.content-y / max(1px, settings-flick.content-height - settings-flick.height)) * (settings-flick.height - clamp(18px, (settings-flick.height / settings-flick.content-height) * settings-flick.height, settings-flick.height)), max(0px, settings-flick.height - clamp(18px, (settings-flick.height / settings-flick.content-height) * settings-flick.height, settings-flick.height)));
+        width: 4px;
+        height: clamp(18px, (settings-flick.height / settings-flick.content-height) * settings-flick.height, settings-flick.height);
+        background: #3b4660; border-radius: 2px;
+    }
+}

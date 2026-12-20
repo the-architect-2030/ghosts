@@ -1,0 +1,60 @@
+// Tunnel pool page.
+//
+// Displays outbound/inbound tunnel counts and pending builds, current client
+// connections, a compact sparkline and the detailed pool entries. Rebuild drains
+// and recreates pools through the daemon callback.
+import { Theme } from "../theme.slint";
+import { ActionButton } from "../components/controls.slint";
+import { Card, KeyValue, ScrollText, StatCard } from "../components/display.slint";
+
+export component TunnelsPage inherits Rectangle {
+    // The page root is positioned by Dashboard; it fills the content area and
+    // exposes the main accessibility landmark just like the original inline page.
+    background: transparent;
+    accessible-role: main;
+    accessible-label: root.page-title;
+
+    // Supplied by the shell so this page exposes the active page title to accessibility.
+    in property <string> page-title;
+
+    // Actions forwarded to the root Dashboard callbacks.
+    callback rebuild-tunnels();
+
+    // Read-only snapshot data and labels passed down by the shell.
+    in property <bool> live;
+    in property <string> tunnel-text;
+    in property <string> tunnel-pending-text;
+    in property <string> streams-text;
+    in property <string> client-text;
+    in property <string> tunnels-spark;
+    in property <string> streams-spark;
+    in property <string> tunnels-list-text;
+
+    // Tunnel and stream counters.
+    HorizontalLayout {
+        width: 100%; height: 140px; spacing: 12px;
+        StatCard { title: "TUNNELS OUT / IN"; tip: "Active established outbound and inbound tunnel pool entries"; value: root.live ? root.tunnel-text : "—"; subtitle: "active established tunnels"; spark: root.tunnels-spark; stroke: Theme.good; }
+        StatCard { title: "PENDING"; tip: "Tunnel builds currently in progress (outbound / inbound)"; value: root.live ? root.tunnel-pending-text : "—"; subtitle: "builds in progress"; spark: root.tunnels-spark; stroke: Theme.warn; }
+        StatCard { title: "STREAMS"; tip: "Active destination streaming connections"; value: root.live ? root.streams-text : "—"; subtitle: "active destination streams"; spark: root.streams-spark; stroke: #ffb86b; }
+    }
+    // Pool details: summary column on the left, detailed entries on the right.
+    Card {
+        x: 0px; y: 154px; width: 100%; height: parent.height - 158px; heading: "Tunnel pools"; tip: "Outbound/inbound tunnel entries with first hop, hop count, age and ID; rebuild drains/recreates pools.";
+        hint: "Outbound/inbound entries with first hop, hop count and age";
+        ActionButton { x: parent.width - 166px; y: 12px; width: 146px; label: "Rebuild pools"; tip: "Drain/recreate outbound tunnel pools and clear inbound pools"; secondary: true; activate => { root.rebuild-tunnels(); } }
+        // Left column: key/value summary and sparkline.
+        Rectangle {
+            x: 20px; y: 64px; width: parent.width * 0.42; height: parent.height - 84px; clip: true; background: transparent;
+            KeyValue { y: 0px; width: 100%; label: "Outbound active"; value: root.tunnel-text; }
+            KeyValue { y: 38px; width: 100%; label: "Pending (out / in)"; value: root.tunnel-pending-text; }
+            KeyValue { y: 76px; width: 100%; label: "Client connections"; value: root.client-text; }
+            if root.live: Path { y: 132px; width: 100%; height: 76px; viewbox-width: 100; viewbox-height: 28; commands: root.tunnels-spark; stroke: Theme.good; stroke-width: 2px; fill: transparent; }
+        }
+        Rectangle { x: parent.width * 0.42 + 10px; y: 64px; width: 1px; height: parent.height - 84px; background: Theme.border; }
+        // Right column: scrollable pool entries.
+        ScrollText {
+            x: parent.width * 0.42 + 22px; y: 64px; width: parent.width * 0.58 - 42px; height: parent.height - 84px;
+            text: root.tunnels-list-text; font-size: 11px; label: "Tunnel pool details";
+        }
+    }
+}

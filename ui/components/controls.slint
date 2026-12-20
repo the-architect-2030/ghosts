@@ -1,0 +1,277 @@
+// Interactive input and button controls.
+//
+// Every control is keyboard reachable through a `FocusScope`, exposes an
+// accessible label/role for assistive technology, and keeps write-only secrets
+// out of accessible values. Pages compose these components rather than defining
+// inline widgets.
+import { Theme } from "../theme.slint";
+
+// Sidebar navigation row. Keyboard activation mirrors click behavior and the
+// active marker/focus ring are drawn without changing layout metrics.
+export component NavItem inherits Rectangle {
+    in property <string> label;
+    in property <string> glyph;
+    in property <bool> active;
+    in property <string> tip: "";
+    callback activate();
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.activate(); }
+    background: root.active ? Theme.surface-hi : area.pressed ? #1b2436 : area.has-hover ? #182030 : transparent;
+    border-color: focus.has-focus ? Theme.accent : transparent;
+    border-width: focus.has-focus ? 1px : 0px;
+    border-radius: 10px;
+    if root.active: Rectangle {
+        x: 0px; y: 11px; width: 3px; height: 20px;
+        background: Theme.accent; border-radius: 2px;
+    }
+    Text {
+        x: 16px; width: 24px; height: 100%; text: root.glyph;
+        color: root.active ? Theme.accent : Theme.dim; font-size: 15px;
+        vertical-alignment: center; horizontal-alignment: center;
+    }
+    Text {
+        x: 48px; y: 0px; height: 100%; text: root.label;
+        color: root.active ? Theme.text : Theme.muted;
+        font-size: 14px; font-weight: root.active ? 700 : 500;
+        vertical-alignment: center;
+    }
+    focus := FocusScope {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        focus-on-click: true;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.activate();
+                return accept;
+            }
+            return reject;
+        }
+        area := TouchArea { mouse-cursor: pointer; clicked => { focus.focus(); root.activate(); } }
+    }
+    if root.tip != "": Tooltip { text: @markdown("\{root.tip}"); }
+}
+
+// Single-line text input with an external label property, placeholder hint and
+// password masking. Write-only values are intentionally omitted from the
+// accessible value so secrets are not announced by assistive technology.
+export component FieldInput inherits Rectangle {
+    in-out property <string> text;
+    in property <string> label;
+    in property <string> placeholder;
+    in property <bool> password: false;
+    accessible-role: text-input;
+    accessible-label: root.label;
+    // Never expose a write-only password through accessible-value.
+    accessible-value: root.password ? "" : root.text;
+    height: 30px;
+    background: #111622;
+    border-color: input.has-focus ? Theme.accent : Theme.border;
+    border-width: 1px; border-radius: 7px;
+    if root.text == "" && !input.has-focus && root.placeholder != "": Text {
+        x: 7px; y: 4px; width: parent.width - 14px; height: 22px;
+        text: root.placeholder; color: Theme.dim; font-size: 12px;
+        vertical-alignment: center; overflow: elide;
+    }
+    input := TextInput {
+        x: 7px; y: 4px; width: parent.width - 14px; height: 22px;
+        accessible-role: none;
+        text <=> root.text;
+        input-type: root.password ? InputType.password : InputType.text;
+        color: Theme.text; font-size: 12px;
+    }
+}
+
+// Keyboard-accessible dropdown used for fixed enum-like settings. The popup
+// renders at most the bounded option list supplied by the page; arrow keys,
+// Enter/Space and Escape are supported by the FocusScope below.
+export component SelectField inherits Rectangle {
+    in-out property <string> value;
+    in property <string> label;
+    in property <string> placeholder: "";
+    in property <[string]> options: [];
+    callback value-changed(string);
+    accessible-role: combobox;
+    accessible-label: root.label;
+    accessible-value <=> root.value;
+    accessible-expanded: popup.is-open;
+    accessible-action-expand => { popup.show(); }
+    height: 30px;
+    background: #111622;
+    border-color: focus.has-focus || popup.is-open ? Theme.accent : Theme.border;
+    border-width: 1px; border-radius: 7px; clip: true;
+    Text {
+        x: 7px; y: 0px; width: parent.width - 24px; height: 100%;
+        text: root.value == "" ? root.placeholder : root.value;
+        color: root.value == "" ? Theme.dim : Theme.text;
+        font-size: 12px; vertical-alignment: center; overflow: elide;
+    }
+    Text {
+        x: parent.width - 20px; y: 0px; width: 14px; height: 100%;
+        text: "▾"; color: Theme.dim; font-size: 12px;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    // The UI deliberately keeps option sets small; this bounded lookup avoids a
+    // dynamic loop in Slint markup while still returning -1 for an unknown value.
+    function find-index() -> int {
+        return root.options.length > 0 && root.value == root.options[0] ? 0
+            : root.options.length > 1 && root.value == root.options[1] ? 1
+            : root.options.length > 2 && root.value == root.options[2] ? 2
+            : root.options.length > 3 && root.value == root.options[3] ? 3
+            : root.options.length > 4 && root.value == root.options[4] ? 4
+            : root.options.length > 5 && root.value == root.options[5] ? 5
+            : root.options.length > 6 && root.value == root.options[6] ? 6
+            : -1;
+    }
+    public function step(delta: int) {
+        if root.options.length > 0 {
+            let current = Math.max(0, root.find-index());
+            let next = Math.min(root.options.length - 1, Math.max(0, current + delta));
+            root.value = root.options[next];
+            root.value-changed(root.value);
+        }
+    }
+    focus := FocusScope {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        focus-on-click: true;
+        key-pressed(event) => {
+            if event.text == Key.UpArrow {
+                root.step(-1);
+                return accept;
+            }
+            if event.text == Key.DownArrow {
+                root.step(1);
+                return accept;
+            }
+            if event.text == Key.Return || event.text == Key.Space {
+                if popup.is-open { popup.close(); } else { popup.show(); }
+                return accept;
+            }
+            if event.text == Key.Escape && popup.is-open {
+                popup.close();
+                return accept;
+            }
+            return reject;
+        }
+        area := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                focus.focus();
+                if popup.is-open { popup.close(); } else { popup.show(); }
+            }
+        }
+    }
+    popup := PopupWindow {
+        x: 0px; y: root.height;
+        width: root.width;
+        height: Math.max(28px, root.options.length * 28px + 8px);
+        close-policy: close-on-click-outside;
+        Rectangle {
+            width: 100%; height: 100%;
+            background: Theme.surface-hi;
+            border-color: Theme.border; border-width: 1px; border-radius: 8px;
+            for option[index] in root.options: Rectangle {
+                x: 4px; y: index * 28px + 4px;
+                width: parent.width - 8px; height: 28px;
+                border-radius: 5px;
+                background: option == root.value ? #2c2450 : option-area.has-hover ? #252d40 : transparent;
+                Text {
+                    x: 8px; y: 0px; width: parent.width - 16px; height: 100%;
+                    text: option;
+                    color: option == root.value ? Theme.text : Theme.muted;
+                    font-size: 12px; vertical-alignment: center; overflow: elide;
+                }
+                option-area := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.value = option;
+                        root.value-changed(root.value);
+                        popup.close();
+                        focus.focus();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// On/off switch represented as a native checkbox role for accessibility and as
+// a two-state button visually. `value` stays a string ("true"/"false") to match
+// the daemon config editor model.
+export component BoolField inherits Rectangle {
+    in-out property <string> value: "false";
+    in property <string> label;
+    accessible-role: checkbox;
+    accessible-label: root.label;
+    accessible-checked: root.value == "true";
+    accessible-action-default => { root.toggle(); }
+    height: 30px;
+    background: root.value == "true" ? #24203c : #111622;
+    border-color: focus.has-focus ? Theme.accent : root.value == "true" ? Theme.accent-soft : Theme.border;
+    border-width: 1px; border-radius: 7px;
+    public function toggle() {
+        root.value = root.value == "true" ? "false" : "true";
+    }
+    Text {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        text: root.value == "true" ? "On" : "Off";
+        color: root.value == "true" ? Theme.accent : Theme.dim;
+        font-size: 12px; font-weight: 700;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    focus := FocusScope {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        focus-on-click: true;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.toggle();
+                return accept;
+            }
+            return reject;
+        }
+        area := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { focus.focus(); root.toggle(); }
+        }
+    }
+}
+
+// Shared button with primary, secondary and destructive visual states. Focus
+// ring and disabled-by-context styling are handled by the parent page; this
+// component exposes a single `activate` callback for both click and keyboard.
+export component ActionButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> danger: false;
+    in property <bool> secondary: false;
+    in property <string> tip: "";
+    callback activate();
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.activate(); }
+    height: 34px;
+    background: root.danger
+        ? (area.pressed ? #4a2434 : area.has-hover ? #46212f : #3a1d29)
+        : root.secondary
+            ? (area.pressed ? Theme.surface : area.has-hover ? #252d40 : Theme.surface-hi)
+            : (area.pressed ? #2a214d : area.has-hover ? #342a5e : #2c2450);
+    border-color: focus.has-focus ? Theme.accent : root.danger ? #74364d : root.secondary ? Theme.border : #5645a0;
+    border-width: focus.has-focus ? 2px : 1px; border-radius: 9px;
+    Text {
+        text: root.label;
+        color: root.danger ? #ffd4dd : root.secondary ? Theme.text : #f4efff;
+        font-size: 13px; font-weight: 700;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    focus := FocusScope {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        focus-on-click: true;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.activate();
+                return accept;
+            }
+            return reject;
+        }
+        area := TouchArea { mouse-cursor: pointer; clicked => { focus.focus(); root.activate(); } }
+    }
+    if root.tip != "": Tooltip { text: @markdown("\{root.tip}"); }
+}

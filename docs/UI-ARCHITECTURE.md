@@ -565,6 +565,18 @@ GPU/frame budget). Real desktop GPU/frame budgets, screen-reader/AT-SPI/tray
 validation, systemd/KDE cross-distro installs and package signing/repository
 publication remain UI-07 external gates.
 
+**UI maintainability progress (2026-12-20):** split the monolithic
+`ui/dashboard.slint` into a documented modular Slint source tree:
+`theme.slint`, `tray.slint`, `components/{foundation,controls,display}.slint`,
+seven `pages/*.slint` operational pages and twelve independent
+`pages/settings/*.slint` configuration cards, with `dashboard.slint` retaining
+the public Dashboard API/shell, page routing, toast and confirmation overlay.
+Pages project only the properties/callbacks they use and preserve existing
+markup/accessibility landmarks; added purpose/section comments to every Slint
+file. The UI unit test now reads the whole `ui/` tree, asserts the modular
+imports/files/comments, and the existing markup accessibility/tray coverage
+still runs across the combined sources.
+
 Remaining UI slices: true row-widget virtualization only if UI-05 lists
 outgrow bounded single-text rendering, and real-desktop GPU/frame/CPU/memory
 budget recording plus external real-display/screen-reader/tray/systemd/KDE/

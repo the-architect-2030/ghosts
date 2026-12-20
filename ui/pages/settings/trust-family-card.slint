@@ -1,0 +1,35 @@
+// Settings card: Trust & family.
+//
+// Extracted from SettingsPage so each configuration group can be read and
+// edited independently. All values are projected from the page/root; this
+// component never talks to the daemon directly.
+import { Theme } from "../../theme.slint";
+import { Card } from "../../components/display.slint";
+import { BoolField, FieldInput } from "../../components/controls.slint";
+
+export component TrustFamilyCard inherits Rectangle {
+    // Two-way bound fields shared with SettingsPage.
+    in-out property <string> cfg-family-input;
+    in-out property <string> cfg-trust-enabled-input;
+    in-out property <string> cfg-trust-family-input;
+    in-out property <string> cfg-trust-hidden-input;
+    in-out property <string> cfg-trust-routers-input;
+
+    // The outer Rectangle is positioned by SettingsPage; the inner Card keeps
+    // the shared surface, heading, InfoTip and hint styling.
+    Card {
+        width: 100%; height: 100%;
+        heading: "Trust & family"; tip: "Restart-required trust policy, trusted routers, local family and trusted families; values are validated by the daemon before save.";
+        hint: "Restart-required trust controls: trusted routers are canonical Base64 hashes separated by commas or spaces";
+        Text { x: 20px; y: 54px; text: "Trust enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        BoolField { x: 20px; y: 68px; width: 68px; label: "Config trust enabled"; value <=> root.cfg-trust-enabled-input; }
+        Text { x: 96px; y: 54px; text: "Trust hidden"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        BoolField { x: 96px; y: 68px; width: 68px; label: "Config trust hidden"; value <=> root.cfg-trust-hidden-input; }
+        Text { x: 172px; y: 54px; text: "Local family"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 172px; y: 68px; width: 140px; label: "Config local family"; placeholder: "family name"; text <=> root.cfg-family-input; }
+        Text { x: 320px; y: 54px; text: "Trusted families"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 320px; y: 68px; width: parent.width - 340px; label: "Config trusted families"; placeholder: "family-a, family-b"; text <=> root.cfg-trust-family-input; }
+        Text { x: 20px; y: 104px; text: "Trusted routers (Base64 RouterHashes, comma or space separated)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        FieldInput { x: 20px; y: 118px; width: parent.width - 40px; label: "Config trusted routers"; placeholder: "44-character Base64 RouterHash"; text <=> root.cfg-trust-routers-input; }
+    }
+}

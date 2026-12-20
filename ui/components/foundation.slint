@@ -1,0 +1,51 @@
+// Small visual primitives shared by every Ghosts UI page.
+//
+// `Spirit`, `InfoTip` and `Pill` are intentionally dependency-free building
+// blocks: the ghost mark, the reusable hover/focus help icon used beside card
+// headings, and the compact status pill used in the top strip.
+import { Theme } from "../theme.slint";
+
+// Ghost mark used in the sidebar and dashboard hero banner. The two dark
+// rectangles are the eyes of the stylized ghost silhouette.
+export component Spirit inherits Rectangle {
+    Path {
+        viewbox-width: 64; viewbox-height: 64;
+        fill: Theme.accent;
+        commands: "M 7 31 C 7 -3 57 -3 57 31 L 57 55 Q 57 61 52 58 L 45 53 Q 43 51 41 53 L 34 59 Q 32 61 30 59 L 23 53 Q 21 51 19 53 L 12 58 Q 7 61 7 55 Z";
+    }
+    for xpos in [0.34, 0.61]: Rectangle {
+        x: parent.width * xpos; y: parent.height * 0.4;
+        width: parent.width * 0.085; height: parent.height * 0.15;
+        border-radius: self.width / 2; background: #171226;
+    }
+}
+
+// Hover/focus help icon shown beside card headings. `tip` accepts the same
+// Markdown text used by tooltips so explanations can live with the card.
+export component InfoTip inherits Rectangle {
+    in property <string> tip;
+    width: 16px; height: 16px;
+    border-radius: 8px;
+    background: #111622;
+    border-color: Theme.border;
+    border-width: 1px;
+    accessible-role: button;
+    accessible-label: root.tip;
+    Text {
+        text: "i"; color: Theme.accent;
+        font-size: 10px; font-weight: 800;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    Tooltip { text: @markdown("\{root.tip}"); }
+}
+
+// Compact status pill used by the top connection strip. `tint` is the dot
+// color while the label remains high-contrast text.
+export component Pill inherits Rectangle {
+    in property <string> label;
+    in property <color> tint: Theme.accent;
+    height: 26px; border-radius: 13px;
+    background: #1c2232; border-color: Theme.border; border-width: 1px;
+    Rectangle { x: 10px; y: 9px; width: 8px; height: 8px; border-radius: 4px; background: root.tint; }
+    Text { x: 24px; y: 0px; height: 100%; text: root.label; color: Theme.text; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+}

@@ -1,0 +1,28 @@
+// System tray icon and menu.
+//
+// The menu mirrors the seven main pages plus open/hide/quit. The host connects
+// these callbacks to the Slint window and daemon worker; tray activation never
+// owns daemon state.
+export component Tray inherits SystemTrayIcon {
+    icon: @image-url("tray-icon.svg");
+    tooltip: "Ghosts";
+    callback open();
+    callback show-page(int);
+    callback hide-window();
+    callback toggle-window();
+    callback quit();
+    clicked => { root.toggle-window(); }
+    // Tray context menu: open/hide, direct page jumps, and explicit quit.
+    Menu {
+        MenuItem { title: "Open Ghosts"; activated => { root.open(); } }
+        MenuItem { title: "Hide window"; activated => { root.hide-window(); } }
+        MenuItem { title: "Dashboard"; activated => { root.show-page(0); } }
+        MenuItem { title: "Network & peers"; activated => { root.show-page(1); } }
+        MenuItem { title: "Tunnels"; activated => { root.show-page(2); } }
+        MenuItem { title: "Destinations"; activated => { root.show-page(3); } }
+        MenuItem { title: "Client services"; activated => { root.show-page(4); } }
+        MenuItem { title: "Logs & diagnostics"; activated => { root.show-page(5); } }
+        MenuItem { title: "Settings"; activated => { root.show-page(6); } }
+        MenuItem { title: "Quit"; activated => { root.quit(); } }
+    }
+}

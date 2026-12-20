@@ -1,432 +1,30 @@
 // Ghosts Slint desktop client shell. The daemon owns all router state; this
 // client renders revisioned snapshots, logs and commands from the local socket.
-export global Theme {
-    out property <color> bg: #0d1017;
-    out property <color> sidebar: #11151f;
-    out property <color> surface: #161b27;
-    out property <color> surface-hi: #1d2333;
-    out property <color> border: #2a3144;
-    out property <color> text: #f3f1fb;
-    out property <color> muted: #9ea6bb;
-    out property <color> dim: #70788d;
-    out property <color> accent: #b7a4ff;
-    out property <color> accent-soft: #6d5bd0;
-    out property <color> good: #62d7a3;
-    out property <color> warn: #f1c46b;
-    out property <color> danger: #ff8fa3;
-    out property <length> radius: 14px;
-}
-
-component Spirit inherits Rectangle {
-    Path {
-        viewbox-width: 64; viewbox-height: 64;
-        fill: Theme.accent;
-        commands: "M 7 31 C 7 -3 57 -3 57 31 L 57 55 Q 57 61 52 58 L 45 53 Q 43 51 41 53 L 34 59 Q 32 61 30 59 L 23 53 Q 21 51 19 53 L 12 58 Q 7 61 7 55 Z";
-    }
-    for xpos in [0.34, 0.61]: Rectangle {
-        x: parent.width * xpos; y: parent.height * 0.4;
-        width: parent.width * 0.085; height: parent.height * 0.15;
-        border-radius: self.width / 2; background: #171226;
-    }
-}
-
-component InfoTip inherits Rectangle {
-    in property <string> tip;
-    width: 16px; height: 16px;
-    border-radius: 8px;
-    background: #111622;
-    border-color: Theme.border;
-    border-width: 1px;
-    accessible-role: button;
-    accessible-label: root.tip;
-    Text {
-        text: "i"; color: Theme.accent;
-        font-size: 10px; font-weight: 800;
-        horizontal-alignment: center; vertical-alignment: center;
-    }
-    Tooltip { text: @markdown("\{root.tip}"); }
-}
-
-component NavItem inherits Rectangle {
-    in property <string> label;
-    in property <string> glyph;
-    in property <bool> active;
-    in property <string> tip: "";
-    callback activate();
-    accessible-role: button;
-    accessible-label: label;
-    accessible-action-default => { root.activate(); }
-    background: root.active ? Theme.surface-hi : area.pressed ? #1b2436 : area.has-hover ? #182030 : transparent;
-    border-color: focus.has-focus ? Theme.accent : transparent;
-    border-width: focus.has-focus ? 1px : 0px;
-    border-radius: 10px;
-    if root.active: Rectangle {
-        x: 0px; y: 11px; width: 3px; height: 20px;
-        background: Theme.accent; border-radius: 2px;
-    }
-    Text {
-        x: 16px; width: 24px; height: 100%; text: root.glyph;
-        color: root.active ? Theme.accent : Theme.dim; font-size: 15px;
-        vertical-alignment: center; horizontal-alignment: center;
-    }
-    Text {
-        x: 48px; y: 0px; height: 100%; text: root.label;
-        color: root.active ? Theme.text : Theme.muted;
-        font-size: 14px; font-weight: root.active ? 700 : 500;
-        vertical-alignment: center;
-    }
-    focus := FocusScope {
-        x: 0px; y: 0px; width: 100%; height: 100%;
-        focus-on-click: true;
-        key-pressed(event) => {
-            if event.text == Key.Return || event.text == Key.Space {
-                root.activate();
-                return accept;
-            }
-            return reject;
-        }
-        area := TouchArea { mouse-cursor: pointer; clicked => { focus.focus(); root.activate(); } }
-    }
-    if root.tip != "": Tooltip { text: @markdown("\{root.tip}"); }
-}
-
-component FieldInput inherits Rectangle {
-    in-out property <string> text;
-    in property <string> label;
-    in property <string> placeholder;
-    in property <bool> password: false;
-    accessible-role: text-input;
-    accessible-label: root.label;
-    // Never expose a write-only password through accessible-value.
-    accessible-value: root.password ? "" : root.text;
-    height: 30px;
-    background: #111622;
-    border-color: input.has-focus ? Theme.accent : Theme.border;
-    border-width: 1px; border-radius: 7px;
-    if root.text == "" && !input.has-focus && root.placeholder != "": Text {
-        x: 7px; y: 4px; width: parent.width - 14px; height: 22px;
-        text: root.placeholder; color: Theme.dim; font-size: 12px;
-        vertical-alignment: center; overflow: elide;
-    }
-    input := TextInput {
-        x: 7px; y: 4px; width: parent.width - 14px; height: 22px;
-        accessible-role: none;
-        text <=> root.text;
-        input-type: root.password ? InputType.password : InputType.text;
-        color: Theme.text; font-size: 12px;
-    }
-}
-
-component SelectField inherits Rectangle {
-    in-out property <string> value;
-    in property <string> label;
-    in property <string> placeholder: "";
-    in property <[string]> options: [];
-    callback value-changed(string);
-    accessible-role: combobox;
-    accessible-label: root.label;
-    accessible-value <=> root.value;
-    accessible-expanded: popup.is-open;
-    accessible-action-expand => { popup.show(); }
-    height: 30px;
-    background: #111622;
-    border-color: focus.has-focus || popup.is-open ? Theme.accent : Theme.border;
-    border-width: 1px; border-radius: 7px; clip: true;
-    Text {
-        x: 7px; y: 0px; width: parent.width - 24px; height: 100%;
-        text: root.value == "" ? root.placeholder : root.value;
-        color: root.value == "" ? Theme.dim : Theme.text;
-        font-size: 12px; vertical-alignment: center; overflow: elide;
-    }
-    Text {
-        x: parent.width - 20px; y: 0px; width: 14px; height: 100%;
-        text: "▾"; color: Theme.dim; font-size: 12px;
-        horizontal-alignment: center; vertical-alignment: center;
-    }
-    function find-index() -> int {
-        return root.options.length > 0 && root.value == root.options[0] ? 0
-            : root.options.length > 1 && root.value == root.options[1] ? 1
-            : root.options.length > 2 && root.value == root.options[2] ? 2
-            : root.options.length > 3 && root.value == root.options[3] ? 3
-            : root.options.length > 4 && root.value == root.options[4] ? 4
-            : root.options.length > 5 && root.value == root.options[5] ? 5
-            : root.options.length > 6 && root.value == root.options[6] ? 6
-            : -1;
-    }
-    public function step(delta: int) {
-        if root.options.length > 0 {
-            let current = Math.max(0, root.find-index());
-            let next = Math.min(root.options.length - 1, Math.max(0, current + delta));
-            root.value = root.options[next];
-            root.value-changed(root.value);
-        }
-    }
-    focus := FocusScope {
-        x: 0px; y: 0px; width: 100%; height: 100%;
-        focus-on-click: true;
-        key-pressed(event) => {
-            if event.text == Key.UpArrow {
-                root.step(-1);
-                return accept;
-            }
-            if event.text == Key.DownArrow {
-                root.step(1);
-                return accept;
-            }
-            if event.text == Key.Return || event.text == Key.Space {
-                if popup.is-open { popup.close(); } else { popup.show(); }
-                return accept;
-            }
-            if event.text == Key.Escape && popup.is-open {
-                popup.close();
-                return accept;
-            }
-            return reject;
-        }
-        area := TouchArea {
-            mouse-cursor: pointer;
-            clicked => {
-                focus.focus();
-                if popup.is-open { popup.close(); } else { popup.show(); }
-            }
-        }
-    }
-    popup := PopupWindow {
-        x: 0px; y: root.height;
-        width: root.width;
-        height: Math.max(28px, root.options.length * 28px + 8px);
-        close-policy: close-on-click-outside;
-        Rectangle {
-            width: 100%; height: 100%;
-            background: Theme.surface-hi;
-            border-color: Theme.border; border-width: 1px; border-radius: 8px;
-            for option[index] in root.options: Rectangle {
-                x: 4px; y: index * 28px + 4px;
-                width: parent.width - 8px; height: 28px;
-                border-radius: 5px;
-                background: option == root.value ? #2c2450 : option-area.has-hover ? #252d40 : transparent;
-                Text {
-                    x: 8px; y: 0px; width: parent.width - 16px; height: 100%;
-                    text: option;
-                    color: option == root.value ? Theme.text : Theme.muted;
-                    font-size: 12px; vertical-alignment: center; overflow: elide;
-                }
-                option-area := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        root.value = option;
-                        root.value-changed(root.value);
-                        popup.close();
-                        focus.focus();
-                    }
-                }
-            }
-        }
-    }
-}
-
-component BoolField inherits Rectangle {
-    in-out property <string> value: "false";
-    in property <string> label;
-    accessible-role: checkbox;
-    accessible-label: root.label;
-    accessible-checked: root.value == "true";
-    accessible-action-default => { root.toggle(); }
-    height: 30px;
-    background: root.value == "true" ? #24203c : #111622;
-    border-color: focus.has-focus ? Theme.accent : root.value == "true" ? Theme.accent-soft : Theme.border;
-    border-width: 1px; border-radius: 7px;
-    public function toggle() {
-        root.value = root.value == "true" ? "false" : "true";
-    }
-    Text {
-        x: 0px; y: 0px; width: 100%; height: 100%;
-        text: root.value == "true" ? "On" : "Off";
-        color: root.value == "true" ? Theme.accent : Theme.dim;
-        font-size: 12px; font-weight: 700;
-        horizontal-alignment: center; vertical-alignment: center;
-    }
-    focus := FocusScope {
-        x: 0px; y: 0px; width: 100%; height: 100%;
-        focus-on-click: true;
-        key-pressed(event) => {
-            if event.text == Key.Return || event.text == Key.Space {
-                root.toggle();
-                return accept;
-            }
-            return reject;
-        }
-        area := TouchArea {
-            mouse-cursor: pointer;
-            clicked => { focus.focus(); root.toggle(); }
-        }
-    }
-}
-
-component CountryMap inherits Rectangle {
-    in property <string> markers: "";
-    in property <string> caption: "Offline map: no daemon snapshot";
-    accessible-role: image;
-    accessible-label: root.caption;
-    background: #101622;
-    border-color: Theme.border; border-width: 1px; border-radius: 10px; clip: true;
-    for i in [1, 2, 3]: Rectangle {
-        x: parent.width * i / 4; y: 0px; width: 1px; height: 100%; background: #1a2234;
-    }
-    Rectangle { x: 0px; y: parent.height / 2; width: 100%; height: 1px; background: #1a2234; }
-    Path {
-        x: 0px; y: 0px; width: parent.width; height: parent.height - 16px;
-        viewbox-width: 1000; viewbox-height: 500;
-        commands: "M 33 69 L 69 53 L 139 56 L 222 47 L 278 61 L 333 97 L 347 117 L 319 128 L 306 153 L 278 178 L 250 194 L 208 194 L 178 167 L 153 133 L 125 94 L 83 83 Z M 244 200 L 267 208 L 283 228 L 269 228 L 250 214 L 208 200 L 228 197 Z M 278 222 L 306 217 L 333 233 L 361 250 L 403 267 L 389 311 L 367 333 L 339 356 L 319 403 L 300 394 L 300 306 L 283 264 L 278 236 Z M 356 83 L 433 61 L 439 22 L 367 19 L 328 42 L 339 67 Z M 475 150 L 472 89 L 511 56 L 569 56 L 639 61 L 708 42 L 792 36 L 889 50 L 972 67 L 953 94 L 894 106 L 878 153 L 839 183 L 811 222 L 786 247 L 767 222 L 717 194 L 672 181 L 633 167 L 597 139 L 578 136 L 542 144 L 506 150 L 478 144 Z M 453 153 L 528 147 L 589 167 L 619 217 L 642 219 L 625 278 L 611 319 L 569 347 L 542 347 L 522 264 L 500 236 L 472 236 L 453 194 Z M 817 311 L 861 283 L 903 283 L 928 319 L 906 358 L 875 347 L 819 347 Z M 861 164 L 892 142 L 903 128 L 886 131 L 869 153 Z M 481 111 L 489 89 L 497 92 L 503 108 L 492 111 Z M 619 283 L 639 294 L 631 319 L 622 311 Z M 767 236 L 794 267 L 819 272 L 856 272 L 892 261 L 872 250 L 833 256 L 806 253 L 783 247 Z M 961 378 L 981 364 L 994 356 L 983 347 L 967 372 Z";
-        fill: #2a3348; stroke: #465577; stroke-width: 1.5px;
-    }
-    Path {
-        x: 0px; y: 0px; width: parent.width; height: parent.height - 16px;
-        viewbox-width: 1000; viewbox-height: 500;
-        commands: root.markers;
-        fill: Theme.accent; stroke: #f4efff; stroke-width: 2px;
-    }
-    Text {
-        x: 8px; y: parent.height - 20px; width: parent.width - 16px; height: 14px;
-        text: root.caption; color: Theme.muted; font-size: 9px; vertical-alignment: center; overflow: elide;
-    }
-}
-
-component KeyValue inherits Rectangle {
-    in property <string> label;
-    in property <string> value;
-    height: 36px;
-    Text { x: 0px; width: parent.width * 0.44; text: root.label; color: Theme.muted; font-size: 13px; vertical-alignment: center; height: 100%; }
-    Text { x: parent.width * 0.44; width: parent.width * 0.56; text: root.value; color: Theme.text; font-size: 13px; font-weight: 600; horizontal-alignment: right; vertical-alignment: center; height: 100%; overflow: elide; }
-}
-
-component Card inherits Rectangle {
-    in property <string> heading;
-    in property <string> hint;
-    in property <string> tip: "";
-    accessible-role: groupbox;
-    accessible-label: root.heading;
-    background: Theme.surface;
-    border-color: Theme.border; border-width: 1px; border-radius: Theme.radius;
-    heading-text := Text { x: 20px; y: 18px; text: root.heading; color: Theme.text; font-size: 16px; font-weight: 700; }
-    if root.tip != "": InfoTip {
-        x: heading-text.x + heading-text.preferred-width + 8px; y: 19px;
-        tip: root.tip;
-    }
-    Text { x: 20px; y: 40px; width: parent.width - 40px; text: root.hint; color: Theme.dim; font-size: 12px; overflow: elide; }
-}
-
-component StatCard inherits Rectangle {
-    in property <string> title;
-    in property <string> value;
-    in property <string> subtitle;
-    in property <string> spark;
-    in property <color> stroke: Theme.accent;
-    in property <string> tip: "";
-    accessible-role: groupbox;
-    accessible-label: root.title;
-    accessible-description: root.subtitle;
-    background: Theme.surface;
-    border-color: Theme.border; border-width: 1px; border-radius: Theme.radius;
-    Text { x: 16px; y: 14px; text: root.title; color: Theme.muted; font-size: 12px; font-weight: 700; letter-spacing: 0.6px; }
-    Text { x: 16px; y: 34px; text: root.value; color: Theme.text; font-size: 26px; font-weight: 800; }
-    Text { x: 16px; y: 68px; width: parent.width - 32px; text: root.subtitle; color: Theme.dim; font-size: 11px; overflow: elide; }
-    Path {
-        x: 16px; y: parent.height - 44px; width: parent.width - 32px; height: 32px;
-        viewbox-width: 100; viewbox-height: 28;
-        commands: root.spark;
-        stroke: root.stroke; stroke-width: 2px; fill: transparent; clip: true;
-    }
-    if root.tip != "": Tooltip { text: @markdown("\{root.tip}"); }
-}
-
-component ActionButton inherits Rectangle {
-    in property <string> label;
-    in property <bool> danger: false;
-    in property <bool> secondary: false;
-    in property <string> tip: "";
-    callback activate();
-    accessible-role: button;
-    accessible-label: label;
-    accessible-action-default => { root.activate(); }
-    height: 34px;
-    background: root.danger
-        ? (area.pressed ? #4a2434 : area.has-hover ? #46212f : #3a1d29)
-        : root.secondary
-            ? (area.pressed ? Theme.surface : area.has-hover ? #252d40 : Theme.surface-hi)
-            : (area.pressed ? #2a214d : area.has-hover ? #342a5e : #2c2450);
-    border-color: focus.has-focus ? Theme.accent : root.danger ? #74364d : root.secondary ? Theme.border : #5645a0;
-    border-width: focus.has-focus ? 2px : 1px; border-radius: 9px;
-    Text {
-        text: root.label;
-        color: root.danger ? #ffd4dd : root.secondary ? Theme.text : #f4efff;
-        font-size: 13px; font-weight: 700;
-        horizontal-alignment: center; vertical-alignment: center;
-    }
-    focus := FocusScope {
-        x: 0px; y: 0px; width: 100%; height: 100%;
-        focus-on-click: true;
-        key-pressed(event) => {
-            if event.text == Key.Return || event.text == Key.Space {
-                root.activate();
-                return accept;
-            }
-            return reject;
-        }
-        area := TouchArea { mouse-cursor: pointer; clicked => { focus.focus(); root.activate(); } }
-    }
-    if root.tip != "": Tooltip { text: @markdown("\{root.tip}"); }
-}
-
-component ScrollText inherits Rectangle {
-    in property <string> text;
-    in property <string> label: "Scrollable details";
-    in property <color> text-color: Theme.text;
-    in property <length> font-size: 11px;
-    in property <bool> mono: true;
-    background: transparent;
-    clip: true;
-    private property <length> content-height: max(1px, body.preferred-height);
-    private property <length> scroll-range: max(1px, root.content-height - flick.height);
-    private property <length> thumb-height: max(18px, (flick.height / root.content-height) * flick.height);
-    public function copy-all() {
-        body.select-all();
-        body.copy();
-        body.clear-selection();
-    }
-    flick := Flickable {
-        x: 0px; y: 0px; width: parent.width - 6px; height: parent.height;
-        content-width: flick.width;
-        content-height: root.content-height;
-        body := TextInput {
-            width: flick.width;
-            height: root.content-height;
-            text: root.text;
-            accessible-label: root.label;
-            read-only: true;
-            single-line: false;
-            wrap: word-wrap;
-            color: root.text-color;
-            font-size: root.font-size;
-            font-family: root.mono ? "monospace" : "sans-serif";
-        }
-    }
-    if root.content-height > flick.height: Rectangle {
-        x: parent.width - 4px;
-        y: clamp(0px, (-flick.content-y / root.scroll-range) * (flick.height - root.thumb-height), max(0px, flick.height - root.thumb-height));
-        width: 3px; height: root.thumb-height;
-        background: #3b4660; border-radius: 2px;
-    }
-}
-
-component Pill inherits Rectangle {
-    in property <string> label;
-    in property <color> tint: Theme.accent;
-    height: 26px; border-radius: 13px;
-    background: #1c2232; border-color: Theme.border; border-width: 1px;
-    Rectangle { x: 10px; y: 9px; width: 8px; height: 8px; border-radius: 4px; background: root.tint; }
-    Text { x: 24px; y: 0px; height: 100%; text: root.label; color: Theme.text; font-size: 12px; font-weight: 600; vertical-alignment: center; }
-}
+//
+// Slint source layout:
+//   theme.slint                  design tokens (colors, radii)
+//   components/foundation.slint  ghost mark, info tip, status pill
+//   components/controls.slint    keyboard/accessibility-aware inputs and buttons
+//   components/display.slint     cards, key/value rows, sparklines, map, log pane
+//   pages/*.slint                the seven operational pages
+//   tray.slint                   system tray icon and menu
+//
+// Keep daemon API/state in Dashboard's public properties and callbacks; pages
+// receive only what they need as component properties and forward actions back
+// through callbacks. This keeps pages independently readable and editable.
+import { Theme } from "theme.slint";
+import { ActionButton, NavItem } from "components/controls.slint";
+import { Pill, Spirit } from "components/foundation.slint";
+import { DashboardPage } from "pages/dashboard-page.slint";
+import { NetworkPage } from "pages/network-page.slint";
+import { TunnelsPage } from "pages/tunnels-page.slint";
+import { DestinationsPage } from "pages/destinations-page.slint";
+import { ServicesPage } from "pages/services-page.slint";
+import { LogsPage } from "pages/logs-page.slint";
+import { SettingsPage } from "pages/settings-page.slint";
+import { Tray } from "tray.slint";
+export { Theme }
+export { Tray }
 
 export component Dashboard inherits Window {
     title: "Ghosts";
@@ -442,6 +40,7 @@ export component Dashboard inherits Window {
     in property <string> published: "";
     in property <bool> live: false;
 
+    // Connection strip and runtime status text (populated by main.rs).
     in property <string> socket-text: "No runtime socket";
     in property <int> state-kind: 0; // 0=offline, 1=connecting, 2=live
     in property <string> state-label: "Offline";
@@ -470,6 +69,8 @@ export component Dashboard inherits Window {
     in property <string> netdb-spark: "M 0 26 L 100 26";
     in property <string> tunnels-spark: "M 0 26 L 100 26";
     in property <string> streams-spark: "M 0 26 L 100 26";
+    // Formatted page payloads from the background worker; pages only render
+    // these strings and never perform IPC or secret handling themselves.
     in property <string> services-list-text: "";
     in property <string> logs-text: "";
     in property <string> config-log-level: "—";
@@ -487,6 +88,9 @@ export component Dashboard inherits Window {
     in property <bool> toast-show: false;
     in property <string> toast-text: "";
     in property <int> toast-tone: 0;
+    // Configuration editor model. Every field is a string so validation errors
+    // can be shown without losing the operator's edit; SettingsPage binds these
+    // two-way and main.rs reads/writes the same generated properties afterward.
     in-out property <string> cfg-preset-input: "custom";
     in-out property <string> cfg-log-level-input: "info";
     in-out property <string> cfg-bandwidth-input: "64";
@@ -580,6 +184,7 @@ export component Dashboard inherits Window {
     in-out property <string> cfg-shareddest-inbound-quantity-input: "3";
     in-out property <string> cfg-shareddest-outbound-quantity-input: "3";
     in-out property <string> cfg-shareddest-profile-input: "2";
+    // Daemon action form inputs and one-line notes.
     in-out property <string> bandwidth-input: "32";
     in property <string> bandwidth-note: "Enter 1..1000000 KiB/s";
     in-out property <string> reseed-path-input: "";
@@ -627,6 +232,8 @@ export component Dashboard inherits Window {
     in property <bool> logs-paused: false;
     in property <string> destination-note: "Enter a destination alias/b32, or create a new one.";
 
+    // Public callbacks consumed by main.rs. Pages forward user actions here;
+    // destructive actions first open the confirmation overlay below.
     callback shutdown-requested();
     callback restart-requested();
     callback apply-bandwidth();
@@ -663,6 +270,7 @@ export component Dashboard inherits Window {
     callback geoip-load();
     callback geoip-clear();
 
+    // Active page index plus private state for the confirmation overlay.
     in-out property <int> page: 0;
     private property <bool> confirm-show: false;
     private property <string> confirm-title: "";
@@ -683,7 +291,7 @@ export component Dashboard inherits Window {
         KeyBinding { keys: @keys(Control + R); enabled: root.live; activated => { root.reload-config(); } }
         KeyBinding { keys: @keys(Escape); enabled: root.confirm-show; activated => { root.confirm-show = false; } }
 
-    // Sidebar
+    // Sidebar: product identity, page navigation and local-control card.
     Rectangle {
         x: 0px; y: 0px; width: 208px; height: parent.height;
         accessible-role: navigation;
@@ -712,7 +320,7 @@ export component Dashboard inherits Window {
         }
     }
 
-    // Top strip
+    // Top strip: page title, connection state pill, version/uptime and country.
     Rectangle {
         x: 208px; y: 0px; width: parent.width - 208px; height: 66px;
         accessible-role: banner;
@@ -735,7 +343,7 @@ export component Dashboard inherits Window {
         }
     }
 
-    // Footer status bar
+    // Footer status bar: last control message and compact live counters.
     Rectangle {
         x: 208px; y: parent.height - 30px; width: parent.width - 208px; height: 30px;
         accessible-role: content-info;
@@ -747,535 +355,301 @@ export component Dashboard inherits Window {
     }
 
     // Content area
-    if root.page == 0: Rectangle {
-        x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
-        accessible-role: main;
-        accessible-label: root.page-title;
 
-        // Hero banner
-        Rectangle {
-            x: 0px; y: 0px; width: parent.width; height: 126px;
-            background: @linear-gradient(105deg, #24203c, #30274c 62%, #3b2d61);
-            border-color: #52447d; border-width: 1px; border-radius: 18px; clip: true;
-            Text { x: 24px; y: 18px; text: root.live ? "LIVE ROUTER" : (root.loaded ? "VERIFIED OFFLINE IDENTITY" : "NO IDENTITY LOADED"); color: Theme.accent; font-size: 11px; font-weight: 700; letter-spacing: 1.3px; }
-            Text { x: 24px; y: 40px; text: root.live ? "Ghosts is routing locally" : (root.loaded ? "Snapshot verified" : "Router offline"); color: Theme.text; font-size: 27px; font-weight: 800; }
-            Text { x: 24px; y: 80px; width: parent.width - 210px; text: root.live ? "Thin desktop client connected over the same-user Unix socket. All networking, keys and timers stay inside the daemon." : (root.loaded ? "The saved keys match the signed router descriptor. This view is read-only." : "Start the daemon or load a saved identity snapshot to inspect router state."); color: #d8d2ee; font-size: 13px; wrap: word-wrap; }
-            for r in [58, 78, 98]: Rectangle {
-                x: parent.width - 108px - r * 1px; y: 64px - r * 1px;
-                width: r * 2px; height: self.width; border-radius: self.width / 2;
-                border-width: 1px; border-color: #63568f;
-            }
-            Spirit { x: parent.width - 134px; y: 30px; width: 62px; height: 62px; }
-        }
+    // Content area: each page is a standalone component in ui/pages/*.slint.
+    // Position, dimensions and the two-way/one-way state bindings are wired here
+    // so pages stay presentational and independently editable.
 
-        HorizontalLayout {
-            y: 140px; width: 100%; height: 124px; spacing: 12px;
-            StatCard { title: "PEERS"; tip: "Established NTCP2/SSU2 transport sessions with connected I2P routers"; value: root.live ? root.peers-text : "—"; subtitle: "NTCP2 \{root.ntcp-text} · SSU2 \{root.ssu2-text}"; spark: root.peers-spark; stroke: Theme.accent; }
-            StatCard { title: "NETDB ROUTERS"; tip: "Validated RouterInfo records stored in the local NetDb"; value: root.live ? root.netdb-text : "—"; subtitle: "\{root.hosts-text} address-book entries"; spark: root.netdb-spark; stroke: #70b7ff; }
-            StatCard { title: "TUNNELS OUT / IN"; tip: "Active outbound and inbound tunnel pool entries; pending shows builds in progress"; value: root.live ? root.tunnel-text : "—"; subtitle: "pending \{root.tunnel-pending-text}"; spark: root.tunnels-spark; stroke: Theme.good; }
-            StatCard { title: "STREAMS"; tip: "Active I2P streaming connections; subtitle counts client connections and listeners"; value: root.live ? root.streams-text : "—"; subtitle: "client conns/listeners \{root.client-text}"; spark: root.streams-spark; stroke: #ffb86b; }
-        }
 
-        HorizontalLayout {
-            y: 278px; width: 100%; height: parent.height - 282px; spacing: 12px;
-            Card {
-                heading: "Router identity"; tip: "RouterInfo identity managed by the daemon; private keys never leave the daemon.";
-                hint: root.live ? "Daemon-managed identity and descriptor" : "Offline signed snapshot";
-                KeyValue { y: 62px; width: 100%; label: "Network ID"; value: root.loaded ? "\{root.network}" : "—"; }
-                KeyValue { y: 98px; width: 100%; label: "Descriptor"; value: root.loaded && root.bytes > 0 ? "\{root.bytes} bytes" : "—"; }
-                KeyValue { y: 134px; width: 100%; label: root.live ? "Daemon version" : "Signed on"; value: root.live ? root.version-text : (root.loaded ? root.published : "—"); }
-                KeyValue { y: 170px; width: 100%; label: "Bandwidth limit"; value: root.bandwidth-current; }
-                KeyValue { y: 206px; width: 100%; label: "Country attribution"; value: root.country-text; }
-            }
-            Card {
-                heading: "Daemon services"; tip: "Summary of enabled client listeners and configured forwarders.";
-                hint: "Client listeners and forwarders reported by the daemon";
-                KeyValue { y: 62px; width: 100%; label: "Enabled services"; value: root.services-text; }
-                KeyValue { y: 98px; width: 100%; label: "Forwarders"; value: root.forwarders-text; }
-                KeyValue { y: 134px; width: 100%; label: "SSU2 / hosts"; value: "\{root.ssu2-text} · \{root.hosts-text} hosts"; }
-                KeyValue { y: 170px; width: 100%; label: "Log level"; value: root.config-log-level; }
-                KeyValue { y: 206px; width: 100%; label: "Transit share"; value: root.config-share; }
-            }
-        }
+    // Page 0: dashboard-page
+    if root.page == 0: DashboardPage {
+        x: 232px; y: 88px; width: root.width - 256px; height: root.height - 138px;
+        page-title: root.page-title;
+        bandwidth-current: root.bandwidth-current;
+        bytes: root.bytes;
+        client-text: root.client-text;
+        config-log-level: root.config-log-level;
+        config-share: root.config-share;
+        country-text: root.country-text;
+        forwarders-text: root.forwarders-text;
+        hosts-text: root.hosts-text;
+        live: root.live;
+        loaded: root.loaded;
+        netdb-spark: root.netdb-spark;
+        netdb-text: root.netdb-text;
+        network: root.network;
+        ntcp-text: root.ntcp-text;
+        peers-spark: root.peers-spark;
+        peers-text: root.peers-text;
+        published: root.published;
+        services-text: root.services-text;
+        ssu2-text: root.ssu2-text;
+        streams-spark: root.streams-spark;
+        streams-text: root.streams-text;
+        tunnel-pending-text: root.tunnel-pending-text;
+        tunnel-text: root.tunnel-text;
+        tunnels-spark: root.tunnels-spark;
+        version-text: root.version-text;
     }
 
-    if root.page == 1: Rectangle {
-        x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
-        accessible-role: main;
-        accessible-label: root.page-title;
-        HorizontalLayout {
-            width: 100%; height: 140px; spacing: 12px;
-            StatCard { title: "ACTIVE PEERS"; tip: "Established NTCP2/SSU2 transport sessions with connected I2P routers"; value: root.live ? root.peers-text : "—"; subtitle: "NTCP2 \{root.ntcp-text} · SSU2 \{root.ssu2-text}"; spark: root.peers-spark; }
-            StatCard { title: "NETDB"; tip: "Validated RouterInfo records currently stored in the local NetDb"; value: root.live ? root.netdb-text : "—"; subtitle: "validated RouterInfos"; spark: root.netdb-spark; stroke: #70b7ff; }
-            StatCard { title: "ADDRESS BOOK"; tip: "Local hosts/address-book entries used to resolve I2P names"; value: root.live ? root.hosts-text : "—"; subtitle: "local hosts entries"; spark: root.tunnels-spark; stroke: Theme.good; }
-        }
-        Card {
-            x: 0px; y: 154px; width: 100%; height: parent.height - 158px; heading: "Peers & local country attribution"; tip: "Connected peers, filters, lookup/actions and optional local-only offline GeoIP attribution.";
-            hint: root.peer-note;
-            Text { x: 20px; y: 54px; text: "Search peer fields"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 20px; y: 68px; width: 210px; label: "Peer search"; placeholder: "endpoint, router, country, version"; text <=> root.peer-search-input; }
-            Text { x: 240px; y: 54px; text: "Transport"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 240px; y: 68px; width: 88px; label: "Peer transport filter"; placeholder: "ntcp2/ssu2"; text <=> root.peer-transport-input; }
-            ActionButton { x: 338px; y: 66px; width: 68px; label: "Filter"; activate => { root.apply-peer-filter(); } }
-            ActionButton { x: 414px; y: 66px; width: 64px; label: "Clear"; secondary: true; activate => { root.clear-peer-filter(); } }
-            Text { x: 20px; y: 100px; text: "Peer action (full 64-hex router hash)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 20px; y: 114px; width: 200px; label: "Peer router hash"; placeholder: "64 hex characters"; text <=> root.peer-router-input; }
-            ActionButton { x: 228px; y: 112px; width: 74px; label: "Disconnect"; tip: "Disconnect matching NTCP2/SSU2 sessions for this full router hash"; danger: true; activate => { root.disconnect-peer(); } }
-            ActionButton { x: 308px; y: 112px; width: 64px; label: "Connect"; tip: "Dial a stored RouterInfo endpoint for this full router hash"; secondary: true; activate => { root.connect-peer(); } }
-            ActionButton { x: 378px; y: 112px; width: 78px; label: "Reconnect"; tip: "Disconnect if present, then dial the stored RouterInfo endpoint"; secondary: true; activate => { root.reconnect-peer(); } }
-            ActionButton { x: 462px; y: 112px; width: 70px; label: "Lookup"; tip: "Start a bounded iterative RouterInfo lookup for this router hash"; secondary: true; activate => { root.lookup-peer(); } }
-            ScrollText {
-                x: 20px; y: 152px; width: parent.width * 0.58; height: parent.height - 172px;
-                text: root.peers-list-text; font-size: 10px; label: "Peer details";
-            }
-            Rectangle { x: parent.width * 0.58 + 10px; y: 152px; width: 1px; height: parent.height - 172px; background: Theme.border; }
-            CountryMap {
-                x: parent.width * 0.58 + 22px; y: 152px; width: parent.width * 0.42 - 42px; height: 120px;
-                markers: root.country-map-commands; caption: root.country-map-note;
-            }
-            ScrollText {
-                x: parent.width * 0.58 + 22px; y: 282px; width: parent.width * 0.42 - 42px; height: parent.height - 302px;
-                text: root.country-summary-text; text-color: Theme.muted; font-size: 11px; mono: false;
-                label: "Country summary";
-            }
-        }
+
+    // Page 1: network-page
+    if root.page == 1: NetworkPage {
+        x: 232px; y: 88px; width: root.width - 256px; height: root.height - 138px;
+        page-title: root.page-title;
+        apply-peer-filter => { root.apply-peer-filter(); }
+        clear-peer-filter => { root.clear-peer-filter(); }
+        connect-peer => { root.connect-peer(); }
+        country-map-commands: root.country-map-commands;
+        country-map-note: root.country-map-note;
+        country-summary-text: root.country-summary-text;
+        disconnect-peer => { root.disconnect-peer(); }
+        hosts-text: root.hosts-text;
+        live: root.live;
+        lookup-peer => { root.lookup-peer(); }
+        netdb-spark: root.netdb-spark;
+        netdb-text: root.netdb-text;
+        ntcp-text: root.ntcp-text;
+        peer-note: root.peer-note;
+        peer-router-input <=> root.peer-router-input;
+        peer-search-input <=> root.peer-search-input;
+        peer-transport-input <=> root.peer-transport-input;
+        peers-list-text: root.peers-list-text;
+        peers-spark: root.peers-spark;
+        peers-text: root.peers-text;
+        reconnect-peer => { root.reconnect-peer(); }
+        ssu2-text: root.ssu2-text;
+        tunnels-spark: root.tunnels-spark;
     }
 
-    if root.page == 2: Rectangle {
-        x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
-        accessible-role: main;
-        accessible-label: root.page-title;
-        HorizontalLayout {
-            width: 100%; height: 140px; spacing: 12px;
-            StatCard { title: "TUNNELS OUT / IN"; tip: "Active established outbound and inbound tunnel pool entries"; value: root.live ? root.tunnel-text : "—"; subtitle: "active established tunnels"; spark: root.tunnels-spark; stroke: Theme.good; }
-            StatCard { title: "PENDING"; tip: "Tunnel builds currently in progress (outbound / inbound)"; value: root.live ? root.tunnel-pending-text : "—"; subtitle: "builds in progress"; spark: root.tunnels-spark; stroke: Theme.warn; }
-            StatCard { title: "STREAMS"; tip: "Active destination streaming connections"; value: root.live ? root.streams-text : "—"; subtitle: "active destination streams"; spark: root.streams-spark; stroke: #ffb86b; }
-        }
-        Card {
-            x: 0px; y: 154px; width: 100%; height: parent.height - 158px; heading: "Tunnel pools"; tip: "Outbound/inbound tunnel entries with first hop, hop count, age and ID; rebuild drains/recreates pools.";
-            hint: "Outbound/inbound entries with first hop, hop count and age";
-            ActionButton { x: parent.width - 166px; y: 12px; width: 146px; label: "Rebuild pools"; tip: "Drain/recreate outbound tunnel pools and clear inbound pools"; secondary: true; activate => { root.rebuild-tunnels(); } }
-            Rectangle {
-                x: 20px; y: 64px; width: parent.width * 0.42; height: parent.height - 84px; clip: true; background: transparent;
-                KeyValue { y: 0px; width: 100%; label: "Outbound active"; value: root.tunnel-text; }
-                KeyValue { y: 38px; width: 100%; label: "Pending (out / in)"; value: root.tunnel-pending-text; }
-                KeyValue { y: 76px; width: 100%; label: "Client connections"; value: root.client-text; }
-                if root.live: Path { y: 132px; width: 100%; height: 76px; viewbox-width: 100; viewbox-height: 28; commands: root.tunnels-spark; stroke: Theme.good; stroke-width: 2px; fill: transparent; }
-            }
-            Rectangle { x: parent.width * 0.42 + 10px; y: 64px; width: 1px; height: parent.height - 84px; background: Theme.border; }
-            ScrollText {
-                x: parent.width * 0.42 + 22px; y: 64px; width: parent.width * 0.58 - 42px; height: parent.height - 84px;
-                text: root.tunnels-list-text; font-size: 11px; label: "Tunnel pool details";
-            }
-        }
+
+    // Page 2: tunnels-page
+    if root.page == 2: TunnelsPage {
+        x: 232px; y: 88px; width: root.width - 256px; height: root.height - 138px;
+        page-title: root.page-title;
+        client-text: root.client-text;
+        live: root.live;
+        rebuild-tunnels => { root.rebuild-tunnels(); }
+        streams-spark: root.streams-spark;
+        streams-text: root.streams-text;
+        tunnel-pending-text: root.tunnel-pending-text;
+        tunnel-text: root.tunnel-text;
+        tunnels-list-text: root.tunnels-list-text;
+        tunnels-spark: root.tunnels-spark;
     }
 
-    if root.page == 3: Rectangle {
-        x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
-        accessible-role: main;
-        accessible-label: root.page-title;
-        Card {
-            x: 0px; y: 0px; width: 100%; height: 206px; heading: "Manage local destinations"; tip: "Create, import, publish, withdraw or remove daemon-owned local destinations; keys never leave the daemon.";
-            hint: "Private keys never leave the daemon; import reads an explicit daemon-local key file";
-            Text { x: 20px; y: 54px; text: "Destination alias or b32"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 20px; y: 68px; width: 300px; label: "Destination alias or b32"; placeholder: "site.i2p or ....b32.i2p"; text <=> root.destination-input; }
-            ActionButton { x: 328px; y: 66px; width: 84px; label: "Publish"; tip: "Publish a LeaseSet for this destination to connected peers"; activate => { root.publish-destination(); } }
-            ActionButton { x: 420px; y: 66px; width: 108px; label: "Withdraw"; tip: "Publish an immediately-expiring zero-lease LeaseSet2 withdrawal"; secondary: true; activate => { root.withdraw-destination(); } }
-            ActionButton { x: 20px; y: 108px; width: 140px; label: "Create destination"; tip: "Create a new persisted local destination; private keys stay in the daemon"; secondary: true; activate => { root.create-destination(); } }
-            ActionButton { x: 170px; y: 108px; width: 96px; label: "Remove"; danger: true; activate => {
-                root.confirm-title = "Remove local destination?";
-                root.confirm-message = "The requested destination, its aliases and leases are removed from the daemon. Active streams or bound services block removal; destination keys cannot be exported.";
-                root.confirm-action-label = "Remove";
-                root.confirm-kind = 3;
-                root.confirm-show = true;
-            } }
-            Text { x: 276px; y: 108px; width: parent.width - 296px; text: root.destination-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
-            Text { x: 20px; y: 146px; text: "Import key file (daemon-local path, binary or base64 private keys)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 20px; y: 160px; width: 320px; label: "Import key file path"; placeholder: "/home/.../privatekeys.dat"; text <=> root.destination-import-path; }
-            ActionButton { x: 348px; y: 158px; width: 92px; label: "Import"; tip: "Import a daemon-local binary or Base64 modern destination private-key file"; secondary: true; activate => { root.import-destination(); } }
-        }
-        Card {
-            x: 0px; y: 218px; width: 100%; height: parent.height - 218px; heading: "Destinations, leases & streams"; tip: "Public destination addresses, active LeaseSets and stream byte counters.";
-            hint: "Public addresses and counters from the daemon snapshot";
-            ActionButton { x: parent.width - 166px; y: 12px; width: 146px; label: "Copy destinations"; tip: "Copy public destination addresses, LeaseSets and stream counters; private keys are never included"; secondary: true; activate => { destinations-scroll.copy-all(); } }
-            destinations-scroll := ScrollText {
-                x: 20px; y: 64px; width: parent.width - 40px; height: parent.height - 84px;
-                text: root.destinations-list-text; font-size: 12px;
-                label: "Local destinations, leases and streams";
-            }
-        }
+
+    // Page 3: destinations-page
+    if root.page == 3: DestinationsPage {
+        x: 232px; y: 88px; width: root.width - 256px; height: root.height - 138px;
+        page-title: root.page-title;
+        confirm-action-label <=> root.confirm-action-label;
+        confirm-kind <=> root.confirm-kind;
+        confirm-message <=> root.confirm-message;
+        confirm-show <=> root.confirm-show;
+        confirm-title <=> root.confirm-title;
+        create-destination => { root.create-destination(); }
+        destination-import-path <=> root.destination-import-path;
+        destination-input <=> root.destination-input;
+        destination-note: root.destination-note;
+        destinations-list-text: root.destinations-list-text;
+        import-destination => { root.import-destination(); }
+        publish-destination => { root.publish-destination(); }
+        withdraw-destination => { root.withdraw-destination(); }
     }
 
-    if root.page == 4: Rectangle {
-        x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
-        accessible-role: main;
-        accessible-label: root.page-title;
-        Card {
-            x: 0px; y: 0px; width: 100%; height: 286px; heading: "Manage client services"; tip: "Add, update, start, stop or remove local SOCKS/HTTP/SAM/I2CP/TCP/UDP client services.";
-            hint: "Add, stop, start, update or remove by kind and name; changes apply in the daemon poll loop";
-            Text { x: 20px; y: 58px; text: "Kind"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            SelectField { x: 20px; y: 72px; width: 108px; label: "Service kind"; options: ["socks", "http", "sam", "i2cp", "tcp-client", "tcp-server", "udp"]; value <=> root.service-kind-input; }
-            Text { x: 136px; y: 58px; text: "Name"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 136px; y: 72px; width: 108px; label: "Service name"; placeholder: "SOCKS"; text <=> root.service-name-input; }
-            Text { x: 252px; y: 58px; text: "Listen"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 252px; y: 72px; width: 136px; label: "Service listen address"; placeholder: "127.0.0.1:4447"; text <=> root.service-listen-input; }
-            Text { x: 396px; y: 58px; text: "Local destination"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 396px; y: 72px; width: parent.width - 416px; label: "Service local destination alias or b32"; placeholder: "alias/b32 (blank=keep)"; text <=> root.service-local-destination-input; }
-            Text { x: 20px; y: 110px; text: "Target (destination or local IP)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 20px; y: 124px; width: 204px; label: "Service target destination or local IP"; placeholder: "destination.i2p or 127.0.0.1"; text <=> root.service-target-input; }
-            Text { x: 232px; y: 110px; text: "Port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 232px; y: 124px; width: 60px; label: "Service target port"; placeholder: "0"; text <=> root.service-port-input; }
-            Text { x: 300px; y: 110px; text: "Max conn"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 300px; y: 124px; width: 68px; label: "Service max connections"; placeholder: "0"; text <=> root.service-max-connections-input; }
-            ActionButton { x: 376px; y: 122px; width: 66px; label: "Add"; activate => { root.add-service(); } }
-            ActionButton { x: 448px; y: 122px; width: 74px; label: "Remove"; tip: "Remove the client service identified by kind and name"; danger: true; activate => {
-                root.confirm-title = "Remove client service?";
-                root.confirm-message = "The configured client service or forwarder is removed from the daemon. Running listeners for that service are closed.";
-                root.confirm-action-label = "Remove";
-                root.confirm-kind = 4;
-                root.confirm-show = true;
-            } }
-            Text { x: 20px; y: 158px; text: "Allowed peers (TCP server allowlist: 44-char Base64 DestinationHashes, comma or space separated)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 20px; y: 172px; width: parent.width - 40px; label: "Service allowed peers"; placeholder: "blank = open; Base64 destination hashes"; text <=> root.service-allowed-peers-input; }
-            ActionButton { x: 20px; y: 210px; width: 68px; label: "Stop"; tip: "Stop the service listener but retain its configuration as dormant"; secondary: true; activate => { root.stop-service(); } }
-            ActionButton { x: 96px; y: 210px; width: 68px; label: "Start"; tip: "Start a stopped client service"; secondary: true; activate => { root.start-service(); } }
-            ActionButton { x: 172px; y: 210px; width: 80px; label: "Update"; tip: "Rebuild the service with new listen/target fields, rolling back on failure"; secondary: true; activate => { root.update-service(); } }
-            Text { x: 264px; y: 210px; width: parent.width - 284px; text: root.service-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
-        }
-        Card {
-            x: 0px; y: 298px; width: 100%; height: parent.height - 298px; heading: "Services & forwarders (running or stopped)"; tip: "Running and dormant client-service listener details, bound destinations and ACL summaries.";
-            hint: "Live listener addresses, bound destinations, targets and ACL summaries from the daemon snapshot";
-            ActionButton { x: parent.width - 140px; y: 12px; width: 120px; label: "Copy services"; tip: "Copy listener addresses, bound destinations, targets and ACL summaries to the clipboard"; secondary: true; activate => { services-scroll.copy-all(); } }
-            services-scroll := ScrollText {
-                x: 20px; y: 64px; width: parent.width - 40px; height: parent.height - 84px;
-                text: root.services-list-text; font-size: 12px;
-                label: "Client services and forwarders";
-            }
-        }
+
+    // Page 4: services-page
+    if root.page == 4: ServicesPage {
+        x: 232px; y: 88px; width: root.width - 256px; height: root.height - 138px;
+        page-title: root.page-title;
+        add-service => { root.add-service(); }
+        confirm-action-label <=> root.confirm-action-label;
+        confirm-kind <=> root.confirm-kind;
+        confirm-message <=> root.confirm-message;
+        confirm-show <=> root.confirm-show;
+        confirm-title <=> root.confirm-title;
+        service-allowed-peers-input <=> root.service-allowed-peers-input;
+        service-kind-input <=> root.service-kind-input;
+        service-listen-input <=> root.service-listen-input;
+        service-local-destination-input <=> root.service-local-destination-input;
+        service-max-connections-input <=> root.service-max-connections-input;
+        service-name-input <=> root.service-name-input;
+        service-note: root.service-note;
+        service-port-input <=> root.service-port-input;
+        service-target-input <=> root.service-target-input;
+        services-list-text: root.services-list-text;
+        start-service => { root.start-service(); }
+        stop-service => { root.stop-service(); }
+        update-service => { root.update-service(); }
     }
 
-    if root.page == 5: Rectangle {
-        x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
-        accessible-role: main;
-        accessible-label: root.page-title;
-        Card {
-            x: 0px; y: 0px; width: 100%; height: parent.height; heading: "Logs & diagnostics"; tip: "Bounded redacted daemon log ring with filtering, pause/copy and private diagnostics export.";
-            hint: "Bounded redacted in-memory ring; filter by level/source/search, newest entries at the bottom";
-            Text { x: 20px; y: 58px; text: "Level"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            SelectField { x: 20px; y: 72px; width: 76px; label: "Log level filter"; placeholder: "all"; options: ["debug", "info", "warn", "error"]; value <=> root.log-level-input; }
-            Text { x: 104px; y: 58px; text: "Source"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 104px; y: 72px; width: 120px; label: "Log source filter"; placeholder: "config"; text <=> root.log-source-input; }
-            Text { x: 232px; y: 58px; text: "Search message"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-            FieldInput { x: 232px; y: 72px; width: 180px; label: "Log search message"; placeholder: "message text"; text <=> root.log-search-input; }
-            ActionButton { x: 420px; y: 70px; width: 62px; label: "Filter"; activate => { root.apply-log-filter(); } }
-            ActionButton { x: 488px; y: 70px; width: 62px; label: "Clear"; secondary: true; activate => { root.clear-log-filter(); } }
-            ActionButton { x: 20px; y: 110px; width: 150px; label: "Save diagnostics"; tip: "Write a bounded redacted diagnostics report under XDG state"; secondary: true; activate => { root.save-diagnostics(); } }
-            ActionButton { x: 178px; y: 110px; width: 72px; label: root.logs-paused ? "Resume" : "Pause"; tip: "Pause/resume daemon log polling while keeping cached filtered entries"; secondary: true; activate => { root.toggle-log-pause(); } }
-            ActionButton { x: 258px; y: 110px; width: 84px; label: "Copy logs"; tip: "Copy all rendered filtered logs to the system clipboard"; secondary: true; activate => { logs-scroll.copy-all(); } }
-            Text { x: 350px; y: 110px; width: parent.width - 370px; height: 34px; text: root.logs-note; color: Theme.muted; font-size: 11px; vertical-alignment: center; overflow: elide; }
-            logs-scroll := ScrollText {
-                x: 20px; y: 154px; width: parent.width - 40px; height: parent.height - 174px;
-                text: root.logs-text; font-size: 11px; label: "Filtered log entries";
-            }
-        }
+
+    // Page 5: logs-page
+    if root.page == 5: LogsPage {
+        x: 232px; y: 88px; width: root.width - 256px; height: root.height - 138px;
+        page-title: root.page-title;
+        apply-log-filter => { root.apply-log-filter(); }
+        clear-log-filter => { root.clear-log-filter(); }
+        log-level-input <=> root.log-level-input;
+        log-search-input <=> root.log-search-input;
+        log-source-input <=> root.log-source-input;
+        logs-note: root.logs-note;
+        logs-paused: root.logs-paused;
+        logs-text: root.logs-text;
+        save-diagnostics => { root.save-diagnostics(); }
+        toggle-log-pause => { root.toggle-log-pause(); }
     }
 
-    if root.page == 6: Rectangle {
-        x: 232px; y: 88px; width: parent.width - 256px; height: parent.height - 138px; background: transparent;
-        accessible-role: main;
-        accessible-label: root.page-title;
-        settings-flick := Flickable {
-            x: 0px; y: 0px; width: parent.width; height: parent.height;
-            accessible-role: region;
-            accessible-label: "Settings configuration form";
-            content-width: settings-flick.width;
-            content-height: max(settings-flick.height, 3120px);
-            Card {
-                x: 0px; y: 0px; width: settings-flick.width - 8px; height: 412px; heading: "Configuration editor"; tip: "Edit daemon-owned main configuration; live fields apply with rollback, network/trust fields persist for restart. Presets fill only throughput, transit and tunnel-policy fields for preview.";
-                hint: "Daemon-owned config: live fields apply with rollback; port/address families/trust/family require restart; presets fill policy fields only";
-                Text { x: 20px; y: 54px; text: "Log level"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                SelectField { x: 20px; y: 68px; width: 86px; label: "Config log level"; options: ["debug", "info", "warn", "error", "critical", "none"]; value <=> root.cfg-log-level-input; }
-                Text { x: 112px; y: 54px; text: "Bandwidth KiB/s"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 112px; y: 68px; width: 78px; label: "Config bandwidth KiB/s"; text <=> root.cfg-bandwidth-input; }
-                Text { x: 196px; y: 54px; text: "Share %"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 196px; y: 68px; width: 58px; label: "Config transit share percent"; text <=> root.cfg-share-input; }
-                Text { x: 260px; y: 54px; text: "Port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 260px; y: 68px; width: 58px; label: "Config listener port"; text <=> root.cfg-port-input; }
-                Text { x: 324px; y: 54px; text: "IPv4"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                BoolField { x: 324px; y: 68px; width: 58px; label: "Config IPv4 enabled"; value <=> root.cfg-ipv4-input; }
-                Text { x: 388px; y: 54px; text: "IPv6"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                BoolField { x: 388px; y: 68px; width: 58px; label: "Config IPv6 enabled"; value <=> root.cfg-ipv6-input; }
-                Text { x: 20px; y: 100px; text: "NTP enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                BoolField { x: 20px; y: 114px; width: 72px; label: "Config NTP enabled"; value <=> root.cfg-ntp-enabled-input; }
-                Text { x: 100px; y: 100px; text: "NTP hours"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 100px; y: 114px; width: 68px; label: "Config NTP interval hours"; text <=> root.cfg-ntp-interval-input; }
-                Text { x: 176px; y: 100px; text: "NTP servers (comma separated)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 176px; y: 114px; width: 306px; label: "Config NTP servers"; placeholder: "pool.ntp.org, time.example"; text <=> root.cfg-ntp-servers-input; }
-                Text { x: 20px; y: 158px; text: "Config file: \{root.config-path} · \{root.config-ntp} · \{root.config-network}"; color: Theme.muted; font-size: 11px; }
-                Text { x: 20px; y: 180px; text: "Configuration preset (fills policy fields only; preview before Apply)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                SelectField { x: 20px; y: 194px; width: 180px; label: "Configuration preset"; options: ["custom", "low bandwidth", "balanced", "high throughput"]; value <=> root.cfg-preset-input; }
-                ActionButton { x: 208px; y: 192px; width: 104px; label: "Load preset"; tip: "Fill bandwidth, transit and tunnel-policy fields from the selected preset without applying to the daemon"; secondary: true; activate => { root.apply-config-preset(); } }
-                Text { x: 322px; y: 192px; width: parent.width - 342px; height: 34px; text: "Policy fields only; preview before Apply."; color: Theme.muted; font-size: 11px; wrap: word-wrap; vertical-alignment: center; }
-                ActionButton { x: 20px; y: 238px; width: 92px; label: "Preview changes"; secondary: true; activate => { root.preview-config(); } }
-                ActionButton { x: 120px; y: 238px; width: 84px; label: "Validate"; secondary: true; activate => { root.validate-config(); } }
-                ActionButton { x: 212px; y: 238px; width: 82px; label: "Apply"; activate => { root.apply-config(); } }
-                ActionButton { x: 302px; y: 238px; width: 140px; label: "Reload config file"; secondary: true; activate => { root.reload-config(); } }
-                Text { x: 20px; y: 280px; width: parent.width - 40px; text: root.config-diff-text; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
-                Text { x: 20px; y: 306px; width: parent.width - 40px; text: root.config-editor-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
-                Text { x: 20px; y: 332px; width: parent.width - 40px; text: root.config-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
-                Text { x: 20px; y: 356px; width: parent.width - 40px; text: root.config-apply-note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
-            }
-            Card {
-                x: 0px; y: 424px; width: settings-flick.width - 8px; height: 150px; heading: "Persistence & transit"; tip: "Checkpoint persistence and transit participation settings; live-applied with daemon validation and rollback.";
-                hint: "Live-applied: persistence checkpoints, transit participation and transit tunnel limit";
-                Text { x: 20px; y: 54px; text: "Save profiles"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                BoolField { x: 20px; y: 68px; width: 68px; label: "Config persist profiles"; value <=> root.cfg-persist-profiles-input; }
-                Text { x: 96px; y: 54px; text: "Address book"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                BoolField { x: 96px; y: 68px; width: 68px; label: "Config persist address book"; value <=> root.cfg-persist-addressbook-input; }
-                Text { x: 172px; y: 54px; text: "NetDB secs"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 172px; y: 68px; width: 76px; label: "Config NetDb persist interval seconds"; placeholder: "15..1800"; text <=> root.cfg-persist-netdb-interval-input; }
-                Text { x: 256px; y: 54px; text: "Notransit"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                BoolField { x: 256px; y: 68px; width: 64px; label: "Config notransit"; value <=> root.cfg-notransit-input; }
-                Text { x: 328px; y: 54px; text: "Transit cap"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 328px; y: 68px; width: 82px; label: "Config max transit tunnels"; placeholder: "2..25000"; text <=> root.cfg-max-transit-tunnels-input; }
-            }
-            Card {
-                x: 0px; y: 586px; width: settings-flick.width - 8px; height: 176px; heading: "Trust & family"; tip: "Restart-required trust policy, trusted routers, local family and trusted families; values are validated by the daemon before save.";
-                hint: "Restart-required trust controls: trusted routers are canonical Base64 hashes separated by commas or spaces";
-                Text { x: 20px; y: 54px; text: "Trust enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                BoolField { x: 20px; y: 68px; width: 68px; label: "Config trust enabled"; value <=> root.cfg-trust-enabled-input; }
-                Text { x: 96px; y: 54px; text: "Trust hidden"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                BoolField { x: 96px; y: 68px; width: 68px; label: "Config trust hidden"; value <=> root.cfg-trust-hidden-input; }
-                Text { x: 172px; y: 54px; text: "Local family"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 172px; y: 68px; width: 140px; label: "Config local family"; placeholder: "family name"; text <=> root.cfg-family-input; }
-                Text { x: 320px; y: 54px; text: "Trusted families"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 320px; y: 68px; width: parent.width - 340px; label: "Config trusted families"; placeholder: "family-a, family-b"; text <=> root.cfg-trust-family-input; }
-                Text { x: 20px; y: 104px; text: "Trusted routers (Base64 RouterHashes, comma or space separated)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 20px; y: 118px; width: parent.width - 40px; label: "Config trusted routers"; placeholder: "44-character Base64 RouterHash"; text <=> root.cfg-trust-routers-input; }
-            }
-            Card {
-                x: 0px; y: 774px; width: settings-flick.width - 8px; height: 194px; heading: "Control listener, certificates & GeoIP"; tip: "Restart-required I2PControl listener/TLS certificate paths and reseed certsdir, plus runtime-only offline GeoIP dataset load or clear from an explicit daemon-local directory."; hint: "I2PControl listener and certificate paths restart-required; GeoIP dataset load/clear is local-only";
-                Text { x: 20px; y: 54px; text: "I2PControl enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; } BoolField { x: 20px; y: 68px; width: 184px; label: "Config I2PControl enabled"; value <=> root.cfg-i2pcontrol-enabled-input; }
-                Text { x: 212px; y: 54px; text: "Control address"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 212px; y: 68px; width: 184px; label: "Config I2PControl address"; placeholder: "127.0.0.1"; text <=> root.cfg-i2pcontrol-address-input; }
-                Text { x: 404px; y: 54px; text: "Control port"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 404px; y: 68px; width: 184px; label: "Config I2PControl port"; placeholder: "7650"; text <=> root.cfg-i2pcontrol-port-input; }
-                Text { x: 596px; y: 54px; text: "Reseed certs dir (blank = none)"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 596px; y: 68px; width: 184px; label: "Config reseed certificate directory"; placeholder: "/path/to/certs"; text <=> root.cfg-certs-dir-input; }
-                Text { x: 20px; y: 94px; text: "I2PControl TLS certificate path"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 108px; width: 380px; label: "Config I2PControl certificate path"; placeholder: "i2pcontrol.crt.pem"; text <=> root.cfg-i2pcontrol-cert-input; }
-                Text { x: 408px; y: 94px; text: "I2PControl TLS key path"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 408px; y: 108px; width: parent.width - 428px; label: "Config I2PControl key path"; placeholder: "i2pcontrol.key.pem"; text <=> root.cfg-i2pcontrol-key-input; }
-                Text { x: 20px; y: 134px; text: "Offline GeoIP directory (daemon-local absolute path)"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 148px; width: 380px; label: "Offline GeoIP dataset directory path"; placeholder: "/path/to/geoip"; text <=> root.geoip-path-input; }
-                ActionButton { x: 408px; y: 146px; width: 86px; label: "Load GeoIP"; tip: "Load offline Country CSV dataset from this daemon-local directory"; activate => { root.geoip-load(); } }
-                ActionButton { x: 502px; y: 146px; width: 62px; label: "Clear"; secondary: true; activate => { root.geoip-clear(); } }
-                Text { x: 574px; y: 146px; width: parent.width - 594px; height: 34px; text: root.control-cert-note; color: Theme.muted; font-size: 11px; vertical-alignment: center; overflow: elide; }
-            }
-            Card {
-                x: 0px; y: 980px; width: settings-flick.width - 8px; height: 244px; heading: "Proxy listeners & web console"; tip: "Restart-required local HTTP/SOCKS proxy listener endpoints and local web console listener/auth/host/theme settings; set or replace passwords in the Write-only credentials card."; hint: "Restart-required local proxy listeners and web console settings; auth requires a configured web console password";
-                Text { x: 20px; y: 54px; text: "HTTP proxy enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; } BoolField { x: 20px; y: 68px; width: 184px; label: "HTTP proxy enabled"; value <=> root.cfg-httpproxy-enabled-input; }
-                Text { x: 212px; y: 54px; text: "HTTP proxy address"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 212px; y: 68px; width: 184px; label: "HTTP proxy listen address"; placeholder: "127.0.0.1"; text <=> root.cfg-httpproxy-address-input; }
-                Text { x: 404px; y: 54px; text: "HTTP proxy port"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 404px; y: 68px; width: 184px; label: "HTTP proxy listen port"; placeholder: "4444"; text <=> root.cfg-httpproxy-port-input; }
-                Text { x: 596px; y: 54px; text: "SOCKS proxy enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; } BoolField { x: 596px; y: 68px; width: 184px; label: "SOCKS proxy enabled"; value <=> root.cfg-socksproxy-enabled-input; }
-                Text { x: 20px; y: 94px; text: "SOCKS proxy address"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 108px; width: 184px; label: "SOCKS proxy listen address"; placeholder: "127.0.0.1"; text <=> root.cfg-socksproxy-address-input; }
-                Text { x: 212px; y: 94px; text: "SOCKS proxy port"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 212px; y: 108px; width: 184px; label: "SOCKS proxy listen port"; placeholder: "4447"; text <=> root.cfg-socksproxy-port-input; }
-                Text { x: 404px; y: 94px; text: "Web console enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; } BoolField { x: 404px; y: 108px; width: 184px; label: "Web console enabled"; value <=> root.cfg-http-enabled-input; }
-                Text { x: 596px; y: 94px; text: "Web console auth"; color: Theme.dim; font-size: 10px; font-weight: 700; } BoolField { x: 596px; y: 108px; width: 184px; label: "Web console authentication"; value <=> root.cfg-http-auth-input; }
-                Text { x: 20px; y: 134px; text: "Console user"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 148px; width: 184px; label: "Web console user"; placeholder: "i2pd"; text <=> root.cfg-http-user-input; }
-                Text { x: 212px; y: 134px; text: "Strict Host header"; color: Theme.dim; font-size: 10px; font-weight: 700; } BoolField { x: 212px; y: 148px; width: 184px; label: "Web console strict headers"; value <=> root.cfg-http-strict-headers-input; }
-                Text { x: 404px; y: 134px; text: "Console hostname"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 404px; y: 148px; width: 184px; label: "Web console hostname"; placeholder: "localhost"; text <=> root.cfg-http-hostname-input; }
-                Text { x: 596px; y: 134px; text: "Console webroot"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 596px; y: 148px; width: 184px; label: "Web console webroot"; placeholder: "/"; text <=> root.cfg-http-webroot-input; }
-                Text { x: 20px; y: 174px; text: "Console language"; color: Theme.dim; font-size: 10px; font-weight: 700; } SelectField { x: 20px; y: 188px; width: 184px; label: "Web console language"; options: ["english", "german", "spanish", "french", "italian", "russian"]; value <=> root.cfg-http-lang-input; }
-                Text { x: 212px; y: 174px; text: "Console theme"; color: Theme.dim; font-size: 10px; font-weight: 700; } SelectField { x: 212px; y: 188px; width: 184px; label: "Web console theme"; options: ["light", "dark"]; value <=> root.cfg-http-theme-input; }
-                Text { x: 404px; y: 174px; text: "Show total TCSR"; color: Theme.dim; font-size: 10px; font-weight: 700; } BoolField { x: 404px; y: 188px; width: 184px; label: "Web console show total TCSR"; value <=> root.cfg-http-show-total-tcsr-input; }
-                Text { x: 596px; y: 188px; width: parent.width - 616px; height: 30px; text: "Auth requires configured http.pass in the daemon main config."; color: Theme.muted; font-size: 11px; vertical-alignment: center; wrap: word-wrap; }
-            }
-            Card {
-                x: 0px; y: 1236px; width: settings-flick.width - 8px; height: 150px; heading: "Write-only credentials"; tip: "Write-only updates for the web console and I2PControl listener passwords; blank keeps the current daemon password, and secrets are never returned by ConfigGet, logs or diagnostics."; hint: "Blank = keep current password; new values are masked, never returned by the daemon, and saved for restart";
-                Text { x: 20px; y: 54px; text: "Web console password (write-only; blank = keep)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 20px; y: 68px; width: 380px; label: "Web console password (write-only)"; placeholder: "new http.pass; blank = unchanged"; password: true; text <=> root.cfg-http-password-input; }
-                Text { x: 408px; y: 54px; text: "I2PControl password (write-only; blank = keep)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 408px; y: 68px; width: parent.width - 428px; label: "I2PControl password (write-only)"; placeholder: "new i2pcontrol.password; blank = unchanged"; password: true; text <=> root.cfg-i2pcontrol-password-input; }
-                Text { x: 20px; y: 106px; width: parent.width - 40px; height: 32px; text: root.credential-status-text; color: Theme.muted; font-size: 11px; vertical-alignment: center; wrap: word-wrap; }
-            }
-            Card {
-                x: 0px; y: 1398px; width: settings-flick.width - 8px; height: 384px; heading: "Tunnel & client policy"; tip: "Restart-required exploratory, HTTP/SOCKS proxy and shared-destination tunnel, streaming and idle policy; persisted by the daemon.";
-                hint: "Restart-required: exploratory/proxy/shared destination hop, quantity, profile, window and idle policy";
-                Text { x: 20px; y: 54px; text: "Exploratory Out len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 20px; y: 68px; width: 184px; label: "Exploratory Out len"; placeholder: "2"; text <=> root.cfg-exploratory-outbound-length-input; }
-                Text { x: 212px; y: 54px; text: "Exploratory Out qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 212px; y: 68px; width: 184px; label: "Exploratory Out qty"; placeholder: "3"; text <=> root.cfg-exploratory-outbound-quantity-input; }
-                Text { x: 404px; y: 54px; text: "Exploratory In len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 404px; y: 68px; width: 184px; label: "Exploratory In len"; placeholder: "2"; text <=> root.cfg-exploratory-inbound-length-input; }
-                Text { x: 596px; y: 54px; text: "Exploratory In qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 596px; y: 68px; width: 184px; label: "Exploratory In qty"; placeholder: "3"; text <=> root.cfg-exploratory-inbound-quantity-input; }
-                Text { x: 20px; y: 98px; text: "HTTP proxy In len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 20px; y: 112px; width: 184px; label: "HTTP proxy In len"; placeholder: "3"; text <=> root.cfg-httpproxy-inbound-length-input; }
-                Text { x: 212px; y: 98px; text: "HTTP proxy Out len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 212px; y: 112px; width: 184px; label: "HTTP proxy Out len"; placeholder: "3"; text <=> root.cfg-httpproxy-outbound-length-input; }
-                Text { x: 404px; y: 98px; text: "HTTP proxy In qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 404px; y: 112px; width: 184px; label: "HTTP proxy In qty"; placeholder: "5"; text <=> root.cfg-httpproxy-inbound-quantity-input; }
-                Text { x: 596px; y: 98px; text: "HTTP proxy Out qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 596px; y: 112px; width: 184px; label: "HTTP proxy Out qty"; placeholder: "5"; text <=> root.cfg-httpproxy-outbound-quantity-input; }
-                Text { x: 20px; y: 142px; text: "HTTP proxy Profile"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                SelectField { x: 20px; y: 156px; width: 184px; label: "HTTP proxy Profile"; options: ["1", "2"]; value <=> root.cfg-httpproxy-profile-input; }
-                Text { x: 212px; y: 142px; text: "HTTP proxy Max window"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 212px; y: 156px; width: 184px; label: "HTTP proxy Max window"; placeholder: "512"; text <=> root.cfg-httpproxy-max-window-input; }
-                Text { x: 404px; y: 142px; text: "HTTP proxy Close idle ms"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 404px; y: 156px; width: 184px; label: "HTTP proxy Close idle ms"; placeholder: "0"; text <=> root.cfg-httpproxy-close-idle-ms-input; }
-                Text { x: 596px; y: 142px; text: "HTTP proxy New dest on resume"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                BoolField { x: 596px; y: 156px; width: 184px; label: "HTTP proxy New dest on resume"; value <=> root.cfg-httpproxy-new-dest-on-resume-input; }
-                Text { x: 20px; y: 186px; text: "SOCKS proxy In len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 20px; y: 200px; width: 184px; label: "SOCKS proxy In len"; placeholder: "3"; text <=> root.cfg-socksproxy-inbound-length-input; }
-                Text { x: 212px; y: 186px; text: "SOCKS proxy Out len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 212px; y: 200px; width: 184px; label: "SOCKS proxy Out len"; placeholder: "3"; text <=> root.cfg-socksproxy-outbound-length-input; }
-                Text { x: 404px; y: 186px; text: "SOCKS proxy In qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 404px; y: 200px; width: 184px; label: "SOCKS proxy In qty"; placeholder: "5"; text <=> root.cfg-socksproxy-inbound-quantity-input; }
-                Text { x: 596px; y: 186px; text: "SOCKS proxy Out qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 596px; y: 200px; width: 184px; label: "SOCKS proxy Out qty"; placeholder: "5"; text <=> root.cfg-socksproxy-outbound-quantity-input; }
-                Text { x: 20px; y: 230px; text: "SOCKS proxy Profile"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                SelectField { x: 20px; y: 244px; width: 184px; label: "SOCKS proxy Profile"; options: ["1", "2"]; value <=> root.cfg-socksproxy-profile-input; }
-                Text { x: 212px; y: 230px; text: "SOCKS proxy Max window"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 212px; y: 244px; width: 184px; label: "SOCKS proxy Max window"; placeholder: "512"; text <=> root.cfg-socksproxy-max-window-input; }
-                Text { x: 404px; y: 230px; text: "SOCKS proxy Close idle ms"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 404px; y: 244px; width: 184px; label: "SOCKS proxy Close idle ms"; placeholder: "0"; text <=> root.cfg-socksproxy-close-idle-ms-input; }
-                Text { x: 596px; y: 230px; text: "SOCKS proxy New dest on resume"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                BoolField { x: 596px; y: 244px; width: 184px; label: "SOCKS proxy New dest on resume"; value <=> root.cfg-socksproxy-new-dest-on-resume-input; }
-                Text { x: 20px; y: 274px; text: "Shared dest In len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 20px; y: 288px; width: 184px; label: "Shared dest In len"; placeholder: "3"; text <=> root.cfg-shareddest-inbound-length-input; }
-                Text { x: 212px; y: 274px; text: "Shared dest Out len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 212px; y: 288px; width: 184px; label: "Shared dest Out len"; placeholder: "3"; text <=> root.cfg-shareddest-outbound-length-input; }
-                Text { x: 404px; y: 274px; text: "Shared dest In qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 404px; y: 288px; width: 184px; label: "Shared dest In qty"; placeholder: "3"; text <=> root.cfg-shareddest-inbound-quantity-input; }
-                Text { x: 596px; y: 274px; text: "Shared dest Out qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 596px; y: 288px; width: 184px; label: "Shared dest Out qty"; placeholder: "3"; text <=> root.cfg-shareddest-outbound-quantity-input; }
-                Text { x: 20px; y: 318px; text: "Shared dest Profile"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                SelectField { x: 20px; y: 332px; width: 184px; label: "Shared dest Profile"; options: ["1", "2"]; value <=> root.cfg-shareddest-profile-input; }
-                Text { x: 212px; y: 326px; width: parent.width - 232px; text: "Edits save to daemon-owned main config and require daemon restart; live fields apply immediately."; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
-            }
-            Card {
-                x: 0px; y: 1794px; width: settings-flick.width - 8px; height: 438px; heading: "Tunnel & client file sections"; tip: "Add, replace or remove client/server sections in the daemon-owned tunconf file; daemon validates and saves for restart. Keys blank preserves existing on update."; hint: "Schema-driven tunconf editor: client/server forwarders; restart required; torrents sections are listed read-only"; Text { x: 20px; y: 56px; text: "Section name"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 70px; width: 184px; label: "Tunnel section name"; placeholder: "web"; text <=> root.tf-name-input; } Text { x: 212px; y: 56px; text: "Kind"; color: Theme.dim; font-size: 10px; font-weight: 700; } SelectField { x: 212px; y: 70px; width: 184px; label: "Tunnel section kind"; options: ["client", "server"]; value <=> root.tf-kind-input; value-changed(value) => { if value == "server" { root.tf-new-dest-input = "false"; root.tf-accesslist-input = ""; } } } Text { x: 404px; y: 56px; text: "Listen address"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 404px; y: 70px; width: 184px; label: "Tunnel listen address"; placeholder: "127.0.0.1"; text <=> root.tf-address-input; } Text { x: 596px; y: 56px; text: "Listen / inport"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 596px; y: 70px; width: 184px; label: "Tunnel listen port"; placeholder: "16668"; text <=> root.tf-listen-port-input; }
-                Text { x: 20px; y: 94px; text: root.tf-kind-input == "server" ? "Host (local TCP target)" : "Destination (I2P endpoint)"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 108px; width: 260px; label: "Tunnel endpoint destination or host"; placeholder: root.tf-kind-input == "server" ? "127.0.0.1 or localhost" : "example.i2p"; text <=> root.tf-endpoint-input; } Text { x: 288px; y: 94px; text: "Endpoint port"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 288px; y: 108px; width: 84px; label: "Tunnel endpoint port"; placeholder: "80"; text <=> root.tf-endpoint-port-input; } Text { x: 380px; y: 94px; text: root.tf-kind-input == "server" ? "Keys (key path, required)" : "Keys (blank = transient)"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 380px; y: 108px; width: parent.width - 400px; label: "Tunnel section keys"; placeholder: root.tf-kind-input == "server" ? "key file path" : "transient or key file path"; text <=> root.tf-keys-input; }
-                Text { x: 20px; y: 132px; text: "Inbound hops"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 146px; width: 184px; label: "Tunnel inbound length"; placeholder: "3"; text <=> root.tf-inbound-length-input; } Text { x: 212px; y: 132px; text: "Outbound hops"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 212px; y: 146px; width: 184px; label: "Tunnel outbound length"; placeholder: "3"; text <=> root.tf-outbound-length-input; } Text { x: 404px; y: 132px; text: "Inbound quantity"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 404px; y: 146px; width: 184px; label: "Tunnel inbound quantity"; placeholder: "5"; text <=> root.tf-inbound-quantity-input; } Text { x: 596px; y: 132px; text: "Outbound quantity"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 596px; y: 146px; width: 184px; label: "Tunnel outbound quantity"; placeholder: "5"; text <=> root.tf-outbound-quantity-input; }
-                Text { x: 20px; y: 170px; text: "Streaming profile"; color: Theme.dim; font-size: 10px; font-weight: 700; } SelectField { x: 20px; y: 184px; width: 184px; label: "Tunnel streaming profile"; options: ["1", "2"]; value <=> root.tf-profile-input; } Text { x: 212px; y: 170px; text: "Max window"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 212px; y: 184px; width: 184px; label: "Tunnel max window"; placeholder: "512"; text <=> root.tf-max-window-input; } Text { x: 404px; y: 170px; text: "Close idle ms"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 404px; y: 184px; width: 184px; label: "Tunnel close idle milliseconds"; placeholder: "0"; text <=> root.tf-close-idle-input; } Text { x: 596px; y: 170px; text: "New dest on resume"; color: Theme.dim; font-size: 10px; font-weight: 700; } if root.tf-kind-input == "client": BoolField { x: 596px; y: 184px; width: 184px; label: "Tunnel new destination on resume"; value <=> root.tf-new-dest-input; }
-                if root.tf-kind-input != "client": Text { x: 596px; y: 184px; width: 184px; height: 30px; text: "Client sections only"; color: Theme.dim; font-size: 11px; vertical-alignment: center; }
-                Text { x: 20px; y: 208px; text: root.tf-kind-input == "server" ? "Allowed peers (server; Base64 hashes)" : "Allowed peers (server sections only)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                if root.tf-kind-input == "server": FieldInput { x: 20px; y: 222px; width: 380px; label: "Tunnel server allowed peers"; placeholder: "blank = open"; text <=> root.tf-accesslist-input; }
-                if root.tf-kind-input != "server": Text { x: 20px; y: 222px; width: 380px; height: 30px; text: "Switch kind to server to edit the allowlist."; color: Theme.dim; font-size: 11px; vertical-alignment: center; }
-                Text { x: 408px; y: 208px; text: "Advanced options (key=value; semicolon separated)"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 408px; y: 222px; width: parent.width - 428px; label: "Tunnel advanced destination options"; placeholder: "latency.min=0; latency.max=500"; text <=> root.tf-extra-input; }
-                ActionButton { x: 20px; y: 264px; width: 68px; label: "Add"; activate => { root.tunnel-config-add(); } }
-                ActionButton { x: 96px; y: 264px; width: 78px; label: "Update"; secondary: true; activate => { root.tunnel-config-update(); } }
-                ActionButton { x: 182px; y: 264px; width: 78px; label: "Remove"; danger: true; activate => {
-                    root.confirm-title = "Remove tunnel section?";
-                    root.confirm-message = "The client or server section is removed from the daemon-owned tunconf file. Saved changes take effect after daemon restart.";
-                    root.confirm-action-label = "Remove";
-                    root.confirm-kind = 6;
-                    root.confirm-show = true;
-                } }
-                Text { x: 270px; y: 264px; width: parent.width - 290px; height: 34px; text: root.tf-note; color: Theme.muted; font-size: 11px; vertical-alignment: center; overflow: elide; }
-                ScrollText { x: 20px; y: 310px; width: parent.width - 40px; height: 114px; text: root.tf-list-text; font-size: 11px; label: "Configured tunnel and client file sections"; }
-            }
-            Card {
-                x: 0px; y: 2244px; width: settings-flick.width - 8px; height: 136px; heading: "Runtime listeners & policy"; tip: "Read-only daemon listener flags, policy switches, offline GeoIP status and config path state from the current snapshot.";
-                hint: "Configured listener/policy flags and GeoIP availability from the daemon snapshot";
-                Text {
-                    x: 20px; y: 58px; width: parent.width - 40px; height: parent.height - 72px;
-                    text: root.runtime-policy-text; color: Theme.muted; font-size: 11px;
-                    wrap: word-wrap; vertical-alignment: top;
-                }
-            }
-            Card {
-                x: 0px; y: 2392px; width: settings-flick.width - 8px; height: 220px; heading: "Daemon controls"; tip: "Quick bandwidth update, signed SU3 reseed import, and explicit restart/shutdown controls.";
-                hint: "Commands run in a worker thread; reseed requires daemon --certs DIR";
-                Text { x: 20px; y: 60px; text: "Quick bandwidth limit (KiB/s)"; color: Theme.muted; font-size: 12px; }
-                FieldInput { x: 210px; y: 54px; width: 84px; label: "Quick bandwidth limit KiB/s"; text <=> root.bandwidth-input; }
-                ActionButton { x: 302px; y: 56px; width: 64px; label: "Apply"; activate => { root.apply-bandwidth(); } }
-                Text { x: 374px; y: 62px; text: "\{root.bandwidth-current} · \{root.bandwidth-note}"; color: Theme.muted; font-size: 11px; }
-                Rectangle { x: 20px; y: 94px; width: parent.width - 40px; height: 1px; background: Theme.border; }
-                Text { x: 20px; y: 102px; text: "Reseed SU3 file (daemon-local path, signed, requires --certs)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 20px; y: 116px; width: 300px; label: "Reseed SU3 file path"; placeholder: "/path/to/signed.su3"; text <=> root.reseed-path-input; }
-                ActionButton { x: 328px; y: 114px; width: 118px; label: "Import SU3"; tip: "Confirm and import a signed SU3 reseed archive using daemon --certs"; secondary: true; activate => {
-                    root.confirm-title = "Import signed SU3 reseed?";
-                    root.confirm-message = "Verifies the daemon-local SU3 archive against the daemon's trusted --certs directory and admits validated RouterInfos into NetDb.";
-                    root.confirm-action-label = "Import";
-                    root.confirm-kind = 5;
-                    root.confirm-show = true;
-                } }
-                Rectangle { x: 20px; y: 154px; width: parent.width - 40px; height: 1px; background: Theme.border; }
-                ActionButton { x: 20px; y: 168px; width: 150px; label: "Restart daemon"; tip: "Request a managed daemon relaunch (requires confirmation)"; secondary: true; activate => {
-                    root.confirm-title = "Restart daemon?";
-                    root.confirm-message = "The daemon requests a managed relaunch. Active peer sessions, tunnels and client streams will drop and reconnect automatically.";
-                    root.confirm-action-label = "Restart";
-                    root.confirm-kind = 1;
-                    root.confirm-show = true;
-                } }
-                ActionButton { x: 182px; y: 168px; width: 154px; label: "Shut down router"; tip: "Stop the daemon explicitly and disconnect sessions (requires confirmation)"; danger: true; activate => {
-                    root.confirm-title = "Shut down router?";
-                    root.confirm-message = "The daemon stops explicitly and disconnects all peers, tunnels, destinations and client services. This UI remains open in offline mode.";
-                    root.confirm-action-label = "Shut down";
-                    root.confirm-kind = 2;
-                    root.confirm-show = true;
-                } }
-            }
-            Card {
-                x: 0px; y: 2624px; width: settings-flick.width - 8px; height: 216px; heading: "Network, NAT & transports"; tip: "Restart-required NAT, UPnP discovery/mapping, manual host override, NTCP2/SSU2 transports and local web console listener settings; i2pd-compatible defaults are enabled unless overridden."; hint: "Restart-required network, NAT/UPnP, NTCP2/SSU2 and web console listener settings";
-                Text { x: 20px; y: 54px; text: "NAT enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                BoolField { x: 20px; y: 68px; width: 184px; label: "Config NAT enabled"; value <=> root.cfg-nat-input; }
-                Text { x: 212px; y: 54px; text: "UPnP enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                BoolField { x: 212px; y: 68px; width: 184px; label: "Config UPnP enabled"; value <=> root.cfg-upnp-enabled-input; }
-                Text { x: 404px; y: 54px; text: "UPnP mapping name"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 404px; y: 68px; width: 184px; label: "Config UPnP mapping name"; placeholder: "I2Pd"; text <=> root.cfg-upnp-name-input; }
-                Text { x: 596px; y: 54px; text: "Manual public host (blank = auto)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 596px; y: 68px; width: 184px; label: "Config manual public host"; placeholder: "blank or public IP"; text <=> root.cfg-host-input; }
-                Text { x: 20px; y: 94px; text: "NTCP2 enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                BoolField { x: 20px; y: 108px; width: 184px; label: "Config NTCP2 enabled"; value <=> root.cfg-ntcp2-enabled-input; }
-                Text { x: 212px; y: 94px; text: "NTCP2 published"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                BoolField { x: 212px; y: 108px; width: 184px; label: "Config NTCP2 published"; value <=> root.cfg-ntcp2-published-input; }
-                Text { x: 404px; y: 94px; text: "NTCP2 port (0 = default)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 404px; y: 108px; width: 184px; label: "Config NTCP2 port"; placeholder: "0"; text <=> root.cfg-ntcp2-port-input; }
-                Text { x: 596px; y: 94px; text: "SSU2 enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                BoolField { x: 596px; y: 108px; width: 184px; label: "Config SSU2 enabled"; value <=> root.cfg-ssu2-enabled-input; }
-                Text { x: 20px; y: 134px; text: "SSU2 published"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                BoolField { x: 20px; y: 148px; width: 184px; label: "Config SSU2 published"; value <=> root.cfg-ssu2-published-input; }
-                Text { x: 212px; y: 134px; text: "SSU2 port (0 = default)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 212px; y: 148px; width: 184px; label: "Config SSU2 port"; placeholder: "0"; text <=> root.cfg-ssu2-port-input; }
-                Text { x: 404px; y: 134px; text: "Web console address"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 404px; y: 148px; width: 184px; label: "Config web console address"; placeholder: "127.0.0.1"; text <=> root.cfg-http-address-input; }
-                Text { x: 596px; y: 134px; text: "Web console port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 596px; y: 148px; width: 184px; label: "Config web console port"; placeholder: "7070"; text <=> root.cfg-http-port-input; }
-            }
-            Card {
-                x: 0px; y: 2852px; width: settings-flick.width - 8px; height: 216px; heading: "Client listeners & address book"; tip: "Restart-required local SAM/BOB/I2CP listener endpoints and address-book enable flag; proxies and web console are configured above."; hint: "Restart-required client listener endpoints and address-book toggle";
-                Text { x: 20px; y: 54px; text: "SAM enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                BoolField { x: 20px; y: 68px; width: 184px; label: "Config SAM enabled"; value <=> root.cfg-sam-enabled-input; }
-                Text { x: 212px; y: 54px; text: "SAM address"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 212px; y: 68px; width: 184px; label: "Config SAM address"; placeholder: "127.0.0.1"; text <=> root.cfg-sam-address-input; }
-                Text { x: 404px; y: 54px; text: "SAM TCP port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 404px; y: 68px; width: 184px; label: "Config SAM TCP port"; placeholder: "7656"; text <=> root.cfg-sam-port-input; }
-                Text { x: 596px; y: 54px; text: "SAM UDP port (0 = off)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 596px; y: 68px; width: 184px; label: "Config SAM UDP port"; placeholder: "0"; text <=> root.cfg-sam-udp-port-input; }
-                Text { x: 20px; y: 94px; text: "BOB enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                BoolField { x: 20px; y: 108px; width: 184px; label: "Config BOB enabled"; value <=> root.cfg-bob-enabled-input; }
-                Text { x: 212px; y: 94px; text: "BOB address"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 212px; y: 108px; width: 184px; label: "Config BOB address"; placeholder: "127.0.0.1"; text <=> root.cfg-bob-address-input; }
-                Text { x: 404px; y: 94px; text: "BOB port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 404px; y: 108px; width: 184px; label: "Config BOB port"; placeholder: "2827"; text <=> root.cfg-bob-port-input; }
-                Text { x: 596px; y: 94px; text: "Address book enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                BoolField { x: 596px; y: 108px; width: 184px; label: "Config address book enabled"; value <=> root.cfg-addressbook-enabled-input; }
-                Text { x: 20px; y: 134px; text: "I2CP enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                BoolField { x: 20px; y: 148px; width: 184px; label: "Config I2CP enabled"; value <=> root.cfg-i2cp-enabled-input; }
-                Text { x: 212px; y: 134px; text: "I2CP address"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 212px; y: 148px; width: 184px; label: "Config I2CP address"; placeholder: "127.0.0.1"; text <=> root.cfg-i2cp-address-input; }
-                Text { x: 404px; y: 134px; text: "I2CP port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-                FieldInput { x: 404px; y: 148px; width: 184px; label: "Config I2CP port"; placeholder: "7654"; text <=> root.cfg-i2cp-port-input; }
-            }
 
-        }
-        if settings-flick.content-height > settings-flick.height: Rectangle {
-            x: parent.width - 5px;
-            y: clamp(0px, (-settings-flick.content-y / max(1px, settings-flick.content-height - settings-flick.height)) * (settings-flick.height - clamp(18px, (settings-flick.height / settings-flick.content-height) * settings-flick.height, settings-flick.height)), max(0px, settings-flick.height - clamp(18px, (settings-flick.height / settings-flick.content-height) * settings-flick.height, settings-flick.height)));
-            width: 4px;
-            height: clamp(18px, (settings-flick.height / settings-flick.content-height) * settings-flick.height, settings-flick.height);
-            background: #3b4660; border-radius: 2px;
-        }
+    // Page 6: settings-page
+    if root.page == 6: SettingsPage {
+        x: 232px; y: 88px; width: root.width - 256px; height: root.height - 138px;
+        page-title: root.page-title;
+        apply-bandwidth => { root.apply-bandwidth(); }
+        apply-config => { root.apply-config(); }
+        apply-config-preset => { root.apply-config-preset(); }
+        bandwidth-current: root.bandwidth-current;
+        bandwidth-input <=> root.bandwidth-input;
+        bandwidth-note: root.bandwidth-note;
+        cfg-addressbook-enabled-input <=> root.cfg-addressbook-enabled-input;
+        cfg-bandwidth-input <=> root.cfg-bandwidth-input;
+        cfg-bob-address-input <=> root.cfg-bob-address-input;
+        cfg-bob-enabled-input <=> root.cfg-bob-enabled-input;
+        cfg-bob-port-input <=> root.cfg-bob-port-input;
+        cfg-certs-dir-input <=> root.cfg-certs-dir-input;
+        cfg-exploratory-inbound-length-input <=> root.cfg-exploratory-inbound-length-input;
+        cfg-exploratory-inbound-quantity-input <=> root.cfg-exploratory-inbound-quantity-input;
+        cfg-exploratory-outbound-length-input <=> root.cfg-exploratory-outbound-length-input;
+        cfg-exploratory-outbound-quantity-input <=> root.cfg-exploratory-outbound-quantity-input;
+        cfg-family-input <=> root.cfg-family-input;
+        cfg-host-input <=> root.cfg-host-input;
+        cfg-http-address-input <=> root.cfg-http-address-input;
+        cfg-http-auth-input <=> root.cfg-http-auth-input;
+        cfg-http-enabled-input <=> root.cfg-http-enabled-input;
+        cfg-http-hostname-input <=> root.cfg-http-hostname-input;
+        cfg-http-lang-input <=> root.cfg-http-lang-input;
+        cfg-http-password-input <=> root.cfg-http-password-input;
+        cfg-http-port-input <=> root.cfg-http-port-input;
+        cfg-http-show-total-tcsr-input <=> root.cfg-http-show-total-tcsr-input;
+        cfg-http-strict-headers-input <=> root.cfg-http-strict-headers-input;
+        cfg-http-theme-input <=> root.cfg-http-theme-input;
+        cfg-http-user-input <=> root.cfg-http-user-input;
+        cfg-http-webroot-input <=> root.cfg-http-webroot-input;
+        cfg-httpproxy-address-input <=> root.cfg-httpproxy-address-input;
+        cfg-httpproxy-close-idle-ms-input <=> root.cfg-httpproxy-close-idle-ms-input;
+        cfg-httpproxy-enabled-input <=> root.cfg-httpproxy-enabled-input;
+        cfg-httpproxy-inbound-length-input <=> root.cfg-httpproxy-inbound-length-input;
+        cfg-httpproxy-inbound-quantity-input <=> root.cfg-httpproxy-inbound-quantity-input;
+        cfg-httpproxy-max-window-input <=> root.cfg-httpproxy-max-window-input;
+        cfg-httpproxy-new-dest-on-resume-input <=> root.cfg-httpproxy-new-dest-on-resume-input;
+        cfg-httpproxy-outbound-length-input <=> root.cfg-httpproxy-outbound-length-input;
+        cfg-httpproxy-outbound-quantity-input <=> root.cfg-httpproxy-outbound-quantity-input;
+        cfg-httpproxy-port-input <=> root.cfg-httpproxy-port-input;
+        cfg-httpproxy-profile-input <=> root.cfg-httpproxy-profile-input;
+        cfg-i2cp-address-input <=> root.cfg-i2cp-address-input;
+        cfg-i2cp-enabled-input <=> root.cfg-i2cp-enabled-input;
+        cfg-i2cp-port-input <=> root.cfg-i2cp-port-input;
+        cfg-i2pcontrol-address-input <=> root.cfg-i2pcontrol-address-input;
+        cfg-i2pcontrol-cert-input <=> root.cfg-i2pcontrol-cert-input;
+        cfg-i2pcontrol-enabled-input <=> root.cfg-i2pcontrol-enabled-input;
+        cfg-i2pcontrol-key-input <=> root.cfg-i2pcontrol-key-input;
+        cfg-i2pcontrol-password-input <=> root.cfg-i2pcontrol-password-input;
+        cfg-i2pcontrol-port-input <=> root.cfg-i2pcontrol-port-input;
+        cfg-ipv4-input <=> root.cfg-ipv4-input;
+        cfg-ipv6-input <=> root.cfg-ipv6-input;
+        cfg-log-level-input <=> root.cfg-log-level-input;
+        cfg-max-transit-tunnels-input <=> root.cfg-max-transit-tunnels-input;
+        cfg-nat-input <=> root.cfg-nat-input;
+        cfg-notransit-input <=> root.cfg-notransit-input;
+        cfg-ntcp2-enabled-input <=> root.cfg-ntcp2-enabled-input;
+        cfg-ntcp2-port-input <=> root.cfg-ntcp2-port-input;
+        cfg-ntcp2-published-input <=> root.cfg-ntcp2-published-input;
+        cfg-ntp-enabled-input <=> root.cfg-ntp-enabled-input;
+        cfg-ntp-interval-input <=> root.cfg-ntp-interval-input;
+        cfg-ntp-servers-input <=> root.cfg-ntp-servers-input;
+        cfg-persist-addressbook-input <=> root.cfg-persist-addressbook-input;
+        cfg-persist-netdb-interval-input <=> root.cfg-persist-netdb-interval-input;
+        cfg-persist-profiles-input <=> root.cfg-persist-profiles-input;
+        cfg-port-input <=> root.cfg-port-input;
+        cfg-preset-input <=> root.cfg-preset-input;
+        cfg-sam-address-input <=> root.cfg-sam-address-input;
+        cfg-sam-enabled-input <=> root.cfg-sam-enabled-input;
+        cfg-sam-port-input <=> root.cfg-sam-port-input;
+        cfg-sam-udp-port-input <=> root.cfg-sam-udp-port-input;
+        cfg-share-input <=> root.cfg-share-input;
+        cfg-shareddest-inbound-length-input <=> root.cfg-shareddest-inbound-length-input;
+        cfg-shareddest-inbound-quantity-input <=> root.cfg-shareddest-inbound-quantity-input;
+        cfg-shareddest-outbound-length-input <=> root.cfg-shareddest-outbound-length-input;
+        cfg-shareddest-outbound-quantity-input <=> root.cfg-shareddest-outbound-quantity-input;
+        cfg-shareddest-profile-input <=> root.cfg-shareddest-profile-input;
+        cfg-socksproxy-address-input <=> root.cfg-socksproxy-address-input;
+        cfg-socksproxy-close-idle-ms-input <=> root.cfg-socksproxy-close-idle-ms-input;
+        cfg-socksproxy-enabled-input <=> root.cfg-socksproxy-enabled-input;
+        cfg-socksproxy-inbound-length-input <=> root.cfg-socksproxy-inbound-length-input;
+        cfg-socksproxy-inbound-quantity-input <=> root.cfg-socksproxy-inbound-quantity-input;
+        cfg-socksproxy-max-window-input <=> root.cfg-socksproxy-max-window-input;
+        cfg-socksproxy-new-dest-on-resume-input <=> root.cfg-socksproxy-new-dest-on-resume-input;
+        cfg-socksproxy-outbound-length-input <=> root.cfg-socksproxy-outbound-length-input;
+        cfg-socksproxy-outbound-quantity-input <=> root.cfg-socksproxy-outbound-quantity-input;
+        cfg-socksproxy-port-input <=> root.cfg-socksproxy-port-input;
+        cfg-socksproxy-profile-input <=> root.cfg-socksproxy-profile-input;
+        cfg-ssu2-enabled-input <=> root.cfg-ssu2-enabled-input;
+        cfg-ssu2-port-input <=> root.cfg-ssu2-port-input;
+        cfg-ssu2-published-input <=> root.cfg-ssu2-published-input;
+        cfg-trust-enabled-input <=> root.cfg-trust-enabled-input;
+        cfg-trust-family-input <=> root.cfg-trust-family-input;
+        cfg-trust-hidden-input <=> root.cfg-trust-hidden-input;
+        cfg-trust-routers-input <=> root.cfg-trust-routers-input;
+        cfg-upnp-enabled-input <=> root.cfg-upnp-enabled-input;
+        cfg-upnp-name-input <=> root.cfg-upnp-name-input;
+        config-apply-note: root.config-apply-note;
+        config-diff-text: root.config-diff-text;
+        config-editor-note: root.config-editor-note;
+        config-network: root.config-network;
+        config-note: root.config-note;
+        config-ntp: root.config-ntp;
+        config-path: root.config-path;
+        confirm-action-label <=> root.confirm-action-label;
+        confirm-kind <=> root.confirm-kind;
+        confirm-message <=> root.confirm-message;
+        confirm-show <=> root.confirm-show;
+        confirm-title <=> root.confirm-title;
+        control-cert-note: root.control-cert-note;
+        credential-status-text: root.credential-status-text;
+        geoip-clear => { root.geoip-clear(); }
+        geoip-load => { root.geoip-load(); }
+        geoip-path-input <=> root.geoip-path-input;
+        preview-config => { root.preview-config(); }
+        reload-config => { root.reload-config(); }
+        reseed-path-input <=> root.reseed-path-input;
+        runtime-policy-text: root.runtime-policy-text;
+        tf-accesslist-input <=> root.tf-accesslist-input;
+        tf-address-input <=> root.tf-address-input;
+        tf-close-idle-input <=> root.tf-close-idle-input;
+        tf-endpoint-input <=> root.tf-endpoint-input;
+        tf-endpoint-port-input <=> root.tf-endpoint-port-input;
+        tf-extra-input <=> root.tf-extra-input;
+        tf-inbound-length-input <=> root.tf-inbound-length-input;
+        tf-inbound-quantity-input <=> root.tf-inbound-quantity-input;
+        tf-keys-input <=> root.tf-keys-input;
+        tf-kind-input <=> root.tf-kind-input;
+        tf-list-text: root.tf-list-text;
+        tf-listen-port-input <=> root.tf-listen-port-input;
+        tf-max-window-input <=> root.tf-max-window-input;
+        tf-name-input <=> root.tf-name-input;
+        tf-new-dest-input <=> root.tf-new-dest-input;
+        tf-note: root.tf-note;
+        tf-outbound-length-input <=> root.tf-outbound-length-input;
+        tf-outbound-quantity-input <=> root.tf-outbound-quantity-input;
+        tf-profile-input <=> root.tf-profile-input;
+        tunnel-config-add => { root.tunnel-config-add(); }
+        tunnel-config-update => { root.tunnel-config-update(); }
+        validate-config => { root.validate-config(); }
     }
 
     // Transient command feedback toast (auto-dismissed by the UI worker timer).
+    // Tone 2 is a failure state; other tones use the neutral/success surface.
     if root.toast-show: Rectangle {
         x: parent.width - 376px; y: 78px; width: 352px; height: 44px;
         background: root.toast-tone == 2 ? #3a1d29 : Theme.surface-hi;
@@ -1293,6 +667,7 @@ export component Dashboard inherits Window {
     }
 
     // Destructive-action confirmation overlay (kept last so it sits on top).
+    // `confirm-kind` selects which callback runs when the operator confirms.
     if root.confirm-show: Rectangle {
         x: 0px; y: 0px; width: parent.width; height: parent.height;
         background: #000000b0;
@@ -1325,28 +700,5 @@ export component Dashboard inherits Window {
             }
         }
     }
-    }
-}
-
-export component Tray inherits SystemTrayIcon {
-    icon: @image-url("tray-icon.svg");
-    tooltip: "Ghosts";
-    callback open();
-    callback show-page(int);
-    callback hide-window();
-    callback toggle-window();
-    callback quit();
-    clicked => { root.toggle-window(); }
-    Menu {
-        MenuItem { title: "Open Ghosts"; activated => { root.open(); } }
-        MenuItem { title: "Hide window"; activated => { root.hide-window(); } }
-        MenuItem { title: "Dashboard"; activated => { root.show-page(0); } }
-        MenuItem { title: "Network & peers"; activated => { root.show-page(1); } }
-        MenuItem { title: "Tunnels"; activated => { root.show-page(2); } }
-        MenuItem { title: "Destinations"; activated => { root.show-page(3); } }
-        MenuItem { title: "Client services"; activated => { root.show-page(4); } }
-        MenuItem { title: "Logs & diagnostics"; activated => { root.show-page(5); } }
-        MenuItem { title: "Settings"; activated => { root.show-page(6); } }
-        MenuItem { title: "Quit"; activated => { root.quit(); } }
     }
 }

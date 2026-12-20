@@ -23,7 +23,7 @@ and [full-parity roadmap](FULL-PARITY.md).
   and [FULL-PARITY.md](FULL-PARITY.md).
 - **Configuration catalog:** **193 names** classified as **177 supported /
   0 deferred / 16 rejected legacy or deprecated aliases**.
-- **Tests:** **776 passed, 3 ignored**, plus **14 doctests**; strict Clippy,
+- **Tests:** **777 passed, 3 ignored**, plus **14 doctests**; strict Clippy,
   formatting, release build and `mdbook build .` pass.
 - **Not claimed:** production anonymity, full public-network interoperability,
   independent security review, real systemd/KDE installation or package signing.

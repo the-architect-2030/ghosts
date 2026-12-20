@@ -3584,9 +3584,119 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    fn slint_sources() -> (std::path::PathBuf, Vec<(std::path::PathBuf, String)>) {
+        fn collect(dir: &Path, output: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    collect(&path, output);
+                } else if path.extension().and_then(|value| value.to_str()) == Some("slint") {
+                    output.push(path);
+                }
+            }
+        }
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui");
+        let mut paths = Vec::new();
+        collect(&root, &mut paths);
+        paths.sort();
+        let files = paths
+            .into_iter()
+            .map(|path| {
+                let text = std::fs::read_to_string(&path).unwrap();
+                (path, text)
+            })
+            .collect();
+        (root, files)
+    }
+
+    #[test]
+    fn slint_sources_are_modular_and_commented() {
+        let (root, files) = slint_sources();
+        let relative = |path: &Path| {
+            path.strip_prefix(&root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/")
+        };
+        let names = files
+            .iter()
+            .map(|(path, _)| relative(path))
+            .collect::<Vec<_>>();
+        for expected in [
+            "dashboard.slint",
+            "theme.slint",
+            "tray.slint",
+            "components/foundation.slint",
+            "components/controls.slint",
+            "components/display.slint",
+            "pages/dashboard-page.slint",
+            "pages/network-page.slint",
+            "pages/tunnels-page.slint",
+            "pages/destinations-page.slint",
+            "pages/services-page.slint",
+            "pages/logs-page.slint",
+            "pages/settings-page.slint",
+            "pages/settings/config-editor-card.slint",
+            "pages/settings/persistence-transit-card.slint",
+            "pages/settings/trust-family-card.slint",
+            "pages/settings/control-geoip-card.slint",
+            "pages/settings/proxy-web-console-card.slint",
+            "pages/settings/credentials-card.slint",
+            "pages/settings/tunnel-policy-card.slint",
+            "pages/settings/tunnel-sections-card.slint",
+            "pages/settings/runtime-policy-card.slint",
+            "pages/settings/daemon-controls-card.slint",
+            "pages/settings/network-transports-card.slint",
+            "pages/settings/client-listeners-card.slint",
+        ] {
+            assert!(
+                names.iter().any(|name| name == expected),
+                "missing ui/{expected}"
+            );
+        }
+        assert!(
+            names.len() >= 25,
+            "expected modular Slint source tree, got {} files",
+            names.len()
+        );
+        for (path, text) in &files {
+            let name = relative(path);
+            assert!(
+                text.lines().any(|line| line.trim_start().starts_with("//")),
+                "ui/{name} should contain explanatory comments"
+            );
+        }
+        let dashboard = files
+            .iter()
+            .find(|(path, _)| relative(path) == "dashboard.slint")
+            .map(|(_, text)| text.as_str())
+            .unwrap();
+        for import in [
+            "import { Theme } from \"theme.slint\";",
+            "import { Tray } from \"tray.slint\";",
+            "import { DashboardPage } from \"pages/dashboard-page.slint\";",
+            "import { NetworkPage } from \"pages/network-page.slint\";",
+            "import { TunnelsPage } from \"pages/tunnels-page.slint\";",
+            "import { DestinationsPage } from \"pages/destinations-page.slint\";",
+            "import { ServicesPage } from \"pages/services-page.slint\";",
+            "import { LogsPage } from \"pages/logs-page.slint\";",
+            "import { SettingsPage } from \"pages/settings-page.slint\";",
+        ] {
+            assert!(
+                dashboard.contains(import),
+                "dashboard shell missing import {import}"
+            );
+        }
+    }
+
     #[test]
     fn dashboard_markup_has_accessibility_landmarks_and_complete_tray_pages() {
-        let markup = include_str!("../../../ui/dashboard.slint");
+        let (_, files) = slint_sources();
+        let markup = files
+            .iter()
+            .map(|(_, text)| text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
         for expected in [
             "accessible-role: navigation;",
             "accessible-role: banner;",

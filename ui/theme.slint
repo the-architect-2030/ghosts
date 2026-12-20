@@ -1,0 +1,25 @@
+// Ghosts UI design tokens.
+//
+// All colors, radii and spacing accents live here so visual changes can be made
+// in one place. Components import `Theme` from this file instead of repeating
+// raw colors; keep the dark-first palette consistent with the accessibility
+// contrast used by the dashboard, forms, cards and status pills.
+// Surface and text colors follow a dark, high-contrast palette; semantic
+// colors distinguish healthy, warning and destructive states.
+export global Theme {
+    out property <color> bg: #0d1017;
+    out property <color> sidebar: #11151f;
+    out property <color> surface: #161b27;
+    out property <color> surface-hi: #1d2333;
+    out property <color> border: #2a3144;
+    out property <color> text: #f3f1fb;
+    out property <color> muted: #9ea6bb;
+    out property <color> dim: #70788d;
+    out property <color> accent: #b7a4ff;
+    out property <color> accent-soft: #6d5bd0;
+    out property <color> good: #62d7a3;
+    out property <color> warn: #f1c46b;
+    out property <color> danger: #ff8fa3;
+    // Shared corner radius for cards, modal surfaces and grouped panels.
+    out property <length> radius: 14px;
+}
