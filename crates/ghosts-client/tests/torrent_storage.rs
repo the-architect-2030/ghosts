@@ -285,3 +285,128 @@ fn metadata_magnet_save_roundtrip_and_validation() -> TestResult {
     let _ = fs::remove_dir_all(&dir);
     Ok(())
 }
+
+fn make_padding_torrent(data: &[u8]) -> Vec<u8> {
+    let piece_len = 16 * 1024usize;
+    let pieces = data
+        .chunks(piece_len)
+        .flat_map(ghosts_crypto::symmetric::hash::sha1)
+        .collect::<Vec<_>>();
+    let files = Bencode::List(vec![
+        dict(vec![
+            (b"length", Bencode::Int(10)),
+            (b"path", Bencode::List(vec![bytes(b"dir"), bytes(b"a.bin")])),
+        ]),
+        dict(vec![
+            (b"length", Bencode::Int(6)),
+            (b"path", Bencode::List(vec![bytes(b".pad"), bytes(b"1")])),
+        ]),
+        dict(vec![
+            (b"length", Bencode::Int(10)),
+            (b"path", Bencode::List(vec![bytes(b"dir"), bytes(b"b.bin")])),
+        ]),
+    ]);
+    let info = dict(vec![
+        (b"name", bytes(b"padbundle")),
+        (b"piece length", Bencode::Int(piece_len as i64)),
+        (b"pieces", bytes(&pieces)),
+        (b"files", files),
+    ]);
+    bencode_encode(&dict(vec![(b"info", info)])).unwrap()
+}
+
+#[test]
+fn piece_io_hash_rejection_padding_and_verify_from_disk() -> TestResult {
+    use ghosts_client::torrent_storage::{
+        read_torrent_piece, verify_torrent_files, write_torrent_piece,
+    };
+    use std::io::{Seek, SeekFrom, Write};
+
+    let dir = temp_dir("piece-io");
+    let data: Vec<u8> = (0..50_000u32).map(|i| ((i * 7) % 251) as u8).collect();
+    let meta = parse_metainfo(&make_multi(&data, b"pieceio"))?;
+    let mut state = TorrentState::new(meta.clone());
+    initialize_torrent_files(&dir, &mut state)?;
+    let piece_size = 16 * 1024usize;
+    assert_eq!(
+        write_torrent_piece(&dir, &mut state, 0, &data[..5]).unwrap_err(),
+        TorrentStorageError::InvalidEntry
+    );
+    let mut bad = data[..piece_size].to_vec();
+    bad[0] ^= 0xff;
+    assert_eq!(
+        write_torrent_piece(&dir, &mut state, 0, &bad).unwrap_err(),
+        TorrentStorageError::HashMismatch
+    );
+    assert!(!state.has_piece(0));
+    for index in 0..meta.pieces.len() {
+        let start = index * piece_size;
+        let end = (start + piece_size).min(data.len());
+        let expected = &data[start..end];
+        assert_eq!(
+            read_torrent_piece(&dir, &state, index)?,
+            vec![0u8; expected.len()]
+        );
+        assert!(write_torrent_piece(&dir, &mut state, index, expected)?);
+        assert!(!write_torrent_piece(&dir, &mut state, index, expected)?);
+        assert_eq!(read_torrent_piece(&dir, &state, index)?, expected);
+        assert!(state.has_piece(index));
+    }
+    assert!(state.is_complete());
+    assert_eq!(state.status, TorrentStatus::Seeding);
+    let root = dir.join("pieceio");
+    let file_a = root.join("dir").join("a.bin");
+    let file_b = root.join("dir").join("b.bin");
+    assert_eq!(fs::read(&file_a)?, data[..30_000]);
+    assert_eq!(fs::read(&file_b)?, data[30_000..]);
+    assert!(!append(&file_a, ".part").exists());
+    assert!(!append(&file_b, ".part").exists());
+
+    // Corrupt one disk byte; verification rebuilds state from disk hashes.
+    let mut file = fs::OpenOptions::new().write(true).open(&file_a)?;
+    file.seek(SeekFrom::Start(100))?;
+    file.write_all(&[data[100] ^ 0xff])?;
+    drop(file);
+    let verified = verify_torrent_files(&dir, &mut state)?;
+    assert_eq!(verified, 3);
+    assert!(!state.has_piece(0));
+    assert!(state.has_piece(1) && state.has_piece(2) && state.has_piece(3));
+    assert_eq!(state.downloaded, 50_000 - piece_size as u64);
+    assert_eq!(state.status, TorrentStatus::Downloading);
+    // Re-write the damaged piece; torrent completes again.
+    assert!(write_torrent_piece(
+        &dir,
+        &mut state,
+        0,
+        &data[..piece_size]
+    )?);
+    assert!(state.is_complete());
+    assert_eq!(state.status, TorrentStatus::Seeding);
+    assert_eq!(verify_torrent_files(&dir, &mut state)?, 4);
+
+    // Padding files are virtual zeros: never created on disk, read as zeros.
+    let pad_dir = temp_dir("padding-io");
+    let mut pad_data = vec![0u8; 26];
+    pad_data[..10].fill(0xaa);
+    pad_data[16..].fill(0xbb);
+    let pad_meta = parse_metainfo(&make_padding_torrent(&pad_data))?;
+    assert_eq!(pad_meta.files.len(), 3);
+    assert!(pad_meta.files[1].padding);
+    let mut pad_state = TorrentState::new(pad_meta);
+    let report = initialize_torrent_files(&pad_dir, &mut pad_state)?;
+    assert_eq!(report.data_files, 2);
+    assert_eq!(report.parts_created, 2);
+    let pad_root = pad_dir.join("padbundle");
+    assert!(!pad_root.join(".pad").join("1").exists());
+    assert!(!append(&pad_root.join(".pad").join("1"), ".part").exists());
+    assert!(write_torrent_piece(&pad_dir, &mut pad_state, 0, &pad_data)?);
+    assert_eq!(read_torrent_piece(&pad_dir, &pad_state, 0)?, pad_data);
+    assert_eq!(fs::read(pad_root.join("dir").join("a.bin"))?, &[0xaa; 10]);
+    assert_eq!(fs::read(pad_root.join("dir").join("b.bin"))?, &[0xbb; 10]);
+    assert!(!pad_root.join(".pad").exists());
+    assert_eq!(verify_torrent_files(&pad_dir, &mut pad_state)?, 1);
+
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&pad_dir);
+    Ok(())
+}

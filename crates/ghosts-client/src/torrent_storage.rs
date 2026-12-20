@@ -3,11 +3,13 @@
 //! resume-bitfield apply/save, completion part finalization, and metadata/
 //! magnet file serialization. No networking or live scheduling is performed.
 use crate::torrent::{
-    MAX_BENCODE_BYTES, TorrentMeta, TorrentRegistry, TorrentState, valid_component, valid_tracker,
+    MAX_BENCODE_BYTES, TorrentMeta, TorrentRegistry, TorrentState, TorrentStatus, valid_component,
+    valid_tracker,
 };
+use ghosts_crypto::symmetric::hash::sha1;
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 pub const MAX_DIRECTORY_ENTRIES: usize = 4096;
@@ -21,6 +23,7 @@ pub enum TorrentStorageError {
     Limit,
     InvalidEntry,
     InvalidMetadata,
+    HashMismatch,
 }
 impl std::fmt::Display for TorrentStorageError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -373,20 +376,7 @@ pub fn initialize_torrent_files(
                 Ok(complete) => {
                     report.resume_applied = true;
                     if complete {
-                        for (index, file) in state.meta.files.iter().enumerate() {
-                            if file.padding {
-                                continue;
-                            }
-                            let full_path = data_file_path(torrents_dir, &state.meta, index);
-                            if fs::metadata(&full_path).is_ok() {
-                                continue;
-                            }
-                            let part_path = append_suffix(&full_path, ".part");
-                            if fs::metadata(&part_path).is_ok() {
-                                fs::rename(&part_path, &full_path).map_err(io_error)?;
-                                report.parts_finalized += 1;
-                            }
-                        }
+                        report.parts_finalized = finalize_torrent_parts(torrents_dir, &state.meta)?;
                         state.complete();
                         report.completed = true;
                         report.resume_removed = remove_resume_if_present(&resume)?;
@@ -403,6 +393,192 @@ pub fn initialize_torrent_files(
     }
     report.completed = state.is_complete();
     Ok(report)
+}
+
+fn resolve_data_file_path(
+    torrents_dir: &Path,
+    meta: &TorrentMeta,
+    index: usize,
+    complete: bool,
+) -> PathBuf {
+    let full_path = data_file_path(torrents_dir, meta, index);
+    if complete {
+        return full_path;
+    }
+    let part_path = append_suffix(&full_path, ".part");
+    if fs::metadata(&part_path).is_ok() || fs::metadata(&full_path).is_err() {
+        part_path
+    } else {
+        full_path
+    }
+}
+
+fn finalize_torrent_parts(
+    torrents_dir: &Path,
+    meta: &TorrentMeta,
+) -> Result<usize, TorrentStorageError> {
+    let mut finalized = 0usize;
+    for (index, file) in meta.files.iter().enumerate() {
+        if file.padding {
+            continue;
+        }
+        let full_path = data_file_path(torrents_dir, meta, index);
+        let part_path = append_suffix(&full_path, ".part");
+        if fs::metadata(&part_path).is_ok() {
+            fs::rename(&part_path, &full_path).map_err(io_error)?;
+            finalized += 1;
+        }
+    }
+    Ok(finalized)
+}
+
+/// Write a full verified piece across the torrent's data files, update the
+/// in-memory bitfield, finalize `.part` files when the torrent becomes
+/// complete, and remove any completed resume file.
+pub fn write_torrent_piece(
+    torrents_dir: &Path,
+    state: &mut TorrentState,
+    index: usize,
+    data: &[u8],
+) -> Result<bool, TorrentStorageError> {
+    let expected_size = state
+        .meta
+        .piece_size(index)
+        .ok_or(TorrentStorageError::InvalidEntry)?;
+    if data.len() != expected_size {
+        return Err(TorrentStorageError::InvalidEntry);
+    }
+    if state.has_piece(index) {
+        return Ok(false);
+    }
+    if sha1(data)[..] != state.meta.pieces[index][..] {
+        return Err(TorrentStorageError::HashMismatch);
+    }
+    let complete_before = state.is_complete();
+    let piece_start = (index as u64)
+        .checked_mul(u64::from(state.meta.piece_length))
+        .ok_or(TorrentStorageError::InvalidEntry)?;
+    let piece_end = piece_start
+        .checked_add(data.len() as u64)
+        .ok_or(TorrentStorageError::InvalidEntry)?;
+    for (file_index, file) in state.meta.files.iter().enumerate() {
+        let file_start = file.offset;
+        let file_end = file
+            .offset
+            .checked_add(file.length)
+            .ok_or(TorrentStorageError::InvalidEntry)?;
+        let overlap_start = piece_start.max(file_start);
+        let overlap_end = piece_end.min(file_end);
+        if overlap_end <= overlap_start {
+            continue;
+        }
+        if file.padding {
+            continue;
+        }
+        let data_offset = (overlap_start - piece_start) as usize;
+        let length = (overlap_end - overlap_start) as usize;
+        let file_offset = overlap_start - file_start;
+        let path = resolve_data_file_path(torrents_dir, &state.meta, file_index, complete_before);
+        let mut handle = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&path)
+            .map_err(io_error)?;
+        handle
+            .seek(SeekFrom::Start(file_offset))
+            .map_err(io_error)?;
+        handle
+            .write_all(&data[data_offset..data_offset + length])
+            .map_err(io_error)?;
+        handle.flush().map_err(io_error)?;
+    }
+    let added = state
+        .apply_piece(index, data)
+        .map_err(|_| TorrentStorageError::InvalidEntry)?;
+    if added && state.is_complete() {
+        finalize_torrent_parts(torrents_dir, &state.meta)?;
+        let resume = resume_path(torrents_dir, &state.meta.name);
+        remove_resume_if_present(&resume)?;
+    }
+    Ok(added)
+}
+
+/// Read a full piece from the torrent's data files. Padding regions are
+/// returned as zero bytes.
+pub fn read_torrent_piece(
+    torrents_dir: &Path,
+    state: &TorrentState,
+    index: usize,
+) -> Result<Vec<u8>, TorrentStorageError> {
+    let size = state
+        .meta
+        .piece_size(index)
+        .ok_or(TorrentStorageError::InvalidEntry)?;
+    let piece_start = (index as u64)
+        .checked_mul(u64::from(state.meta.piece_length))
+        .ok_or(TorrentStorageError::InvalidEntry)?;
+    let piece_end = piece_start
+        .checked_add(size as u64)
+        .ok_or(TorrentStorageError::InvalidEntry)?;
+    let mut data = vec![0u8; size];
+    let complete = state.is_complete();
+    for (file_index, file) in state.meta.files.iter().enumerate() {
+        let file_start = file.offset;
+        let file_end = file
+            .offset
+            .checked_add(file.length)
+            .ok_or(TorrentStorageError::InvalidEntry)?;
+        let overlap_start = piece_start.max(file_start);
+        let overlap_end = piece_end.min(file_end);
+        if overlap_end <= overlap_start {
+            continue;
+        }
+        if file.padding {
+            continue;
+        }
+        let data_offset = (overlap_start - piece_start) as usize;
+        let length = (overlap_end - overlap_start) as usize;
+        let file_offset = overlap_start - file_start;
+        let path = resolve_data_file_path(torrents_dir, &state.meta, file_index, complete);
+        let mut handle = File::open(&path).map_err(io_error)?;
+        handle
+            .seek(SeekFrom::Start(file_offset))
+            .map_err(io_error)?;
+        handle
+            .read_exact(&mut data[data_offset..data_offset + length])
+            .map_err(io_error)?;
+    }
+    Ok(data)
+}
+
+/// Re-hash every piece from disk, rebuilding the in-memory bitfield and
+/// completing/finalizing the torrent when all pieces verify.
+pub fn verify_torrent_files(
+    torrents_dir: &Path,
+    state: &mut TorrentState,
+) -> Result<usize, TorrentStorageError> {
+    state.bitfield.fill(0);
+    state.downloaded = 0;
+    state.status = TorrentStatus::Downloading;
+    let count = state.meta.pieces.len();
+    let mut verified = 0usize;
+    for index in 0..count {
+        let data = read_torrent_piece(torrents_dir, state, index)?;
+        if sha1(&data)[..] == state.meta.pieces[index][..]
+            && state
+                .apply_piece(index, &data)
+                .map_err(|_| TorrentStorageError::InvalidEntry)?
+        {
+            verified += 1;
+        }
+    }
+    if state.is_complete() {
+        finalize_torrent_parts(torrents_dir, &state.meta)?;
+        let resume = resume_path(torrents_dir, &state.meta.name);
+        remove_resume_if_present(&resume)?;
+    }
+    Ok(verified)
 }
 
 /// Persist the current resume bitfield following i2pd semantics: empty

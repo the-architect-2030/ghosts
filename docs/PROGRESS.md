@@ -115,7 +115,7 @@
   the BOB command service, configuration and live tunnel/proxy bridges; M66
   activates Yggdrasil mesh address publication and bounded mesh reseed (see
   the latest ledger entry).
-- **Tests:** **719 passed, 3 ignored + 6 doctests**; three intentionally ignored
+- **Tests:** **720 passed, 3 ignored + 6 doctests**; three intentionally ignored
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 193 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
@@ -4100,6 +4100,21 @@ environments/network authorization.
   piece block disk read/write/verification, live torrent tunnel activation, I2P
   tracker/peer streams, DHT/PEX/metadata wire exchange, listener binding,
   control surfaces and public interoperability remain.
+
+## 2026-12-20 — M61 torrent piece disk I/O and verification slice
+
+- Added `write_torrent_piece`, `read_torrent_piece` and `verify_torrent_files`
+  to `ghosts_client::torrent_storage`: single/multi-file piece mapping, padding
+  zero handling, SHA-1 verification before disk writes, duplicate/wrong-size
+  rejection, part finalization/resume cleanup on completion, disk bitfield
+  rebuild/verification and corruption detection.
+- Added a fourth `torrent_storage` test covering piece I/O across files,
+  padding, hash rejection, corruption verification and re-completion.
+- Workspace tests: **720 passed, 3 ignored + 6 doctests**; strict Clippy, fmt,
+  release build, mdBook build and `git diff --check` pass. M61 remains partial;
+  live torrent tunnel activation/listener binding, I2P tracker/peer streams,
+  DHT/PEX/metadata wire exchange, control surfaces and public interoperability
+  remain.
 
 ## Future session template
 
