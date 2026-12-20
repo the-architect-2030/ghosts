@@ -1167,7 +1167,9 @@ export component Tray inherits SystemTrayIcon {
     callback open();
     callback show-page(int);
     callback hide-window();
+    callback toggle-window();
     callback quit();
+    clicked => { root.toggle-window(); }
     Menu {
         MenuItem { title: "Open Ghosts"; activated => { root.open(); } }
         MenuItem { title: "Hide window"; activated => { root.hide-window(); } }

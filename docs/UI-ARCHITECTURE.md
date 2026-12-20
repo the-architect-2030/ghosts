@@ -396,6 +396,18 @@ three fields; the pure model filters level/source/message independently,
 benchmark coverage exercises source filtering, and the compact row fits the
 minimum window width.
 
+**UI-06 tray click and window geometry progress (2026-12-20):** the tray
+now forwards its built-in left-click activation to the dashboard and toggles
+the window: a visible, non-minimized window hides; a hidden or minimized window
+is shown and unminimized. The window defaults to maximized on first launch,
+persists its logical normal size and maximized state under
+`$XDG_STATE_HOME/ghosts/ui-window.conf` (0600, 0700 parent; fallback
+`~/.local/state`), restores a saved maximized/normal geometry on startup, and
+samples visible changes with bounded dimension clamping (minimum 820×700). Tests
+cover geometry parsing/clamping/private persistence and tray-click decision
+logic; markup checks the tray click forwarding. Remaining UI-06 work is
+real desktop tray-shell validation under UI-07.
+
 **UI-06 accessibility/tray/reconnect completion (2026-12-20):** the Slint
 markup now exposes navigation, banner, main and content-info landmarks;
 Cards/StatCards carry accessible group labels (with subtitle descriptions), all

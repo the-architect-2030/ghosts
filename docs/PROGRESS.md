@@ -4660,6 +4660,28 @@ environments/network authorization.
   proxy/web-console/password-write-only polish, UI-05 vector-map polish,
   remaining UI-03 polish and UI-07 benchmarks/deployment validation.
 
+## 2026-12-20 — M69 UI-06 tray click and window geometry slice
+
+- Forwarded Slint `SystemTrayIcon` left-click activation through the exported
+  tray component to `ghosts-ui` so a click toggles the window: visible and
+  non-minimized hides, hidden or minimized shows and unminimizes. Open/menu
+  page actions also show/unminimize consistently.
+- Added persisted logical window geometry (`$XDG_STATE_HOME/ghosts/ui-window.conf`
+  or `~/.local/state`, atomic 0600 file in a 0700 directory, max 1024-byte
+  bounded parse, minimum 820×700, max 16384) and a 400 ms visible-geometry
+  sampler that records normal sizes and maximized state while keeping the last
+  normal size when maximized. First launch without saved state starts maximized.
+- Added pure geometry parse/format/clamp/sample, private file, and tray-click
+  decision tests; extended static tray markup assertions. Updated UI architecture
+  and desktop UI docs; no backend or dependency changes.
+- Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
+  ui/dashboard.slint`; workspace all-targets tests (769 passed, 3 ignored);
+  workspace doctests (14); strict Clippy; release workspace build;
+  `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
+  `git diff --check` all pass. M69 remains partial; remaining work is UI-04
+  proxy/web-console/password-write-only polish, UI-05 vector-map polish,
+  remaining UI-03 polish and UI-07 benchmarks/deployment validation.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

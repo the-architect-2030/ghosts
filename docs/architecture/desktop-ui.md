@@ -24,7 +24,10 @@ bounded Unix-socket JSON-RPC client. The UI:
 - shows an explicit disconnected state and retries with bounded exponential
   backoff instead of exiting or spawning a daemon,
 - starts minimized to tray with `--minimized`, and closing the window hides to
-  the tray rather than stopping the router.
+  the tray rather than stopping the router,
+- toggles the window on tray-icon left-click (show/restore when hidden or
+  minimized, hide when visible), starts maximized with no saved state, and
+  remembers its normal logical size/maximized state under XDG state.
 
 ### Seven operational pages
 

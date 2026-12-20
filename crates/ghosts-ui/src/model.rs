@@ -423,6 +423,158 @@ pub fn config_diff_text(snapshot: &ConfigSnapshot, draft: &ConfigEditorValues) -
     }
 }
 
+pub const MIN_WINDOW_WIDTH: u32 = 820;
+pub const MIN_WINDOW_HEIGHT: u32 = 700;
+pub const MAX_WINDOW_DIMENSION: u32 = 16_384;
+
+/// Persisted logical window state. A missing state file defaults to a
+/// maximized window with the preferred 1080×760 normal size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowGeometry {
+    pub width: u32,
+    pub height: u32,
+    pub maximized: bool,
+}
+
+impl Default for WindowGeometry {
+    fn default() -> Self {
+        Self {
+            width: 1080,
+            height: 760,
+            maximized: true,
+        }
+    }
+}
+
+/// Tray left-click toggles visibility: a visible, non-minimized window hides;
+/// a hidden or minimized window is shown/restored.
+pub fn tray_click_should_hide(visible: bool, minimized: bool) -> bool {
+    visible && !minimized
+}
+
+/// Returns an updated geometry when a visible window sample differs from the
+/// saved state, keeping the last normal size while maximized.
+pub fn next_window_geometry(
+    current: WindowGeometry,
+    maximized: bool,
+    logical_width: u32,
+    logical_height: u32,
+) -> Option<WindowGeometry> {
+    if maximized {
+        return (!current.maximized).then_some(WindowGeometry {
+            maximized: true,
+            ..current
+        });
+    }
+    let width = logical_width.clamp(MIN_WINDOW_WIDTH, MAX_WINDOW_DIMENSION);
+    let height = logical_height.clamp(MIN_WINDOW_HEIGHT, MAX_WINDOW_DIMENSION);
+    let next = WindowGeometry {
+        width,
+        height,
+        maximized: false,
+    };
+    (next != current).then_some(next)
+}
+
+pub fn parse_window_geometry(text: &str) -> Option<WindowGeometry> {
+    if text.len() > 1024 {
+        return None;
+    }
+    let mut width = None;
+    let mut height = None;
+    let mut maximized = None;
+    for line in text.lines().take(16) {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (key, value) = line.split_once('=')?;
+        match key.trim() {
+            "width" => width = Some(value.trim().parse::<u32>().ok()?),
+            "height" => height = Some(value.trim().parse::<u32>().ok()?),
+            "maximized" => {
+                maximized = Some(match value.trim() {
+                    "true" => true,
+                    "false" => false,
+                    _ => return None,
+                });
+            }
+            _ => return None,
+        }
+    }
+    Some(WindowGeometry {
+        width: width?.clamp(MIN_WINDOW_WIDTH, MAX_WINDOW_DIMENSION),
+        height: height?.clamp(MIN_WINDOW_HEIGHT, MAX_WINDOW_DIMENSION),
+        maximized: maximized?,
+    })
+}
+
+pub fn format_window_geometry(geometry: WindowGeometry) -> String {
+    format!(
+        "width={}\nheight={}\nmaximized={}\n",
+        geometry.width.clamp(MIN_WINDOW_WIDTH, MAX_WINDOW_DIMENSION),
+        geometry
+            .height
+            .clamp(MIN_WINDOW_HEIGHT, MAX_WINDOW_DIMENSION),
+        geometry.maximized
+    )
+}
+
+pub fn window_state_path(state_home: &std::path::Path) -> std::path::PathBuf {
+    state_home.join("ghosts/ui-window.conf")
+}
+
+pub fn load_window_geometry(state_home: &std::path::Path) -> Option<WindowGeometry> {
+    let path = window_state_path(state_home);
+    let metadata = std::fs::symlink_metadata(&path).ok()?;
+    if !metadata.file_type().is_file() || metadata.len() > 1024 {
+        return None;
+    }
+    let text = std::fs::read_to_string(path).ok()?;
+    parse_window_geometry(&text)
+}
+
+pub fn save_window_geometry(
+    state_home: &std::path::Path,
+    geometry: WindowGeometry,
+) -> Result<std::path::PathBuf, String> {
+    use std::{
+        fs,
+        io::Write,
+        os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
+    };
+    let dir = state_home.join("ghosts");
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)
+        .map_err(|error| format!("cannot create window-state directory: {error}"))?;
+    let metadata = fs::symlink_metadata(&dir)
+        .map_err(|error| format!("cannot inspect window-state directory: {error}"))?;
+    if !metadata.is_dir() {
+        return Err("window-state path is not a directory".to_owned());
+    }
+    let path = window_state_path(state_home);
+    let tmp = dir.join(format!(".ui-window.conf.tmp.{}", std::process::id()));
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&tmp)
+        .map_err(|error| format!("cannot write window state: {error}"))?;
+    file.write_all(format_window_geometry(geometry).as_bytes())
+        .map_err(|error| format!("cannot write window state: {error}"))?;
+    let _ = file.sync_all();
+    drop(file);
+    let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
+    fs::rename(&tmp, &path).map_err(|error| {
+        let _ = fs::remove_file(&tmp);
+        format!("cannot replace window state: {error}")
+    })?;
+    Ok(path)
+}
+
 /// Write a bounded diagnostics report with a private 0600 file and 0700 parent
 /// directory under the caller-provided XDG state root.
 pub fn write_diagnostics_file(
@@ -1919,6 +2071,79 @@ mod tests {
         assert_eq!(second.file_name().unwrap(), "diagnostics-100-7-1.txt");
         let huge = "x".repeat(1_048_577);
         assert!(write_diagnostics_file(&root, 100, 7, &huge).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn window_geometry_defaults_clamps_and_persists_privately() {
+        use std::os::unix::fs::PermissionsExt;
+        assert!(WindowGeometry::default().maximized);
+        assert_eq!(
+            parse_window_geometry("width=900\nheight=800\nmaximized=false\n"),
+            Some(WindowGeometry {
+                width: 900,
+                height: 800,
+                maximized: false
+            })
+        );
+        assert_eq!(
+            parse_window_geometry("width=10\nheight=20\nmaximized=true\n"),
+            Some(WindowGeometry {
+                width: MIN_WINDOW_WIDTH,
+                height: MIN_WINDOW_HEIGHT,
+                maximized: true
+            })
+        );
+        assert!(parse_window_geometry("width=abc\nheight=800\nmaximized=false\n").is_none());
+        assert!(parse_window_geometry("width=900\nheight=800\n").is_none());
+        let current = WindowGeometry::default();
+        assert_eq!(next_window_geometry(current, true, 1920, 1080), None);
+        assert!(tray_click_should_hide(true, false));
+        assert!(!tray_click_should_hide(true, true));
+        assert!(!tray_click_should_hide(false, false));
+        let normal = next_window_geometry(current, false, 1200, 900).unwrap();
+        assert_eq!(
+            normal,
+            WindowGeometry {
+                width: 1200,
+                height: 900,
+                maximized: false
+            }
+        );
+        assert_eq!(next_window_geometry(normal, false, 1200, 900), None);
+        let maxed = next_window_geometry(normal, true, 1920, 1080).unwrap();
+        assert_eq!(
+            maxed,
+            WindowGeometry {
+                width: 1200,
+                height: 900,
+                maximized: true
+            }
+        );
+        let root = std::env::temp_dir().join(format!(
+            "ghosts-ui-window-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let path = save_window_geometry(&root, normal).unwrap();
+        assert_eq!(load_window_geometry(&root), Some(normal));
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(
+            std::fs::metadata(root.join("ghosts"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o700
+        );
+        std::fs::write(&path, "broken").unwrap();
+        assert!(load_window_geometry(&root).is_none());
         let _ = std::fs::remove_dir_all(&root);
     }
 

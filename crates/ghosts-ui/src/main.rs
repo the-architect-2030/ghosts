@@ -9,8 +9,9 @@ use ghosts_client::daemon_client::{
     ConfigSnapshot, ConfigUpdate, DaemonClient, TunnelConfigUpdate,
 };
 use model::{
-    ConfigEditorValues, DashboardModel, Series, clamp_dashboard_page, next_reconnect_backoff,
-    worker_poll_interval_ms, write_diagnostics_file,
+    ConfigEditorValues, DashboardModel, Series, WindowGeometry, clamp_dashboard_page,
+    load_window_geometry, next_reconnect_backoff, next_window_geometry, save_window_geometry,
+    tray_click_should_hide, worker_poll_interval_ms, write_diagnostics_file,
 };
 use std::{
     path::{Path, PathBuf},
@@ -1012,6 +1013,41 @@ fn diagnostics_state_home() -> Result<PathBuf, String> {
     }
 }
 
+fn show_dashboard_window(dashboard: &Dashboard, visible: &AtomicBool) {
+    let window = dashboard.window();
+    if window.is_minimized() {
+        window.set_minimized(false);
+    }
+    let _ = dashboard.show();
+    visible.store(true, Ordering::Relaxed);
+}
+
+fn hide_dashboard_window(dashboard: &Dashboard, visible: &AtomicBool) {
+    let _ = dashboard.hide();
+    visible.store(false, Ordering::Relaxed);
+}
+
+fn toggle_dashboard_window(dashboard: &Dashboard, visible: &AtomicBool) {
+    let window = dashboard.window();
+    if tray_click_should_hide(window.is_visible(), window.is_minimized()) {
+        hide_dashboard_window(dashboard, visible);
+    } else {
+        show_dashboard_window(dashboard, visible);
+    }
+}
+
+fn apply_window_geometry(dashboard: &Dashboard, geometry: WindowGeometry) {
+    let window = dashboard.window();
+    if geometry.maximized {
+        window.set_maximized(true);
+    } else {
+        window.set_size(slint::LogicalSize::new(
+            geometry.width as f32,
+            geometry.height as f32,
+        ));
+    }
+}
+
 fn save_diagnostics_file(socket: Option<&Path>, state_home: &Path) -> Result<PathBuf, String> {
     let socket = socket.ok_or_else(|| "No runtime socket".to_owned())?;
     let client = DaemonClient::new(socket);
@@ -1336,6 +1372,12 @@ fn main() {
     }
     let dashboard = Dashboard::new().expect("create Slint dashboard");
     let tray = Tray::new().expect("create Slint tray icon");
+    let window_state_home = diagnostics_state_home().ok();
+    let initial_window_geometry = window_state_home
+        .as_deref()
+        .and_then(load_window_geometry)
+        .unwrap_or_default();
+    apply_window_geometry(&dashboard, initial_window_geometry);
     let stop = Arc::new(AtomicBool::new(false));
     let visible = Arc::new(AtomicBool::new(!minimized));
     {
@@ -1344,25 +1386,29 @@ fn main() {
         let stop = stop.clone();
         let open_visible = visible.clone();
         let page_visible = visible.clone();
-        let hide_dashboard = dashboard.as_weak();
+        let hide_dashboard_weak = dashboard.as_weak();
         let hide_visible = visible.clone();
+        let toggle_dashboard_weak = dashboard.as_weak();
+        let toggle_visible = visible.clone();
         tray.on_open(move || {
             if let Some(dashboard) = open_dashboard.upgrade() {
-                let _ = dashboard.show();
-                open_visible.store(true, Ordering::Relaxed);
+                show_dashboard_window(&dashboard, &open_visible);
             }
         });
         tray.on_show_page(move |page| {
             if let Some(dashboard) = page_dashboard.upgrade() {
                 dashboard.set_page(clamp_dashboard_page(page));
-                let _ = dashboard.show();
-                page_visible.store(true, Ordering::Relaxed);
+                show_dashboard_window(&dashboard, &page_visible);
             }
         });
         tray.on_hide_window(move || {
-            if let Some(dashboard) = hide_dashboard.upgrade() {
-                let _ = dashboard.hide();
-                hide_visible.store(false, Ordering::Relaxed);
+            if let Some(dashboard) = hide_dashboard_weak.upgrade() {
+                hide_dashboard_window(&dashboard, &hide_visible);
+            }
+        });
+        tray.on_toggle_window(move || {
+            if let Some(dashboard) = toggle_dashboard_weak.upgrade() {
+                toggle_dashboard_window(&dashboard, &toggle_visible);
             }
         });
         tray.on_quit(move || {
@@ -1387,6 +1433,50 @@ fn main() {
             move || {
                 if let Some(dashboard) = weak.upgrade() {
                     visible.store(dashboard.window().is_visible(), Ordering::Relaxed);
+                }
+            },
+        );
+    }
+    let window_geometry = Arc::new(Mutex::new(initial_window_geometry));
+    let window_state_timer = slint::Timer::default();
+    {
+        let weak = dashboard.as_weak();
+        let geometry = window_geometry.clone();
+        let state_home = window_state_home.clone();
+        window_state_timer.start(
+            slint::TimerMode::Repeated,
+            Duration::from_millis(400),
+            move || {
+                let Some(state_home) = state_home.as_deref() else {
+                    return;
+                };
+                let Some(dashboard) = weak.upgrade() else {
+                    return;
+                };
+                let window = dashboard.window();
+                if !window.is_visible() || window.is_minimized() {
+                    return;
+                }
+                let maximized = window.is_maximized();
+                let physical = window.size();
+                let scale = window.scale_factor();
+                let width = if scale > 0.0 {
+                    (physical.width as f32 / scale).round().max(0.0) as u32
+                } else {
+                    physical.width
+                };
+                let height = if scale > 0.0 {
+                    (physical.height as f32 / scale).round().max(0.0) as u32
+                } else {
+                    physical.height
+                };
+                let Ok(mut current) = geometry.lock() else {
+                    return;
+                };
+                if let Some(next) = next_window_geometry(*current, maximized, width, height)
+                    && save_window_geometry(state_home, next).is_ok()
+                {
+                    *current = next;
                 }
             },
         );
@@ -2861,6 +2951,8 @@ mod tests {
             "label: \"Filtered log entries\"",
             "callback hide-window();",
             "root.hide-window();",
+            "callback toggle-window();",
+            "clicked => { root.toggle-window(); }",
             "options: [\"socks\", \"http\", \"sam\", \"i2cp\", \"tcp-client\", \"tcp-server\", \"udp\"]",
             "options: [\"client\", \"server\"]",
             "options: [\"debug\", \"info\", \"warn\", \"error\", \"critical\", \"none\"]",
