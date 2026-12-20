@@ -121,6 +121,12 @@ struct ViewData {
     editor_persist_netdb_interval: String,
     editor_notransit: String,
     editor_max_transit_tunnels: String,
+    editor_i2pcontrol_enabled: String,
+    editor_i2pcontrol_address: String,
+    editor_i2pcontrol_port: String,
+    editor_i2pcontrol_cert: String,
+    editor_i2pcontrol_key: String,
+    editor_certs_dir: String,
     editor_trust_enabled: String,
     editor_trust_hidden: String,
     editor_family: String,
@@ -214,6 +220,12 @@ impl ViewData {
             editor_persist_netdb_interval: "60".into(),
             editor_notransit: "false".into(),
             editor_max_transit_tunnels: "25000".into(),
+            editor_i2pcontrol_enabled: "false".into(),
+            editor_i2pcontrol_address: "127.0.0.1".into(),
+            editor_i2pcontrol_port: "7650".into(),
+            editor_i2pcontrol_cert: "i2pcontrol.crt.pem".into(),
+            editor_i2pcontrol_key: "i2pcontrol.key.pem".into(),
+            editor_certs_dir: String::new(),
             editor_trust_enabled: "false".into(),
             editor_trust_hidden: "false".into(),
             editor_family: String::new(),
@@ -345,6 +357,17 @@ impl ViewData {
             editor_persist_netdb_interval: config.persist_netdb_interval_seconds.to_string(),
             editor_notransit: if config.notransit { "true" } else { "false" }.into(),
             editor_max_transit_tunnels: config.max_transit_tunnels.to_string(),
+            editor_i2pcontrol_enabled: if config.i2pcontrol_enabled {
+                "true"
+            } else {
+                "false"
+            }
+            .into(),
+            editor_i2pcontrol_address: config.i2pcontrol_address.clone(),
+            editor_i2pcontrol_port: config.i2pcontrol_port.to_string(),
+            editor_i2pcontrol_cert: config.i2pcontrol_cert.clone(),
+            editor_i2pcontrol_key: config.i2pcontrol_key.clone(),
+            editor_certs_dir: config.certs_dir.clone(),
             editor_trust_enabled: if config.trust_enabled {
                 "true"
             } else {
@@ -459,6 +482,12 @@ fn publish(dashboard: &Dashboard, view: ViewData, init_editor: bool) {
         dashboard.set_cfg_family_input(view.editor_family.into());
         dashboard.set_cfg_trust_family_input(view.editor_trust_family.into());
         dashboard.set_cfg_trust_routers_input(view.editor_trust_routers.into());
+        dashboard.set_cfg_i2pcontrol_enabled_input(view.editor_i2pcontrol_enabled.into());
+        dashboard.set_cfg_i2pcontrol_address_input(view.editor_i2pcontrol_address.into());
+        dashboard.set_cfg_i2pcontrol_port_input(view.editor_i2pcontrol_port.into());
+        dashboard.set_cfg_i2pcontrol_cert_input(view.editor_i2pcontrol_cert.into());
+        dashboard.set_cfg_i2pcontrol_key_input(view.editor_i2pcontrol_key.into());
+        dashboard.set_cfg_certs_dir_input(view.editor_certs_dir.into());
         dashboard.set_cfg_exploratory_outbound_length_input(
             view.editor_exploratory_outbound_length.into(),
         );
@@ -824,6 +853,46 @@ fn read_config_editor(dashboard: &Dashboard) -> Result<ConfigEditorValues, Strin
     if socksproxy_new_dest_on_resume && socksproxy_close_idle_ms == 0 {
         return Err("SOCKS proxy newDestOnResume requires nonzero closeIdleTime".to_owned());
     }
+    let i2pcontrol_enabled = bool_input(
+        dashboard.get_cfg_i2pcontrol_enabled_input().to_string(),
+        "I2PControl enabled",
+    )?;
+    let i2pcontrol_address = dashboard
+        .get_cfg_i2pcontrol_address_input()
+        .trim()
+        .parse::<std::net::IpAddr>()
+        .map_err(|_| "I2PControl address must be an IP address".to_owned())?
+        .to_string();
+    let i2pcontrol_port = dashboard
+        .get_cfg_i2pcontrol_port_input()
+        .trim()
+        .parse::<u16>()
+        .map_err(|_| "I2PControl port must be 0..65535".to_owned())?;
+    let parse_path = |value: String, label: &str, allow_empty: bool| -> Result<String, String> {
+        let value = value.trim().to_owned();
+        if (!allow_empty && value.is_empty())
+            || value.len() > 1024
+            || value.bytes().any(|byte| byte.is_ascii_control())
+        {
+            return Err(format!("{label} must be a bounded path"));
+        }
+        Ok(value)
+    };
+    let i2pcontrol_cert = parse_path(
+        dashboard.get_cfg_i2pcontrol_cert_input().to_string(),
+        "I2PControl certificate path",
+        false,
+    )?;
+    let i2pcontrol_key = parse_path(
+        dashboard.get_cfg_i2pcontrol_key_input().to_string(),
+        "I2PControl key path",
+        false,
+    )?;
+    let certs_dir = parse_path(
+        dashboard.get_cfg_certs_dir_input().to_string(),
+        "Reseed certificate directory",
+        true,
+    )?;
     Ok(ConfigEditorValues {
         log_level,
         bandwidth,
@@ -844,6 +913,12 @@ fn read_config_editor(dashboard: &Dashboard) -> Result<ConfigEditorValues, Strin
         trust_family,
         notransit,
         max_transit_tunnels,
+        i2pcontrol_enabled,
+        i2pcontrol_address,
+        i2pcontrol_port,
+        i2pcontrol_cert,
+        i2pcontrol_key,
+        certs_dir,
         exploratory_outbound_length,
         exploratory_outbound_quantity,
         exploratory_inbound_length,
@@ -893,6 +968,12 @@ fn config_update(values: &ConfigEditorValues) -> ConfigUpdate {
         trust_family: values.trust_family.clone(),
         notransit: values.notransit,
         max_transit_tunnels: values.max_transit_tunnels,
+        i2pcontrol_enabled: values.i2pcontrol_enabled,
+        i2pcontrol_address: values.i2pcontrol_address.clone(),
+        i2pcontrol_port: values.i2pcontrol_port,
+        i2pcontrol_cert: values.i2pcontrol_cert.clone(),
+        i2pcontrol_key: values.i2pcontrol_key.clone(),
+        certs_dir: values.certs_dir.clone(),
         exploratory_outbound_length: values.exploratory_outbound_length,
         exploratory_outbound_quantity: values.exploratory_outbound_quantity,
         exploratory_inbound_length: values.exploratory_inbound_length,
@@ -1727,6 +1808,82 @@ fn main() {
             "remove",
             placeholder,
         );
+    });
+
+    let geoip_load_weak = dashboard.as_weak();
+    let geoip_load_socket = socket.clone();
+    dashboard.on_geoip_load(move || {
+        let Some(dashboard) = geoip_load_weak.upgrade() else {
+            return;
+        };
+        let path = dashboard.get_geoip_path_input().trim().to_owned();
+        if !path.starts_with('/')
+            || path.len() > 1024
+            || !path.is_ascii()
+            || path.bytes().any(|byte| byte.is_ascii_control())
+        {
+            dashboard.set_control_cert_note(
+                "GeoIP directory must be an absolute daemon-local path".into(),
+            );
+            return;
+        }
+        let weak = geoip_load_weak.clone();
+        let target = geoip_load_socket.clone();
+        let path = path.clone();
+        thread::spawn(move || {
+            let (note, footer) = match target {
+                Some(socket_path) => match DaemonClient::new(socket_path).geoip_load(&path) {
+                    Ok(()) => (
+                        "GeoIP locate requested.".to_owned(),
+                        "Offline GeoIP dataset load requested.".to_owned(),
+                    ),
+                    Err(error) => (
+                        format!("GeoIP load failed: {error}"),
+                        format!("Offline GeoIP dataset load failed: {error}"),
+                    ),
+                },
+                None => (
+                    "No runtime socket".to_owned(),
+                    "No runtime socket".to_owned(),
+                ),
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(dashboard) = weak.upgrade() {
+                    dashboard.set_control_cert_note(note.into());
+                    dashboard.set_control_note(footer.into());
+                }
+            });
+        });
+    });
+    let geoip_clear_weak = dashboard.as_weak();
+    let geoip_clear_socket = socket.clone();
+    dashboard.on_geoip_clear(move || {
+        let weak = geoip_clear_weak.clone();
+        let target = geoip_clear_socket.clone();
+        thread::spawn(move || {
+            let (note, footer) = match target {
+                Some(path) => match DaemonClient::new(path).geoip_clear() {
+                    Ok(()) => (
+                        "GeoIP clear requested.".to_owned(),
+                        "Offline GeoIP dataset clear requested.".to_owned(),
+                    ),
+                    Err(error) => (
+                        format!("GeoIP clear failed: {error}"),
+                        format!("Offline GeoIP dataset clear failed: {error}"),
+                    ),
+                },
+                None => (
+                    "No runtime socket".to_owned(),
+                    "No runtime socket".to_owned(),
+                ),
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(dashboard) = weak.upgrade() {
+                    dashboard.set_control_cert_note(note.into());
+                    dashboard.set_control_note(footer.into());
+                }
+            });
+        });
     });
 
     let apply_peer_filter_weak = dashboard.as_weak();

@@ -217,6 +217,11 @@ pub struct ConfigSnapshot {
     pub sam_enabled: bool,
     pub i2cp_enabled: bool,
     pub i2pcontrol_enabled: bool,
+    pub i2pcontrol_address: String,
+    pub i2pcontrol_port: u16,
+    pub i2pcontrol_cert: String,
+    pub i2pcontrol_key: String,
+    pub certs_dir: String,
     pub precomputation_elgamal: bool,
     pub floodfill: bool,
     pub exploratory_outbound_length: u8,
@@ -276,6 +281,12 @@ pub struct ConfigUpdate {
     pub trust_family: String,
     pub notransit: bool,
     pub max_transit_tunnels: u32,
+    pub i2pcontrol_enabled: bool,
+    pub i2pcontrol_address: String,
+    pub i2pcontrol_port: u16,
+    pub i2pcontrol_cert: String,
+    pub i2pcontrol_key: String,
+    pub certs_dir: String,
     pub exploratory_outbound_length: u8,
     pub exploratory_outbound_quantity: u8,
     pub exploratory_inbound_length: u8,
@@ -698,6 +709,33 @@ impl DaemonClient {
             Err(Error::Malformed)
         }
     }
+    pub fn geoip_load(&self, path: &str) -> Result<(), Error> {
+        if !path.starts_with('/')
+            || path.len() > 1024
+            || !path.is_ascii()
+            || path.bytes().any(|byte| byte.is_ascii_control())
+        {
+            return Err(Error::Malformed);
+        }
+        let request = format!(
+            "{{\"id\":24,\"method\":\"GeoIp\",\"params\":{{\"Action\":\"load\",\"Path\":{}}}}}",
+            json_string(path)?
+        );
+        let response = self.call(&request)?;
+        if response.contains("\"error\":null") && response.contains("\"Accepted\":true") {
+            Ok(())
+        } else {
+            Err(Error::Malformed)
+        }
+    }
+    pub fn geoip_clear(&self) -> Result<(), Error> {
+        let response = self.call(r#"{"id":25,"method":"GeoIp","params":{"Action":"clear"}}"#)?;
+        if response.contains("\"error\":null") && response.contains("\"Accepted\":true") {
+            Ok(())
+        } else {
+            Err(Error::Malformed)
+        }
+    }
     pub fn logs_tail(&self, limit: u64, level: Option<&str>) -> Result<Vec<LogEntry>, Error> {
         if !(1..=256).contains(&limit) {
             return Err(Error::Malformed);
@@ -753,6 +791,12 @@ impl DaemonClient {
         let trust_hidden = update.trust_hidden;
         let notransit = update.notransit;
         let max_transit_tunnels = update.max_transit_tunnels;
+        let i2pcontrol_enabled = update.i2pcontrol_enabled;
+        let i2pcontrol_address = json_string(&update.i2pcontrol_address)?;
+        let i2pcontrol_port = update.i2pcontrol_port;
+        let i2pcontrol_cert = json_string(&update.i2pcontrol_cert)?;
+        let i2pcontrol_key = json_string(&update.i2pcontrol_key)?;
+        let certs_dir = json_string(&update.certs_dir)?;
         let exploratory_outbound_length = update.exploratory_outbound_length;
         let exploratory_outbound_quantity = update.exploratory_outbound_quantity;
         let exploratory_inbound_length = update.exploratory_inbound_length;
@@ -779,7 +823,7 @@ impl DaemonClient {
         let shareddest_outbound_quantity = update.shareddest_outbound_quantity;
         let shareddest_profile = update.shareddest_profile;
         let request = format!(
-            "{{\"id\":{id},\"method\":\"{method}\",\"params\":{{\"BandwidthKbps\":{bandwidth_kbps},\"LogLevel\":{log_level},\"Share\":{share},\"NtpEnabled\":{ntp_enabled},\"NtpIntervalHours\":{ntp_interval_hours},\"NtpServers\":[{servers}],\"Port\":{port},\"Ipv4\":{ipv4},\"Ipv6\":{ipv6},\"PersistProfiles\":{persist_profiles},\"PersistAddressbook\":{persist_addressbook},\"PersistNetdbIntervalSeconds\":{persist_netdb_interval_seconds},\"TrustEnabled\":{trust_enabled},\"TrustHidden\":{trust_hidden},\"TrustRouters\":[{routers}],\"Family\":{family},\"TrustFamily\":{trust_family},\"Notransit\":{notransit},\"MaxTransitTunnels\":{max_transit_tunnels},\"ExploratoryOutboundLength\":{exploratory_outbound_length},\"ExploratoryOutboundQuantity\":{exploratory_outbound_quantity},\"ExploratoryInboundLength\":{exploratory_inbound_length},\"ExploratoryInboundQuantity\":{exploratory_inbound_quantity},\"HttpProxyInboundLength\":{httpproxy_inbound_length},\"HttpProxyOutboundLength\":{httpproxy_outbound_length},\"HttpProxyInboundQuantity\":{httpproxy_inbound_quantity},\"HttpProxyOutboundQuantity\":{httpproxy_outbound_quantity},\"HttpProxyProfile\":{httpproxy_profile},\"HttpProxyMaxWindow\":{httpproxy_max_window},\"HttpProxyCloseIdleMs\":{httpproxy_close_idle_ms},\"HttpProxyNewDestOnResume\":{httpproxy_new_dest_on_resume},\"SocksProxyInboundLength\":{socksproxy_inbound_length},\"SocksProxyOutboundLength\":{socksproxy_outbound_length},\"SocksProxyInboundQuantity\":{socksproxy_inbound_quantity},\"SocksProxyOutboundQuantity\":{socksproxy_outbound_quantity},\"SocksProxyProfile\":{socksproxy_profile},\"SocksProxyMaxWindow\":{socksproxy_max_window},\"SocksProxyCloseIdleMs\":{socksproxy_close_idle_ms},\"SocksProxyNewDestOnResume\":{socksproxy_new_dest_on_resume},\"SharedDestInboundLength\":{shareddest_inbound_length},\"SharedDestOutboundLength\":{shareddest_outbound_length},\"SharedDestInboundQuantity\":{shareddest_inbound_quantity},\"SharedDestOutboundQuantity\":{shareddest_outbound_quantity},\"SharedDestProfile\":{shareddest_profile}}}}}",
+            "{{\"id\":{id},\"method\":\"{method}\",\"params\":{{\"BandwidthKbps\":{bandwidth_kbps},\"LogLevel\":{log_level},\"Share\":{share},\"NtpEnabled\":{ntp_enabled},\"NtpIntervalHours\":{ntp_interval_hours},\"NtpServers\":[{servers}],\"Port\":{port},\"Ipv4\":{ipv4},\"Ipv6\":{ipv6},\"PersistProfiles\":{persist_profiles},\"PersistAddressbook\":{persist_addressbook},\"PersistNetdbIntervalSeconds\":{persist_netdb_interval_seconds},\"TrustEnabled\":{trust_enabled},\"TrustHidden\":{trust_hidden},\"TrustRouters\":[{routers}],\"Family\":{family},\"TrustFamily\":{trust_family},\"Notransit\":{notransit},\"MaxTransitTunnels\":{max_transit_tunnels},\"I2pControlEnabled\":{i2pcontrol_enabled},\"I2pControlAddress\":{i2pcontrol_address},\"I2pControlPort\":{i2pcontrol_port},\"I2pControlCert\":{i2pcontrol_cert},\"I2pControlKey\":{i2pcontrol_key},\"CertsDir\":{certs_dir},\"ExploratoryOutboundLength\":{exploratory_outbound_length},\"ExploratoryOutboundQuantity\":{exploratory_outbound_quantity},\"ExploratoryInboundLength\":{exploratory_inbound_length},\"ExploratoryInboundQuantity\":{exploratory_inbound_quantity},\"HttpProxyInboundLength\":{httpproxy_inbound_length},\"HttpProxyOutboundLength\":{httpproxy_outbound_length},\"HttpProxyInboundQuantity\":{httpproxy_inbound_quantity},\"HttpProxyOutboundQuantity\":{httpproxy_outbound_quantity},\"HttpProxyProfile\":{httpproxy_profile},\"HttpProxyMaxWindow\":{httpproxy_max_window},\"HttpProxyCloseIdleMs\":{httpproxy_close_idle_ms},\"HttpProxyNewDestOnResume\":{httpproxy_new_dest_on_resume},\"SocksProxyInboundLength\":{socksproxy_inbound_length},\"SocksProxyOutboundLength\":{socksproxy_outbound_length},\"SocksProxyInboundQuantity\":{socksproxy_inbound_quantity},\"SocksProxyOutboundQuantity\":{socksproxy_outbound_quantity},\"SocksProxyProfile\":{socksproxy_profile},\"SocksProxyMaxWindow\":{socksproxy_max_window},\"SocksProxyCloseIdleMs\":{socksproxy_close_idle_ms},\"SocksProxyNewDestOnResume\":{socksproxy_new_dest_on_resume},\"SharedDestInboundLength\":{shareddest_inbound_length},\"SharedDestOutboundLength\":{shareddest_outbound_length},\"SharedDestInboundQuantity\":{shareddest_inbound_quantity},\"SharedDestOutboundQuantity\":{shareddest_outbound_quantity},\"SharedDestProfile\":{shareddest_profile}}}}}",
         );
         self.call(&request)
     }
@@ -1247,6 +1291,16 @@ fn parse_config_snapshot(response: &str) -> Result<ConfigSnapshot, Error> {
         sam_enabled: extract_bool(response, "\"SamEnabled\":"),
         i2cp_enabled: extract_bool(response, "\"I2cpEnabled\":"),
         i2pcontrol_enabled: extract_bool(response, "\"I2pControlEnabled\":"),
+        i2pcontrol_address: extract_string(response, "\"I2pControlAddress\":")
+            .unwrap_or_else(|| "127.0.0.1".to_owned()),
+        i2pcontrol_port: extract_number(response, "\"I2pControlPort\":")
+            .map(|value| value.min(65_535) as u16)
+            .unwrap_or(7650),
+        i2pcontrol_cert: extract_string(response, "\"I2pControlCert\":")
+            .unwrap_or_else(|| "i2pcontrol.crt.pem".to_owned()),
+        i2pcontrol_key: extract_string(response, "\"I2pControlKey\":")
+            .unwrap_or_else(|| "i2pcontrol.key.pem".to_owned()),
+        certs_dir: extract_string(response, "\"CertsDir\":").unwrap_or_default(),
         precomputation_elgamal: extract_bool(response, "\"PrecomputationElgamal\":"),
         floodfill: extract_bool(response, "\"Floodfill\":"),
         exploratory_outbound_length: extract_number(response, "\"ExploratoryOutboundLength\":")

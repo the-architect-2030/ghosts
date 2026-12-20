@@ -5136,7 +5136,7 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     let restart_apply = call(
         &mut node,
         &socket,
-        r#"{"id":15,"method":"ConfigApply","params":{"BandwidthKbps":256,"LogLevel":"warn","Share":25,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[],"Port":7654,"Ipv4":true,"Ipv6":true,"TrustEnabled":true,"TrustHidden":true,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"Family":"MyFamily","TrustFamily":"FamilyA, family-b","ExploratoryOutboundLength":4,"ExploratoryOutboundQuantity":6,"ExploratoryInboundLength":3,"ExploratoryInboundQuantity":5,"HttpProxyInboundLength":2,"HttpProxyOutboundLength":4,"HttpProxyInboundQuantity":6,"HttpProxyOutboundQuantity":7,"HttpProxyProfile":2,"HttpProxyMaxWindow":256,"HttpProxyCloseIdleMs":1234,"HttpProxyNewDestOnResume":true,"SocksProxyInboundLength":2,"SocksProxyOutboundLength":3,"SocksProxyInboundQuantity":4,"SocksProxyOutboundQuantity":5,"SocksProxyProfile":2,"SocksProxyMaxWindow":128,"SocksProxyCloseIdleMs":5678,"SocksProxyNewDestOnResume":true,"SharedDestInboundLength":2,"SharedDestOutboundLength":4,"SharedDestInboundQuantity":5,"SharedDestOutboundQuantity":6,"SharedDestProfile":1}}"#,
+        r#"{"id":15,"method":"ConfigApply","params":{"BandwidthKbps":256,"LogLevel":"warn","Share":25,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[],"Port":7654,"Ipv4":true,"Ipv6":true,"TrustEnabled":true,"TrustHidden":true,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"Family":"MyFamily","TrustFamily":"FamilyA, family-b","ExploratoryOutboundLength":4,"ExploratoryOutboundQuantity":6,"ExploratoryInboundLength":3,"ExploratoryInboundQuantity":5,"HttpProxyInboundLength":2,"HttpProxyOutboundLength":4,"HttpProxyInboundQuantity":6,"HttpProxyOutboundQuantity":7,"HttpProxyProfile":2,"HttpProxyMaxWindow":256,"HttpProxyCloseIdleMs":1234,"HttpProxyNewDestOnResume":true,"SocksProxyInboundLength":2,"SocksProxyOutboundLength":3,"SocksProxyInboundQuantity":4,"SocksProxyOutboundQuantity":5,"SocksProxyProfile":2,"SocksProxyMaxWindow":128,"SocksProxyCloseIdleMs":5678,"SocksProxyNewDestOnResume":true,"SharedDestInboundLength":2,"SharedDestOutboundLength":4,"SharedDestInboundQuantity":5,"SharedDestOutboundQuantity":6,"SharedDestProfile":1,"I2pControlEnabled":true,"I2pControlAddress":"127.0.0.9","I2pControlPort":7659,"I2pControlCert":"/tmp/control.crt.pem","I2pControlKey":"/tmp/control.key.pem","CertsDir":"/tmp/ghosts-certs"}}"#,
     );
     assert!(
         restart_apply.contains(r#""Accepted":true"#),
@@ -5193,10 +5193,22 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
         "shareddest.inbound.quantity=5",
         "shareddest.outbound.quantity=6",
         "shareddest.i2p.streaming.profile=1",
+        "i2pcontrol.enabled=true",
+        "i2pcontrol.address=127.0.0.9",
+        "i2pcontrol.port=7659",
+        "i2pcontrol.cert=/tmp/control.crt.pem",
+        "i2pcontrol.key=/tmp/control.key.pem",
+        "certsdir=/tmp/ghosts-certs",
     ] {
         assert!(saved.contains(expected), "missing {expected} in {saved}");
     }
     assert!(config.contains(r#""TrustHidden":false"#), "{config}");
+    assert!(config.contains(r#""I2pControlEnabled":false"#), "{config}");
+    assert!(
+        config.contains(r#""I2pControlAddress":"127.0.0.1""#),
+        "{config}"
+    );
+    assert!(config.contains(r#""CertsDir":"""#), "{config}");
     assert!(
         config.contains(r#""ExploratoryOutboundLength":2"#),
         "{config}"
@@ -5816,6 +5828,27 @@ fn live_node_loads_offline_geoip_without_blocking_routing() {
         }
         String::from_utf8(out).unwrap()
     }
+    fn call(node: &mut LiveNode, socket: &std::path::Path, request: &str) -> String {
+        let mut stream = UnixStream::connect(socket).unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        stream.write_all(b"\n").unwrap();
+        stream.shutdown(std::net::Shutdown::Write).unwrap();
+        stream.set_nonblocking(true).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut out = Vec::new();
+        loop {
+            node.poll_once(Duration::from_millis(5)).unwrap();
+            let mut chunk = [0u8; 4096];
+            match stream.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => out.extend_from_slice(&chunk[..n]),
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(error) => panic!("geoip action read failed: {error}"),
+            }
+            assert!(Instant::now() < deadline, "geoip action timed out");
+        }
+        String::from_utf8(out).unwrap()
+    }
     let tmp = Fixture::new();
     let dir = tmp.path().join("geoip");
     std::fs::create_dir_all(&dir).unwrap();
@@ -5875,6 +5908,43 @@ fn live_node_loads_offline_geoip_without_blocking_routing() {
     );
     assert!(text.contains("Offline GeoIP dataset unavailable"), "{text}");
     missing.shutdown();
+
+    let mut runtime = make("geoip-runtime", None);
+    let socket = tmp.path().join("geoip-runtime.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    runtime.attach_control_socket(listener).unwrap();
+    let text = snapshot(&mut runtime, &socket);
+    assert!(text.contains(r#""GeoIP":{"Configured":false"#), "{text}");
+    let load = format!(
+        r#"{{"id":2,"method":"GeoIp","params":{{"Action":"load","Path":"{}"}}}}"#,
+        dir.to_str().unwrap()
+    );
+    let result = call(&mut runtime, &socket, &load);
+    assert!(result.contains(r#""Accepted":true"#), "{result}");
+    runtime.poll_once(Duration::from_millis(5)).unwrap();
+    let text = snapshot(&mut runtime, &socket);
+    assert!(
+        text.contains(r#""GeoIP":{"Configured":true,"Loaded":true,"Prefixes":1,"Countries":1"#),
+        "{text}"
+    );
+    assert!(text.contains("Offline GeoIP dataset loaded"), "{text}");
+    let relative = call(
+        &mut runtime,
+        &socket,
+        r#"{"id":3,"method":"GeoIp","params":{"Action":"load","Path":"relative"}}"#,
+    );
+    assert!(relative.contains("Invalid Path"), "{relative}");
+    let clear = call(
+        &mut runtime,
+        &socket,
+        r#"{"id":4,"method":"GeoIp","params":{"Action":"clear"}}"#,
+    );
+    assert!(clear.contains(r#""Accepted":true"#), "{clear}");
+    runtime.poll_once(Duration::from_millis(5)).unwrap();
+    let text = snapshot(&mut runtime, &socket);
+    assert!(text.contains(r#""GeoIP":{"Configured":false"#), "{text}");
+    assert!(text.contains("Offline GeoIP not configured"), "{text}");
+    runtime.shutdown();
 }
 
 #[test]

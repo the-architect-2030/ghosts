@@ -11,10 +11,11 @@ mod torrent;
 mod web;
 use crate::{
     control::{
-        ConfigProposal, ConfigView, Control, DestinationAction, GeoIpView, LeaseSetStatus,
-        LocalDestinationStatus, LookupAction, MAX_REQUEST, PeerAction, PeerStatus, ReseedAction,
-        RuntimeStats, ServiceAction, ServiceStatus, StreamStatus, TunnelAction, TunnelConfigAction,
-        TunnelConfigSectionStatus, TunnelConfigView, TunnelDetail, TunnelStatus,
+        ConfigProposal, ConfigView, Control, DestinationAction, GeoIpAction, GeoIpView,
+        LeaseSetStatus, LocalDestinationStatus, LookupAction, MAX_REQUEST, PeerAction, PeerStatus,
+        ReseedAction, RuntimeStats, ServiceAction, ServiceStatus, StreamStatus, TunnelAction,
+        TunnelConfigAction, TunnelConfigSectionStatus, TunnelConfigView, TunnelDetail,
+        TunnelStatus,
     },
     engine::{Error as EngineError, RouterEngine},
     nat::{
@@ -509,6 +510,24 @@ fn config_view(config: &RouterConfig, path_configured: bool) -> Result<ConfigVie
         sam_enabled: config.sam_enabled,
         i2cp_enabled: config.i2cp_enabled,
         i2pcontrol_enabled: config.i2pcontrol_enabled,
+        i2pcontrol_address: config.i2pcontrol_address.to_string(),
+        i2pcontrol_port: config.i2pcontrol_port,
+        i2pcontrol_cert: config
+            .i2pcontrol_cert
+            .to_str()
+            .unwrap_or_default()
+            .to_owned(),
+        i2pcontrol_key: config
+            .i2pcontrol_key
+            .to_str()
+            .unwrap_or_default()
+            .to_owned(),
+        certs_dir: config
+            .certs_dir
+            .as_ref()
+            .and_then(|path| path.to_str())
+            .unwrap_or_default()
+            .to_owned(),
         precomputation_elgamal: config.precomputation_elgamal,
         floodfill: config.floodfill,
         exploratory_outbound_length: config.outbound_length,
@@ -9528,6 +9547,44 @@ impl LiveNode {
         next.shareddest_destination.inbound.quantity = proposal.shareddest_inbound_quantity;
         next.shareddest_destination.outbound.quantity = proposal.shareddest_outbound_quantity;
         next.shareddest_destination.profile = proposal.shareddest_profile;
+        let i2pcontrol_address = proposal
+            .i2pcontrol_address
+            .parse::<std::net::IpAddr>()
+            .map_err(|_| "invalid I2pControl address".to_owned())?;
+        if proposal.i2pcontrol_cert.is_empty()
+            || proposal.i2pcontrol_cert.len() > 1024
+            || proposal
+                .i2pcontrol_cert
+                .bytes()
+                .any(|byte| byte.is_ascii_control())
+        {
+            return Err("invalid I2pControl certificate path".to_owned());
+        }
+        if proposal.i2pcontrol_key.is_empty()
+            || proposal.i2pcontrol_key.len() > 1024
+            || proposal
+                .i2pcontrol_key
+                .bytes()
+                .any(|byte| byte.is_ascii_control())
+        {
+            return Err("invalid I2pControl key path".to_owned());
+        }
+        if !proposal.certs_dir.is_empty()
+            && (proposal.certs_dir.len() > 1024
+                || proposal
+                    .certs_dir
+                    .bytes()
+                    .any(|byte| byte.is_ascii_control()))
+        {
+            return Err("invalid certs directory path".to_owned());
+        }
+        next.i2pcontrol_enabled = proposal.i2pcontrol_enabled;
+        next.i2pcontrol_address = i2pcontrol_address;
+        next.i2pcontrol_port = proposal.i2pcontrol_port;
+        next.i2pcontrol_cert = std::path::PathBuf::from(proposal.i2pcontrol_cert);
+        next.i2pcontrol_key = std::path::PathBuf::from(proposal.i2pcontrol_key);
+        next.certs_dir =
+            (!proposal.certs_dir.is_empty()).then(|| std::path::PathBuf::from(proposal.certs_dir));
         next.port = proposal.port;
         next.ipv4 = proposal.ipv4;
         next.ipv6 = proposal.ipv6;
@@ -9592,6 +9649,37 @@ impl LiveNode {
             .map_err(|_| "invalid tunnel section".to_owned())?;
         write_config_file(&path, &candidate)?;
         Ok((tunnel_config_view_from_parsed(&reparsed, true), message))
+    }
+
+    fn apply_geoip_action(&mut self, action: GeoIpAction) -> Result<(GeoIpView, String), String> {
+        match action {
+            GeoIpAction::Clear => {
+                self.geoip = None;
+                let view = GeoIpView {
+                    configured: false,
+                    loaded: false,
+                    prefixes: 0,
+                    countries: 0,
+                    message: "Offline GeoIP not configured".to_owned(),
+                };
+                self.geoip_view = view.clone();
+                Ok((view, "GeoIP dataset cleared".to_owned()))
+            }
+            GeoIpAction::Load { path } => {
+                let database = crate::geoip::GeoIpDb::load(std::path::Path::new(&path))
+                    .map_err(|_| "offline GeoIP dataset unavailable".to_owned())?;
+                let view = GeoIpView {
+                    configured: true,
+                    loaded: true,
+                    prefixes: database.prefix_count(),
+                    countries: database.country_count(),
+                    message: "Offline GeoIP dataset loaded".to_owned(),
+                };
+                self.geoip = Some(database);
+                self.geoip_view = view.clone();
+                Ok((view, "Offline GeoIP dataset loaded".to_owned()))
+            }
+        }
     }
 
     fn apply_config_proposal(&mut self, proposal: ConfigProposal) -> Result<String, String> {
@@ -10821,6 +10909,24 @@ impl LiveNode {
             let now = self.wall().map(|wall| wall.seconds()).unwrap_or(0);
             if let Some(control) = self.control.as_mut() {
                 control.set_tunnel_config_result_at(result, now);
+            }
+        }
+        let geoip_actions = self
+            .control
+            .as_mut()
+            .map(|control| control.take_geoip_actions())
+            .unwrap_or_default();
+        for action in geoip_actions {
+            let result = self.apply_geoip_action(action);
+            let now = self.wall().map(|wall| wall.seconds()).unwrap_or(0);
+            if let Some(control) = self.control.as_mut() {
+                match result {
+                    Ok((view, message)) => {
+                        control.set_geoip_status(view);
+                        control.push_log(now, "info", "geoip", message);
+                    }
+                    Err(message) => control.push_log(now, "warn", "geoip", message),
+                }
             }
         }
         let service_actions = self

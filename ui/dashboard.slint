@@ -325,6 +325,14 @@ export component Dashboard inherits Window {
     in-out property <string> cfg-family-input: "";
     in-out property <string> cfg-trust-family-input: "";
     in-out property <string> cfg-trust-routers-input: "";
+    in-out property <string> cfg-i2pcontrol-enabled-input: "false";
+    in-out property <string> cfg-i2pcontrol-address-input: "127.0.0.1";
+    in-out property <string> cfg-i2pcontrol-port-input: "7650";
+    in-out property <string> cfg-i2pcontrol-cert-input: "i2pcontrol.crt.pem";
+    in-out property <string> cfg-i2pcontrol-key-input: "i2pcontrol.key.pem";
+    in-out property <string> cfg-certs-dir-input: "";
+    in-out property <string> geoip-path-input: "";
+    in property <string> control-cert-note: "I2PControl listener/certificate changes require restart; offline GeoIP loads only a daemon-local directory.";
     in-out property <string> cfg-exploratory-outbound-length-input: "2";
     in-out property <string> cfg-exploratory-outbound-quantity-input: "3";
     in-out property <string> cfg-exploratory-inbound-length-input: "2";
@@ -429,6 +437,8 @@ export component Dashboard inherits Window {
     callback tunnel-config-add();
     callback tunnel-config-update();
     callback tunnel-config-remove();
+    callback geoip-load();
+    callback geoip-clear();
 
     in-out property <int> page: 0;
     private property <bool> confirm-show: false;
@@ -750,7 +760,7 @@ export component Dashboard inherits Window {
             accessible-role: region;
             accessible-label: "Settings configuration form";
             content-width: settings-flick.width;
-            content-height: max(settings-flick.height, 1974px);
+            content-height: max(settings-flick.height, 2180px);
             Card {
                 x: 0px; y: 0px; width: settings-flick.width - 8px; height: 358px; heading: "Configuration editor"; tip: "Edit daemon-owned main configuration; live fields apply with rollback, network/trust fields persist for restart.";
                 hint: "Daemon-owned config: live fields apply with rollback; port/address families/trust/family require restart";
@@ -811,7 +821,20 @@ export component Dashboard inherits Window {
                 FieldInput { x: 20px; y: 118px; width: parent.width - 40px; label: "Config trusted routers"; placeholder: "44-character Base64 RouterHash"; text <=> root.cfg-trust-routers-input; }
             }
             Card {
-                x: 0px; y: 720px; width: settings-flick.width - 8px; height: 384px; heading: "Tunnel & client policy"; tip: "Restart-required exploratory, HTTP/SOCKS proxy and shared-destination tunnel, streaming and idle policy; persisted by the daemon.";
+                x: 0px; y: 720px; width: settings-flick.width - 8px; height: 194px; heading: "Control listener, certificates & GeoIP"; tip: "Restart-required I2PControl listener/TLS certificate paths and reseed certsdir, plus runtime-only offline GeoIP dataset load or clear from an explicit daemon-local directory."; hint: "I2PControl listener and certificate paths restart-required; GeoIP dataset load/clear is local-only";
+                Text { x: 20px; y: 54px; text: "I2PControl enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 68px; width: 184px; label: "Config I2PControl enabled"; placeholder: "true/false"; text <=> root.cfg-i2pcontrol-enabled-input; }
+                Text { x: 212px; y: 54px; text: "Control address"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 212px; y: 68px; width: 184px; label: "Config I2PControl address"; placeholder: "127.0.0.1"; text <=> root.cfg-i2pcontrol-address-input; }
+                Text { x: 404px; y: 54px; text: "Control port"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 404px; y: 68px; width: 184px; label: "Config I2PControl port"; placeholder: "7650"; text <=> root.cfg-i2pcontrol-port-input; }
+                Text { x: 596px; y: 54px; text: "Reseed certs dir (blank = none)"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 596px; y: 68px; width: 184px; label: "Config reseed certificate directory"; placeholder: "/path/to/certs"; text <=> root.cfg-certs-dir-input; }
+                Text { x: 20px; y: 94px; text: "I2PControl TLS certificate path"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 108px; width: 380px; label: "Config I2PControl certificate path"; placeholder: "i2pcontrol.crt.pem"; text <=> root.cfg-i2pcontrol-cert-input; }
+                Text { x: 408px; y: 94px; text: "I2PControl TLS key path"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 408px; y: 108px; width: parent.width - 428px; label: "Config I2PControl key path"; placeholder: "i2pcontrol.key.pem"; text <=> root.cfg-i2pcontrol-key-input; }
+                Text { x: 20px; y: 134px; text: "Offline GeoIP directory (daemon-local absolute path)"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 148px; width: 380px; label: "Offline GeoIP dataset directory path"; placeholder: "/path/to/geoip"; text <=> root.geoip-path-input; }
+                ActionButton { x: 408px; y: 146px; width: 86px; label: "Load GeoIP"; tip: "Load offline Country CSV dataset from this daemon-local directory"; activate => { root.geoip-load(); } }
+                ActionButton { x: 502px; y: 146px; width: 62px; label: "Clear"; secondary: true; activate => { root.geoip-clear(); } }
+                Text { x: 574px; y: 146px; width: parent.width - 594px; height: 34px; text: root.control-cert-note; color: Theme.muted; font-size: 11px; vertical-alignment: center; overflow: elide; }
+            }
+            Card {
+                x: 0px; y: 926px; width: settings-flick.width - 8px; height: 384px; heading: "Tunnel & client policy"; tip: "Restart-required exploratory, HTTP/SOCKS proxy and shared-destination tunnel, streaming and idle policy; persisted by the daemon.";
                 hint: "Restart-required: exploratory/proxy/shared destination hop, quantity, profile, window and idle policy";
                 Text { x: 20px; y: 54px; text: "Exploratory Out len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
                 FieldInput { x: 20px; y: 68px; width: 184px; label: "Exploratory Out len"; placeholder: "2"; text <=> root.cfg-exploratory-outbound-length-input; }
@@ -866,7 +889,7 @@ export component Dashboard inherits Window {
                 Text { x: 212px; y: 326px; width: parent.width - 232px; text: "Edits save to daemon-owned main config and require daemon restart; live fields apply immediately."; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
             }
             Card {
-                x: 0px; y: 1116px; width: settings-flick.width - 8px; height: 438px; heading: "Tunnel & client file sections"; tip: "Add, replace or remove client/server sections in the daemon-owned tunconf file; daemon validates and saves for restart. Keys blank preserves existing on update."; hint: "Schema-driven tunconf editor: client/server forwarders; restart required; torrents sections are listed read-only"; Text { x: 20px; y: 56px; text: "Section name"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 70px; width: 184px; label: "Tunnel section name"; placeholder: "web"; text <=> root.tf-name-input; } Text { x: 212px; y: 56px; text: "Kind"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 212px; y: 70px; width: 184px; label: "Tunnel section kind"; placeholder: "client/server"; text <=> root.tf-kind-input; } Text { x: 404px; y: 56px; text: "Listen address"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 404px; y: 70px; width: 184px; label: "Tunnel listen address"; placeholder: "127.0.0.1"; text <=> root.tf-address-input; } Text { x: 596px; y: 56px; text: "Listen / inport"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 596px; y: 70px; width: 184px; label: "Tunnel listen port"; placeholder: "16668"; text <=> root.tf-listen-port-input; }
+                x: 0px; y: 1322px; width: settings-flick.width - 8px; height: 438px; heading: "Tunnel & client file sections"; tip: "Add, replace or remove client/server sections in the daemon-owned tunconf file; daemon validates and saves for restart. Keys blank preserves existing on update."; hint: "Schema-driven tunconf editor: client/server forwarders; restart required; torrents sections are listed read-only"; Text { x: 20px; y: 56px; text: "Section name"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 70px; width: 184px; label: "Tunnel section name"; placeholder: "web"; text <=> root.tf-name-input; } Text { x: 212px; y: 56px; text: "Kind"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 212px; y: 70px; width: 184px; label: "Tunnel section kind"; placeholder: "client/server"; text <=> root.tf-kind-input; } Text { x: 404px; y: 56px; text: "Listen address"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 404px; y: 70px; width: 184px; label: "Tunnel listen address"; placeholder: "127.0.0.1"; text <=> root.tf-address-input; } Text { x: 596px; y: 56px; text: "Listen / inport"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 596px; y: 70px; width: 184px; label: "Tunnel listen port"; placeholder: "16668"; text <=> root.tf-listen-port-input; }
                 Text { x: 20px; y: 94px; text: "Endpoint (destination or host)"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 108px; width: 260px; label: "Tunnel endpoint destination or host"; placeholder: "example.i2p"; text <=> root.tf-endpoint-input; } Text { x: 288px; y: 94px; text: "Endpoint port"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 288px; y: 108px; width: 84px; label: "Tunnel endpoint port"; placeholder: "80"; text <=> root.tf-endpoint-port-input; } Text { x: 380px; y: 94px; text: "Keys (blank = transient client / preserve update)"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 380px; y: 108px; width: parent.width - 400px; label: "Tunnel section keys"; placeholder: "transient or key file path"; text <=> root.tf-keys-input; }
                 Text { x: 20px; y: 132px; text: "Inbound hops"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 146px; width: 184px; label: "Tunnel inbound length"; placeholder: "3"; text <=> root.tf-inbound-length-input; } Text { x: 212px; y: 132px; text: "Outbound hops"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 212px; y: 146px; width: 184px; label: "Tunnel outbound length"; placeholder: "3"; text <=> root.tf-outbound-length-input; } Text { x: 404px; y: 132px; text: "Inbound quantity"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 404px; y: 146px; width: 184px; label: "Tunnel inbound quantity"; placeholder: "5"; text <=> root.tf-inbound-quantity-input; } Text { x: 596px; y: 132px; text: "Outbound quantity"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 596px; y: 146px; width: 184px; label: "Tunnel outbound quantity"; placeholder: "5"; text <=> root.tf-outbound-quantity-input; }
                 Text { x: 20px; y: 170px; text: "Streaming profile"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 184px; width: 184px; label: "Tunnel streaming profile"; placeholder: "1"; text <=> root.tf-profile-input; } Text { x: 212px; y: 170px; text: "Max window"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 212px; y: 184px; width: 184px; label: "Tunnel max window"; placeholder: "512"; text <=> root.tf-max-window-input; } Text { x: 404px; y: 170px; text: "Close idle ms"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 404px; y: 184px; width: 184px; label: "Tunnel close idle milliseconds"; placeholder: "0"; text <=> root.tf-close-idle-input; } Text { x: 596px; y: 170px; text: "New dest on resume"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 596px; y: 184px; width: 184px; label: "Tunnel new destination on resume"; placeholder: "false"; text <=> root.tf-new-dest-input; }
@@ -884,7 +907,7 @@ export component Dashboard inherits Window {
                 ScrollText { x: 20px; y: 310px; width: parent.width - 40px; height: 114px; text: root.tf-list-text; font-size: 11px; label: "Configured tunnel and client file sections"; }
             }
             Card {
-                x: 0px; y: 1566px; width: settings-flick.width - 8px; height: 136px; heading: "Runtime listeners & policy"; tip: "Read-only daemon listener flags, policy switches, offline GeoIP status and config path state from the current snapshot.";
+                x: 0px; y: 1772px; width: settings-flick.width - 8px; height: 136px; heading: "Runtime listeners & policy"; tip: "Read-only daemon listener flags, policy switches, offline GeoIP status and config path state from the current snapshot.";
                 hint: "Configured listener/policy flags and GeoIP availability from the daemon snapshot";
                 Text {
                     x: 20px; y: 58px; width: parent.width - 40px; height: parent.height - 72px;
@@ -893,7 +916,7 @@ export component Dashboard inherits Window {
                 }
             }
             Card {
-                x: 0px; y: 1714px; width: settings-flick.width - 8px; height: 220px; heading: "Daemon controls"; tip: "Quick bandwidth update, signed SU3 reseed import, and explicit restart/shutdown controls.";
+                x: 0px; y: 1920px; width: settings-flick.width - 8px; height: 220px; heading: "Daemon controls"; tip: "Quick bandwidth update, signed SU3 reseed import, and explicit restart/shutdown controls.";
                 hint: "Commands run in a worker thread; reseed requires daemon --certs DIR";
                 Text { x: 20px; y: 60px; text: "Quick bandwidth limit (KiB/s)"; color: Theme.muted; font-size: 12px; }
                 FieldInput { x: 210px; y: 54px; width: 84px; label: "Quick bandwidth limit KiB/s"; text <=> root.bandwidth-input; }

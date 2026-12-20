@@ -82,6 +82,12 @@ pub struct ConfigEditorValues {
     pub trust_family: String,
     pub notransit: bool,
     pub max_transit_tunnels: u32,
+    pub i2pcontrol_enabled: bool,
+    pub i2pcontrol_address: String,
+    pub i2pcontrol_port: u16,
+    pub i2pcontrol_cert: String,
+    pub i2pcontrol_key: String,
+    pub certs_dir: String,
     pub exploratory_outbound_length: u8,
     pub exploratory_outbound_quantity: u8,
     pub exploratory_inbound_length: u8,
@@ -222,6 +228,42 @@ pub fn config_diff_text(snapshot: &ConfigSnapshot, draft: &ConfigEditorValues) -
         changes.push(format!(
             "maxTransitTunnels: {} -> {}",
             snapshot.max_transit_tunnels, draft.max_transit_tunnels
+        ));
+    }
+    if snapshot.i2pcontrol_enabled != draft.i2pcontrol_enabled {
+        changes.push(format!(
+            "i2pControlEnabled: {} -> {} (restart)",
+            snapshot.i2pcontrol_enabled, draft.i2pcontrol_enabled
+        ));
+    }
+    if snapshot.i2pcontrol_address != draft.i2pcontrol_address {
+        changes.push(format!(
+            "i2pControlAddress: {} -> {} (restart)",
+            snapshot.i2pcontrol_address, draft.i2pcontrol_address
+        ));
+    }
+    if snapshot.i2pcontrol_port != draft.i2pcontrol_port {
+        changes.push(format!(
+            "i2pControlPort: {} -> {} (restart)",
+            snapshot.i2pcontrol_port, draft.i2pcontrol_port
+        ));
+    }
+    if snapshot.i2pcontrol_cert != draft.i2pcontrol_cert {
+        changes.push(format!(
+            "i2pControlCert: {} -> {} (restart)",
+            snapshot.i2pcontrol_cert, draft.i2pcontrol_cert
+        ));
+    }
+    if snapshot.i2pcontrol_key != draft.i2pcontrol_key {
+        changes.push(format!(
+            "i2pControlKey: {} -> {} (restart)",
+            snapshot.i2pcontrol_key, draft.i2pcontrol_key
+        ));
+    }
+    if snapshot.certs_dir != draft.certs_dir {
+        changes.push(format!(
+            "certsDir: {} -> {} (restart)",
+            snapshot.certs_dir, draft.certs_dir
         ));
     }
     if snapshot.exploratory_outbound_length != draft.exploratory_outbound_length {
@@ -1048,6 +1090,23 @@ impl DashboardModel {
             config.i2pcontrol_enabled
         ));
         out.push_str(&format!(
+            "i2pcontrol_address={}\n",
+            config.i2pcontrol_address
+        ));
+        out.push_str(&format!("i2pcontrol_port={}\n", config.i2pcontrol_port));
+        out.push_str(&format!(
+            "i2pcontrol_cert_configured={}\n",
+            !config.i2pcontrol_cert.is_empty()
+        ));
+        out.push_str(&format!(
+            "i2pcontrol_key_configured={}\n",
+            !config.i2pcontrol_key.is_empty()
+        ));
+        out.push_str(&format!(
+            "certs_dir_configured={}\n",
+            !config.certs_dir.is_empty()
+        ));
+        out.push_str(&format!(
             "precomputation_elgamal={}\n",
             config.precomputation_elgamal
         ));
@@ -1228,13 +1287,22 @@ impl DashboardModel {
         let config = &snapshot.config;
         let on_off = |enabled: bool| if enabled { "enabled" } else { "disabled" };
         format!(
-            "Listeners: HTTP proxy {} · SOCKS proxy {} · Web console {} · SAM {} · I2CP {} · I2PControl {}\nPolicy: address book {} · NTP from peers {} · ElGamal precompute {} · floodfill {}\nGeoIP: {}\nConfig file: {}",
+            "Listeners: HTTP proxy {} · SOCKS proxy {} · Web console {} · SAM {} · I2CP {} · I2PControl {}\nControl listener: {}:{} · cert {} · key {} · certs dir {}\nPolicy: address book {} · NTP from peers {} · ElGamal precompute {} · floodfill {}\nGeoIP: {}\nConfig file: {}",
             on_off(config.httpproxy_enabled),
             on_off(config.socksproxy_enabled),
             on_off(config.http_enabled),
             on_off(config.sam_enabled),
             on_off(config.i2cp_enabled),
             on_off(config.i2pcontrol_enabled),
+            config.i2pcontrol_address,
+            config.i2pcontrol_port,
+            config.i2pcontrol_cert,
+            config.i2pcontrol_key,
+            if config.certs_dir.is_empty() {
+                "not configured"
+            } else {
+                config.certs_dir.as_str()
+            },
             on_off(config.addressbook_enabled),
             on_off(config.ntp_from_peers),
             on_off(config.precomputation_elgamal),
@@ -1312,6 +1380,11 @@ fn benchmark_snapshot(peers: u64) -> StateSnapshot {
             sam_enabled: true,
             i2cp_enabled: false,
             i2pcontrol_enabled: false,
+            i2pcontrol_address: "127.0.0.1".into(),
+            i2pcontrol_port: 7650,
+            i2pcontrol_cert: "i2pcontrol.crt.pem".into(),
+            i2pcontrol_key: "i2pcontrol.key.pem".into(),
+            certs_dir: String::new(),
             precomputation_elgamal: false,
             floodfill: false,
             exploratory_outbound_length: 2,
@@ -1573,6 +1646,11 @@ mod tests {
                 sam_enabled: true,
                 i2cp_enabled: false,
                 i2pcontrol_enabled: false,
+                i2pcontrol_address: "127.0.0.1".into(),
+                i2pcontrol_port: 7650,
+                i2pcontrol_cert: "i2pcontrol.crt.pem".into(),
+                i2pcontrol_key: "i2pcontrol.key.pem".into(),
+                certs_dir: String::new(),
                 precomputation_elgamal: false,
                 floodfill: false,
                 exploratory_outbound_length: 2,
@@ -1739,6 +1817,10 @@ mod tests {
         assert!(policy.contains("SAM enabled"), "{policy}");
         assert!(policy.contains("address book enabled"), "{policy}");
         assert!(policy.contains("NTP from peers enabled"), "{policy}");
+        assert!(
+            policy.contains("Control listener: 127.0.0.1:7650"),
+            "{policy}"
+        );
         assert!(policy.contains("GeoIP: loaded"), "{policy}");
         assert!(policy.contains("Config file: configured"), "{policy}");
         let tunnel_config = model.tunnel_config_text();
@@ -1904,6 +1986,8 @@ mod tests {
             "daemon_version=0.1.0-dev",
             "httpproxy_enabled=true",
             "addressbook_enabled=true",
+            "i2pcontrol_address=127.0.0.1",
+            "i2pcontrol_cert_configured=true",
             "httpproxy_inbound_length=3",
             "shareddest_profile=2",
             "site.i2p",
@@ -1968,6 +2052,12 @@ mod ui_polish_tests {
             trust_family: String::new(),
             notransit: false,
             max_transit_tunnels: 25_000,
+            i2pcontrol_enabled: false,
+            i2pcontrol_address: "127.0.0.1".into(),
+            i2pcontrol_port: 7650,
+            i2pcontrol_cert: "i2pcontrol.crt.pem".into(),
+            i2pcontrol_key: "i2pcontrol.key.pem".into(),
+            certs_dir: String::new(),
             exploratory_outbound_length: 2,
             exploratory_outbound_quantity: 3,
             exploratory_inbound_length: 2,
@@ -2049,6 +2139,12 @@ mod ui_polish_tests {
         changed.trust_family = "family-a".into();
         changed.notransit = true;
         changed.max_transit_tunnels = 64;
+        changed.i2pcontrol_enabled = true;
+        changed.i2pcontrol_address = "127.0.0.2".into();
+        changed.i2pcontrol_port = 7651;
+        changed.i2pcontrol_cert = "control.crt.pem".into();
+        changed.i2pcontrol_key = "control.key.pem".into();
+        changed.certs_dir = "/etc/ghosts/certs".into();
         changed.exploratory_outbound_length = 3;
         changed.exploratory_outbound_quantity = 4;
         changed.httpproxy_inbound_length = 2;
@@ -2088,6 +2184,12 @@ mod ui_polish_tests {
             "trustFamily:  -> family-a (restart)",
             "notransit: false -> true",
             "maxTransitTunnels: 25000 -> 64",
+            "i2pControlEnabled: false -> true (restart)",
+            "i2pControlAddress: 127.0.0.1 -> 127.0.0.2 (restart)",
+            "i2pControlPort: 7650 -> 7651 (restart)",
+            "i2pControlCert: i2pcontrol.crt.pem -> control.crt.pem (restart)",
+            "i2pControlKey: i2pcontrol.key.pem -> control.key.pem (restart)",
+            "certsDir:  -> /etc/ghosts/certs (restart)",
             "exploratoryOutboundLength: 2 -> 3 (restart)",
             "exploratoryOutboundQuantity: 3 -> 4 (restart)",
             "httpProxyInboundLength: 3 -> 2 (restart)",

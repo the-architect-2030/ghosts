@@ -358,6 +358,23 @@ model formatting; Settings was verified at 1080×760 and full-height 1080×2120
 screenshots. Remaining UI-04 work is GeoIP/control-listener/certificate settings
 and richer advanced-option presets.
 
+**UI-04 control listener, certificates and GeoIP progress (2026-12-20):**
+Settings adds a **Control listener, certificates & GeoIP** card exposing
+restart-required I2PControl `enabled`/address/port, TLS certificate/key paths
+and `certsdir`. `ConfigUpdate`/snapshot/diff-preview models and redacted
+diagnostics carry the fields; control validates paths/addresses, marks changes
+restart-required and `ConfigApply` persists them atomically without changing the
+live listener, while preserving the existing control password. New `GeoIp`
+control actions `load`/`clear` load or clear an explicit daemon-local absolute
+offline dataset directory at runtime, updating `GeoIPStatus` and logging the
+outcome without network lookups; Settings provides the path field and
+Load/Clear controls, and the runtime policy card shows the configured control
+endpoint/certificate state. Tests cover control validation/queueing, client
+request encoding/parsing, live persisted-config/restart isolation and runtime
+GeoIP load/invalid-path/clear snapshots; Settings was checked at 1080×760 and
+full-height 1080×2290. Remaining UI-04 work is proxy/web-console listener
+settings, write-only password updates and richer advanced-option presets.
+
 **UI-06 log source filter progress (2026-12-20):** the Logs page adds a
 separate Source filter beside level and message search, with Clear resetting all
 three fields; the pure model filters level/source/message independently,
@@ -411,7 +428,7 @@ Tests cover control validation/queueing, request encoding and live add/update
 binding snapshots; the Services layout was verified with a fresh screenshot.
 
 Remaining UI slices: remaining service/destination polish (UI-03), remaining
-GeoIP/control-listener/certificate config polish (UI-04), remaining
+proxy/web-console/password-write-only config polish (UI-04), remaining
 peer/tunnel/GeoIP UI-05 (vector map and true virtualization), and
 perf/packaging/GUI benchmarks plus external real-display/screen-reader/tray
 validation (UI-07).

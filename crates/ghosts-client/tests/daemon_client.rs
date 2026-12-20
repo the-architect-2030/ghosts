@@ -130,7 +130,7 @@ fn daemon_client_parses_config_snapshot_and_reload() {
             if input.contains("ConfigGet") {
                 stream
                     .write_all(
-                        br#"{"id":5,"result":{"BandwidthKbps":128,"LogLevel":"warn","Share":50,"NtpEnabled":true,"NtpIntervalHours":24,"NtpServers":["127.0.0.2:123"],"ConfigPathConfigured":true,"Port":4567,"Ipv4":true,"Ipv6":false,"PersistProfiles":false,"PersistAddressbook":true,"PersistNetdbIntervalSeconds":45,"TrustEnabled":true,"TrustHidden":false,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"Family":"myfamily","TrustFamily":"family-a, family-b","Notransit":true,"MaxTransitTunnels":64,"NtpFromPeers":true,"AddressbookEnabled":true,"HttpProxyEnabled":true,"SocksProxyEnabled":false,"HttpEnabled":false,"SamEnabled":true,"I2cpEnabled":false,"I2pControlEnabled":false,"PrecomputationElgamal":false,"Floodfill":false,"ExploratoryOutboundLength":4,"ExploratoryOutboundQuantity":6,"ExploratoryInboundLength":5,"ExploratoryInboundQuantity":7,"HttpProxyInboundLength":2,"HttpProxyOutboundLength":4,"HttpProxyInboundQuantity":6,"HttpProxyOutboundQuantity":8,"HttpProxyProfile":2,"HttpProxyMaxWindow":256,"HttpProxyCloseIdleMs":1234,"HttpProxyNewDestOnResume":true,"SocksProxyInboundLength":1,"SocksProxyOutboundLength":5,"SocksProxyInboundQuantity":7,"SocksProxyOutboundQuantity":9,"SocksProxyProfile":2,"SocksProxyMaxWindow":128,"SocksProxyCloseIdleMs":5678,"SocksProxyNewDestOnResume":false,"SharedDestInboundLength":2,"SharedDestOutboundLength":4,"SharedDestInboundQuantity":5,"SharedDestOutboundQuantity":6,"SharedDestProfile":2,"ReloadRequested":false,"LastReload":{"ok":true,"message":"configuration applied"}},"error":null}"#,
+                        br#"{"id":5,"result":{"BandwidthKbps":128,"LogLevel":"warn","Share":50,"NtpEnabled":true,"NtpIntervalHours":24,"NtpServers":["127.0.0.2:123"],"ConfigPathConfigured":true,"Port":4567,"Ipv4":true,"Ipv6":false,"PersistProfiles":false,"PersistAddressbook":true,"PersistNetdbIntervalSeconds":45,"TrustEnabled":true,"TrustHidden":false,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"Family":"myfamily","TrustFamily":"family-a, family-b","Notransit":true,"MaxTransitTunnels":64,"NtpFromPeers":true,"AddressbookEnabled":true,"HttpProxyEnabled":true,"SocksProxyEnabled":false,"HttpEnabled":false,"SamEnabled":true,"I2cpEnabled":false,"I2pControlEnabled":true,"I2pControlAddress":"127.0.0.9","I2pControlPort":7659,"I2pControlCert":"control.crt.pem","I2pControlKey":"control.key.pem","CertsDir":"/etc/ghosts/certs","PrecomputationElgamal":false,"Floodfill":false,"ExploratoryOutboundLength":4,"ExploratoryOutboundQuantity":6,"ExploratoryInboundLength":5,"ExploratoryInboundQuantity":7,"HttpProxyInboundLength":2,"HttpProxyOutboundLength":4,"HttpProxyInboundQuantity":6,"HttpProxyOutboundQuantity":8,"HttpProxyProfile":2,"HttpProxyMaxWindow":256,"HttpProxyCloseIdleMs":1234,"HttpProxyNewDestOnResume":true,"SocksProxyInboundLength":1,"SocksProxyOutboundLength":5,"SocksProxyInboundQuantity":7,"SocksProxyOutboundQuantity":9,"SocksProxyProfile":2,"SocksProxyMaxWindow":128,"SocksProxyCloseIdleMs":5678,"SocksProxyNewDestOnResume":false,"SharedDestInboundLength":2,"SharedDestOutboundLength":4,"SharedDestInboundQuantity":5,"SharedDestOutboundQuantity":6,"SharedDestProfile":2,"ReloadRequested":false,"LastReload":{"ok":true,"message":"configuration applied"}},"error":null}"#,
                     )
                     .unwrap();
             } else {
@@ -173,7 +173,12 @@ fn daemon_client_parses_config_snapshot_and_reload() {
     assert!(!config.http_enabled);
     assert!(config.sam_enabled);
     assert!(!config.i2cp_enabled);
-    assert!(!config.i2pcontrol_enabled);
+    assert!(config.i2pcontrol_enabled);
+    assert_eq!(config.i2pcontrol_address, "127.0.0.9");
+    assert_eq!(config.i2pcontrol_port, 7659);
+    assert_eq!(config.i2pcontrol_cert, "control.crt.pem");
+    assert_eq!(config.i2pcontrol_key, "control.key.pem");
+    assert_eq!(config.certs_dir, "/etc/ghosts/certs");
     assert!(!config.precomputation_elgamal);
     assert!(!config.floodfill);
     assert_eq!(config.exploratory_outbound_length, 4);
@@ -466,6 +471,12 @@ fn daemon_client_validates_and_applies_config_changes() {
         trust_family: "family-a, family-b".into(),
         notransit: true,
         max_transit_tunnels: 64,
+        i2pcontrol_enabled: false,
+        i2pcontrol_address: "127.0.0.1".into(),
+        i2pcontrol_port: 7650,
+        i2pcontrol_cert: "i2pcontrol.crt.pem".into(),
+        i2pcontrol_key: "i2pcontrol.key.pem".into(),
+        certs_dir: String::new(),
         exploratory_outbound_length: 2,
         exploratory_outbound_quantity: 3,
         exploratory_inbound_length: 2,
@@ -524,6 +535,12 @@ fn daemon_client_validates_and_applies_config_changes() {
         r#""TrustFamily":"family-a, family-b""#,
         r#""Notransit":true"#,
         r#""MaxTransitTunnels":64"#,
+        r#""I2pControlEnabled":false"#,
+        r#""I2pControlAddress":"127.0.0.1""#,
+        r#""I2pControlPort":7650"#,
+        r#""I2pControlCert":"i2pcontrol.crt.pem""#,
+        r#""I2pControlKey":"i2pcontrol.key.pem""#,
+        r#""CertsDir":"""#,
         r#""ExploratoryOutboundLength":2"#,
         r#""ExploratoryOutboundQuantity":3"#,
         r#""ExploratoryInboundLength":2"#,
@@ -956,5 +973,44 @@ fn daemon_client_sends_reseed_import_and_validates_path() {
     );
     assert!(client.reseed_import("relative.su3").is_err());
     assert!(client.reseed_import("/tmp/bad\npath").is_err());
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn daemon_client_sends_geoip_load_and_clear_actions() {
+    let dir = std::env::temp_dir();
+    let path = dir.join(format!("ghosts-ui-geoip-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).unwrap();
+    let server = std::thread::spawn(move || {
+        let mut requests = Vec::new();
+        for _ in 0..2 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut input = String::new();
+            stream.read_to_string(&mut input).unwrap();
+            requests.push(input);
+            stream
+                .write_all(br#"{"id":24,"result":{"Accepted":true},"error":null}"#)
+                .unwrap();
+        }
+        requests
+    });
+    let client = DaemonClient::new(&path);
+    assert!(client.geoip_load("relative").is_err());
+    client.geoip_load("/tmp/ghosts-geoip").unwrap();
+    client.geoip_clear().unwrap();
+    let requests = server.join().unwrap();
+    assert!(
+        requests[0].contains(r#""method":"GeoIp""#)
+            && requests[0].contains(r#""Action":"load""#)
+            && requests[0].contains(r#""Path":"/tmp/ghosts-geoip""#),
+        "{}",
+        requests[0]
+    );
+    assert!(
+        requests[1].contains(r#""Action":"clear""#),
+        "{}",
+        requests[1]
+    );
     let _ = std::fs::remove_file(&path);
 }

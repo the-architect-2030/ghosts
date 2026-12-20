@@ -293,6 +293,12 @@ pub enum ReseedAction {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GeoIpAction {
+    Load { path: String },
+    Clear,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServiceAction {
     Add {
         kind: String,
@@ -401,6 +407,12 @@ pub struct ConfigProposal {
     pub port: u16,
     pub ipv4: bool,
     pub ipv6: bool,
+    pub i2pcontrol_enabled: bool,
+    pub i2pcontrol_address: String,
+    pub i2pcontrol_port: u16,
+    pub i2pcontrol_cert: String,
+    pub i2pcontrol_key: String,
+    pub certs_dir: String,
     pub exploratory_outbound_length: u8,
     pub exploratory_outbound_quantity: u8,
     pub exploratory_inbound_length: u8,
@@ -539,6 +551,11 @@ pub struct ConfigView {
     pub sam_enabled: bool,
     pub i2cp_enabled: bool,
     pub i2pcontrol_enabled: bool,
+    pub i2pcontrol_address: String,
+    pub i2pcontrol_port: u16,
+    pub i2pcontrol_cert: String,
+    pub i2pcontrol_key: String,
+    pub certs_dir: String,
     pub precomputation_elgamal: bool,
     pub floodfill: bool,
     pub exploratory_outbound_length: u8,
@@ -656,6 +673,7 @@ pub struct Control {
     peer_actions: VecDeque<PeerAction>,
     lookup_actions: VecDeque<LookupAction>,
     reseed_actions: VecDeque<ReseedAction>,
+    geoip_actions: VecDeque<GeoIpAction>,
     logs: VecDeque<LogEntry>,
     logs_dropped: u64,
     config_snapshot: ConfigView,
@@ -697,6 +715,7 @@ impl Control {
             peer_actions: VecDeque::new(),
             lookup_actions: VecDeque::new(),
             reseed_actions: VecDeque::new(),
+            geoip_actions: VecDeque::new(),
             logs: VecDeque::new(),
             logs_dropped: 0,
             config_snapshot: ConfigView::default(),
@@ -942,6 +961,9 @@ impl Control {
     }
     pub fn take_reseed_actions(&mut self) -> Vec<ReseedAction> {
         self.reseed_actions.drain(..).collect()
+    }
+    pub fn take_geoip_actions(&mut self) -> Vec<GeoIpAction> {
+        self.geoip_actions.drain(..).collect()
     }
     pub fn set_tunnel_details(&mut self, mut details: Vec<TunnelDetail>) {
         if details.len() > 64 {
@@ -1734,6 +1756,51 @@ impl Control {
         if socksproxy_new_dest_on_resume && socksproxy_close_idle_ms == 0 {
             return Err("SOCKS proxy newDestOnResume requires nonzero closeIdleTime".to_owned());
         }
+        let i2pcontrol_enabled = match params.get("I2pControlEnabled") {
+            None | Some(Value::Null) => self.config_snapshot.i2pcontrol_enabled,
+            Some(Value::Bool(value)) => *value,
+            _ => return Err("Invalid I2pControlEnabled flag".to_owned()),
+        };
+        let i2pcontrol_address = match params.get("I2pControlAddress") {
+            None | Some(Value::Null) => self.config_snapshot.i2pcontrol_address.clone(),
+            Some(Value::String(value)) => value
+                .trim()
+                .parse::<std::net::IpAddr>()
+                .map_err(|_| "Invalid I2pControlAddress".to_owned())?
+                .to_string(),
+            _ => return Err("Invalid I2pControlAddress".to_owned()),
+        };
+        let i2pcontrol_port = match params.get("I2pControlPort") {
+            None | Some(Value::Null) => self.config_snapshot.i2pcontrol_port,
+            Some(Value::Number(value)) if (0..=65_535).contains(value) => *value as u16,
+            _ => return Err("Invalid I2pControlPort".to_owned()),
+        };
+        let nonempty_path = |value: &str, label: &str| -> Result<String, String> {
+            if value.is_empty()
+                || value.len() > 1024
+                || value.trim() != value
+                || value.bytes().any(|byte| byte.is_ascii_control())
+            {
+                return Err(format!("Invalid {label}"));
+            }
+            Ok(value.to_owned())
+        };
+        let i2pcontrol_cert = match params.get("I2pControlCert") {
+            None | Some(Value::Null) => self.config_snapshot.i2pcontrol_cert.clone(),
+            Some(Value::String(value)) => nonempty_path(value, "I2pControlCert")?,
+            _ => return Err("Invalid I2pControlCert".to_owned()),
+        };
+        let i2pcontrol_key = match params.get("I2pControlKey") {
+            None | Some(Value::Null) => self.config_snapshot.i2pcontrol_key.clone(),
+            Some(Value::String(value)) => nonempty_path(value, "I2pControlKey")?,
+            _ => return Err("Invalid I2pControlKey".to_owned()),
+        };
+        let certs_dir = match params.get("CertsDir") {
+            None | Some(Value::Null) => self.config_snapshot.certs_dir.clone(),
+            Some(Value::String(value)) if value.is_empty() => String::new(),
+            Some(Value::String(value)) => nonempty_path(value, "CertsDir")?,
+            _ => return Err("Invalid CertsDir".to_owned()),
+        };
         let port = match params.get("Port") {
             None | Some(Value::Null) => self.config_snapshot.port,
             Some(Value::Number(value)) if (0..=65535).contains(value) => *value as u16,
@@ -1772,6 +1839,12 @@ impl Control {
             port,
             ipv4,
             ipv6,
+            i2pcontrol_enabled,
+            i2pcontrol_address,
+            i2pcontrol_port,
+            i2pcontrol_cert,
+            i2pcontrol_key,
+            certs_dir,
             exploratory_outbound_length,
             exploratory_outbound_quantity,
             exploratory_inbound_length,
@@ -1847,6 +1920,24 @@ impl Control {
         }
         if self.config_snapshot.max_transit_tunnels != proposal.max_transit_tunnels {
             changed.push("limits_transittunnels");
+        }
+        if self.config_snapshot.i2pcontrol_enabled != proposal.i2pcontrol_enabled {
+            changed.push("i2pcontrol_enabled");
+        }
+        if self.config_snapshot.i2pcontrol_address != proposal.i2pcontrol_address {
+            changed.push("i2pcontrol_address");
+        }
+        if self.config_snapshot.i2pcontrol_port != proposal.i2pcontrol_port {
+            changed.push("i2pcontrol_port");
+        }
+        if self.config_snapshot.i2pcontrol_cert != proposal.i2pcontrol_cert {
+            changed.push("i2pcontrol_cert");
+        }
+        if self.config_snapshot.i2pcontrol_key != proposal.i2pcontrol_key {
+            changed.push("i2pcontrol_key");
+        }
+        if self.config_snapshot.certs_dir != proposal.certs_dir {
+            changed.push("certs_dir");
         }
         if self.config_snapshot.exploratory_outbound_length != proposal.exploratory_outbound_length
         {
@@ -2007,7 +2098,7 @@ impl Control {
             None => ("null".to_owned(), "\"\"".to_owned()),
         };
         format!(
-            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"PersistProfiles\":{},\"PersistAddressbook\":{},\"PersistNetdbIntervalSeconds\":{},\"TrustEnabled\":{},\"TrustHidden\":{},\"TrustRouters\":[{trust_routers}],\"Family\":{},\"TrustFamily\":{},\"Notransit\":{},\"MaxTransitTunnels\":{},\"ExploratoryOutboundLength\":{},\"ExploratoryOutboundQuantity\":{},\"ExploratoryInboundLength\":{},\"ExploratoryInboundQuantity\":{},\"HttpProxyInboundLength\":{},\"HttpProxyOutboundLength\":{},\"HttpProxyInboundQuantity\":{},\"HttpProxyOutboundQuantity\":{},\"HttpProxyProfile\":{},\"HttpProxyMaxWindow\":{},\"HttpProxyCloseIdleMs\":{},\"HttpProxyNewDestOnResume\":{},\"SocksProxyInboundLength\":{},\"SocksProxyOutboundLength\":{},\"SocksProxyInboundQuantity\":{},\"SocksProxyOutboundQuantity\":{},\"SocksProxyProfile\":{},\"SocksProxyMaxWindow\":{},\"SocksProxyCloseIdleMs\":{},\"SocksProxyNewDestOnResume\":{},\"SharedDestInboundLength\":{},\"SharedDestOutboundLength\":{},\"SharedDestInboundQuantity\":{},\"SharedDestOutboundQuantity\":{},\"SharedDestProfile\":{},\"ConfigPathConfigured\":{},\"Port\":{},\"Ipv4\":{},\"Ipv6\":{},\"NtpFromPeers\":{},\"AddressbookEnabled\":{},\"HttpProxyEnabled\":{},\"SocksProxyEnabled\":{},\"HttpEnabled\":{},\"SamEnabled\":{},\"I2cpEnabled\":{},\"I2pControlEnabled\":{},\"PrecomputationElgamal\":{},\"Floodfill\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
+            "{{\"BandwidthKbps\":{},\"LogLevel\":{},\"Share\":{},\"NtpEnabled\":{},\"NtpIntervalHours\":{},\"NtpServers\":[{servers}],\"PersistProfiles\":{},\"PersistAddressbook\":{},\"PersistNetdbIntervalSeconds\":{},\"TrustEnabled\":{},\"TrustHidden\":{},\"TrustRouters\":[{trust_routers}],\"Family\":{},\"TrustFamily\":{},\"Notransit\":{},\"MaxTransitTunnels\":{},\"ExploratoryOutboundLength\":{},\"ExploratoryOutboundQuantity\":{},\"ExploratoryInboundLength\":{},\"ExploratoryInboundQuantity\":{},\"HttpProxyInboundLength\":{},\"HttpProxyOutboundLength\":{},\"HttpProxyInboundQuantity\":{},\"HttpProxyOutboundQuantity\":{},\"HttpProxyProfile\":{},\"HttpProxyMaxWindow\":{},\"HttpProxyCloseIdleMs\":{},\"HttpProxyNewDestOnResume\":{},\"SocksProxyInboundLength\":{},\"SocksProxyOutboundLength\":{},\"SocksProxyInboundQuantity\":{},\"SocksProxyOutboundQuantity\":{},\"SocksProxyProfile\":{},\"SocksProxyMaxWindow\":{},\"SocksProxyCloseIdleMs\":{},\"SocksProxyNewDestOnResume\":{},\"SharedDestInboundLength\":{},\"SharedDestOutboundLength\":{},\"SharedDestInboundQuantity\":{},\"SharedDestOutboundQuantity\":{},\"SharedDestProfile\":{},\"ConfigPathConfigured\":{},\"Port\":{},\"Ipv4\":{},\"Ipv6\":{},\"NtpFromPeers\":{},\"AddressbookEnabled\":{},\"HttpProxyEnabled\":{},\"SocksProxyEnabled\":{},\"HttpEnabled\":{},\"SamEnabled\":{},\"I2cpEnabled\":{},\"I2pControlEnabled\":{},\"I2pControlAddress\":{},\"I2pControlPort\":{},\"I2pControlCert\":{},\"I2pControlKey\":{},\"CertsDir\":{},\"PrecomputationElgamal\":{},\"Floodfill\":{},\"ReloadRequested\":{},\"LastReload\":{last_reload},\"LastApplyOk\":{apply_ok},\"LastApplyMessage\":{apply_message}}}",
             self.config_snapshot.bandwidth_kbps,
             string_json(&self.config_snapshot.log_level),
             self.config_snapshot.share,
@@ -2059,6 +2150,11 @@ impl Control {
             self.config_snapshot.sam_enabled,
             self.config_snapshot.i2cp_enabled,
             self.config_snapshot.i2pcontrol_enabled,
+            string_json(&self.config_snapshot.i2pcontrol_address),
+            self.config_snapshot.i2pcontrol_port,
+            string_json(&self.config_snapshot.i2pcontrol_cert),
+            string_json(&self.config_snapshot.i2pcontrol_key),
+            string_json(&self.config_snapshot.certs_dir),
             self.config_snapshot.precomputation_elgamal,
             self.config_snapshot.floodfill,
             self.reload_requested
@@ -3230,6 +3326,12 @@ impl Control {
                                 | "trust_hidden"
                                 | "family"
                                 | "trust_family"
+                                | "i2pcontrol_enabled"
+                                | "i2pcontrol_address"
+                                | "i2pcontrol_port"
+                                | "i2pcontrol_cert"
+                                | "i2pcontrol_key"
+                                | "certs_dir"
                                 | "exploratory_outbound_length"
                                 | "exploratory_outbound_quantity"
                                 | "exploratory_inbound_length"
@@ -3350,6 +3452,37 @@ impl Control {
                     }
                     _ => error_response(id, -32601, "Unsupported tunnel config action"),
                 }
+            }
+            "GeoIp" => {
+                let action = match params.get("Action") {
+                    Some(Value::String(action)) => action.as_str(),
+                    _ => return error_response(id, -32602, "Invalid GeoIp action"),
+                };
+                let queued = match action {
+                    "load" => {
+                        let path = match params.get("Path") {
+                            Some(Value::String(value))
+                                if value.starts_with('/')
+                                    && value.len() <= 1024
+                                    && !value.bytes().any(|byte| byte.is_ascii_control()) =>
+                            {
+                                value.clone()
+                            }
+                            _ => return error_response(id, -32602, "Invalid Path"),
+                        };
+                        GeoIpAction::Load { path }
+                    }
+                    "clear" => GeoIpAction::Clear,
+                    _ => return error_response(id, -32601, "Unsupported GeoIp action"),
+                };
+                if self.geoip_actions.len() >= 4 {
+                    return error_response(id, -32000, "GeoIp action queue is full");
+                }
+                self.geoip_actions.push_back(queued);
+                result_response(
+                    id,
+                    &format!("{{\"Accepted\":true,\"Action\":{}}}", string_json(action)),
+                )
             }
             "GeoIPStatus" => result_response(id, &self.geoip_json()),
             "StateSnapshot" => {

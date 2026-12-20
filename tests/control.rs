@@ -356,6 +356,11 @@ fn control_config_snapshot_and_reload_request_are_bounded() {
         shareddest_inbound_quantity: 3,
         shareddest_outbound_quantity: 3,
         shareddest_profile: 2,
+        i2pcontrol_address: "127.0.0.1".into(),
+        i2pcontrol_port: 7650,
+        i2pcontrol_cert: "i2pcontrol.crt.pem".into(),
+        i2pcontrol_key: "i2pcontrol.key.pem".into(),
+        certs_dir: String::new(),
     });
     let out =
         String::from_utf8(control.handle(br#"{"id":1,"method":"ConfigGet","params":{}}"#, 10))
@@ -379,6 +384,11 @@ fn control_config_snapshot_and_reload_request_are_bounded() {
         r#""I2pControlEnabled":true"#,
         r#""PrecomputationElgamal":false"#,
         r#""Floodfill":true"#,
+        r#""I2pControlAddress":"127.0.0.1""#,
+        r#""I2pControlPort":7650"#,
+        r#""I2pControlCert":"i2pcontrol.crt.pem""#,
+        r#""I2pControlKey":"i2pcontrol.key.pem""#,
+        r#""CertsDir":"""#,
         r#""ExploratoryOutboundLength":2"#,
         r#""ExploratoryOutboundQuantity":3"#,
         r#""HttpProxyInboundLength":3"#,
@@ -541,6 +551,11 @@ fn control_state_snapshot_revision_sections_and_bounds() {
         shareddest_inbound_quantity: 3,
         shareddest_outbound_quantity: 3,
         shareddest_profile: 2,
+        i2pcontrol_address: "127.0.0.1".into(),
+        i2pcontrol_port: 7650,
+        i2pcontrol_cert: "i2pcontrol.crt.pem".into(),
+        i2pcontrol_key: "i2pcontrol.key.pem".into(),
+        certs_dir: String::new(),
     });
     control.set_local_destinations(vec![LocalDestinationStatus {
         address: "site.i2p".into(),
@@ -888,6 +903,11 @@ fn control_config_validate_and_apply_queue() {
         shareddest_inbound_quantity: 3,
         shareddest_outbound_quantity: 3,
         shareddest_profile: 2,
+        i2pcontrol_address: "127.0.0.1".into(),
+        i2pcontrol_port: 7650,
+        i2pcontrol_cert: "i2pcontrol.crt.pem".into(),
+        i2pcontrol_key: "i2pcontrol.key.pem".into(),
+        certs_dir: String::new(),
     });
     let valid = String::from_utf8(control.handle(
         br#"{"id":1,"method":"ConfigValidate","params":{"BandwidthKbps":128,"LogLevel":"debug","Share":50,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[]}}"#,
@@ -962,6 +982,12 @@ fn control_config_validate_and_apply_queue() {
             shareddest_inbound_quantity: 3,
             shareddest_outbound_quantity: 3,
             shareddest_profile: 2,
+            i2pcontrol_enabled: false,
+            i2pcontrol_address: "127.0.0.1".into(),
+            i2pcontrol_port: 7650,
+            i2pcontrol_cert: "i2pcontrol.crt.pem".into(),
+            i2pcontrol_key: "i2pcontrol.key.pem".into(),
+            certs_dir: String::new(),
         })
     );
     let _ = String::from_utf8(control.handle(
@@ -1092,6 +1118,11 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
         shareddest_inbound_quantity: 3,
         shareddest_outbound_quantity: 3,
         shareddest_profile: 2,
+        i2pcontrol_address: "127.0.0.1".into(),
+        i2pcontrol_port: 7650,
+        i2pcontrol_cert: "i2pcontrol.crt.pem".into(),
+        i2pcontrol_key: "i2pcontrol.key.pem".into(),
+        certs_dir: String::new(),
     });
     let validate = String::from_utf8(control.handle(
         br#"{"id":1,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Port":7654,"Ipv4":true,"Ipv6":true}}"#,
@@ -1232,8 +1263,60 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
         policy_bad_resume.contains("newDestOnResume requires nonzero closeIdleTime"),
         "{policy_bad_resume}"
     );
+    let control_validate = String::from_utf8(control.handle(
+        br#"{"id":19,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"I2pControlEnabled":true,"I2pControlAddress":"127.0.0.9","I2pControlPort":7659,"I2pControlCert":"control.crt.pem","I2pControlKey":"control.key.pem","CertsDir":"/tmp/ghosts-certs"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        control_validate.contains(r#""Valid":true"#),
+        "{control_validate}"
+    );
+    assert!(
+        control_validate.contains(r#""RestartRequired":true"#),
+        "{control_validate}"
+    );
+    for expected in [
+        r#""i2pcontrol_enabled""#,
+        r#""i2pcontrol_address""#,
+        r#""i2pcontrol_port""#,
+        r#""i2pcontrol_cert""#,
+        r#""i2pcontrol_key""#,
+        r#""certs_dir""#,
+    ] {
+        assert!(
+            control_validate.contains(expected),
+            "missing {expected} in {control_validate}"
+        );
+    }
+    let control_bad_address = String::from_utf8(control.handle(
+        br#"{"id":20,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"I2pControlAddress":"not-an-ip"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        control_bad_address.contains(r#""Valid":false"#),
+        "{control_bad_address}"
+    );
+    assert!(
+        control_bad_address.contains("Invalid I2pControlAddress"),
+        "{control_bad_address}"
+    );
+    let control_bad_cert = String::from_utf8(control.handle(
+        br#"{"id":21,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"I2pControlCert":""}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        control_bad_cert.contains(r#""Valid":false"#),
+        "{control_bad_cert}"
+    );
+    assert!(
+        control_bad_cert.contains("Invalid I2pControlCert"),
+        "{control_bad_cert}"
+    );
     let apply = String::from_utf8(control.handle(
-        br#"{"id":3,"method":"ConfigApply","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Port":7654}}"#,
+        br#"{"id":3,"method":"ConfigApply","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Port":7654,"I2pControlEnabled":true,"I2pControlAddress":"127.0.0.9","I2pControlPort":7659,"I2pControlCert":"control.crt.pem","I2pControlKey":"control.key.pem","CertsDir":"/tmp/ghosts-certs"}}"#,
         10,
     ))
     .unwrap();
@@ -1244,6 +1327,12 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
     assert_eq!(proposal.port, 7654);
     assert!(proposal.ipv4);
     assert!(!proposal.ipv6);
+    assert!(proposal.i2pcontrol_enabled);
+    assert_eq!(proposal.i2pcontrol_address, "127.0.0.9");
+    assert_eq!(proposal.i2pcontrol_port, 7659);
+    assert_eq!(proposal.i2pcontrol_cert, "control.crt.pem");
+    assert_eq!(proposal.i2pcontrol_key, "control.key.pem");
+    assert_eq!(proposal.certs_dir, "/tmp/ghosts-certs");
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -2026,5 +2115,46 @@ fn control_tunnel_config_actions_validate_and_queue() {
             r#""TunnelConfig":{"Configured":true,"Sections":[{"name":"web","kind":"client","summary":"client 127.0.0.1:16668 -> example.i2p:80"}],"LastOk":null"#
         ),
         "{snapshot}"
+    );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn control_geoip_actions_validate_and_queue() {
+    use ghosts::control::{Control, GeoIpAction};
+    let mut control = Control::local();
+    let load = String::from_utf8(control.handle(
+        br#"{"id":1,"method":"GeoIp","params":{"Action":"load","Path":"/tmp/ghosts-geoip"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(load.contains(r#""Accepted":true"#), "{load}");
+    assert_eq!(
+        control.take_geoip_actions(),
+        vec![GeoIpAction::Load {
+            path: "/tmp/ghosts-geoip".into()
+        }]
+    );
+    let clear = String::from_utf8(control.handle(
+        br#"{"id":2,"method":"GeoIp","params":{"Action":"clear"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(clear.contains(r#""Accepted":true"#), "{clear}");
+    assert_eq!(control.take_geoip_actions(), vec![GeoIpAction::Clear]);
+    let relative = String::from_utf8(control.handle(
+        br#"{"id":3,"method":"GeoIp","params":{"Action":"load","Path":"relative/geoip"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(relative.contains("Invalid Path"), "{relative}");
+    let bad_action = String::from_utf8(control.handle(
+        br#"{"id":4,"method":"GeoIp","params":{"Action":"other"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(
+        bad_action.contains("Unsupported GeoIp action"),
+        "{bad_action}"
     );
 }

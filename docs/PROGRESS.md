@@ -4606,6 +4606,35 @@ environments/network authorization.
   GeoIP/control-listener/certificate config polish, UI-05 vector-map polish,
   remaining UI-03 polish and UI-07 benchmarks/deployment validation.
 
+## 2026-12-20 — M69 UI-04 control listener, certificates and GeoIP slice
+
+- Added restart-required main-config fields `I2pControlEnabled`,
+  `I2pControlAddress`, `I2pControlPort`, `I2pControlCert`, `I2pControlKey` and
+  `CertsDir` to `ConfigProposal`/`ConfigView`/`ConfigGet`/`ConfigValidate`/
+  `ConfigApply`; control validates addresses/ports/paths, reports changed
+  fields and restart-required classification, and live apply persists them
+  atomically to the daemon-owned main config without mutating the running
+  listener while preserving the existing control password.
+- Added `GeoIp` control actions `load`/`clear` for explicit absolute
+  daemon-local offline dataset directories with bounded queueing; live loads or
+  clears the GeoIpDb at runtime, updates `GeoIPStatus` and logs outcomes without
+  network lookups. Extended `DaemonClient` snapshot parsing/request encoding and
+  GeoIP action methods, added the Settings **Control listener, certificates &
+  GeoIP** card with config fields, offline dataset path and Load/Clear buttons,
+  extended config diff preview/diagnostics/runtime policy text, and verified
+  Settings layouts at 1080×760 and full-height 1080×2290.
+- Extended control, daemon-client, live and model tests for validation,
+  request encoding, saved-config/restart isolation, runtime GeoIP
+  load/invalid-path/clear and diagnostics/diff text. Updated UI architecture
+  docs; no new dependencies.
+- Validation: `cargo fmt --all -- --check`; `slint-viewer -p ui --check
+  ui/dashboard.slint`; workspace all-targets tests (768 passed, 3 ignored);
+  workspace doctests (14); strict Clippy; release workspace build;
+  `cargo doc --locked --offline --workspace --no-deps`; `mdbook build .`; and
+  `git diff --check` all pass. M69 remains partial; remaining work is UI-04
+  proxy/web-console/password-write-only polish, UI-05 vector-map polish,
+  remaining UI-03 polish and UI-07 benchmarks/deployment validation.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:
