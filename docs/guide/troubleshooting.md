@@ -122,7 +122,7 @@ signature/signer CN is trusted when supplying custom material.
 
 ## Port bind failures or public reachability
 
-The default NTCP2/SSU2 port is `14567`; local services default to HTTP proxy
+The default NTCP2/SSU2 port is `51777`; local services default to HTTP proxy
 `14444`, SOCKS `14447`, web console `17070` (disabled by default), SAM `17656`
 (disabled by default), and I2CP `17654` (disabled by default), chosen to avoid
 i2pd's customary ports. Override ports or enable/disable listeners in config if

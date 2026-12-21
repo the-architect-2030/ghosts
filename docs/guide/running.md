@@ -26,7 +26,7 @@ address book, and prints timestamped `info`/`warn` logs to stdout. Defaults use
 ports chosen not to collide with i2pd/other routers:
 
 ```text
-NTCP2 TCP + SSU2 UDP  0.0.0.0:14567
+NTCP2 TCP + SSU2 UDP  0.0.0.0:51777
 HTTP proxy            127.0.0.1:14444
 SOCKS proxy           127.0.0.1:14447
 Web console (disabled) 127.0.0.1:17070
@@ -121,8 +121,8 @@ To choose explicit live endpoints/store, pass them directly:
 
 ```bash
 ./target/release/ghosts-i2p --daemon-live /abs/store \
-  --listen 0.0.0.0:14567 --advertise PUBLIC_IP:14567 \
-  --ssu2-listen 0.0.0.0:14567 --ssu2-advertise PUBLIC_IP:14567 \
+  --listen 0.0.0.0:51777 --advertise PUBLIC_IP:51777 \
+  --ssu2-listen 0.0.0.0:51777 --ssu2-advertise PUBLIC_IP:51777 \
   --dial-peers 16
 ```
 
@@ -135,7 +135,7 @@ NetDb/UI.
 
 Ghosts-I2P defaults keep i2pd-compatible keys while using non-conflicting local
 ports: HTTP proxy `14444`, SOCKS `14447`, web console `17070`, SAM `17656`, I2CP
-`17654`, NTCP2/SSU2 `14567`. Default log level is `info` written to stdout. The
+`17654`, NTCP2/SSU2 `51777`. Default log level is `info` written to stdout. The
 web console, SAM and UPnP are disabled by default. Enable `upnp.enabled=true`
 (with `nat=true`) to try UPnP discovery/mapping with NAT-PMP default-gateway
 fallback; when a gateway is available the daemon maps both TCP and UDP listeners

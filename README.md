@@ -33,7 +33,7 @@ full architecture, configuration, operation and security notes.
   publication, SU3/ZIP reseed and pure-Rust TLS 1.3/1.2 HTTPS reseed support.
 - i2pd-compatible configuration keys with Ghosts-I2P non-conflicting local
   defaults (HTTP proxy 14444, SOCKS 14447, web console 17070, SAM 17656, I2CP
-  17654, NTCP2/SSU2 14567) so it can coexist with i2pd/other routers, plus
+  17654, NTCP2/SSU2 51777) so it can coexist with i2pd/other routers, plus
   NTP/address-book/reseed defaults. Floodfill is enabled by default; web
   console, SAM and UPnP are disabled by default; when enabled, UPnP/NAT-PMP supports TCP+UDP mapping and automatic
   public NTCP2+SSU2 RouterInfo publication. Ghosts-I2P also ships a commented
@@ -140,7 +140,7 @@ directly:
 
 ```bash
 ./target/release/ghosts-i2p --install-user \
-  [--advertise PUBLIC_IP:14567] [--geoip DIR] [--no-enable]
+  [--advertise PUBLIC_IP:51777] [--geoip DIR] [--no-enable]
 ```
 
 Packages install a user service and separate desktop launcher. Built-in defaults

@@ -121,10 +121,12 @@ Key behavior:
   limits are validated; systemd/foreground service operation keeps the default
   `false`.
 - `host` sets the external public IP used to derive advertised NTCP2/SSU2
-  endpoints when `--advertise` is absent; `IP:PORT` (or `[IPv6]:PORT`) also sets
-  the external advertised port for both transports while local listeners keep
-  `port`/`ntcp2.port`/`ssu2.port` (useful for external 51777 → internal 14567
-  port forwarding). `nat=false` falls back to `address4`/`address6`. `address4` binds the IPv4 listener; `address6` is for
+  endpoints when `--advertise` is absent; `IP:PORT` (or `[IPv6]:PORT`) sets
+  the external advertised port for both transports. When `port` is unset, local
+  listeners also adopt that port so external and internal ports match (default
+  `51777` both ways); an explicit `port`/`ntcp2.port`/`ssu2.port` can still
+  translate a different external port. `nat=false` falls back to
+  `address4`/`address6`. `address4` binds the IPv4 listener; `address6` is for
   IPv6-only binding (`ipv4=true` with `address6` is rejected). NAT-discovered
   UPnP/NAT-PMP IPv4 addresses are auto-published only when `nat=true` and no
   explicit advertised endpoint is configured. `ifname` derives

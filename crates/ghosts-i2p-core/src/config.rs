@@ -80,7 +80,7 @@ pub const DEFAULT_ADDRESSBOOK_SUBSCRIPTIONS: &[&str] = &["http://reg.i2p/hosts.t
 
 /// Bounded maximum entries for operator-supplied `reseed.urls`/`reseed.yggurls`.
 pub const MAX_RESEED_URLS: usize = 32;
-pub const DEFAULT_ROUTER_PORT: u16 = 14_567;
+pub const DEFAULT_ROUTER_PORT: u16 = 51_777;
 
 /// Metadata-only configuration errors. No key/value text is copied into errors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -485,7 +485,7 @@ pub enum Bandwidth {
 
 /// Parse a configured public host endpoint. Accepts a bare IP (advertised port
 /// follows the listener) or `IP:PORT` / `[IPv6]:PORT` (advertised transport
-/// port differs from the local listener, e.g. with NAT port forwarding).
+/// port, also used for local listeners when `port` is unset).
 pub fn parse_public_host(value: &str) -> Result<Option<(IpAddr, Option<u16>)>, ConfigError> {
     let value = value.trim();
     if value.is_empty() {

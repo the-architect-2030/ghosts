@@ -5379,6 +5379,27 @@ environments/network authorization.
 - Validation: workspace all-targets tests (**787 passed, 3 ignored**); doctests
   (**14 passed**); strict Clippy; release build; `git diff --check`.
 
+## 2026-12-21 — Default external and internal router port to the same 51777
+
+- Changed `DEFAULT_ROUTER_PORT` from `14567` to `51777` and updated help,
+  install template, docs, packaging/scaffolding tests and settings UI hints so
+  the default port-forward setup uses the same external and internal TCP+UDP
+  port (`port=51777` + `host=185.248.14.220`).
+- When `host=IP:PORT` is configured and `port` is unset, the local NTCP2/SSU2
+  listeners now also adopt that host port (`default_router_port`), keeping
+  external and internal ports identical unless an explicit `port`/`ntcp2.port`/
+  `ssu2.port` requests translation.
+- Applied `port=51777` + `host=185.248.14.220` to the development config and
+  restarted the release daemon: logs report `listening on 0.0.0.0:51777` and
+  `advertised=185.248.14.220:51777` for both NTCP2 and SSU2. Host UFW now has
+  `51777/tcp` and `51777/udp` allows, and external check-host TCP probes from
+  two nodes connected to `185.248.14.220:51777`.
+- Validation: `cargo fmt --all -- --check`; workspace all-targets tests
+  (**788 passed, 3 ignored**); workspace doctests (**14 passed**); strict
+  Clippy; release workspace build; `cargo doc --locked --offline --workspace
+  --no-deps`; `mdbook build .`; `slint-viewer --project-root ui --check
+  ui/dashboard.slint`; and `git diff --check`.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

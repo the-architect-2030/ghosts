@@ -23,7 +23,7 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
         (defaults.network_id, defaults.port, defaults.share),
         (2, 0, 100)
     );
-    assert_eq!(DEFAULT_ROUTER_PORT, 14_567);
+    assert_eq!(DEFAULT_ROUTER_PORT, 51_777);
     assert!(defaults.ipv4 && !defaults.ipv6);
     assert_eq!(
         defaults.ntp_servers,
