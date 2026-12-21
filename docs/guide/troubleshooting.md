@@ -49,8 +49,13 @@ same store. Do not delete `.ghosts-i2p-lock` while a process is running.
 
 - A fresh store has an empty NetDb and needs a verified SU3 reseed file/URL or
   imported RouterInfo records for controlled tests.
-- `--dial-peers 0` disables outbound dialing; use a positive value when peers
-  are known.
+- `--dial-peers 0` disables outbound dialing; the default is 32 with a
+  maximum of 64. Ghosts-I2P also runs periodic exploratory NetDb lookups and
+  queues discovered router hashes for background RouterInfo fetches, so NetDb
+  grows beyond the initial reseed set when connected peers/floodfills respond.
+- If `Peers` remains at the dial limit, raise `--dial-peers`; if `NetDbRouters`
+  is not growing, check that at least one connected peer answers lookup
+  requests and that the exploratory outbound tunnel pool is active.
 - With `trust.enabled=true`, only listed `trust.routers` may connect, receive
   direct sends or be used as tunnel candidates. Check canonical Base64 hashes
   and restart after changing trust policy.

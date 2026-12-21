@@ -5400,6 +5400,44 @@ environments/network authorization.
   --no-deps`; `mdbook build .`; `slint-viewer --project-root ui --check
   ui/dashboard.slint`; and `git diff --check`.
 
+## 2026-12-21 — i2pd-like peer defaults, exploratory NetDb discovery and clock hardening
+
+- Raised live peer defaults for i2pd-like connectivity: `--dial-peers` defaults
+  to 32 (maximum 64) and the live runtime accepts up to 128 total NTCP2/SSU2
+  connections so inbound peers can exceed the outbound dial target.
+  `connect_known_peers` now prefers floodfill routers for up to half of each
+  dial batch, and lookup seed lists are truncated to the 16-seed bound so more
+  than 16 connected peers cannot break RouterInfo/LeaseSet lookups.
+- Added bounded NetDb exploration modeled on i2pd `NetDbRequests::Explore`:
+  the live tick periodically sends `LookupKind::Exploratory` RouterInfo
+  lookups to connected floodfill peers, captures authenticated
+  `DatabaseSearchReply` router hints from direct and encrypted tunneled
+  replies, queues up to 4096 undiscovered hashes with their hinting source, and
+  starts background RouterInfo lookups for the hinting peer first then
+  connected floodfills. Background discovery is limited to 16 concurrent
+  lookups, drains up to 4 queued targets every 750 ms, and does not emit user
+  `lookup_results`. Added `NetDbRequests::direct_exploratory_query`, public
+  `explore_router`/`request_discovered_routers` helpers and a loopback test
+  proving a floodfill search reply leads to a discovered RouterInfo admitted to
+  NetDb.
+- Hardened protocol time against clock jumps exposed by larger peer counts:
+  `LiveNode::wall()` now clamps to a monotonic wall floor so NTP/peer-derived
+  adjustments cannot regress the NetDb store clock, and background discovery
+  takes fresh wall timestamps per iteration instead of reusing stale snapshots
+  across calls that advance the store clock (`Store(ClockRegression)`).
+- Live verification on the development router (`port=51777`,
+  `host=185.248.14.220`, floodfill enabled): at 160 s uptime the daemon held
+  **32 active peers** (17 with floodfill capability), **923 stored NetDb
+  routers** (62 floodfills, up from 75 bootstrap), **17 outbound / 17 inbound
+  tunnels**, one inbound socket on port `51777`, and external check-host TCP
+  probes to `185.248.14.220:51777` connected. Logs show routers growing
+  423 → 723 → 923 between 60 s and 160 s while the process stays healthy.
+- Validation: `cargo fmt --all -- --check`; workspace all-targets tests
+  (**790 passed, 3 ignored**); workspace doctests (**14 passed**); strict
+  Clippy; release workspace build; `cargo doc --locked --offline --workspace
+  --no-deps`; `mdbook build .`; `slint-viewer --project-root ui --check
+  ui/dashboard.slint`; and `git diff --check`.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

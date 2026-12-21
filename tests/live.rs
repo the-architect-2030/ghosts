@@ -6,7 +6,7 @@ use ghosts_i2p_core::{
     config::RouterConfig,
     storage::DataDir,
     time::{Clock, SystemClock},
-    wire::{Hash32, MessageId},
+    wire::{Hash32, MessageId, RouterHash},
 };
 use ghosts_i2p_protocol::i2np::{
     Kind, Lookup, LookupKind, Message, Payload, StoreRecord, database_store,
@@ -1199,6 +1199,89 @@ fn live_iterative_router_lookup_uses_search_reply_hints() {
     a.shutdown();
     b.shutdown();
     c.shutdown();
+}
+
+#[test]
+fn live_exploratory_reply_populates_netdb_from_discovered_router() {
+    let tmp = Fixture::new();
+    let floodfill_config = RouterConfig {
+        network_id: 2,
+        floodfill: true,
+        ..test_config()
+    };
+    let b_router = ghosts_i2p::router::Router::initialize(
+        DataDir::create(tmp.path(), "disc-b").unwrap(),
+        &floodfill_config,
+        SystemClock::default().wall().unwrap(),
+    )
+    .unwrap();
+    let mut b = LiveNode::new(
+        b_router,
+        &floodfill_config,
+        LiveSettings {
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+            advertised: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 0)),
+            ..LiveSettings::default()
+        },
+        None,
+    )
+    .unwrap();
+    let mut a = live_node(&tmp, "disc-a", 2);
+    let d = live_node(&tmp, "disc-d", 2);
+    let a_id = a.identity();
+    let b_id = b.identity();
+    let d_id = d.identity();
+    let d_desc = d.descriptor().to_vec();
+    d.shutdown();
+    connect_pair(&mut a, &mut b, b_id, a_id);
+    b.import_router_info(&d_desc).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if a.established_peers().contains(&b_id) && b.established_peers().contains(&a_id) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "discovery pair did not establish"
+        );
+    }
+    assert!(a.get_router(d_id).unwrap().is_none());
+    a.explore_router(RouterHash::from_bytes([0xcc; 32]))
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        let started = a.request_discovered_routers(4).unwrap();
+        if started > 0 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "exploratory search reply did not queue discovered routers"
+        );
+    }
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if a.get_router(d_id).unwrap().is_some() {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "discovered RouterInfo was not stored in NetDb"
+        );
+    }
+    assert_eq!(a.get_router(d_id).unwrap(), Some(d_desc));
+    assert!(
+        a.take_lookup_results().is_empty(),
+        "background discovery must not emit user lookup results"
+    );
+    a.shutdown();
+    b.shutdown();
 }
 
 #[test]

@@ -124,3 +124,27 @@ fn tunneled_queries_are_single_use_and_exclude_only_previous_attempts() {
         Some(Error::InvalidRoute)
     );
 }
+
+#[test]
+fn direct_exploratory_query_uses_exploratory_kind_and_stays_single_use() {
+    use ghosts_i2p_protocol::i2np::LookupKind;
+    let mut q = Requests::new(p(1), 2).unwrap();
+    let ticket = q.start(KEY, &[p(2)], t(0)).unwrap();
+    let attempt = send(&mut q, ticket, 0);
+    let query = q.direct_exploratory_query(attempt, t(0)).unwrap();
+    assert_eq!(query.kind, LookupKind::Exploratory);
+    assert_eq!(query.key, Hash32::filled(5));
+    assert_eq!(query.from, p(1));
+    assert_eq!(
+        q.direct_exploratory_query(attempt, t(0)).err(),
+        Some(Error::StaleAttempt)
+    );
+    let lease = q
+        .start(Key::LeaseSet(Hash32::filled(8)), &[p(2)], t(0))
+        .unwrap();
+    let attempt = send(&mut q, lease, 0);
+    assert_eq!(
+        q.direct_exploratory_query(attempt, t(0)).err(),
+        Some(Error::InvalidRoute)
+    );
+}

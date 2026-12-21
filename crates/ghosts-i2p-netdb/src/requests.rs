@@ -234,6 +234,26 @@ impl Requests {
         attempt: Attempt,
         now: Monotonic,
     ) -> Result<Lookup<'static>, Error> {
+        self.direct_router_lookup(attempt, now, LookupKind::RouterInfo)
+    }
+
+    /// Issue one direct exploratory RouterInfo lookup per current attempt.
+    /// Exploratory lookups ask floodfills for close non-floodfill routers,
+    /// which are queued as new RouterInfo discovery targets.
+    pub fn direct_exploratory_query(
+        &mut self,
+        attempt: Attempt,
+        now: Monotonic,
+    ) -> Result<Lookup<'static>, Error> {
+        self.direct_router_lookup(attempt, now, LookupKind::Exploratory)
+    }
+
+    fn direct_router_lookup(
+        &mut self,
+        attempt: Attempt,
+        now: Monotonic,
+        kind: LookupKind,
+    ) -> Result<Lookup<'static>, Error> {
         self.advance(now)?;
         let local = self.local;
         let Key::Router(key) = attempt.ticket.key else {
@@ -250,7 +270,7 @@ impl Requests {
         Ok(Lookup {
             key,
             from: local,
-            kind: LookupKind::RouterInfo,
+            kind,
             tunnel: None,
             excluded: p.tried[..p.tried.len() - 1].to_vec(),
             encryption: None,

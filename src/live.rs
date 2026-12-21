@@ -123,14 +123,14 @@ use mio::{
     net::{TcpListener, TcpStream, UnixListener, UnixStream},
 };
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     fmt,
     io::{self, Read, Write},
     net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs},
     os::unix::net::UnixListener as StdUnixListener,
     sync::{
         Arc,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicU64, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -163,6 +163,12 @@ const TOKEN_TORRENT_LISTENER_BASE: usize = 2_500_000;
 const TOKEN_TORRENT_CONN_BASE: usize = 2_600_000;
 const MAX_HANDSHAKE: usize = 944;
 const MAX_PADDING: usize = MAX_HANDSHAKE - 64;
+const NETDB_LOOKUP_SEEDS: usize = 16;
+const NETDB_EXPLORATION_INTERVAL: Duration = Duration::from_secs(10);
+const NETDB_DISCOVERY_INTERVAL: Duration = Duration::from_millis(750);
+const NETDB_MAX_LOOKUPS: usize = 16;
+const NETDB_MAX_DISCOVERY_QUEUE: usize = 4096;
+const NETDB_DISCOVERY_PER_TICK: usize = 4;
 const MAX_READ_BUFFER: usize = 128 * 1024;
 const MAX_WRITE_BUFFER: usize = 512 * 1024;
 const MAX_CONTROL_CONNECTIONS: usize = 16;
@@ -385,7 +391,7 @@ impl Default for LiveSettings {
             ssu2_firewalled4: false,
             ssu2_firewalled6: false,
             padding: 0,
-            max_connections: 64,
+            max_connections: 128,
             handshake_timeout: Duration::from_secs(10),
             idle_timeout: Duration::from_secs(600),
             refresh_interval: Duration::from_secs(600),
@@ -2293,12 +2299,20 @@ struct EncryptedLeaseSetLookup {
     secret: Option<ClientSecret>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DiscoveredRouter {
+    router: RouterHash,
+    source: Option<RouterHash>,
+}
+
 struct LookupJob {
     ticket: Ticket,
     current_attempt: Option<Attempt>,
     encrypted: Option<OneWayAttempt>,
     lease_set: bool,
     tunneled: bool,
+    exploratory: bool,
+    background: bool,
     local_destination: Option<Hash32>,
     encrypted_lease_set: Option<EncryptedLeaseSetLookup>,
 }
@@ -2570,6 +2584,10 @@ pub struct LiveNode {
     endpoint_reassembly: Endpoint,
     last_refresh: Instant,
     last_router_info_publish: Instant,
+    discovery_queue: VecDeque<DiscoveredRouter>,
+    discovered_queued: BTreeSet<RouterHash>,
+    last_exploration: Instant,
+    last_discovery: Instant,
     last_cache_save: Instant,
     last_summary_log: Instant,
     started: Instant,
@@ -2601,6 +2619,7 @@ pub struct LiveNode {
     stream_policies: BTreeMap<Hash32, DestinationOptions>,
     ntp: Option<NtpRuntime>,
     ntp_offset_ms: i64,
+    wall_floor_ms: AtomicU64,
     peer_time: Option<TimeAdjuster>,
     ssu2: Option<ssu2::Ssu2Runtime>,
     geoip: Option<crate::geoip::GeoIpDb>,
@@ -3299,6 +3318,10 @@ impl LiveNode {
             endpoint_reassembly,
             last_refresh: Instant::now(),
             last_router_info_publish: Instant::now(),
+            discovery_queue: VecDeque::new(),
+            discovered_queued: BTreeSet::new(),
+            last_exploration: Instant::now(),
+            last_discovery: Instant::now(),
             last_cache_save: Instant::now(),
             last_summary_log: Instant::now(),
             started: Instant::now(),
@@ -3330,6 +3353,7 @@ impl LiveNode {
             stream_policies: BTreeMap::new(),
             ntp,
             ntp_offset_ms: 0,
+            wall_floor_ms: AtomicU64::new(0),
             peer_time,
             ssu2,
             geoip,
@@ -3983,6 +4007,7 @@ impl LiveNode {
         }
         match completion.answer {
             Ok(OneWayAnswer::Hints(hints)) => {
+                self.note_discovered_routers(&hints.routers, Some(attempt.peer()), wall);
                 let stored: Vec<RouterHash> = self
                     .engine
                     .stored_routers(wall)?
@@ -4417,6 +4442,7 @@ impl LiveNode {
                             let mono = self.mono()?;
                             if let Some(attempt) = job.current_attempt.take() {
                                 if attempt.peer() == peer {
+                                    self.note_discovered_routers(&reply.routers, Some(peer), wall);
                                     let connected = self.established_peers();
                                     let _ = self.engine.requests.search_reply(
                                         attempt,
@@ -7106,18 +7132,37 @@ impl LiveNode {
     }
 
     /// Start a bounded iterative RouterInfo lookup using currently connected
-    /// peers as initial seeds.
+    /// peers as initial seeds, preferring connected floodfills.
     pub fn lookup_router(&mut self, target: RouterHash) -> Result<(), LiveError> {
+        self.lookup_router_inner(target, false, false, None)
+    }
+
+    /// Start a background exploratory RouterInfo lookup. Floodfill search
+    /// replies populate the bounded discovered-router queue used by the live
+    /// NetDb discovery tick.
+    pub fn explore_router(&mut self, target: RouterHash) -> Result<(), LiveError> {
+        self.lookup_router_inner(target, true, true, None)
+    }
+
+    fn lookup_router_inner(
+        &mut self,
+        target: RouterHash,
+        exploratory: bool,
+        background: bool,
+        preferred: Option<RouterHash>,
+    ) -> Result<(), LiveError> {
         let key = Hash32::from_bytes(*target.as_bytes());
         if self.lookups.contains_key(&key) {
             return Ok(());
         }
         let wall = self.wall()?;
         if target == self.identity() || self.engine.get_router(target, wall)?.is_some() {
-            self.lookup_results.push((target, true));
+            if !background {
+                self.lookup_results.push((target, true));
+            }
             return Ok(());
         }
-        let seeds = self.established_peers();
+        let seeds = self.router_lookup_seeds(preferred, wall)?;
         if seeds.is_empty() {
             return Err(LiveError::NotConnected);
         }
@@ -7132,11 +7177,152 @@ impl LiveNode {
                 encrypted: None,
                 lease_set: false,
                 tunneled: false,
+                exploratory,
+                background,
                 local_destination: None,
                 encrypted_lease_set: None,
             },
         );
         self.drive_lookups()?;
+        Ok(())
+    }
+
+    fn router_lookup_seeds(
+        &mut self,
+        preferred: Option<RouterHash>,
+        wall: Timestamp,
+    ) -> Result<Vec<RouterHash>, LiveError> {
+        let established = self.established_peers();
+        let mut seeds = Vec::new();
+        if let Some(peer) = preferred
+            && established.contains(&peer)
+        {
+            seeds.push(peer);
+        }
+        for &peer in &established {
+            if seeds.len() >= NETDB_LOOKUP_SEEDS {
+                break;
+            }
+            if seeds.contains(&peer) {
+                continue;
+            }
+            let floodfill = self.engine.get_router(peer, wall)?.is_some_and(|raw| {
+                RouterInfo::parse(&raw)
+                    .is_ok_and(|info| info.capabilities().is_some_and(|caps| caps.contains('f')))
+            });
+            if floodfill {
+                seeds.push(peer);
+            }
+        }
+        for peer in established {
+            if seeds.len() >= NETDB_LOOKUP_SEEDS {
+                break;
+            }
+            if !seeds.contains(&peer) {
+                seeds.push(peer);
+            }
+        }
+        Ok(seeds)
+    }
+
+    fn note_discovered_routers(
+        &mut self,
+        routers: &[RouterHash],
+        source: Option<RouterHash>,
+        wall: Timestamp,
+    ) {
+        if routers.is_empty() || !self.online {
+            return;
+        }
+        let local = self.identity();
+        for &router in routers {
+            if router == local
+                || router.as_bytes() == &[0; 32]
+                || !self.is_trusted_router(&router)
+                || self.discovered_queued.len() >= NETDB_MAX_DISCOVERY_QUEUE
+                || self.discovered_queued.contains(&router)
+            {
+                continue;
+            }
+            if matches!(self.engine.get_router(router, wall), Ok(Some(_))) {
+                continue;
+            }
+            self.discovered_queued.insert(router);
+            self.discovery_queue
+                .push_back(DiscoveredRouter { router, source });
+        }
+    }
+
+    /// Start background RouterInfo lookups for queued search-reply hints.
+    /// The hinting peer is queried first, then connected floodfills.
+    pub fn request_discovered_routers(&mut self, limit: usize) -> Result<usize, LiveError> {
+        if !self.online {
+            return Ok(0);
+        }
+        let mut started = 0usize;
+        while started < limit && self.lookups.len() < NETDB_MAX_LOOKUPS {
+            let Some(discovered) = self.discovery_queue.pop_front() else {
+                break;
+            };
+            self.discovered_queued.remove(&discovered.router);
+            let target = discovered.router;
+            let wall = self.wall()?;
+            if target == self.identity()
+                || !self.is_trusted_router(&target)
+                || self.engine.get_router(target, wall)?.is_some()
+            {
+                continue;
+            }
+            let key = Hash32::from_bytes(*target.as_bytes());
+            if self.lookups.contains_key(&key) {
+                continue;
+            }
+            match self.lookup_router_inner(target, false, true, discovered.source) {
+                Ok(()) => started += 1,
+                Err(LiveError::NotConnected) => {
+                    self.discovered_queued.insert(target);
+                    self.discovery_queue.push_front(discovered);
+                    break;
+                }
+                Err(_) => {}
+            }
+        }
+        Ok(started)
+    }
+
+    fn netdb_discovery_tick(&mut self) -> Result<(), LiveError> {
+        if !self.online {
+            return Ok(());
+        }
+        let now = Instant::now();
+        if self.last_exploration.elapsed() >= NETDB_EXPLORATION_INTERVAL
+            && self.lookups.len() < NETDB_MAX_LOOKUPS
+        {
+            self.last_exploration = now;
+            for _ in 0..4 {
+                let bytes: [u8; 32] = ghosts_i2p_crypto::modern::rng::random_array()
+                    .map_err(|_| LiveError::Entropy)?;
+                let target = RouterHash::from_bytes(bytes);
+                let key = Hash32::from_bytes(bytes);
+                if target == self.identity() || self.lookups.contains_key(&key) {
+                    continue;
+                }
+                let wall = self.wall()?;
+                if self.engine.get_router(target, wall)?.is_some() {
+                    continue;
+                }
+                if self.lookup_router_inner(target, true, true, None).is_ok() {
+                    break;
+                }
+                if self.established_peers().is_empty() {
+                    break;
+                }
+            }
+        }
+        if self.last_discovery.elapsed() >= NETDB_DISCOVERY_INTERVAL {
+            self.last_discovery = now;
+            let _ = self.request_discovered_routers(NETDB_DISCOVERY_PER_TICK)?;
+        }
         Ok(())
     }
 
@@ -7164,21 +7350,31 @@ impl LiveNode {
         {
             return Err(LiveError::NoTunnel);
         }
-        let mut seeds = Vec::new();
-        for (peer, _) in self.engine.stored_routers(wall)? {
+        let mut floodfills = Vec::new();
+        let mut others = Vec::new();
+        for (peer, raw) in self.engine.stored_routers(wall)? {
             if peer == self.identity()
                 || peer == target
                 || peer == gateway
                 || !self.is_trusted_router(&peer)
-                || seeds.contains(&peer)
+                || floodfills.contains(&peer)
+                || others.contains(&peer)
             {
                 continue;
             }
-            seeds.push(peer);
-            if seeds.len() >= 16 {
-                break;
+            let is_floodfill = RouterInfo::parse(&raw)
+                .is_ok_and(|info| info.capabilities().is_some_and(|caps| caps.contains('f')));
+            if is_floodfill {
+                floodfills.push(peer);
+            } else {
+                others.push(peer);
             }
         }
+        let seeds: Vec<RouterHash> = floodfills
+            .into_iter()
+            .chain(others)
+            .take(NETDB_LOOKUP_SEEDS)
+            .collect();
         if seeds.is_empty() {
             return Err(LiveError::NotConnected);
         }
@@ -7193,6 +7389,8 @@ impl LiveNode {
                 encrypted: None,
                 lease_set: false,
                 tunneled: true,
+                exploratory: false,
+                background: false,
                 local_destination: None,
                 encrypted_lease_set: None,
             },
@@ -7245,6 +7443,7 @@ impl LiveNode {
         }
         if !tunneled {
             seeds = self.established_peers();
+            seeds.truncate(NETDB_LOOKUP_SEEDS);
         }
         if seeds.is_empty() {
             return Err(LiveError::NotConnected);
@@ -7262,6 +7461,8 @@ impl LiveNode {
                 encrypted: None,
                 lease_set: true,
                 tunneled,
+                exploratory: false,
+                background: false,
                 local_destination,
                 encrypted_lease_set: None,
             },
@@ -7307,6 +7508,7 @@ impl LiveNode {
         }
         if !tunneled {
             seeds = self.established_peers();
+            seeds.truncate(NETDB_LOOKUP_SEEDS);
         }
         if seeds.is_empty() {
             return Err(LiveError::NotConnected);
@@ -7322,6 +7524,8 @@ impl LiveNode {
                 encrypted: None,
                 lease_set: true,
                 tunneled,
+                exploratory: false,
+                background: false,
                 local_destination,
                 encrypted_lease_set: Some(EncryptedLeaseSetLookup { blinded, secret }),
             },
@@ -7395,7 +7599,9 @@ impl LiveNode {
                     self.lookup_replies.cancel(old);
                 }
                 let _ = self.engine.complete_lookup(job.ticket, wall, mono);
-                self.lookup_results.push((target, true));
+                if !job.background {
+                    self.lookup_results.push((target, true));
+                }
                 continue;
             }
             match self.engine.requests.step(job.ticket, mono) {
@@ -7447,6 +7653,8 @@ impl LiveNode {
                     } else {
                         let query = if job.lease_set {
                             self.engine.requests.direct_lease_set_query(attempt, mono)
+                        } else if job.exploratory {
+                            self.engine.requests.direct_exploratory_query(attempt, mono)
                         } else {
                             self.engine.requests.direct_router_query(attempt, mono)
                         };
@@ -7486,13 +7694,17 @@ impl LiveNode {
                     if let Some(old) = job.encrypted.take() {
                         self.lookup_replies.cancel(old);
                     }
-                    self.lookup_results.push((target, false));
+                    if !job.background {
+                        self.lookup_results.push((target, false));
+                    }
                 }
                 Err(_) => {
                     if let Some(old) = job.encrypted.take() {
                         self.lookup_replies.cancel(old);
                     }
-                    self.lookup_results.push((target, false));
+                    if !job.background {
+                        self.lookup_results.push((target, false));
+                    }
                 }
             }
         }
@@ -8276,54 +8488,43 @@ impl LiveNode {
     }
 
     /// Dial up to `limit` stored peers that advertise a validated public NTCP2
-    /// endpoint. Connection establishment completes asynchronously in the loop.
+    /// or SSU2 endpoint. Floodfills are preferred up to half the new attempt
+    /// budget so NetDb lookups normally have direct floodfill peers.
     pub fn connect_known_peers(&mut self, limit: usize) -> Result<usize, LiveError> {
         if limit == 0 {
             return Ok(0);
         }
         let wall = self.wall()?;
         let records = self.engine.stored_routers(wall)?;
+        let floodfill_cap = limit.div_ceil(2).max(1);
         let mut attempts = 0usize;
-        for (peer, raw) in records {
-            if attempts >= limit || self.connections.len() >= self.settings.max_connections {
-                break;
-            }
-            if peer == self.identity()
-                || self.by_peer.contains_key(&peer)
-                || self.ssu2_handle(&peer).is_some()
-                || !self.is_trusted_router(&peer)
-            {
-                continue;
-            }
-            let Ok(info) = RouterInfo::parse(&raw) else {
-                continue;
-            };
-            let ntcp = info.addresses().iter().find_map(|address| {
-                if address.transport != Transport::Ntcp2 {
-                    return None;
+        let mut floodfill_attempts = 0usize;
+        for floodfill_pass in [true, false] {
+            for (peer, raw) in &records {
+                if attempts >= limit || self.connections.len() >= self.settings.max_connections {
+                    break;
                 }
-                address
-                    .check_with_reserved_policy(wall, self.config.reservedrange)
-                    .ok()
-                    .and_then(|checked| checked.endpoint)
-            });
-            if let Some(target) = ntcp {
-                match self.connect(raw, target) {
-                    Ok(_) => attempts += 1,
-                    Err(error) => self.note_log(
-                        "debug",
-                        "ntcp2",
-                        format!(
-                            "connect to {} failed: {error:?}",
-                            hex_bytes(peer.as_bytes())
-                        ),
-                    ),
+                if floodfill_pass && floodfill_attempts >= floodfill_cap {
+                    break;
                 }
-                continue;
-            }
-            if self.ssu2.is_some() {
-                let ssu2 = info.addresses().iter().find_map(|address| {
-                    if address.transport != Transport::Ssu2 {
+                if *peer == self.identity()
+                    || self.by_peer.contains_key(peer)
+                    || self.ssu2_handle(peer).is_some()
+                    || !self.is_trusted_router(peer)
+                {
+                    continue;
+                }
+                let Ok(info) = RouterInfo::parse(raw) else {
+                    continue;
+                };
+                let is_floodfill = info
+                    .capabilities()
+                    .is_some_and(|caps| caps.contains('f') && !caps.contains('H'));
+                if is_floodfill != floodfill_pass {
+                    continue;
+                }
+                let ntcp = info.addresses().iter().find_map(|address| {
+                    if address.transport != Transport::Ntcp2 {
                         return None;
                     }
                     address
@@ -8331,10 +8532,43 @@ impl LiveNode {
                         .ok()
                         .and_then(|checked| checked.endpoint)
                 });
-                if let Some(target) = ssu2
-                    && self.connect_ssu2(raw, target).is_ok()
-                {
-                    attempts += 1;
+                if let Some(target) = ntcp {
+                    match self.connect(raw.clone(), target) {
+                        Ok(_) => {
+                            attempts += 1;
+                            if is_floodfill {
+                                floodfill_attempts += 1;
+                            }
+                        }
+                        Err(error) => self.note_log(
+                            "debug",
+                            "ntcp2",
+                            format!(
+                                "connect to {} failed: {error:?}",
+                                hex_bytes(peer.as_bytes())
+                            ),
+                        ),
+                    }
+                    continue;
+                }
+                if self.ssu2.is_some() {
+                    let ssu2 = info.addresses().iter().find_map(|address| {
+                        if address.transport != Transport::Ssu2 {
+                            return None;
+                        }
+                        address
+                            .check_with_reserved_policy(wall, self.config.reservedrange)
+                            .ok()
+                            .and_then(|checked| checked.endpoint)
+                    });
+                    if let Some(target) = ssu2
+                        && self.connect_ssu2(raw.clone(), target).is_ok()
+                    {
+                        attempts += 1;
+                        if is_floodfill {
+                            floodfill_attempts += 1;
+                        }
+                    }
                 }
             }
         }
@@ -10516,16 +10750,24 @@ impl LiveNode {
 
     fn wall(&self) -> Result<Timestamp, LiveError> {
         let wall = self.clock.wall().map_err(|_| LiveError::Config)?;
-        if self.ntp_offset_ms != 0 {
-            return wall
-                .adjusted(self.ntp_offset_ms)
-                .map_err(|_| LiveError::Config);
-        }
-        if let Some(adjuster) = &self.peer_time {
+        let adjusted = if self.ntp_offset_ms != 0 {
+            wall.adjusted(self.ntp_offset_ms)
+                .map_err(|_| LiveError::Config)?
+        } else if let Some(adjuster) = &self.peer_time {
             let mono = self.clock.monotonic().map_err(|_| LiveError::Config)?;
-            return adjuster.adjusted(wall, mono).map_err(|_| LiveError::Config);
+            adjuster
+                .adjusted(wall, mono)
+                .map_err(|_| LiveError::Config)?
+        } else {
+            wall
+        };
+        let floor = self.wall_floor_ms.load(Ordering::Relaxed);
+        if adjusted.millis() < floor {
+            return Ok(Timestamp::from_millis(floor));
         }
-        Ok(wall)
+        self.wall_floor_ms
+            .store(adjusted.millis(), Ordering::Relaxed);
+        Ok(adjusted)
     }
 
     fn record_peer_time(
@@ -11631,6 +11873,7 @@ impl LiveNode {
         self.pump_outbound()?;
         self.poll_publication();
         self.auto_dial_tick();
+        self.netdb_discovery_tick()?;
         self.nat_tick()?;
         self.expire_connections();
         if !self.settings.refresh_interval.is_zero()

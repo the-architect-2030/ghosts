@@ -6,8 +6,9 @@ use std::process::ExitCode;
 
 const STATUS: &str = "ghosts-i2p is an experimental pure-Rust I2P router.\nLive NTCP2 TCP and optional SSU2 UDP operation are available with --daemon-live,\nalong with NetDb, tunnel pools, destinations, streaming and local client listeners.\nNo anonymity protection is active. Use --help for commands.\n";
 const RESTART_EXIT_CODE: u8 = 75;
+const DEFAULT_DIAL_PEERS: usize = 32;
 const HELP: &str = "ghosts-i2p — pure-Rust I2P router rewrite\n\nUsage: ghosts-i2p [--help | --version | --status | --stop | --restart]\n       ghosts-i2p --install-user [--listen ADDR] [--advertise ADDR] [--geoip DIR] [--no-enable]
-       ghosts-i2p --prepare-live [DIR] [--config FILE]\n       ghosts-i2p --check-config < FILE (validate main INI on stdin)\n       ghosts-i2p --init-offline DIR\n       ghosts-i2p --snapshot-offline DIR (redacted viewer JSON)\n       ghosts-i2p --check-offline DIR\n       ghosts-i2p --refresh-offline DIR\n       ghosts-i2p --daemon-offline DIR\n       ghosts-i2p --daemon-init-offline DIR\n       ghosts-i2p --daemon-live [DIR] [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] [--certs DIR] [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n       ghosts-i2p --daemon-init-live [DIR] [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] [--certs DIR] [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n\nWith no arguments, start the live I2P router using the default paths and network settings.\nUse --status for the short build status text. Offline commands require Linux,\nan absolute path and the default network (2). Live commands run the mio router\nloop with a Unix control socket and nonblocking NTCP2 TCP / optional SSU2 UDP\nlisteners; --listen defaults to 0.0.0.0:51777 (or config port), and --advertise\nor host= publishes a public NTCP2/SSU2 address (host=IP:PORT advertises that external port and, when port is unset, also uses it for local listeners; UPnP can discover one when enabled).\nBuilt-in i2pd-compatible reseed URLs and bundled SU3 signer certificates are\nused by default; --certs DIR overrides the trust directory for local SU3 files\nor HTTPS URLs. HTTPS chains use pure-Rust rustls with webpki roots. Stored peers\nare dialed (up to --dial-peers). No anonymity protection is active.\nWhen DIR is omitted, development binaries under target/ use XDG user paths when\nan existing ghosts-i2p directory is present under ~/.config, ~/.local/share or\n~/.local/state (opt-in persistence); otherwise they use a private\n/tmp/ghosts-i2p-dev-<uid>/ tree for config, store, UI state and socket (cleared\non reboot). Installed package binaries always use XDG user paths. --install-user\nalways performs a normal user installation. GHOSTS_I2P_DEV_ROOT forces a custom\ndevelopment root. Default local ports avoid i2pd conflicts: HTTP proxy 14444,\nSOCKS 14447, web console 17070, SAM 17656, I2CP 17654, NTCP2/SSU2 51777.\nWeb console, SAM and UPnP are disabled by default and can be enabled in config.\nDefault log level is info and logs go to stdout unless logfile/log is configured.\n";
+       ghosts-i2p --prepare-live [DIR] [--config FILE]\n       ghosts-i2p --check-config < FILE (validate main INI on stdin)\n       ghosts-i2p --init-offline DIR\n       ghosts-i2p --snapshot-offline DIR (redacted viewer JSON)\n       ghosts-i2p --check-offline DIR\n       ghosts-i2p --refresh-offline DIR\n       ghosts-i2p --daemon-offline DIR\n       ghosts-i2p --daemon-init-offline DIR\n       ghosts-i2p --daemon-live [DIR] [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] [--certs DIR] [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n       ghosts-i2p --daemon-init-live [DIR] [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] [--certs DIR] [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n\nWith no arguments, start the live I2P router using the default paths and network settings.\nUse --status for the short build status text. Offline commands require Linux,\nan absolute path and the default network (2). Live commands run the mio router\nloop with a Unix control socket and nonblocking NTCP2 TCP / optional SSU2 UDP\nlisteners; --listen defaults to 0.0.0.0:51777 (or config port), and --advertise\nor host= publishes a public NTCP2/SSU2 address (host=IP:PORT advertises that external port and, when port is unset, also uses it for local listeners; UPnP can discover one when enabled).\nBuilt-in i2pd-compatible reseed URLs and bundled SU3 signer certificates are\nused by default; --certs DIR overrides the trust directory for local SU3 files\nor HTTPS URLs. HTTPS chains use pure-Rust rustls with webpki roots. Stored peers\nare dialed (up to --dial-peers, default 32) and periodic exploratory NetDb lookups populate known routers. No anonymity protection is active.\nWhen DIR is omitted, development binaries under target/ use XDG user paths when\nan existing ghosts-i2p directory is present under ~/.config, ~/.local/share or\n~/.local/state (opt-in persistence); otherwise they use a private\n/tmp/ghosts-i2p-dev-<uid>/ tree for config, store, UI state and socket (cleared\non reboot). Installed package binaries always use XDG user paths. --install-user\nalways performs a normal user installation. GHOSTS_I2P_DEV_ROOT forces a custom\ndevelopment root. Default local ports avoid i2pd conflicts: HTTP proxy 14444,\nSOCKS 14447, web console 17070, SAM 17656, I2CP 17654, NTCP2/SSU2 51777.\nWeb console, SAM and UPnP are disabled by default and can be enabled in config.\nDefault log level is info and logs go to stdout unless logfile/log is configured.\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Action {
@@ -94,7 +95,7 @@ fn default_live_command() -> Command {
         config: None,
         reseed: None,
         certs: None,
-        dial_peers: 8,
+        dial_peers: DEFAULT_DIAL_PEERS,
         nat_pmp: None,
         services: Box::new(LiveServices::default()),
     }
@@ -236,7 +237,7 @@ fn parse_command(args: impl Iterator<Item = OsString>) -> Result<Command, &'stat
             let mut config = None;
             let mut reseed = None;
             let mut certs = None;
-            let mut dial_peers = 8usize;
+            let mut dial_peers = DEFAULT_DIAL_PEERS;
             let mut nat_pmp = None;
             let mut socks = None;
             let mut http = None;
@@ -2372,10 +2373,10 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{
-        Command, LiveServices, PidFile, apply_process_limits, bounded_process_limit,
-        default_live_command, default_router_port, load_parsed_tunnel_configuration,
-        load_tunnel_configuration, parse_command, pick_interface_address, reseed_fetch_policy,
-        reseed_mirror_su3_url,
+        Command, DEFAULT_DIAL_PEERS, LiveServices, PidFile, apply_process_limits,
+        bounded_process_limit, default_live_command, default_router_port,
+        load_parsed_tunnel_configuration, load_tunnel_configuration, parse_command,
+        pick_interface_address, reseed_fetch_policy, reseed_mirror_su3_url,
     };
     use std::ffi::OsString;
 
@@ -2707,7 +2708,7 @@ mod tests {
                 config: Some(std::path::PathBuf::from("/tmp/ghosts-i2p.conf")),
                 reseed: None,
                 certs: None,
-                dial_peers: 8,
+                dial_peers: DEFAULT_DIAL_PEERS,
                 nat_pmp: None,
                 services: Box::new(LiveServices {
                     geoip: None,

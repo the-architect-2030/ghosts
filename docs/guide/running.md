@@ -55,9 +55,13 @@ In temporary development mode the control socket is
 and for installed package binaries it is
 `$XDG_RUNTIME_DIR/ghosts-i2p/control.sock`. Set `GHOSTS_I2P_DEV_ROOT=/absolute/dir`
 to force another development root, or `GHOSTS_I2P_CONTROL_SOCKET` to override
-the socket base. Explicit `--config`,
-`--listen`, `--advertise`, or `DIR` arguments remain available for isolated
-testing when needed (for example loopback tests with `--dial-peers 0`). With
+the socket base. Explicit `--config`, `--listen`, `--advertise`, `--dial-peers`
+(default 32, maximum 64) or `DIR` arguments remain available for isolated
+testing when needed (for example loopback tests with `--dial-peers 0`).
+Ghosts-I2P also periodically sends exploratory NetDb lookups to connected
+floodfill peers and fetches RouterInfos for discovered router hashes, so the
+known-router count grows after bootstrap; `Peers` shows active NTCP2/SSU2
+sessions while `NetDbRouters` shows stored RouterInfos. With
 `unix.handle_sigtstp=true` in the main config, `SIGTSTP` suspends router
 transports (closing peer connections and resetting tunnel pools) and `SIGCONT`
 resumes them while keeping the control socket and local listeners bound; the

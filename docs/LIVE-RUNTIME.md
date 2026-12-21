@@ -28,7 +28,7 @@ ghosts-i2p --daemon-init-live /abs/store \
   [--ssu2-listen 0.0.0.0:51777 --ssu2-advertise PUBLIC_IP:51777] [--config main.conf]
 ghosts-i2p --daemon-live /abs/store --listen 0.0.0.0:51777 \
   [--reseed signed.su3 | --reseed-url https://reseed.example/i2pseeds.su3] \
-  [--certs /path/to/reseed-certs] [--dial-peers 8] \
+  [--certs /path/to/reseed-certs] [--dial-peers 32] \
   [--socks 127.0.0.1:14447] [--http 127.0.0.1:14444] \
   [--sam 127.0.0.1:17656] [--i2cp 127.0.0.1:17654]
 ```
@@ -246,6 +246,17 @@ and serves bounded Unix control requests inside the poll loop.
   SearchReply hints and validating signed RouterInfo stores before NetDb
   admission; untrusted reply gateways and unauthenticated tunnel hints are
   dropped.
+- NetDb exploration similar to i2pd's `NetDbRequests::Explore`: the live tick
+  periodically sends exploratory RouterInfo lookups to connected floodfill
+  peers (falling back to other connected peers), captures authenticated
+  `DatabaseSearchReply` hints from direct transport or encrypted tunneled
+  replies, and queues up to 4096 undiscovered router hashes. Background
+  RouterInfo lookups query the hinting peer first and then connected floodfills
+  for queued hashes, admitting signed `DatabaseStore` RouterInfos into NetDb
+  without emitting user lookup results. Background lookups are bounded to 16
+  concurrent jobs with 4 starts every 750 ms; default `--dial-peers` is 32 and
+  the live daemon accepts up to 128 total connections, with floodfill peers
+  preferred for half of each new dial batch.
 - Local destination key records (PrivateKeys + LeaseSet X25519 encryption key)
   are persisted in the router's bounded M05 private `destinations` record on
   creation and shutdown, and restored/validated on startup. The local LeaseSet
@@ -260,7 +271,9 @@ and serves bounded Unix control requests inside the poll loop.
   `take_publish_results`; timed-out flights report failure after 10 s).
 - `LiveSettings.auto_dial` enables bounded periodic `connect_known_peers`
   attempts from the validated RouterInfo cache; the live CLI maps
-  `--dial-peers` to this value so transient disconnects can recover.
+  `--dial-peers` (default 32, maximum 64) to this value so transient
+  disconnects can recover while other connections remain available for
+  inbound peers up to the 128-connection live limit.
 - RouterConfig bandwidth is applied to RouterEngine transport policy
   (global/peer/burst rates); share=0 or `notransit=true` disables transit
   acceptance even when requested. `limits.transittunnels` (2..=25000, default
