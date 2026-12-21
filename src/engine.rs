@@ -23,7 +23,7 @@ use ghosts_i2p_protocol::{
 use ghosts_i2p_transport::manager::{Error as ManagerError, Handle, Manager, Mode, Policy};
 use std::{net::IpAddr, time::Duration};
 
-pub const NETDB_CAPACITY: usize = 4096;
+pub const NETDB_CAPACITY: usize = 16_384;
 pub const PROFILE_CAPACITY: usize = 4096;
 pub const SESSION_CAPACITY: usize = 4096;
 

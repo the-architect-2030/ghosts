@@ -173,6 +173,18 @@ fn stale_conflicting_wrong_network_and_corrupt_cannot_replace() {
 }
 
 #[test]
+fn router_store_capacity_supports_large_i2pd_scale_netdb() {
+    let pool = Budget::root(Quota::one(Resource::Memory, 64 * 1024 * 1024), 4).unwrap();
+    let capacity = MAX_ENTRIES;
+    assert!(capacity >= 16_384);
+    assert!(Store::new(2, capacity, pool.clone()).is_ok());
+    assert!(matches!(
+        Store::new(2, MAX_ENTRIES + 1, pool),
+        Err(Error::Policy)
+    ));
+}
+
+#[test]
 fn bounded_replacement_cleanup_and_refunds() {
     let keys = PrivateKeys::generate(KeyRole::Router).unwrap();
     let key = Key::Router(*keys.identity().ident_hash());

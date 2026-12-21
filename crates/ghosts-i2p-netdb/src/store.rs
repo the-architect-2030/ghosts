@@ -18,7 +18,7 @@ const WITHDRAWAL_WINDOW: u64 = 720_000;
 fn lease_threshold_millis() -> u64 {
     u64::try_from(LEASE_ENDDATE_THRESHOLD.as_millis()).unwrap_or(u64::MAX)
 }
-pub const MAX_ENTRIES: usize = 4096;
+pub const MAX_ENTRIES: usize = 16_384;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Key {

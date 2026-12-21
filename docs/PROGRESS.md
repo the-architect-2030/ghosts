@@ -5488,6 +5488,44 @@ environments/network authorization.
   `slint-viewer --project-root ui --check ui/dashboard.slint`; and
   `git diff --check`.
 
+## 2026-12-21 — Fix high CPU from full NetDb, connection churn and repeated scans
+
+- Root causes found from live logs and runtime profiling:
+  - NetDb hit the old 4096-router cap (`NETDB_CAPACITY` / `MAX_ENTRIES`), but
+    exploratory discovery kept fetching RouterInfos. When connected peers sent
+    their RouterInfo, `process_plaintext` propagated `Store(Capacity)` and closed
+    the NTCP2 connection. Peers immediately reconnected, producing repeated
+    handshakes/session establishment and sustained CPU load.
+  - The per-poll control snapshot called `stored_floodfill_count`, parsing all
+    stored RouterInfos every event-loop wake (up to 10 Hz).
+  - `tunnel_tick` rebuilt and signature-verified all connected peer RouterInfos
+    on every poll before pool backoff could skip the build.
+  - `connect_known_peers` did not count failed connect attempts and swept the
+    whole store on failures.
+- Fixes:
+  - Raised NetDb capacity to **16,384** routers (engine and store max) and
+    added i2pd-like adaptive discovery cadence: fast below 1000 routers, slower
+    below 6000, slowest below 12,000, and stop/clear discovery at 12,000.
+    Background concurrency and per-tick starts now scale down with NetDb size.
+  - Treat NetDb `Capacity`/`Budget` admission failures for peer RouterInfos as
+    non-fatal to the transport connection instead of disconnecting the peer.
+  - Cached the floodfill router count for 5 seconds and cached verified tunnel
+    peer candidates for 5 seconds (keyed by established peer count) instead of
+    re-parsing/re-verifying every poll.
+  - Bounded outbound dialing to `limit` attempts per call with a rotating store
+    cursor, counted failed attempts, and filtered peer endpoints by enabled
+    IPv4/IPv6 family.
+- Live verification after deploying the release build: representative CPU
+  dropped from ~12–20% of a core (with repeated WebSocket-free control polls,
+  repeated session establishment and debug `Store(Capacity)` closures) to
+  **~0.5% instantaneous CPU** (~1.2% average including startup); the router
+  held ~29 peers, 4,467 NetDb routers, 6 outbound / 9 inbound tunnels, no
+  warnings/errors and no connection churn.
+- Added `router_store_capacity_supports_large_i2pd_scale_netdb`.
+- Validation: `cargo fmt --all -- --check`; workspace all-targets tests
+  (**793 passed, 3 ignored**); workspace doctests (**14 passed**); strict
+  Clippy; release workspace build; `git diff --check`.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:
