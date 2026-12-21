@@ -31,19 +31,22 @@ full architecture, configuration, operation and security notes.
   forwarders, NTCP2/SSU2 outbound proxies, proxy destination policies, bounded
   address-book subscriptions, UPnP/NAT-PMP automatic mapping and external-IP
   publication, SU3/ZIP reseed and pure-Rust TLS 1.3/1.2 HTTPS reseed support.
-- i2pd-aligned defaults (HTTP/SOCKS proxies, web console, SAM, NTCP2/SSU2,
-  NTP servers, address-book URLs, reseed mirrors/certificates) with Ghosts-I2P
-  improvements: UPnP enabled by default on Linux, TCP+UDP mapping, automatic
-  NAT-PMP fallback, automatic public NTCP2+SSU2 RouterInfo publication, a
-  commented config template, and comprehensive Settings UI coverage for
-  network/NAT/transport/client-listener configuration.
+- i2pd-compatible configuration keys with Ghosts-I2P non-conflicting local
+  defaults (HTTP proxy 14444, SOCKS 14447, web console 17070, SAM 17656, I2CP
+  17654, NTCP2/SSU2 14567) so it can coexist with i2pd/other routers, plus
+  NTP/address-book/reseed defaults and Ghosts-I2P improvements: UPnP enabled
+  by default on Linux, TCP+UDP mapping, automatic NAT-PMP fallback, automatic
+  public NTCP2+SSU2 RouterInfo publication, a commented config template, and
+  comprehensive Settings UI coverage for network/NAT/transport/client-listener
+  configuration. Default log level is `info` written to stdout in the live
+  daemon.
 - Bounded Unix-socket JSON-RPC control API with an optional HTTPS I2PControl
   listener.
 - Typed, fail-closed INI/CLI configuration: **177 supported**, **0 deferred**,
   **16 rejected/aliases** out of the i2pd option inventory. Retired or
   unsupported settings fail explicitly instead of being silently ignored. See
   [docs/M04.md](docs/M04.md) for the live inventory.
-- Workspace tests currently record **783 passed, 3 ignored**, plus **14
+- Workspace tests currently record **784 passed, 3 ignored**, plus **14
   doctests**; CI and local checks also cover strict Clippy, formatting and
   release builds.
 - Pure-Rust i2pd router/daemon full-parity modules M54–M68 are complete,
@@ -87,25 +90,26 @@ touch the public network; they return early unless
 
 ### Run a local daemon
 
-Running a development build directly from `target/release/` automatically
-keeps config, router store, UI state and the control socket under the private
-temporary root `/tmp/ghosts-i2p-dev-<uid>/` (mode `0700`), which is cleared on
-reboot and does not pollute your home directory. `--prepare-live` creates the
-default config and store there:
+Running the development build with no arguments starts the live router against
+the real I2P network using the default paths and settings:
 
 ```bash
-./target/release/ghosts-i2p --prepare-live
-# Optionally edit /tmp/ghosts-i2p-dev-<uid>/config/ghosts-i2p/ghosts-i2p.conf
-# to disable default listeners/reseed for a purely offline loopback test.
-./target/release/ghosts-i2p --daemon-live \
-  --listen 127.0.0.1:14567 --advertise 8.8.8.8:4567 --dial-peers 0
+./target/release/ghosts-i2p
 ```
 
+It automatically creates the default config, router identity/store, reseeds
+from the built-in HTTPS mirrors, dials peers, builds tunnels, starts the default
+local services on the Ghosts-I2P ports above, and prints timestamped live logs
+to the terminal. Development binaries keep config, router store, UI state and
+the control socket under the private temporary root
+`/tmp/ghosts-i2p-dev-<uid>/` (mode `0700`), cleared on reboot, instead of `$HOME`.
+
 Start `./target/release/ghosts-i2p-ui` in another terminal (it uses the same
-temporary control socket and UI-state root), or manage the daemon with
-`./target/release/ghosts-i2p --status` and `--stop`. Explicit `DIR`/`--config`
-arguments remain available; installed package binaries use normal XDG paths.
-See [docs/guide/running.md](docs/guide/running.md) and
+temporary control socket and UI-state root), and stop the daemon with
+`./target/release/ghosts-i2p --stop` or `Ctrl+C`. Explicit `DIR`/`--config`/
+`--listen`/`--advertise` arguments remain available for controlled tests;
+installed package binaries use normal XDG paths. See
+[docs/guide/running.md](docs/guide/running.md) and
 [docs/guide/client-services.md](docs/guide/client-services.md).
 
 ### Packages and per-user install
@@ -129,7 +133,7 @@ directly:
 
 ```bash
 ./target/release/ghosts-i2p --install-user \
-  [--advertise PUBLIC_IP:4567] [--geoip DIR] [--no-enable]
+  [--advertise PUBLIC_IP:14567] [--geoip DIR] [--no-enable]
 ```
 
 Packages install a user service and separate desktop launcher. Built-in defaults

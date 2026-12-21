@@ -5469,7 +5469,7 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
         config.contains(r#""HttpProxyAddress":"127.0.0.1""#),
         "{config}"
     );
-    assert!(config.contains(r#""SocksProxyPort":4447"#), "{config}");
+    assert!(config.contains(r#""SocksProxyPort":14447"#), "{config}");
     assert!(config.contains(r#""HttpAddress":"127.0.0.1""#), "{config}");
     assert!(config.contains(r#""HttpTheme":"light""#), "{config}");
     assert!(

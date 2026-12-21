@@ -118,9 +118,11 @@ signature/signer CN is trusted when supplying custom material.
 
 ## Port bind failures or public reachability
 
-The default port is `4567`; use a non-privileged loopback port for local
-development (for example `14567`) and disable default local listeners in the
-config if they conflict with ports in use. For public operation, defaults enable
+The default NTCP2/SSU2 port is `14567`; local services default to HTTP proxy
+`14444`, SOCKS `14447`, web console `17070`, SAM `17656`, and I2CP `17654`,
+chosen to avoid i2pd's customary ports. Override ports or disable listeners in
+config if they still conflict with another service. The dev tree prints
+timestamped logs to stdout at default `loglevel=info`. For public operation, defaults enable
 UPnP discovery/mapping and automatic NAT-PMP fallback, map both TCP and UDP
 listeners, and auto-publish a public external IPv4 for NTCP2 and SSU2 when no
 explicit `--advertise`/`host` is set. Without a gateway, forward TCP/UDP ports

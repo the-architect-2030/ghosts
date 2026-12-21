@@ -32,7 +32,7 @@ export component NetworkTransportsCard inherits Rectangle {
         Text { x: 212px; y: 54px; text: "UPnP enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
         BoolField { x: 212px; y: 68px; width: 184px; label: "Config UPnP enabled"; value <=> root.cfg-upnp-enabled-input; }
         Text { x: 404px; y: 54px; text: "UPnP mapping name"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-        FieldInput { x: 404px; y: 68px; width: 184px; label: "Config UPnP mapping name"; placeholder: "I2Pd"; text <=> root.cfg-upnp-name-input; }
+        FieldInput { x: 404px; y: 68px; width: 184px; label: "Config UPnP mapping name"; placeholder: "Ghosts-I2P"; text <=> root.cfg-upnp-name-input; }
         Text { x: 596px; y: 54px; text: "Manual public host (blank = auto)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
         FieldInput { x: 596px; y: 68px; width: 184px; label: "Config manual public host"; placeholder: "blank or public IP"; text <=> root.cfg-host-input; }
         Text { x: 20px; y: 94px; text: "NTCP2 enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
@@ -50,6 +50,6 @@ export component NetworkTransportsCard inherits Rectangle {
         Text { x: 404px; y: 134px; text: "Web console address"; color: Theme.dim; font-size: 10px; font-weight: 700; }
         FieldInput { x: 404px; y: 148px; width: 184px; label: "Config web console address"; placeholder: "127.0.0.1"; text <=> root.cfg-http-address-input; }
         Text { x: 596px; y: 134px; text: "Web console port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-        FieldInput { x: 596px; y: 148px; width: 184px; label: "Config web console port"; placeholder: "7070"; text <=> root.cfg-http-port-input; }
+        FieldInput { x: 596px; y: 148px; width: 184px; label: "Config web console port"; placeholder: "17070"; text <=> root.cfg-http-port-input; }
     }
 }

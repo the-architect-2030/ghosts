@@ -15,7 +15,7 @@ use std::{
     process::Command,
 };
 
-const CONFIG_TEMPLATE: &str = "# Ghosts-I2P main configuration (i2pd-compatible keys; see docs/M04.md)\n# Built-in defaults follow i2pd where applicable: HTTP/SOCKS proxies, web console,\n# SAM, NTCP2/SSU2, UPnP mapping/external-address discovery, i2pd reseed mirrors and\n# bundled SU3 signer certificates. No manual NAT or reseed setup is required.\n# Uncomment and edit supported options below as needed:\n# loglevel=info\n# bandwidth=O\n# port=4567\n# host=\n# nat=true\n# upnp.enabled=false\n# http.enabled=true\n# http.port=7070\n# httpproxy.enabled=true\n# socksproxy.enabled=true\n# sam.enabled=true\n# ssu2.enabled=true\n# reseed.urls=\n";
+const CONFIG_TEMPLATE: &str = "# Ghosts-I2P main configuration (i2pd-compatible keys; see docs/M04.md)\n# Built-in defaults use Ghosts-I2P non-conflicting local ports so this router can\n# coexist with i2pd: HTTP proxy 14444, SOCKS 14447, web console 17070, SAM 17656,\n# I2CP 17654, NTCP2/SSU2 14567. Default log level is info, printed to stdout.\n# UPnP mapping/external-address discovery, i2pd reseed mirrors and bundled SU3\n# signer certificates are enabled by default; no manual NAT or reseed setup is required.\n# Uncomment and edit supported options below as needed:\n# loglevel=info\n# bandwidth=O\n# port=14567\n# host=\n# nat=true\n# upnp.enabled=false\n# http.enabled=true\n# http.port=17070\n# httpproxy.enabled=true\n# httpproxy.port=14444\n# socksproxy.enabled=true\n# socksproxy.port=14447\n# sam.enabled=true\n# sam.port=17656\n# ssu2.enabled=true\n# reseed.urls=\n";
 fn install_config_text(listen: SocketAddr, advertise: Option<SocketAddr>) -> String {
     let mut text = CONFIG_TEMPLATE.to_owned();
     match listen.ip() {

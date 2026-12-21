@@ -118,3 +118,64 @@ fn development_defaults_stay_in_private_temporary_root_not_xdg() {
         assert!(!path.exists(), "XDG path was touched: {}", path.display());
     }
 }
+
+#[test]
+fn no_argument_development_run_starts_live_router_with_terminal_logs() {
+    let tmp = support::Fixture::new();
+    let dev = tmp.path().join("dev-root");
+    let config_dir = dev.join("config/ghosts-i2p");
+    let mut builder = std::fs::DirBuilder::new();
+    builder
+        .mode(0o700)
+        .recursive(true)
+        .create(&config_dir)
+        .unwrap();
+    let xdg_config = tmp.path().join("xdg-config");
+    let xdg_data = tmp.path().join("xdg-data");
+    let xdg_state = tmp.path().join("xdg-state");
+    let xdg_runtime = tmp.path().join("xdg-runtime");
+    let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let config = config_dir.join("ghosts-i2p.conf");
+    std::fs::write(
+        &config,
+        format!(
+            "loglevel=info\nport={port}\nntcp2.enabled=true\nntcp2.published=true\nntcp2.port={port}\nssu2.enabled=false\nhttp.enabled=false\nhttpproxy.enabled=false\nsocksproxy.enabled=false\nsam.enabled=false\ni2cp.enabled=false\nbob.enabled=false\nupnp.enabled=false\nnat=false\nreseed.urls=\nreseed.yggurls=\naddressbook.defaulturl=\naddressbook.subscriptions=\n"
+        ),
+    )
+    .unwrap();
+    let socket = dev.join("run/ghosts-i2p/control.sock");
+    let configure = |command: &mut Command| {
+        command
+            .env("GHOSTS_I2P_DEV_ROOT", &dev)
+            .env("XDG_CONFIG_HOME", &xdg_config)
+            .env("XDG_DATA_HOME", &xdg_data)
+            .env("XDG_STATE_HOME", &xdg_state)
+            .env("XDG_RUNTIME_DIR", &xdg_runtime);
+    };
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ghosts-i2p"));
+    configure(&mut command);
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    wait_for(&socket, &mut child);
+    let mut stop = Command::new(env!("CARGO_BIN_EXE_ghosts-i2p"));
+    configure(&mut stop);
+    let stop = stop.arg("--stop").output().unwrap();
+    assert!(stop.status.success(), "{stop:?}");
+    assert!(String::from_utf8_lossy(&stop.stdout).contains("Shutdown requested"));
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("live runtime started"), "{stdout}");
+    assert!(stdout.contains("Ghosts-I2P"), "{stdout}");
+    assert!(stdout.contains("listening on"), "{stdout}");
+    assert!(stdout.contains("ntcp2"), "{stdout}");
+    assert!(stdout.contains("router store"), "{stdout}");
+    for path in [&xdg_config, &xdg_data, &xdg_state, &xdg_runtime] {
+        assert!(!path.exists(), "XDG path was touched: {}", path.display());
+    }
+}

@@ -48,7 +48,7 @@ The current supported set (177 keys) is grouped by purpose:
 Key behavior:
 
 - `http.enabled=true` (default true, matching i2pd) starts the bounded local status console
-  at `http.address:http.port` (default `127.0.0.1:7070`). `http.auth=true`
+  at `http.address:http.port` (default `127.0.0.1:17070`). `http.auth=true`
   requires a nonempty `http.pass` and enables Basic authentication with
   `http.user`. `http.strictheaders`/`http.hostname` enforce Host checking, and
   `http.webroot` mounts the status page prefix (default `/`).
@@ -146,9 +146,11 @@ Key behavior:
   Legacy `crypto.tagsToSend` and unused `crypto.ratchet.outboundTags` are
   validated compatibility policy; `i2p.streaming.initialAckDelay` is retained
   without a delayed-ACK timer.
-- `log` selects `stdout`, `file` (requires `logfile`) or `syslog` (`/dev/log`);
-  default/empty keeps the existing `logfile` behavior. `stdout`/`syslog` with
-  `logfile` are rejected instead of silently ignoring one setting.
+- `loglevel` defaults to `info`. `log` selects `stdout`, `file` (requires
+  `logfile`) or `syslog` (`/dev/log`); default/empty uses `logfile` when set and
+  otherwise writes logs to stdout so foreground development runs show live
+  activity in the terminal. `stdout`/`syslog` with `logfile` are rejected
+  instead of silently ignoring one setting.
 - `logfile` appends redacted daemon logs to a private regular file (0600);
   symlink/non-regular targets are rejected. `logclftime` selects UTC CLF-style
   full date/time lines instead of `HH:MM:SS`. `pidfile` writes the live daemon
@@ -198,7 +200,7 @@ Key behavior:
   no explicit `--advertise`/`host`, publishes the discovered public IPv4 for
   both NTCP2 and SSU2 (refreshing/republishing when it changes; explicit
   advertised endpoints take precedence and non-public addresses are ignored).
-  `upnp.name` sets the mapping description (default `I2Pd`). If UPnP discovery
+  `upnp.name` sets the mapping description (default `Ghosts-I2P`). If UPnP discovery
   fails, Ghosts-I2P attempts NAT-PMP automatically on a private IPv4 default-route
   gateway; failures log a warning and startup continues unpublished/local.
 - `limits.coresize` (KB) and `limits.openfiles` set daemon process soft

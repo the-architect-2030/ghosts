@@ -167,7 +167,7 @@ const MAX_READ_BUFFER: usize = 128 * 1024;
 const MAX_WRITE_BUFFER: usize = 512 * 1024;
 const MAX_CONTROL_CONNECTIONS: usize = 16;
 const SUBSCRIPTION_TIMEOUT: Duration = Duration::from_secs(60);
-const SUBSCRIPTION_RETRY: Duration = Duration::from_secs(300);
+const SUBSCRIPTION_RETRY: Duration = Duration::from_secs(60);
 const SUBSCRIPTION_REFRESH: Duration = Duration::from_secs(3600);
 const MAX_SUBSCRIPTION_RESPONSE: usize = MAX_SUBSCRIPTION_BYTES * 2;
 const DESTINATIONS_RECORD: &str = "destinations";
@@ -373,7 +373,7 @@ pub struct LiveSettings {
 impl Default for LiveSettings {
     fn default() -> Self {
         Self {
-            listen: SocketAddr::from(([127, 0, 0, 1], 4567)),
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
             advertised: None,
             ntcp_enabled: true,
             ntcp_published: true,
@@ -2559,6 +2559,7 @@ pub struct LiveNode {
     endpoint_reassembly: Endpoint,
     last_refresh: Instant,
     last_cache_save: Instant,
+    last_summary_log: Instant,
     started: Instant,
     config: RouterConfig,
     config_path: Option<std::path::PathBuf>,
@@ -2961,6 +2962,129 @@ impl LiveNode {
             ));
             control.set_geoip_status(geoip_view.clone());
             control.push_log(wall.seconds(), "info", "router", "live runtime started");
+            control.push_log(
+                wall.seconds(),
+                "info",
+                "router",
+                format!(
+                    "Ghosts-I2P {} network {} router {}",
+                    env!("CARGO_PKG_VERSION"),
+                    config_state.network_id,
+                    hex_bytes(local_id.as_bytes())
+                ),
+            );
+            control.push_log(
+                wall.seconds(),
+                "info",
+                "config",
+                match &config_path {
+                    Some(path) => format!("using configuration {}", path.display()),
+                    None => "using built-in configuration defaults".to_owned(),
+                },
+            );
+            control.push_log(
+                wall.seconds(),
+                "info",
+                "storage",
+                format!("router store {}", engine.data_dir().root().display()),
+            );
+            if settings.ntcp_enabled {
+                control.push_log(
+                    wall.seconds(),
+                    "info",
+                    "ntcp2",
+                    format!(
+                        "listening on {} (published={})",
+                        settings.listen, settings.ntcp_published
+                    ),
+                );
+            }
+            if let Some(ssu2) = settings.ssu2_listen {
+                control.push_log(
+                    wall.seconds(),
+                    "info",
+                    "ssu2",
+                    format!(
+                        "listening on {ssu2} (published={})",
+                        settings.ssu2_published
+                    ),
+                );
+            }
+            if config_state.http_enabled {
+                control.push_log(
+                    wall.seconds(),
+                    "info",
+                    "web",
+                    format!(
+                        "console http://{}:{}",
+                        config_state.http_address, config_state.http_port
+                    ),
+                );
+            }
+            if config_state.httpproxy_enabled {
+                control.push_log(
+                    wall.seconds(),
+                    "info",
+                    "httpproxy",
+                    format!(
+                        "listening on {}:{}",
+                        config_state.httpproxy_address, config_state.httpproxy_port
+                    ),
+                );
+            }
+            if config_state.socksproxy_enabled {
+                control.push_log(
+                    wall.seconds(),
+                    "info",
+                    "socksproxy",
+                    format!(
+                        "listening on {}:{}",
+                        config_state.socksproxy_address, config_state.socksproxy_port
+                    ),
+                );
+            }
+            if config_state.sam_enabled {
+                control.push_log(
+                    wall.seconds(),
+                    "info",
+                    "sam",
+                    format!(
+                        "listening on {}:{}",
+                        config_state.sam_address, config_state.sam_port
+                    ),
+                );
+            }
+            if config_state.i2cp_enabled {
+                control.push_log(
+                    wall.seconds(),
+                    "info",
+                    "i2cp",
+                    format!(
+                        "listening on {}:{}",
+                        config_state.i2cp_address, config_state.i2cp_port
+                    ),
+                );
+            }
+            control.push_log(
+                wall.seconds(),
+                "info",
+                "nat",
+                format!(
+                    "UPnP={} NAT-PMP fallback={} NAT={}",
+                    config_state.upnp_enabled, config_state.nat, config_state.nat
+                ),
+            );
+            control.push_log(
+                wall.seconds(),
+                "info",
+                "reseed",
+                format!(
+                    "bootstrap routers={} threshold={} urls={}",
+                    engine.router_count(),
+                    config_state.reseed_threshold,
+                    config_state.reseed_urls.len()
+                ),
+            );
             if geoip_view.configured {
                 control.push_log(
                     wall.seconds(),
@@ -3140,6 +3264,7 @@ impl LiveNode {
             endpoint_reassembly,
             last_refresh: Instant::now(),
             last_cache_save: Instant::now(),
+            last_summary_log: Instant::now(),
             started: Instant::now(),
             config: config_state,
             config_path,
@@ -4480,6 +4605,11 @@ impl LiveNode {
         }
     }
 
+    /// Append one redacted log entry through the live control/log sink.
+    pub fn log_event(&mut self, level: &str, source: &str, message: impl Into<String>) {
+        self.note_log(level, source, message);
+    }
+
     fn country_for_ip(&self, ip: Option<IpAddr>) -> (String, String) {
         if let Some(country) = ip.and_then(|ip| self.geoip.as_ref()?.lookup_ip(ip)) {
             return (country.iso.clone(), country.name.clone());
@@ -4925,24 +5055,38 @@ impl LiveNode {
         }
         let now = Instant::now();
         if self.addressbook_subscription.is_none() {
-            if now < self.addressbook_subscription_next_attempt {
+            if !self.outbound_ready_for(None)
+                || self.inbound_ready.is_empty()
+                || now < self.addressbook_subscription_next_attempt
+            {
                 return;
             }
-            let index =
-                self.addressbook_subscription_index % self.addressbook_subscription_urls.len();
-            self.addressbook_subscription_index =
-                (index + 1) % self.addressbook_subscription_urls.len();
-            let url = self.addressbook_subscription_urls[index].clone();
-            match self.start_addressbook_subscription(url, now) {
-                Ok(job) => self.addressbook_subscription = Some(job),
-                Err(_) => {
-                    self.addressbook_subscription_next_attempt = now + SUBSCRIPTION_RETRY;
-                    self.subscription_log(
-                        "warn",
-                        "addressbook subscription could not start".to_owned(),
-                    );
-                    return;
+            let count = self.addressbook_subscription_urls.len();
+            let mut started = false;
+            for _ in 0..count {
+                let index = self.addressbook_subscription_index % count;
+                self.addressbook_subscription_index = (index + 1) % count;
+                let url = self.addressbook_subscription_urls[index].clone();
+                match self.start_addressbook_subscription(url.clone(), now) {
+                    Ok(job) => {
+                        self.addressbook_subscription = Some(job);
+                        started = true;
+                        break;
+                    }
+                    Err(error) => self.subscription_log(
+                        "debug",
+                        format!("addressbook subscription {url} could not start: {error:?}"),
+                    ),
                 }
+            }
+            if !started {
+                self.addressbook_subscription_next_attempt = now + SUBSCRIPTION_RETRY;
+                self.subscription_log(
+                    "warn",
+                    "addressbook subscription could not start; no configured URL resolved"
+                        .to_owned(),
+                );
+                return;
             }
         }
         let Some(mut job) = self.addressbook_subscription.take() else {
@@ -4997,12 +5141,12 @@ impl LiveNode {
             Ok(None) => {
                 self.addressbook_subscription = Some(job);
             }
-            Err(_) => {
+            Err(error) => {
                 self.cleanup_subscription_stream(&mut job);
                 self.addressbook_subscription_next_attempt = now + SUBSCRIPTION_RETRY;
                 self.subscription_log(
                     "warn",
-                    format!("addressbook subscription failed from {host}"),
+                    format!("addressbook subscription failed from {host}: {error:?}"),
                 );
             }
         }
@@ -11412,6 +11556,22 @@ impl LiveNode {
             self.last_refresh = Instant::now();
         }
         self.publish_local_leasesets_tick();
+        if self.last_summary_log.elapsed() >= Duration::from_secs(60) {
+            self.last_summary_log = Instant::now();
+            let outbound = self.outbound_pool.as_ref().map_or(0, |pool| pool.active());
+            let summary = format!(
+                "uptime={}s peers={} outbound_tunnels={} inbound_tunnels={} routers={} leasesets={} streams={} clients={}",
+                self.started.elapsed().as_secs(),
+                self.established_peers().len(),
+                outbound,
+                self.inbound_ready.len(),
+                self.router_count(),
+                self.remote_destinations.len(),
+                self.streams.len(),
+                self.client_conns.len(),
+            );
+            self.note_log("info", "stats", summary);
+        }
         if !self.settings.cache_save_interval.is_zero()
             && self.last_cache_save.elapsed() >= self.settings.cache_save_interval
         {

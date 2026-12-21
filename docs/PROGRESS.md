@@ -5167,6 +5167,42 @@ environments/network authorization.
   `mdbook build .`; `slint-viewer -p ui --check ui/dashboard.slint`; and
   `git diff --check`.
 
+## 2026-12-21 — No-argument live router, non-conflicting ports and terminal logs
+
+- Made bare `ghosts-i2p` start the live router on the real I2P network using
+  default paths/settings instead of printing the short status text. `--status`
+  now queries the running daemon's `RuntimeStatus` and falls back to the status
+  description when no daemon is available.
+- Changed Ghosts-I2P default local ports so it can coexist with i2pd/other
+  routers: HTTP proxy `14444`, SOCKS `14447`, web console `17070`, SAM `17656`,
+  I2CP `17654`, I2PControl `17650`, BOB `12827`, and NTCP2/SSU2 `14567`.
+  `upnp.name` defaults to `Ghosts-I2P`. Updated config template, Rust defaults,
+  Slint placeholders/editor defaults, daemon-client fallback, docs and tests.
+- Default log level is now `info`, and live daemon logs go to stdout when no
+  `log`/`logfile` sink is configured. Added timestamped startup summary logs
+  (version/network/identity, config, store, NTCP2/SSU2/web/proxy/SAM listeners,
+  NAT/reseed state), reseed success/mirror diagnostics, startup/session logs,
+  periodic 60-second runtime stats, and address-book subscription logs.
+- Reordered default HTTPS reseed mirrors with known reachable mirrors first
+  (`reseed.diva.exchange`, `reseed.sahil.world`, `coconut.incognet.io`) so a
+  fresh no-argument start does not stall on a dead first mirror.
+- Address-book subscriptions now wait until both outbound and inbound tunnels
+  are ready, retry after 60 seconds on failure, and try the next resolvable
+  configured URL when one cannot start.
+- Tests: added `no_argument_development_run_starts_live_router_with_terminal_logs`
+  (isolated no-arg live start, stdout log assertions, offline config, stop via
+  control socket) and updated defaults/parser/status tests. Live verification on
+  this host with `./target/release/ghosts-i2p` (no arguments): new ports only,
+  no i2pd port conflicts, reseed imported 75-77 routers, 8 NTCP2 peers, 14-16
+  inbound/outbound tunnels, 77 address-book entries, HTTP/SOCKS proxies returned
+  HTTP 200 for `i2pd.i2p`, web console routes returned 200 on port 17070, and
+  terminal logs showed startup/session/reseed/addressbook/stats events.
+- Validation: `cargo fmt --all -- --check`; workspace all-targets tests
+  (**784 passed, 3 ignored**); workspace doctests (**14 passed**); strict Clippy;
+  release workspace build; `cargo doc --locked --offline --workspace --no-deps`;
+  `mdbook build .`; `slint-viewer -p ui --check ui/dashboard.slint`; and
+  `git diff --check`.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

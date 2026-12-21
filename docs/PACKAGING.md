@@ -206,10 +206,13 @@ ghosts-i2p-ui
 
 - **First start:** `--prepare-live` creates `~/.config/ghosts-i2p/ghosts-i2p.conf`
   (0600) and initializes `~/.local/share/ghosts-i2p/router`. No identity is created
-  at package-install time. Built-in defaults follow i2pd: HTTP/SOCKS proxies,
-  web console, SAM, NTCP2/SSU2, NTP/address-book defaults, reseed mirrors and
-  bundled SU3 signer certificates work automatically, so no manual
-  `--certs`/`reseed.urls` setup is needed for bootstrap.
+  at package-install time. Built-in defaults use Ghosts-I2P non-conflicting
+  local ports so the package can coexist with i2pd: HTTP proxy 14444, SOCKS
+  14447, web console 17070, SAM 17656, I2CP 17654, NTCP2/SSU2 14567. HTTP/SOCKS
+  proxies, web console, SAM, NTCP2/SSU2, NTP/address-book defaults, reseed
+  mirrors and bundled SU3 signer certificates work automatically, and the
+  default `info` log level is written to stdout, so no manual `--certs`/
+  `reseed.urls` setup is needed for bootstrap.
 - **Default mode:** UPnP discovery/mapping is enabled by default on Linux (a
   Ghosts-I2P improvement over i2pd) with `nat=true`, mapping both TCP and UDP and
   publishing a discovered public IPv4 for NTCP2 and SSU2 automatically; if UPnP

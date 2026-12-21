@@ -44,9 +44,11 @@ x86_64, aarch64 and riscv64 for musl/APK. The Arch package is installed with
 Packages provide the systemd user service template, desktop autostart entry,
 launcher and icon. On first start the packaged user service creates
 `~/.config/ghosts-i2p/ghosts-i2p.conf` and the private store under
-`~/.local/share/ghosts-i2p/router`. Built-in i2pd-aligned defaults enable
-HTTP/SOCKS proxies, web console, SAM, NTCP2/SSU2, reseed mirrors/certificates,
-UPnP discovery/mapping and automatic NAT-PMP fallback; a UPnP-capable gateway
+`~/.local/share/ghosts-i2p/router`. Built-in defaults use
+non-conflicting Ghosts-I2P local ports (HTTP proxy 14444, SOCKS 14447, web
+console 17070, SAM 17656, I2CP 17654, NTCP2/SSU2 14567), enable HTTP/SOCKS
+proxies, web console, SAM, NTCP2/SSU2, reseed mirrors/certificates, UPnP
+discovery/mapping and automatic NAT-PMP fallback, and log at `info` on stdout; a UPnP-capable gateway
 maps TCP+UDP and auto-publishes the external IPv4 for NTCP2/SSU2, while
 without a gateway the service stays unpublished/local UI. The Settings UI edits
 the config for live/restart application; `--geoip` can be added through a user

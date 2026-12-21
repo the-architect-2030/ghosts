@@ -63,15 +63,14 @@ Quick smoke checks:
 > crates still need to be downloaded, omit `--offline` (CI runs the same checks
 > with `--locked` only).
 
-For a local daemon test, `--prepare-live` with no arguments creates the default
-development config/store under the private temporary root
-`/tmp/ghosts-i2p-dev-<uid>/` (mode `0700`, cleared on reboot); target binaries
-never use home XDG paths for default development state:
+For a real development run, simply start the binary. Target binaries use the
+private temporary root `/tmp/ghosts-i2p-dev-<uid>/` (mode `0700`, cleared on
+reboot) for config/store/UI state/socket, bootstrap from the built-in HTTPS
+reseed mirrors, connect to the live I2P network, and print live `info`/`warn`
+logs to stdout:
 
 ```bash
-./target/release/ghosts-i2p --prepare-live
-./target/release/ghosts-i2p --daemon-live \
-  --listen 127.0.0.1:14567 --advertise 8.8.8.8:4567 --dial-peers 0
+./target/release/ghosts-i2p
 ```
 
 You can still supply explicit private paths such as `/tmp/ghosts-i2p-dev/...`
@@ -181,10 +180,11 @@ icon and documentation:
 
 The packaged user service creates `~/.config/ghosts-i2p/ghosts-i2p.conf` and the private
 identity store under `~/.local/share/ghosts-i2p/router` on first start. Built-in
-i2pd-aligned defaults provide HTTP/SOCKS proxies, web console, SAM, NTCP2/SSU2,
-reseed mirrors/certificates and UPnP discovery/mapping with automatic NAT-PMP
-fallback; a gateway maps TCP+UDP and auto-publishes the external IPv4 for
-NTCP2/SSU2. Without a gateway the service falls back to unpublished/local UI
+defaults use non-conflicting Ghosts-I2P local ports (HTTP proxy 14444, SOCKS
+14447, web console 17070, SAM 17656, I2CP 17654, NTCP2/SSU2 14567) with reseed
+mirrors/certificates and UPnP discovery/mapping with automatic NAT-PMP fallback;
+default log level is `info` on stdout. A gateway maps TCP+UDP and auto-publishes
+the external IPv4 for NTCP2/SSU2. Without a gateway the service falls back to unpublished/local UI
 operation. The Settings UI edits and persists the daemon-owned config for the
 next restart; `--geoip` can be added through `systemctl --user edit`.
 
@@ -204,7 +204,7 @@ Without building a package, the release binary can install user-level files:
 
 ```bash
 ./target/release/ghosts-i2p --install-user \
-  [--listen ADDR] [--advertise PUBLIC_IP:4567] [--geoip DIR] [--no-enable]
+  [--listen ADDR] [--advertise PUBLIC_IP:14567] [--geoip DIR] [--no-enable]
 ```
 
 Endpoint options are written into a newly created config file rather than

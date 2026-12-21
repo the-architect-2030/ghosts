@@ -67,7 +67,7 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(!defaults.log_clftime);
     assert!(defaults.pid_file.is_none());
     assert!(defaults.upnp_enabled);
-    assert_eq!(defaults.upnp_name, "I2Pd");
+    assert_eq!(defaults.upnp_name, "Ghosts-I2P");
     assert!(defaults.addressbook_enabled);
     assert_eq!(
         defaults.addressbook_default_url.as_deref(),
@@ -83,10 +83,10 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(defaults.addressbook_hostsfile.is_none());
     assert!(defaults.sam_enabled);
     assert_eq!(defaults.sam_address.to_string(), "127.0.0.1");
-    assert_eq!((defaults.sam_port, defaults.sam_udp_port), (7656, 0));
+    assert_eq!((defaults.sam_port, defaults.sam_udp_port), (17656, 0));
     assert!(!defaults.i2cp_enabled);
     assert_eq!(defaults.i2cp_address.to_string(), "127.0.0.1");
-    assert_eq!(defaults.i2cp_port, 7654);
+    assert_eq!(defaults.i2cp_port, 17654);
     assert!(defaults.sam_singlethread && defaults.i2cp_singlethread);
     assert_eq!(
         (defaults.i2cp_inbound_limit, defaults.i2cp_outbound_limit),
@@ -94,7 +94,7 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     );
     assert!(!defaults.i2pcontrol_enabled);
     assert_eq!(defaults.i2pcontrol_address.to_string(), "127.0.0.1");
-    assert_eq!(defaults.i2pcontrol_port, 7650);
+    assert_eq!(defaults.i2pcontrol_port, 17650);
     assert_eq!(defaults.i2pcontrol_password, "itoopie");
     assert_eq!(
         defaults.i2pcontrol_cert,
@@ -106,7 +106,7 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     );
     assert!(defaults.http_enabled && !defaults.http_auth);
     assert_eq!(defaults.http_address.to_string(), "127.0.0.1");
-    assert_eq!(defaults.http_port, 7070);
+    assert_eq!(defaults.http_port, 17070);
     assert_eq!(defaults.http_user, "i2pd");
     assert!(defaults.http_pass.is_empty());
     assert!(defaults.http_strict_headers);
@@ -187,9 +187,9 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(defaults.socksproxy_lease_set_priv_key.is_empty());
     assert!(defaults.httpproxy_enabled && defaults.socksproxy_enabled);
     assert_eq!(defaults.httpproxy_address.to_string(), "127.0.0.1");
-    assert_eq!(defaults.httpproxy_port, 4444);
+    assert_eq!(defaults.httpproxy_port, 14444);
     assert_eq!(defaults.socksproxy_address.to_string(), "127.0.0.1");
-    assert_eq!(defaults.socksproxy_port, 4447);
+    assert_eq!(defaults.socksproxy_port, 14447);
     assert!(defaults.ntcp2_enabled && defaults.ntcp2_published);
     assert_eq!(defaults.ntcp2_port, 0);
     assert!(defaults.ntcp2_addressv6.is_unspecified());
@@ -1502,7 +1502,7 @@ fn bob_config_defaults_bounds_and_restart_classification() {
         defaults.bob_address,
         std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)
     );
-    assert_eq!(defaults.bob_port, 2827);
+    assert_eq!(defaults.bob_port, 12827);
     let configured = load(
         "bob.enabled=true\nbob.address=127.0.0.2\nbob.port=2828",
         &[],

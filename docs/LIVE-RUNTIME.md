@@ -20,14 +20,15 @@
 ## CLI
 
 ```bash
+ghosts-i2p
 ghosts-i2p --daemon-init-live /abs/store \
-  --listen 0.0.0.0:4567 --advertise PUBLIC_IP:4567 \
-  [--ssu2-listen 0.0.0.0:4568 --ssu2-advertise PUBLIC_IP:4568] [--config main.conf]
-ghosts-i2p --daemon-live /abs/store --listen 0.0.0.0:4567 \
+  --listen 0.0.0.0:14567 --advertise PUBLIC_IP:14567 \
+  [--ssu2-listen 0.0.0.0:14567 --ssu2-advertise PUBLIC_IP:14567] [--config main.conf]
+ghosts-i2p --daemon-live /abs/store --listen 0.0.0.0:14567 \
   [--reseed signed.su3 | --reseed-url https://reseed.example/i2pseeds.su3] \
   [--certs /path/to/reseed-certs] [--dial-peers 8] \
-  [--socks 127.0.0.1:4447] [--http 127.0.0.1:4444] \
-  [--sam 127.0.0.1:7656] [--i2cp 127.0.0.1:7654]
+  [--socks 127.0.0.1:14447] [--http 127.0.0.1:14444] \
+  [--sam 127.0.0.1:17656] [--i2cp 127.0.0.1:17654]
 ```
 
 `--advertise` or `host=` publishes a public NTCP2 endpoint on first init
@@ -41,9 +42,14 @@ URLs and bundled SU3 signer certificates when no override is set; `certsdir`,
 `--reseed`/`--reseed-url` take precedence. Mirror base URLs get
 `i2pseeds.su3` appended like i2pd, explicit `.su3` URLs are kept as-is, and
 failed URL bootstrap logs a warning while the daemon continues locally.
-`reseed.urls=` disables default URL attempts. `logfile`/`logclftime` optionally
-append redacted daemon log entries to a private regular file; `pidfile`
-optionally writes and cleans up the live daemon PID file.
+`reseed.urls=` disables default URL attempts. Default `loglevel=info`;
+`logfile`/`logclftime` optionally append redacted daemon log entries to a
+private regular file, while an unset `log`/`logfile` writes timestamped logs to
+stdout. `pidfile` optionally writes and cleans up the live daemon PID file.
+Running `ghosts-i2p` with no arguments starts the live router with default
+configuration/store, real-network reseed/bootstrap, new non-conflicting local
+ports (HTTP proxy 14444, SOCKS 14447, web console 17070, SAM 17656, I2CP 17654,
+I2PControl 17650, BOB 12827, NTCP2/SSU2 14567), and live terminal logs.
 
 ## Development and installed runtime paths
 

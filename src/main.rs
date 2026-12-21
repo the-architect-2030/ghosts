@@ -7,7 +7,7 @@ use std::process::ExitCode;
 const STATUS: &str = "ghosts-i2p is an experimental pure-Rust I2P router.\nLive NTCP2 TCP and optional SSU2 UDP operation are available with --daemon-live,\nalong with NetDb, tunnel pools, destinations, streaming and local client listeners.\nNo anonymity protection is active. Use --help for commands.\n";
 const RESTART_EXIT_CODE: u8 = 75;
 const HELP: &str = "ghosts-i2p — pure-Rust I2P router rewrite\n\nUsage: ghosts-i2p [--help | --version | --status | --stop | --restart]\n       ghosts-i2p --install-user [--listen ADDR] [--advertise ADDR] [--geoip DIR] [--no-enable]
-       ghosts-i2p --prepare-live [DIR] [--config FILE]\n       ghosts-i2p --check-config < FILE (validate main INI on stdin)\n       ghosts-i2p --init-offline DIR\n       ghosts-i2p --snapshot-offline DIR (redacted viewer JSON)\n       ghosts-i2p --check-offline DIR\n       ghosts-i2p --refresh-offline DIR\n       ghosts-i2p --daemon-offline DIR\n       ghosts-i2p --daemon-init-offline DIR\n       ghosts-i2p --daemon-live [DIR] [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] [--certs DIR] [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n       ghosts-i2p --daemon-init-live [DIR] [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] [--certs DIR] [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n\nWith no arguments, show status. Offline commands require Linux,\nan absolute path and the default network (2). Live commands run the mio router\nloop with a Unix control socket and nonblocking NTCP2 TCP / optional SSU2 UDP\nlisteners; --listen defaults to 0.0.0.0:4567 (or config port), and --advertise\nor host= publishes a public NTCP2 address (UPnP can discover one when enabled).\nBuilt-in i2pd-compatible reseed URLs and bundled SU3 signer certificates are\nused by default; --certs DIR overrides the trust directory for local SU3 files\nor HTTPS URLs. HTTPS chains use pure-Rust rustls with webpki roots. Stored peers\nare dialed (up to --dial-peers). No anonymity protection is active.\nWhen DIR is omitted, development binaries under target/ use a private\n/tmp/ghosts-i2p-dev-<uid>/ tree for config, store, UI state and socket (cleared\non reboot); installed package binaries use XDG user paths. --install-user always\nperforms a normal user installation. GHOSTS_I2P_DEV_ROOT overrides the\ndevelopment root.\n";
+       ghosts-i2p --prepare-live [DIR] [--config FILE]\n       ghosts-i2p --check-config < FILE (validate main INI on stdin)\n       ghosts-i2p --init-offline DIR\n       ghosts-i2p --snapshot-offline DIR (redacted viewer JSON)\n       ghosts-i2p --check-offline DIR\n       ghosts-i2p --refresh-offline DIR\n       ghosts-i2p --daemon-offline DIR\n       ghosts-i2p --daemon-init-offline DIR\n       ghosts-i2p --daemon-live [DIR] [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] [--certs DIR] [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n       ghosts-i2p --daemon-init-live [DIR] [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] [--certs DIR] [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n\nWith no arguments, start the live I2P router using the default paths and network settings.\nUse --status for the short build status text. Offline commands require Linux,\nan absolute path and the default network (2). Live commands run the mio router\nloop with a Unix control socket and nonblocking NTCP2 TCP / optional SSU2 UDP\nlisteners; --listen defaults to 0.0.0.0:14567 (or config port), and --advertise\nor host= publishes a public NTCP2 address (UPnP can discover one when enabled).\nBuilt-in i2pd-compatible reseed URLs and bundled SU3 signer certificates are\nused by default; --certs DIR overrides the trust directory for local SU3 files\nor HTTPS URLs. HTTPS chains use pure-Rust rustls with webpki roots. Stored peers\nare dialed (up to --dial-peers). No anonymity protection is active.\nWhen DIR is omitted, development binaries under target/ use a private\n/tmp/ghosts-i2p-dev-<uid>/ tree for config, store, UI state and socket (cleared\non reboot); installed package binaries use XDG user paths. --install-user always\nperforms a normal user installation. GHOSTS_I2P_DEV_ROOT overrides the\ndevelopment root. Default local ports avoid i2pd conflicts: HTTP proxy 14444,\nSOCKS 14447, web console 17070, SAM 17656, I2CP 17654, NTCP2/SSU2 14567.\nDefault log level is info and logs go to stdout unless logfile/log is configured.\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Action {
@@ -25,7 +25,7 @@ struct UdpForwardSpec {
     port: u16,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq)]
 struct LiveServices {
     geoip: Option<std::path::PathBuf>,
     socks: Option<std::net::SocketAddr>,
@@ -77,17 +77,32 @@ enum Command {
     },
 }
 
+fn default_live_command() -> Command {
+    Command::Live {
+        init: false,
+        path: None,
+        listen: None,
+        advertise: None,
+        config: None,
+        reseed: None,
+        certs: None,
+        dial_peers: 8,
+        nat_pmp: None,
+        services: Box::new(LiveServices::default()),
+    }
+}
+
 fn parse_command(args: impl Iterator<Item = OsString>) -> Result<Command, &'static str> {
     let mut args = args.peekable();
     let command = match args.next().as_deref() {
-        None => Command::Status,
+        None => default_live_command(),
         Some(arg) if arg == "--help" || arg == "-h" => Command::Help,
         Some(arg) if arg == "--version" || arg == "-V" => Command::Version,
         Some(arg) if arg == "--status" => Command::Status,
         Some(arg) if arg == "--stop" => Command::Stop,
         Some(arg) if arg == "--restart" => Command::Restart,
         Some(arg) if arg == "--install-user" => {
-            let mut listen = std::net::SocketAddr::from(([0, 0, 0, 0], 4567));
+            let mut listen = std::net::SocketAddr::from(([0, 0, 0, 0], 14567));
             let mut advertise = None;
             let mut geoip = None;
             let mut enable = true;
@@ -969,7 +984,43 @@ fn main() -> ExitCode {
     let output = match command {
         Command::Help => HELP.to_owned(),
         Command::Version => format!("ghosts-i2p {}\n", env!("CARGO_PKG_VERSION")),
-        Command::Status => STATUS.to_owned(),
+        Command::Status => {
+            #[cfg(target_os = "linux")]
+            {
+                match ghosts_i2p_client::daemon_client::DaemonClient::default_socket()
+                    .and_then(|client| client.runtime_status())
+                {
+                    Ok(status) => format!(
+                        "Ghosts-I2P {} ({})\nuptime: {}s\npeers: {} (NTCP2 {})\noutbound tunnels: {} (pending {})\ninbound tunnels: {} (pending {})\nNetDb routers: {}\nstreams: {}\nclient listeners: {} (connections {})\nSOCKS: {}  HTTP proxy: {}  SAM: {}  I2CP: {}  SSU2: {}\naddress book entries: {}\nbandwidth: {} KiB/s\n",
+                        status.version,
+                        status.status,
+                        status.uptime_seconds,
+                        status.peers,
+                        status.ntcp_connections,
+                        status.outbound_tunnels,
+                        status.outbound_tunnel_pending,
+                        status.inbound_tunnels,
+                        status.inbound_tunnel_pending,
+                        status.netdb_routers,
+                        status.streams,
+                        status.client_listeners,
+                        status.client_connections,
+                        status.socks,
+                        status.http_proxy,
+                        status.sam,
+                        status.i2cp,
+                        status.ssu2_enabled,
+                        status.address_book_entries,
+                        status.bandwidth_kbps,
+                    ),
+                    Err(_) => format!("{STATUS}No running daemon on the default control socket.\n"),
+                }
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                STATUS.to_owned()
+            }
+        }
         Command::Stop => {
             #[cfg(target_os = "linux")]
             {
@@ -1528,7 +1579,7 @@ fn main() -> ExitCode {
                 } else if config.port != 0 {
                     config.port
                 } else {
-                    4567
+                    14567
                 };
                 let bind_ip = if config.ipv4 {
                     config
@@ -1581,7 +1632,10 @@ fn main() -> ExitCode {
                     ghosts_i2p_core::config::LogDestination::Default => {
                         match config.log_file.clone() {
                             Some(logfile) => control.set_log_file(&logfile, config.log_clftime),
-                            None => Ok(()),
+                            None => {
+                                control.set_log_stdout(config.log_clftime);
+                                Ok(())
+                            }
                         }
                     }
                     ghosts_i2p_core::config::LogDestination::Stdout => {
@@ -1893,18 +1947,24 @@ fn main() -> ExitCode {
                     match node.enable_upnp_discovered(&config.upnp_name, 3600) {
                         Ok(()) => upnp_ready = true,
                         Err(error) => {
-                            let _ = writeln!(
-                                io::stderr().lock(),
-                                "ghosts-i2p: UPnP unavailable ({error}); trying NAT-PMP/continuing without port mapping"
+                            node.log_event(
+                                "warn",
+                                "nat",
+                                format!(
+                                    "UPnP unavailable ({error}); trying NAT-PMP/continuing without port mapping"
+                                ),
                             );
                         }
                     }
                 }
                 if let Some(gateway) = nat_pmp {
                     if let Err(error) = node.enable_nat_pmp_udp(gateway, 3600) {
-                        let _ = writeln!(
-                            io::stderr().lock(),
-                            "ghosts-i2p: NAT-PMP unavailable ({error}); continuing without port mapping"
+                        node.log_event(
+                            "warn",
+                            "nat",
+                            format!(
+                                "NAT-PMP unavailable ({error}); continuing without port mapping"
+                            ),
                         );
                     }
                 } else if config.nat
@@ -1913,9 +1973,12 @@ fn main() -> ExitCode {
                     && let Some(gateway) = ghosts_i2p::nat::default_ipv4_gateway()
                     && let Err(error) = node.enable_nat_pmp_udp(gateway, 3600)
                 {
-                    let _ = writeln!(
-                        io::stderr().lock(),
-                        "ghosts-i2p: automatic NAT-PMP unavailable ({error}); continuing without port mapping"
+                    node.log_event(
+                        "warn",
+                        "nat",
+                        format!(
+                            "automatic NAT-PMP unavailable ({error}); continuing without port mapping"
+                        ),
                     );
                 }
                 let should_reseed = node.router_count() < usize::from(config.reseed_threshold);
@@ -1929,16 +1992,23 @@ fn main() -> ExitCode {
                                 return ExitCode::FAILURE;
                             }
                         };
-                        if let Err(error) = node.import_reseed_url(
+                        match node.import_reseed_url(
                             &url,
                             &trust,
                             &ghosts_i2p_netdb::reseed::ReseedLimits::default(),
                             &reseed_policy,
                             config.reseed_proxy.as_deref(),
                         ) {
-                            node.shutdown();
-                            let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
-                            return ExitCode::FAILURE;
+                            Ok(count) => node.log_event(
+                                "info",
+                                "reseed",
+                                format!("imported {count} routers from {url}"),
+                            ),
+                            Err(error) => {
+                                node.shutdown();
+                                let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
+                                return ExitCode::FAILURE;
+                            }
                         }
                         if let Err(error) = node.connect_known_peers(dial_peers) {
                             node.shutdown();
@@ -2090,34 +2160,56 @@ fn main() -> ExitCode {
                         let mut imported = false;
                         for url in &config.reseed_urls {
                             let target = reseed_mirror_su3_url(url);
-                            if node
-                                .import_reseed_url(
-                                    &target,
-                                    &trust,
-                                    &ghosts_i2p_netdb::reseed::ReseedLimits::default(),
-                                    &reseed_policy,
-                                    config.reseed_proxy.as_deref(),
-                                )
-                                .is_ok()
-                            {
-                                imported = true;
-                                break;
+                            match node.import_reseed_url(
+                                &target,
+                                &trust,
+                                &ghosts_i2p_netdb::reseed::ReseedLimits::default(),
+                                &reseed_policy,
+                                config.reseed_proxy.as_deref(),
+                            ) {
+                                Ok(count) => {
+                                    node.log_event(
+                                        "info",
+                                        "reseed",
+                                        format!("imported {count} routers from {target}"),
+                                    );
+                                    imported = true;
+                                    break;
+                                }
+                                Err(error) => node.log_event(
+                                    "debug",
+                                    "reseed",
+                                    format!("reseed mirror {target} failed: {error:?}"),
+                                ),
                             }
                         }
                         if !imported && config.meshnets_yggdrasil {
                             for url in &config.reseed_ygg_urls {
                                 let target = reseed_mirror_su3_url(url);
-                                if node
-                                    .import_yggdrasil_reseed_url(
-                                        &target,
-                                        &trust,
-                                        &ghosts_i2p_netdb::reseed::ReseedLimits::default(),
-                                        &reseed_policy,
-                                    )
-                                    .is_ok()
-                                {
-                                    imported = true;
-                                    break;
+                                match node.import_yggdrasil_reseed_url(
+                                    &target,
+                                    &trust,
+                                    &ghosts_i2p_netdb::reseed::ReseedLimits::default(),
+                                    &reseed_policy,
+                                ) {
+                                    Ok(count) => {
+                                        node.log_event(
+                                            "info",
+                                            "reseed",
+                                            format!(
+                                                "imported {count} routers from Yggdrasil {target}"
+                                            ),
+                                        );
+                                        imported = true;
+                                        break;
+                                    }
+                                    Err(error) => node.log_event(
+                                        "debug",
+                                        "reseed",
+                                        format!(
+                                            "Yggdrasil reseed mirror {target} failed: {error:?}"
+                                        ),
+                                    ),
                                 }
                             }
                         }
@@ -2128,9 +2220,10 @@ fn main() -> ExitCode {
                                 return ExitCode::FAILURE;
                             }
                         } else {
-                            let _ = writeln!(
-                                io::stderr().lock(),
-                                "ghosts-i2p: all configured reseed URLs failed; continuing with local database"
+                            node.log_event(
+                                "warn",
+                                "reseed",
+                                "all configured reseed URLs failed; continuing with local database",
                             );
                         }
                     } else if config.meshnets_yggdrasil && !config.reseed_ygg_urls.is_empty() {
@@ -2248,8 +2341,8 @@ fn main() -> ExitCode {
 mod tests {
     use super::{
         Command, LiveServices, PidFile, apply_process_limits, bounded_process_limit,
-        load_parsed_tunnel_configuration, load_tunnel_configuration, parse_command,
-        pick_interface_address, reseed_fetch_policy, reseed_mirror_su3_url,
+        default_live_command, load_parsed_tunnel_configuration, load_tunnel_configuration,
+        parse_command, pick_interface_address, reseed_fetch_policy, reseed_mirror_su3_url,
     };
     use std::ffi::OsString;
 
@@ -2457,7 +2550,7 @@ mod tests {
 
     #[test]
     fn defaults_to_honest_status() {
-        assert_eq!(parse(&[]), Ok(Command::Status));
+        assert_eq!(parse(&[]), Ok(default_live_command()));
     }
 
     #[test]
@@ -2494,7 +2587,7 @@ mod tests {
         assert_eq!(
             parse(&["--install-user"]).unwrap(),
             Command::InstallUser {
-                listen: "0.0.0.0:4567".parse().unwrap(),
+                listen: "0.0.0.0:14567".parse().unwrap(),
                 advertise: None,
                 geoip: None,
                 enable: true,

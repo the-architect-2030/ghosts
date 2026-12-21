@@ -1377,7 +1377,8 @@ fn parse_config_snapshot(response: &str) -> Result<ConfigSnapshot, Error> {
             true
         },
         upnp_enabled: extract_bool(response, "\"UpnpEnabled\":"),
-        upnp_name: extract_string(response, "\"UpnpName\":").unwrap_or_else(|| "I2Pd".to_owned()),
+        upnp_name: extract_string(response, "\"UpnpName\":")
+            .unwrap_or_else(|| "Ghosts-I2P".to_owned()),
         host: extract_string(response, "\"Host\":").unwrap_or_default(),
         ntcp2_enabled: if response.contains("\"Ntcp2Enabled\":") {
             extract_bool(response, "\"Ntcp2Enabled\":")

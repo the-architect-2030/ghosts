@@ -40,12 +40,12 @@ rotating destination identity and migrating service/forwarder bindings.
 
 ```bash
 ./target/release/ghosts-i2p --daemon-live /abs/store \
-  --listen 0.0.0.0:4567 --advertise PUBLIC_IP:4567 \
-  --socks 127.0.0.1:4447 \
-  --http 127.0.0.1:4444 \
-  --sam 127.0.0.1:7656 \
-  --sam-udp 127.0.0.1:7657 \
-  --i2cp 127.0.0.1:7654 \
+  --listen 0.0.0.0:14567 --advertise PUBLIC_IP:14567 \
+  --socks 127.0.0.1:14447 \
+  --http 127.0.0.1:14444 \
+  --sam 127.0.0.1:17656 \
+  --sam-udp 127.0.0.1:17657 \
+  --i2cp 127.0.0.1:17654 \
   --hosts /path/to/hosts.txt \
   --clients-config /path/to/tunnels.conf
 ```

@@ -2,9 +2,13 @@ use std::process::Command;
 
 #[test]
 fn default_invocation_is_honest_about_experimental_status() {
+    let missing =
+        std::env::temp_dir().join(format!("ghosts-i2p-status-cli-{}", std::process::id()));
     let output = Command::new(env!("CARGO_BIN_EXE_ghosts-i2p"))
+        .arg("--status")
+        .env("GHOSTS_I2P_CONTROL_SOCKET", &missing)
         .output()
-        .expect("run ghosts-i2p");
+        .expect("run ghosts-i2p --status");
 
     assert!(output.status.success());
     assert!(output.stderr.is_empty());

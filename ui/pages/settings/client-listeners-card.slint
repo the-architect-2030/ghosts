@@ -31,7 +31,7 @@ export component ClientListenersCard inherits Rectangle {
         Text { x: 212px; y: 54px; text: "SAM address"; color: Theme.dim; font-size: 10px; font-weight: 700; }
         FieldInput { x: 212px; y: 68px; width: 184px; label: "Config SAM address"; placeholder: "127.0.0.1"; text <=> root.cfg-sam-address-input; }
         Text { x: 404px; y: 54px; text: "SAM TCP port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-        FieldInput { x: 404px; y: 68px; width: 184px; label: "Config SAM TCP port"; placeholder: "7656"; text <=> root.cfg-sam-port-input; }
+        FieldInput { x: 404px; y: 68px; width: 184px; label: "Config SAM TCP port"; placeholder: "17656"; text <=> root.cfg-sam-port-input; }
         Text { x: 596px; y: 54px; text: "SAM UDP port (0 = off)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
         FieldInput { x: 596px; y: 68px; width: 184px; label: "Config SAM UDP port"; placeholder: "0"; text <=> root.cfg-sam-udp-port-input; }
         Text { x: 20px; y: 94px; text: "BOB enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
@@ -39,7 +39,7 @@ export component ClientListenersCard inherits Rectangle {
         Text { x: 212px; y: 94px; text: "BOB address"; color: Theme.dim; font-size: 10px; font-weight: 700; }
         FieldInput { x: 212px; y: 108px; width: 184px; label: "Config BOB address"; placeholder: "127.0.0.1"; text <=> root.cfg-bob-address-input; }
         Text { x: 404px; y: 94px; text: "BOB port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-        FieldInput { x: 404px; y: 108px; width: 184px; label: "Config BOB port"; placeholder: "2827"; text <=> root.cfg-bob-port-input; }
+        FieldInput { x: 404px; y: 108px; width: 184px; label: "Config BOB port"; placeholder: "12827"; text <=> root.cfg-bob-port-input; }
         Text { x: 596px; y: 94px; text: "Address book enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
         BoolField { x: 596px; y: 108px; width: 184px; label: "Config address book enabled"; value <=> root.cfg-addressbook-enabled-input; }
         Text { x: 20px; y: 134px; text: "I2CP enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
@@ -47,6 +47,6 @@ export component ClientListenersCard inherits Rectangle {
         Text { x: 212px; y: 134px; text: "I2CP address"; color: Theme.dim; font-size: 10px; font-weight: 700; }
         FieldInput { x: 212px; y: 148px; width: 184px; label: "Config I2CP address"; placeholder: "127.0.0.1"; text <=> root.cfg-i2cp-address-input; }
         Text { x: 404px; y: 134px; text: "I2CP port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-        FieldInput { x: 404px; y: 148px; width: 184px; label: "Config I2CP port"; placeholder: "7654"; text <=> root.cfg-i2cp-port-input; }
+        FieldInput { x: 404px; y: 148px; width: 184px; label: "Config I2CP port"; placeholder: "17654"; text <=> root.cfg-i2cp-port-input; }
     }
 }
