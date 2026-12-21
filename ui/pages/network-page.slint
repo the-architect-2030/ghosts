@@ -1,12 +1,13 @@
 // Network and peers page.
 //
 // Combines peer/NetDb/address-book counters with peer filters, full-router-hash
-// actions and the per-country text summary. Local GeoIP attribution is optional
-// and never leaves the daemon/same-user control socket. No map or trend graph
-// graphics are rendered.
+// actions, a peer table and a local country summary table. Local GeoIP
+// attribution is optional and never leaves the daemon/same-user control socket.
+// No map or trend graph graphics are rendered.
 import { Theme } from "../theme.slint";
 import { ActionButton, FieldInput } from "../components/controls.slint";
-import { Card, ScrollText, StatCard } from "../components/display.slint";
+import { Card, StatCard } from "../components/display.slint";
+import { DataTable, TableRow } from "../components/tables.slint";
 
 export component NetworkPage inherits Rectangle {
     // The page root is positioned by Dashboard; it fills the content area and
@@ -38,8 +39,9 @@ export component NetworkPage inherits Rectangle {
     in property <string> netdb-text;
     in property <string> ssu2-text;
     in property <string> hosts-text;
-    in property <string> country-summary-text;
-    in property <string> peers-list-text;
+    in property <string> country-status-text;
+    in property <[TableRow]> peer-rows;
+    in property <[TableRow]> country-rows;
     in property <string> peer-note;
 
     // Peer, NetDb and address-book summary cards.
@@ -49,7 +51,7 @@ export component NetworkPage inherits Rectangle {
         StatCard { title: "NETDB"; tip: "Validated RouterInfo records currently stored in the local NetDb"; value: root.live ? root.netdb-text : "—"; subtitle: "validated RouterInfos"; }
         StatCard { title: "ADDRESS BOOK"; tip: "Local hosts/address-book entries used to resolve I2P names"; value: root.live ? root.hosts-text : "—"; subtitle: "local hosts entries"; }
     }
-    // Filters, peer actions and the split peer-list / country-summary view.
+    // Filters, peer actions and the split peer-table / country-table view.
     Card {
         x: 0px; y: 148px; width: 100%; height: parent.height - 152px; heading: "Peers & local country attribution"; tip: "Connected peers, filters, lookup/actions and optional local-only offline GeoIP attribution.";
         hint: root.peer-note;
@@ -67,16 +69,31 @@ export component NetworkPage inherits Rectangle {
         ActionButton { x: 352px; y: 110px; width: 88px; label: "Connect"; tip: "Dial a stored RouterInfo endpoint for this full router hash"; secondary: true; activate => { root.connect-peer(); } }
         ActionButton { x: 448px; y: 110px; width: 104px; label: "Reconnect"; tip: "Disconnect if present, then dial the stored RouterInfo endpoint"; secondary: true; activate => { root.reconnect-peer(); } }
         ActionButton { x: 560px; y: 110px; width: 88px; label: "Lookup"; tip: "Start a bounded iterative RouterInfo lookup for this router hash"; secondary: true; activate => { root.lookup-peer(); } }
-        // Left pane: scrollable peer rows.
-        ScrollText {
-            x: 20px; y: 154px; width: parent.width * 0.55; height: parent.height - 174px;
-            text: root.peers-list-text; font-size: 10px; label: "Peer details";
+        // Left pane: peer table.
+        DataTable {
+            x: 20px; y: 154px; width: parent.width * 0.62 - 32px; height: parent.height - 174px;
+            columns: ["TYPE", "ENDPOINT", "ROUTER", "COUNTRY", "DETAILS"];
+            rows: root.peer-rows;
+            w0: 0.72; w1: 1.45; w2: 1.05; w3: 1.25; w4: 1.45;
+            empty-text: "No established peers. Connected NTCP2/SSU2 sessions appear here with transport, endpoint, router hash prefix and local-only country attribution.";
+            label: "Peer details";
         }
-        Rectangle { x: parent.width * 0.55 + 10px; y: 154px; width: 1px; height: parent.height - 174px; background: Theme.border; }
-        // Right pane: textual country summary and bars (no map graphic).
-        ScrollText {
-            x: parent.width * 0.55 + 22px; y: 154px; width: parent.width * 0.45 - 42px; height: parent.height - 174px;
-            text: root.country-summary-text; text-color: Theme.muted; font-size: 11px; mono: false;
+        Rectangle { x: parent.width * 0.62 - 6px; y: 154px; width: 1px; height: parent.height - 174px; background: Theme.border; }
+        // Right pane: country summary status and country table (no map graphic).
+        Text {
+            x: parent.width * 0.62 + 6px; y: 152px;
+            width: parent.width * 0.38 - 26px; height: 34px;
+            text: root.country-status-text; color: Theme.muted;
+            font-size: 10px * Theme.font-scale; wrap: word-wrap;
+            vertical-alignment: center; overflow: elide;
+        }
+        DataTable {
+            x: parent.width * 0.62 + 6px; y: 190px;
+            width: parent.width * 0.38 - 26px; height: parent.height - 210px;
+            columns: ["COUNTRY", "PEERS", "SHARE"];
+            rows: root.country-rows;
+            w0: 2.50; w1: 0.55; w2: 0.65;
+            empty-text: "No country attribution data for the current peer filter.";
             label: "Country summary";
         }
     }

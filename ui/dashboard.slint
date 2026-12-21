@@ -15,6 +15,7 @@
 import { Theme } from "theme.slint";
 import { ActionButton, NavItem } from "components/controls.slint";
 import { Pill, Spirit } from "components/foundation.slint";
+import { TableRow } from "components/tables.slint";
 import { DashboardPage } from "pages/dashboard-page.slint";
 import { NetworkPage } from "pages/network-page.slint";
 import { TunnelsPage } from "pages/tunnels-page.slint";
@@ -63,6 +64,14 @@ export component Dashboard inherits Window {
     in property <string> bandwidth-current: "—";
     in property <string> country-text: "Unknown";
     in property <string> country-summary-text: "";
+    in property <string> country-status-text: "No daemon snapshot loaded.";
+    in property <[TableRow]> tunnel-rows: [];
+    in property <[TableRow]> peer-rows: [];
+    in property <[TableRow]> country-rows: [];
+    in property <[TableRow]> service-rows: [];
+    in property <[TableRow]> destination-rows: [];
+    in property <[TableRow]> stream-rows: [];
+    in property <[TableRow]> log-rows: [];
     // Formatted page payloads from the background worker; pages only render
     // these strings and never perform IPC or secret handling themselves.
     in property <string> services-list-text: "";
@@ -395,8 +404,10 @@ export component Dashboard inherits Window {
         apply-peer-filter => { root.apply-peer-filter(); }
         clear-peer-filter => { root.clear-peer-filter(); }
         connect-peer => { root.connect-peer(); }
-        country-summary-text: root.country-summary-text;
+        country-status-text: root.country-status-text;
+        country-rows: root.country-rows;
         disconnect-peer => { root.disconnect-peer(); }
+        peer-rows: root.peer-rows;
         hosts-text: root.hosts-text;
         live: root.live;
         lookup-peer => { root.lookup-peer(); }
@@ -406,7 +417,6 @@ export component Dashboard inherits Window {
         peer-router-input <=> root.peer-router-input;
         peer-search-input <=> root.peer-search-input;
         peer-transport-input <=> root.peer-transport-input;
-        peers-list-text: root.peers-list-text;
         peers-text: root.peers-text;
         reconnect-peer => { root.reconnect-peer(); }
         ssu2-text: root.ssu2-text;
@@ -421,9 +431,9 @@ export component Dashboard inherits Window {
         live: root.live;
         rebuild-tunnels => { root.rebuild-tunnels(); }
         streams-text: root.streams-text;
+        tunnel-rows: root.tunnel-rows;
         tunnel-pending-text: root.tunnel-pending-text;
         tunnel-text: root.tunnel-text;
-        tunnels-list-text: root.tunnels-list-text;
     }
 
 
@@ -441,6 +451,8 @@ export component Dashboard inherits Window {
         destination-input <=> root.destination-input;
         destination-note: root.destination-note;
         destinations-list-text: root.destinations-list-text;
+        destination-rows: root.destination-rows;
+        stream-rows: root.stream-rows;
         import-destination => { root.import-destination(); }
         publish-destination => { root.publish-destination(); }
         withdraw-destination => { root.withdraw-destination(); }
@@ -464,6 +476,7 @@ export component Dashboard inherits Window {
         service-max-connections-input <=> root.service-max-connections-input;
         service-name-input <=> root.service-name-input;
         service-note: root.service-note;
+        service-rows: root.service-rows;
         service-port-input <=> root.service-port-input;
         service-target-input <=> root.service-target-input;
         services-list-text: root.services-list-text;
@@ -485,6 +498,7 @@ export component Dashboard inherits Window {
         logs-note: root.logs-note;
         logs-paused: root.logs-paused;
         logs-text: root.logs-text;
+        log-rows: root.log-rows;
         save-diagnostics => { root.save-diagnostics(); }
         toggle-log-pause => { root.toggle-log-pause(); }
     }

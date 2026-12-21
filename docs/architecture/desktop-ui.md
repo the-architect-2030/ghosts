@@ -69,6 +69,9 @@ independently:
 - `ui/components/display.slint` — `Card` (simple description plus optional
   collapsible Read more details), `KeyValue` (padded aligned label/value
   columns), `StatCard` (plain metric card, no graph), `ScrollText`.
+- `ui/components/tables.slint` — structured `TableRow`/`DataTable` with header,
+  zebra rows, tooltips, scrolling and empty states used for peers, country
+  summary, tunnels, destinations/streams, services and logs.
 - `ui/pages/*.slint` — `DashboardPage`, `NetworkPage`, `TunnelsPage`,
   `DestinationsPage`, `ServicesPage`, `LogsPage`, `SettingsPage`.
 - `ui/pages/settings/*.slint` — independent settings sections for appearance &
@@ -94,8 +97,9 @@ backoff. Text scale (100%, 115% or 130%) and refresh interval are persisted
 privately in `$XDG_STATE_HOME/ghosts-i2p/ui-preferences.conf` (0600, 0700
 parent). Bounded list panes are selectable/read-only with copy support. GeoIP
 country attribution uses optional local CSV files only; no DNS/HTTP lookup is
-made. No sparkline/map model is built and list filtering stays bounded so a
-stalled daemon cannot freeze the render thread. A headless benchmark
+made. Operational lists are structured tables with tooltips; hidden ScrollText
+panes retain whole-list copy where offered. No sparkline/map model is built and
+list filtering stays bounded so a stalled daemon cannot freeze the render thread. A headless benchmark
 (`ghosts-i2p-ui --benchmark [ITERATIONS]`) measures model/snapshot/filter
 timings and RSS without a display.
 

@@ -92,6 +92,14 @@ struct ViewData {
     bandwidth: String,
     country: String,
     country_summary: String,
+    country_status: String,
+    tunnel_rows: Vec<Vec<String>>,
+    peer_rows: Vec<Vec<String>>,
+    country_rows: Vec<Vec<String>>,
+    service_rows: Vec<Vec<String>>,
+    destination_rows: Vec<Vec<String>>,
+    stream_rows: Vec<Vec<String>>,
+    log_rows: Vec<Vec<String>>,
     services_list: String,
     destinations_list: String,
     peers_list: String,
@@ -228,6 +236,14 @@ impl ViewData {
             bandwidth: "—".into(),
             country: "Unknown".into(),
             country_summary: "No daemon snapshot loaded.".into(),
+            country_status: "No daemon snapshot loaded.".into(),
+            tunnel_rows: Vec::new(),
+            peer_rows: Vec::new(),
+            country_rows: Vec::new(),
+            service_rows: Vec::new(),
+            destination_rows: Vec::new(),
+            stream_rows: Vec::new(),
+            log_rows: Vec::new(),
             services_list: "No daemon snapshot loaded.".into(),
             destinations_list: "No daemon snapshot loaded.".into(),
             peers_list: "No daemon snapshot loaded.".into(),
@@ -381,6 +397,14 @@ impl ViewData {
             bandwidth: format!("{} KiB/s", runtime.bandwidth_kbps),
             country: model.country_badge_text(),
             country_summary: model.country_summary_text_filtered(peer_query, peer_transport),
+            country_status: model.country_table_status_filtered(peer_query, peer_transport),
+            tunnel_rows: model.tunnels_table_rows(),
+            peer_rows: model.peers_table_rows_filtered(peer_query, peer_transport),
+            country_rows: model.country_table_rows_filtered(peer_query, peer_transport),
+            service_rows: model.services_table_rows(),
+            destination_rows: model.destinations_table_rows(),
+            stream_rows: model.streams_table_rows(),
+            log_rows: model.logs_table_rows_filtered("", "", ""),
             services_list: model.services_list_text(),
             destinations_list: model.destinations_list_text(),
             peers_list: model.peers_list_text_filtered(peer_query, peer_transport),
@@ -572,6 +596,25 @@ impl ViewData {
     }
 }
 
+fn table_model(rows: Vec<Vec<String>>) -> slint::ModelRc<TableRow> {
+    let rows = rows
+        .into_iter()
+        .map(|cells| {
+            let mut cells = cells.into_iter();
+            TableRow {
+                c0: cells.next().unwrap_or_default().into(),
+                c1: cells.next().unwrap_or_default().into(),
+                c2: cells.next().unwrap_or_default().into(),
+                c3: cells.next().unwrap_or_default().into(),
+                c4: cells.next().unwrap_or_default().into(),
+                c5: cells.next().unwrap_or_default().into(),
+                c6: cells.next().unwrap_or_default().into(),
+            }
+        })
+        .collect::<Vec<_>>();
+    slint::ModelRc::new(slint::VecModel::from(rows))
+}
+
 fn publish(dashboard: &Dashboard, view: ViewData, init_editor: bool) {
     dashboard.set_live(view.live);
     dashboard.set_loaded(view.loaded);
@@ -599,6 +642,14 @@ fn publish(dashboard: &Dashboard, view: ViewData, init_editor: bool) {
     dashboard.set_bandwidth_current(view.bandwidth.into());
     dashboard.set_country_text(view.country.into());
     dashboard.set_country_summary_text(view.country_summary.into());
+    dashboard.set_country_status_text(view.country_status.into());
+    dashboard.set_tunnel_rows(table_model(view.tunnel_rows));
+    dashboard.set_peer_rows(table_model(view.peer_rows));
+    dashboard.set_country_rows(table_model(view.country_rows));
+    dashboard.set_service_rows(table_model(view.service_rows));
+    dashboard.set_destination_rows(table_model(view.destination_rows));
+    dashboard.set_stream_rows(table_model(view.stream_rows));
+    dashboard.set_log_rows(table_model(view.log_rows));
     dashboard.set_services_list_text(view.services_list.into());
     dashboard.set_destinations_list_text(view.destinations_list.into());
     dashboard.set_peers_list_text(view.peers_list.into());
@@ -3477,6 +3528,8 @@ fn main() {
                         ViewData::from_model(&model, &peer_query, &peer_transport).map(
                             |mut view| {
                                 view.logs = model.logs_text_filtered(&level, &source, &query);
+                                view.log_rows =
+                                    model.logs_table_rows_filtered(&level, &source, &query);
                                 view
                             },
                         )
@@ -3527,10 +3580,13 @@ fn main() {
                 last_filter_version = filter_version;
                 logs_dirty = false;
                 let text = model.logs_text_filtered(&filter_level, &filter_source, &filter_query);
+                let rows =
+                    model.logs_table_rows_filtered(&filter_level, &filter_source, &filter_query);
                 let weak = weak.clone();
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(dashboard) = weak.upgrade() {
                         dashboard.set_logs_text(text.into());
+                        dashboard.set_log_rows(table_model(rows));
                     }
                 });
             }
@@ -3667,6 +3723,7 @@ mod tests {
             "components/foundation.slint",
             "components/controls.slint",
             "components/display.slint",
+            "components/tables.slint",
             "pages/dashboard-page.slint",
             "pages/network-page.slint",
             "pages/tunnels-page.slint",
@@ -3695,7 +3752,7 @@ mod tests {
             );
         }
         assert!(
-            names.len() >= 27,
+            names.len() >= 28,
             "expected modular Slint source tree, got {} files",
             names.len()
         );
@@ -3789,6 +3846,22 @@ mod tests {
             "if root.section == 1: AppearanceCard {",
             "if root.section == 2: ConfigEditorCard {",
             "if root.section == 13: RuntimePolicyCard {",
+            "component DataTable",
+            "columns: [\"DIR\", \"STATE\", \"FIRST HOP\", \"HOPS\", \"AGE\", \"ID\"]",
+            "columns: [\"TYPE\", \"ENDPOINT\", \"ROUTER\", \"COUNTRY\", \"DETAILS\"]",
+            "columns: [\"COUNTRY\", \"PEERS\", \"SHARE\"]",
+            "columns: [\"STATE\", \"KIND\", \"NAME\", \"LISTEN\", \"TARGET / LOCAL\", \"MAX\", \"ACL\"]",
+            "columns: [\"TYPE\", \"ADDRESS\", \"ALIASES\", \"LEASESETS\", \"STREAMS\"]",
+            "columns: [\"DESTINATION\", \"ID\", \"REMOTE\", \"SENT\", \"RECEIVED\"]",
+            "columns: [\"TIME\", \"LEVEL\", \"SOURCE\", \"MESSAGE\"]",
+            "rows: root.tunnel-rows;",
+            "rows: root.peer-rows;",
+            "rows: root.country-rows;",
+            "rows: root.service-rows;",
+            "rows: root.destination-rows;",
+            "rows: root.stream-rows;",
+            "rows: root.log-rows;",
+            "font-family: root.monospace ? \"monospace\" : \"sans-serif\";",
         ] {
             assert!(
                 markup.contains(expected),

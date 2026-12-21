@@ -6,6 +6,7 @@
 import { Theme } from "../theme.slint";
 import { ActionButton, FieldInput, SelectField } from "../components/controls.slint";
 import { Card, ScrollText } from "../components/display.slint";
+import { DataTable, TableRow } from "../components/tables.slint";
 
 export component ServicesPage inherits Rectangle {
     // The page root is positioned by Dashboard; it fills the content area and
@@ -40,6 +41,7 @@ export component ServicesPage inherits Rectangle {
 
     // Read-only snapshot data and labels passed down by the shell.
     in property <string> services-list-text;
+    in property <[TableRow]> service-rows;
     in property <string> service-note;
 
     // Add/update/stop/start/remove form for local client services.
@@ -81,8 +83,16 @@ export component ServicesPage inherits Rectangle {
         hint: "Live listener addresses, bound destinations, targets and ACL summaries from the daemon snapshot";
         ActionButton { x: parent.width - 140px; y: 12px; width: 120px; label: "Copy services"; tip: "Copy listener addresses, bound destinations, targets and ACL summaries to the clipboard"; secondary: true; activate => { services-scroll.copy-all(); } }
         services-scroll := ScrollText {
-            x: 20px; y: 64px; width: parent.width - 40px; height: parent.height - 84px;
+            x: 0px; y: 0px; width: 1px; height: 1px; visible: false;
             text: root.services-list-text; font-size: 12px;
+            label: "Client services and forwarders";
+        }
+        DataTable {
+            x: 20px; y: 64px; width: parent.width - 40px; height: parent.height - 84px;
+            columns: ["STATE", "KIND", "NAME", "LISTEN", "TARGET / LOCAL", "MAX", "ACL"];
+            rows: root.service-rows;
+            w0: 0.50; w1: 0.85; w2: 1.05; w3: 1.45; w4: 1.75; w5: 0.50; w6: 1.55;
+            empty-text: "No client services or forwarders are configured. Add SOCKS, HTTP, SAM, I2CP, TCP or UDP services above; listener details will appear here once active.";
             label: "Client services and forwarders";
         }
     }

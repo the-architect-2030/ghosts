@@ -1,0 +1,150 @@
+// Reusable data table for operational lists.
+//
+// Rows are supplied as structured cells from the Rust view model (never parsed
+// from rendered text). The table renders a fixed header, zebra rows and a
+// virtualized ListView body; empty tables show a plain explanation instead of
+// an empty grid. No cell is ever editable; copy actions use the hidden
+// ScrollText panes retained by pages that offer whole-list copy.
+import { Theme } from "../theme.slint";
+
+export struct TableRow {
+    c0: string,
+    c1: string,
+    c2: string,
+    c3: string,
+    c4: string,
+    c5: string,
+    c6: string,
+}
+
+component DataCell inherits Rectangle {
+    in property <string> cell-text;
+    in property <bool> monospace: false;
+    Text {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        text: root.cell-text; color: Theme.text;
+        font-size: 11px * Theme.font-scale;
+        font-family: root.monospace ? "monospace" : "sans-serif";
+        vertical-alignment: center; overflow: elide;
+    }
+    if root.cell-text != "": Tooltip { text: @markdown("\{root.cell-text}"); }
+}
+
+export component DataTable inherits Rectangle {
+    in property <[string]> columns: [];
+    in property <[TableRow]> rows: [];
+    in property <string> empty-text: "";
+    in property <string> label: "Data table";
+    in property <bool> monospace: false;
+    // Relative column weights (unused columns are ignored by columns.length).
+    in property <float> w0: 1.0;
+    in property <float> w1: 1.0;
+    in property <float> w2: 1.0;
+    in property <float> w3: 1.0;
+    in property <float> w4: 1.0;
+    in property <float> w5: 1.0;
+    in property <float> w6: 1.0;
+    accessible-role: table;
+    accessible-label: root.label;
+    accessible-description: root.rows.length == 0 ? root.empty-text : "";
+    private property <length> header-height: 30px;
+    private property <length> row-height: 32px;
+
+    pure function stretch(index: int) -> float {
+        return index == 0 ? root.w0
+            : index == 1 ? root.w1
+            : index == 2 ? root.w2
+            : index == 3 ? root.w3
+            : index == 4 ? root.w4
+            : index == 5 ? root.w5
+            : root.w6;
+    }
+
+    HorizontalLayout {
+        x: 0px; y: 0px; width: 100%; height: root.header-height;
+        padding-left: 10px; padding-right: 10px; spacing: 10px;
+        for column[index] in root.columns: Text {
+            horizontal-stretch: root.stretch(index);
+            min-width: 0px;
+            text: column;
+            color: Theme.dim;
+            font-size: 10px * Theme.font-scale;
+            font-weight: 700;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    Rectangle {
+        x: 0px; y: root.header-height; width: 100%; height: 1px;
+        background: Theme.border;
+    }
+    if root.rows.length == 0: Text {
+        x: 10px; y: root.header-height + 12px;
+        width: parent.width - 20px; height: parent.height - root.header-height - 20px;
+        text: root.empty-text; color: Theme.muted;
+        font-size: 11px * Theme.font-scale;
+        wrap: word-wrap; vertical-alignment: top;
+    }
+    if root.rows.length > 0: Rectangle {
+        x: 0px; y: root.header-height + 1px;
+        width: 100%; height: parent.height - root.header-height - 1px;
+        clip: true;
+        body := Flickable {
+            x: 0px; y: 0px; width: 100%; height: 100%;
+            accessible-role: list;
+            content-width: body.width;
+            content-height: max(body.height, body-layout.preferred-height);
+            body-layout := VerticalLayout {
+                x: 0px; y: 0px;
+                width: body.width;
+                for row[index] in root.rows: Rectangle {
+                    min-height: root.row-height; preferred-height: root.row-height; max-height: root.row-height;
+                    background: Math.mod(index, 2) == 1 ? #141a28 : transparent;
+                    HorizontalLayout {
+                        x: 0px; y: 0px; width: 100%; height: 100%;
+                        padding-left: 10px; padding-right: 10px; spacing: 10px;
+                        if root.columns.length > 0: DataCell {
+                            horizontal-stretch: root.w0; min-width: 0px;
+                            cell-text: row.c0; monospace: root.monospace;
+                        }
+                        if root.columns.length > 1: DataCell {
+                            horizontal-stretch: root.w1; min-width: 0px;
+                            cell-text: row.c1; monospace: root.monospace;
+                        }
+                        if root.columns.length > 2: DataCell {
+                            horizontal-stretch: root.w2; min-width: 0px;
+                            cell-text: row.c2; monospace: root.monospace;
+                        }
+                        if root.columns.length > 3: DataCell {
+                            horizontal-stretch: root.w3; min-width: 0px;
+                            cell-text: row.c3; monospace: root.monospace;
+                        }
+                        if root.columns.length > 4: DataCell {
+                            horizontal-stretch: root.w4; min-width: 0px;
+                            cell-text: row.c4; monospace: root.monospace;
+                        }
+                        if root.columns.length > 5: DataCell {
+                            horizontal-stretch: root.w5; min-width: 0px;
+                            cell-text: row.c5; monospace: root.monospace;
+                        }
+                        if root.columns.length > 6: DataCell {
+                            horizontal-stretch: root.w6; min-width: 0px;
+                            cell-text: row.c6; monospace: root.monospace;
+                        }
+                    }
+                    Rectangle {
+                        x: 0px; y: parent.height - 1px; width: 100%; height: 1px;
+                        background: #1c2334;
+                    }
+                }
+            }
+        }
+        if body.content-height > body.height: Rectangle {
+            x: parent.width - 4px;
+            y: clamp(0px, (-body.content-y / max(1px, body.content-height - body.height)) * (body.height - clamp(18px, (body.height / body.content-height) * body.height, body.height)), max(0px, body.height - clamp(18px, (body.height / body.content-height) * body.height, body.height)));
+            width: 3px;
+            height: clamp(18px, (body.height / body.content-height) * body.height, body.height);
+            background: #3b4660; border-radius: 2px;
+        }
+    }
+}

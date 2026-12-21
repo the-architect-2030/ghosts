@@ -1,11 +1,12 @@
 // Tunnel pool page.
 //
 // Displays outbound/inbound tunnel counts and pending builds, current client
-// connections and the detailed pool entries. Rebuild drains and recreates
-// pools through the daemon callback. No trend graph graph is rendered.
+// connections and a scrollable table of pool entries. Rebuild drains and
+// recreates pools through the daemon callback. No trend graph is rendered.
 import { Theme } from "../theme.slint";
 import { ActionButton } from "../components/controls.slint";
-import { Card, KeyValue, ScrollText, StatCard } from "../components/display.slint";
+import { Card, KeyValue, StatCard } from "../components/display.slint";
+import { DataTable, TableRow } from "../components/tables.slint";
 
 export component TunnelsPage inherits Rectangle {
     // The page root is positioned by Dashboard; it fills the content area and
@@ -26,7 +27,7 @@ export component TunnelsPage inherits Rectangle {
     in property <string> tunnel-pending-text;
     in property <string> streams-text;
     in property <string> client-text;
-    in property <string> tunnels-list-text;
+    in property <[TableRow]> tunnel-rows;
 
     // Headline tunnel and stream metric cards.
     HorizontalLayout {
@@ -35,18 +36,23 @@ export component TunnelsPage inherits Rectangle {
         StatCard { title: "PENDING"; tip: "Tunnel builds currently in progress (outbound / inbound)"; value: root.live ? root.tunnel-pending-text : "—"; subtitle: "builds in progress"; }
         StatCard { title: "STREAMS"; tip: "Active destination streaming connections"; value: root.live ? root.streams-text : "—"; subtitle: "active destination streams"; }
     }
-    // Pool summary and detailed entries.
+    // Pool summary and detailed tunnel table.
     Card {
         x: 0px; y: 148px; width: 100%; height: parent.height - 152px;
         heading: "Tunnel pool"; tip: "Outbound and inbound tunnel pool entries with direction, state, first hop, hop count, age and tunnel id.";
         hint: "Active and pending tunnel counts plus the detailed pool entries from the daemon snapshot";
         ActionButton { x: parent.width - 166px; y: 12px; width: 146px; label: "Rebuild pools"; tip: "Drain/recreate outbound tunnel pools and clear inbound pools"; secondary: true; activate => { root.rebuild-tunnels(); } }
-        // Left column: key/value summary.
-        KeyValue { x: 0px; y: 52px; width: 360px; label: "Outbound active"; value: root.tunnel-text; }
-        KeyValue { x: 0px; y: 90px; width: 360px; label: "Pending (out / in)"; value: root.tunnel-pending-text; }
-        KeyValue { x: 0px; y: 128px; width: 360px; label: "Client connections"; value: root.client-text; }
-        Rectangle { x: 372px; y: 54px; width: 1px; height: parent.height - 78px; background: Theme.border; }
-        // Right column: scrollable tunnel entries.
-        ScrollText { x: 392px; y: 54px; width: parent.width - 412px; height: parent.height - 78px; text: root.tunnels-list-text; font-size: 11px; label: "Tunnel pool details"; }
+        KeyValue { x: 0px; y: 52px; width: 340px; label: "Outbound active"; value: root.tunnel-text; }
+        KeyValue { x: 0px; y: 90px; width: 340px; label: "Pending (out / in)"; value: root.tunnel-pending-text; }
+        KeyValue { x: 0px; y: 128px; width: 340px; label: "Client connections"; value: root.client-text; }
+        DataTable {
+            x: 20px; y: 172px; width: parent.width - 40px; height: parent.height - 192px;
+            columns: ["DIR", "STATE", "FIRST HOP", "HOPS", "AGE", "ID"];
+            rows: root.tunnel-rows;
+            w0: 0.9; w1: 1.0; w2: 1.7; w3: 0.6; w4: 0.7; w5: 0.8;
+            monospace: true;
+            empty-text: "No tunnel entries. Active, building and inbound tunnel pool entries appear here with direction, first hop, hop count and age.";
+            label: "Tunnel pool details";
+        }
     }
 }

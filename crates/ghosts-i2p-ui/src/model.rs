@@ -1689,6 +1689,318 @@ impl DashboardModel {
         lines.join("\n")
     }
 
+    pub fn tunnels_table_rows(&self) -> Vec<Vec<String>> {
+        let Some(snapshot) = &self.snapshot else {
+            return Vec::new();
+        };
+        snapshot
+            .tunnels
+            .iter()
+            .map(|tunnel| {
+                let first: String = tunnel.first_hop.chars().take(12).collect();
+                vec![
+                    tunnel.direction.to_uppercase(),
+                    tunnel.state.clone(),
+                    if first.is_empty() {
+                        "—".to_owned()
+                    } else {
+                        first
+                    },
+                    tunnel.hops.to_string(),
+                    format!("{}s", tunnel.age_seconds),
+                    if tunnel.tunnel_id == 0 {
+                        "—".to_owned()
+                    } else {
+                        tunnel.tunnel_id.to_string()
+                    },
+                ]
+            })
+            .collect()
+    }
+
+    pub fn peers_table_rows_filtered(&self, query: &str, transport: &str) -> Vec<Vec<String>> {
+        let Some(snapshot) = &self.snapshot else {
+            return Vec::new();
+        };
+        if snapshot.peers.is_empty() {
+            return Vec::new();
+        }
+        let Some(peers) = self.matching_peers(query, transport) else {
+            return Vec::new();
+        };
+        peers
+            .into_iter()
+            .map(|peer| {
+                let router: String = peer.router.chars().take(12).collect();
+                let country = if peer.country == "Unknown" || peer.country.is_empty() {
+                    "Unknown".to_owned()
+                } else if peer.country_name == "Unknown" || peer.country_name.is_empty() {
+                    format!("{} {}", country_flag(&peer.country), peer.country)
+                } else {
+                    format!(
+                        "{} {} · {}",
+                        country_flag(&peer.country),
+                        peer.country,
+                        peer.country_name
+                    )
+                };
+                let mut details = Vec::new();
+                if !peer.caps.is_empty() {
+                    details.push(format!("caps {}", peer.caps));
+                }
+                if !peer.version.is_empty() {
+                    details.push(format!("v {}", peer.version));
+                }
+                if peer.addresses > 0 {
+                    details.push(format!(
+                        "{} addr{}",
+                        peer.addresses,
+                        if peer.addresses == 1 { "" } else { "s" }
+                    ));
+                }
+                vec![
+                    peer.transport.to_uppercase(),
+                    if peer.endpoint.is_empty() {
+                        "—".to_owned()
+                    } else {
+                        peer.endpoint.clone()
+                    },
+                    if router.is_empty() {
+                        "—".to_owned()
+                    } else {
+                        router
+                    },
+                    country,
+                    if details.is_empty() {
+                        "—".to_owned()
+                    } else {
+                        details.join(" · ")
+                    },
+                ]
+            })
+            .collect()
+    }
+
+    pub fn country_table_status_filtered(&self, query: &str, transport: &str) -> String {
+        let Some(snapshot) = &self.snapshot else {
+            return "No daemon snapshot loaded.".to_owned();
+        };
+        let geoip = self.geoip_status_text();
+        if snapshot.peers.is_empty() {
+            return format!("{geoip} · no active peers");
+        }
+        let peers = self.matching_peers(query, transport).unwrap_or_default();
+        if peers.is_empty() {
+            return format!(
+                "No peers match filter (transport='{}', search='{}').",
+                transport.trim(),
+                query.trim()
+            );
+        }
+        format!("{geoip} · local-only; no DNS or clearnet lookups")
+    }
+
+    pub fn country_table_rows_filtered(&self, query: &str, transport: &str) -> Vec<Vec<String>> {
+        let Some(snapshot) = &self.snapshot else {
+            return Vec::new();
+        };
+        if snapshot.peers.is_empty() {
+            return Vec::new();
+        }
+        let Some(peers) = self.matching_peers(query, transport) else {
+            return Vec::new();
+        };
+        if peers.is_empty() {
+            return Vec::new();
+        }
+        let total = peers.len() as u64;
+        let mut countries: std::collections::BTreeMap<(String, String), u64> =
+            std::collections::BTreeMap::new();
+        let mut unknown = 0u64;
+        for peer in peers {
+            if peer.country == "Unknown" || peer.country.is_empty() {
+                unknown += 1;
+            } else {
+                *countries
+                    .entry((peer.country.clone(), peer.country_name.clone()))
+                    .or_default() += 1;
+            }
+        }
+        let mut ranked: Vec<((String, String), u64)> = countries.into_iter().collect();
+        ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        let share = |count: u64| {
+            let percent = (count * 100 + total / 2).checked_div(total).unwrap_or(0);
+            format!("{percent}%")
+        };
+        let mut rows: Vec<Vec<String>> = ranked
+            .into_iter()
+            .map(|((iso, name), count)| {
+                let label = if name.is_empty() || name == "Unknown" {
+                    format!("{} {}", country_flag(&iso), iso)
+                } else {
+                    format!("{} {} · {}", country_flag(&iso), iso, name)
+                };
+                vec![label, count.to_string(), share(count)]
+            })
+            .collect();
+        if unknown > 0 {
+            rows.push(vec![
+                "Unknown / private / reserved".to_owned(),
+                unknown.to_string(),
+                share(unknown),
+            ]);
+        }
+        rows
+    }
+
+    pub fn services_table_rows(&self) -> Vec<Vec<String>> {
+        self.services()
+            .iter()
+            .map(|service| {
+                let route = match (
+                    service.target.trim().is_empty(),
+                    service.local_destination.trim().is_empty(),
+                ) {
+                    (false, false) => format!(
+                        "{} ← {}",
+                        service.target.trim(),
+                        service.local_destination.trim()
+                    ),
+                    (false, true) => service.target.trim().to_owned(),
+                    (true, false) => format!("local {}", service.local_destination.trim()),
+                    (true, true) => "—".to_owned(),
+                };
+                let acl = if service.allowed_peers.is_empty() {
+                    if service.acl.is_empty() {
+                        "—".to_owned()
+                    } else {
+                        service.acl.clone()
+                    }
+                } else if service.acl.is_empty() {
+                    format!("{} allowed peers", service.allowed_peers.len())
+                } else {
+                    format!(
+                        "{} · {} allowed peers",
+                        service.acl,
+                        service.allowed_peers.len()
+                    )
+                };
+                vec![
+                    if service.enabled { "On" } else { "Off" }.to_owned(),
+                    service.kind.clone(),
+                    service.name.clone(),
+                    if service.listen.is_empty() {
+                        "—".to_owned()
+                    } else {
+                        service.listen.clone()
+                    },
+                    route,
+                    if service.max_connections > 0 {
+                        service.max_connections.to_string()
+                    } else {
+                        "—".to_owned()
+                    },
+                    acl,
+                ]
+            })
+            .collect()
+    }
+
+    pub fn destinations_table_rows(&self) -> Vec<Vec<String>> {
+        self.destinations()
+            .iter()
+            .map(|destination| {
+                let leasesets = if destination.leasesets.is_empty() {
+                    "None".to_owned()
+                } else {
+                    let types = destination
+                        .leasesets
+                        .iter()
+                        .map(|lease| format!("type {} / enc {}", lease.store_type, lease.enc_type))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!("{} active ({types})", destination.leasesets.len())
+                };
+                vec![
+                    if destination.transient {
+                        "Transient"
+                    } else {
+                        "Persistent"
+                    }
+                    .to_owned(),
+                    destination.address.clone(),
+                    if destination.aliases.is_empty() {
+                        "—".to_owned()
+                    } else {
+                        destination.aliases.join(", ")
+                    },
+                    leasesets,
+                    if destination.streams.is_empty() {
+                        "None".to_owned()
+                    } else {
+                        format!("{} active", destination.streams.len())
+                    },
+                ]
+            })
+            .collect()
+    }
+
+    pub fn streams_table_rows(&self) -> Vec<Vec<String>> {
+        let mut rows = Vec::new();
+        for destination in self.destinations() {
+            for stream in &destination.streams {
+                rows.push(vec![
+                    destination.address.clone(),
+                    stream.id.to_string(),
+                    if stream.destination.is_empty() {
+                        "—".to_owned()
+                    } else {
+                        stream.destination.clone()
+                    },
+                    format!("{} B", stream.sent),
+                    format!("{} B", stream.received),
+                ]);
+            }
+        }
+        rows
+    }
+
+    pub fn logs_table_rows_filtered(
+        &self,
+        level: &str,
+        source: &str,
+        query: &str,
+    ) -> Vec<Vec<String>> {
+        let level = level.trim().to_ascii_lowercase();
+        let source = source.trim().to_ascii_lowercase();
+        let query = query.trim().to_ascii_lowercase();
+        let matching: Vec<&LogEntry> = self
+            .logs
+            .iter()
+            .filter(|entry| {
+                (level.is_empty() || entry.level.eq_ignore_ascii_case(&level))
+                    && (source.is_empty() || entry.source.to_ascii_lowercase().contains(&source))
+                    && (query.is_empty() || entry.message.to_ascii_lowercase().contains(&query))
+            })
+            .collect();
+        if matching.is_empty() {
+            return Vec::new();
+        }
+        let start = matching.len().saturating_sub(28);
+        matching[start..]
+            .iter()
+            .rev()
+            .map(|entry| {
+                vec![
+                    format_utc(entry.time),
+                    entry.level.to_uppercase(),
+                    entry.source.clone(),
+                    entry.message.clone(),
+                ]
+            })
+            .collect()
+    }
+
     pub fn geoip_status_text(&self) -> String {
         let Some(snapshot) = &self.snapshot else {
             return "GeoIP: no daemon snapshot".to_owned();
@@ -2678,6 +2990,96 @@ mod tests {
                 },
             ],
         }
+    }
+
+    #[test]
+    fn table_rows_cover_tunnels_peers_countries_services_destinations_streams_logs() {
+        let mut model = DashboardModel::default();
+        model.apply_snapshot(snapshot(3, 9, 2, 1));
+        let tunnels = model.tunnels_table_rows();
+        assert_eq!(tunnels.len(), 1);
+        assert_eq!(
+            tunnels[0],
+            vec!["OUTBOUND", "active", "deadbeef", "2", "30s", "—"]
+        );
+        let peers = model.peers_table_rows_filtered("", "");
+        assert_eq!(peers.len(), 3);
+        assert_eq!(peers[0][0], "SSU2");
+        assert_eq!(peers[0][1], "8.8.8.8:4567");
+        assert_eq!(peers[0][2], "aa");
+        assert!(peers[0][3].contains("US"), "{:?}", peers[0]);
+        assert!(
+            peers[0][4].contains("caps R")
+                && peers[0][4].contains("v 0.9.71")
+                && peers[0][4].contains("2 addrs"),
+            "{:?}",
+            peers[0]
+        );
+        let filtered = model.peers_table_rows_filtered("US", "ssu2");
+        assert_eq!(filtered.len(), 2);
+        let countries = model.country_table_rows_filtered("", "");
+        assert_eq!(countries.len(), 2, "{countries:?}");
+        assert!(countries[0][0].contains("US"), "{countries:?}");
+        assert_eq!(countries[0][1], "2");
+        assert_eq!(countries[0][2], "67%");
+        assert_eq!(countries[1][0], "Unknown / private / reserved");
+        assert_eq!(countries[1][1], "1");
+        assert_eq!(countries[1][2], "33%");
+        let status = model.country_table_status_filtered("", "");
+        assert!(status.contains("GeoIP: loaded"), "{status}");
+        assert!(status.contains("local-only"), "{status}");
+        assert!(
+            model
+                .country_table_status_filtered("does-not-exist", "")
+                .contains("No peers match filter")
+        );
+        let services = model.services_table_rows();
+        assert_eq!(services.len(), 1);
+        assert_eq!(services[0][0], "On");
+        assert_eq!(services[0][1], "socks");
+        assert_eq!(services[0][2], "SOCKS");
+        assert_eq!(services[0][3], "127.0.0.1:4447");
+        assert_eq!(services[0][4], "local site.i2p");
+        assert_eq!(services[0][5], "—");
+        assert_eq!(services[0][6], "local service");
+        let destinations = model.destinations_table_rows();
+        assert_eq!(destinations.len(), 1);
+        assert_eq!(destinations[0][0], "Transient");
+        assert_eq!(destinations[0][1], "site.i2p");
+        assert!(destinations[0][2].contains("abcdef.b32.i2p"));
+        assert!(destinations[0][3].contains("type 3 / enc 4"));
+        assert_eq!(destinations[0][4], "1 active");
+        let streams = model.streams_table_rows();
+        assert_eq!(streams.len(), 1);
+        assert_eq!(streams[0][0], "site.i2p");
+        assert_eq!(streams[0][1], "7");
+        assert_eq!(streams[0][2], "remote.b32.i2p");
+        assert_eq!(streams[0][3], "10 B");
+        assert_eq!(streams[0][4], "20 B");
+        model.apply_logs(vec![
+            LogEntry {
+                time: 3_661,
+                level: "warn".into(),
+                source: "config".into(),
+                message: "restart required".into(),
+            },
+            LogEntry {
+                time: 3_700,
+                level: "info".into(),
+                source: "router".into(),
+                message: "latest event".into(),
+            },
+        ]);
+        let logs = model.logs_table_rows_filtered("", "", "");
+        assert_eq!(logs.len(), 2);
+        assert_eq!(logs[0][0], format_utc(3_700));
+        assert_eq!(logs[0][1], "INFO");
+        assert_eq!(logs[0][2], "router");
+        assert_eq!(logs[0][3], "latest event");
+        let warn = model.logs_table_rows_filtered("warn", "config", "restart");
+        assert_eq!(warn.len(), 1);
+        assert_eq!(warn[0][1], "WARN");
+        assert!(model.logs_table_rows_filtered("error", "", "").is_empty());
     }
 
     #[test]

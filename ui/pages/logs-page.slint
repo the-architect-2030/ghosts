@@ -6,6 +6,7 @@
 import { Theme } from "../theme.slint";
 import { ActionButton, FieldInput, SelectField } from "../components/controls.slint";
 import { Card, ScrollText } from "../components/display.slint";
+import { DataTable, TableRow } from "../components/tables.slint";
 
 export component LogsPage inherits Rectangle {
     // The page root is positioned by Dashboard; it fills the content area and
@@ -30,13 +31,14 @@ export component LogsPage inherits Rectangle {
 
     // Read-only snapshot data and labels passed down by the shell.
     in property <string> logs-text;
+    in property <[TableRow]> log-rows;
     in property <string> logs-note;
     in property <bool> logs-paused;
 
     // Filter row, action buttons and the scrollable filtered log pane.
     Card {
         x: 0px; y: 0px; width: 100%; height: parent.height; heading: "Logs & diagnostics"; tip: "Bounded redacted daemon log ring with filtering, pause/copy and private diagnostics export.";
-        hint: "Bounded redacted in-memory ring; filter by level/source/search, newest entries at the bottom";
+        hint: "Bounded redacted in-memory ring; filter by level/source/search, newest entries at the top";
         // Filter controls: level dropdown plus source and message text fields.
         Text { x: 20px; y: 58px; text: "Level"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         SelectField { x: 20px; y: 72px; width: 76px; label: "Log level filter"; placeholder: "all"; options: ["debug", "info", "warn", "error"]; value <=> root.log-level-input; }
@@ -51,10 +53,19 @@ export component LogsPage inherits Rectangle {
         ActionButton { x: 184px; y: 110px; width: 80px; label: root.logs-paused ? "Resume" : "Pause"; tip: "Pause/resume daemon log polling while keeping cached filtered entries"; secondary: true; activate => { root.toggle-log-pause(); } }
         ActionButton { x: 272px; y: 110px; width: 92px; label: "Copy logs"; tip: "Copy all rendered filtered logs to the system clipboard"; secondary: true; activate => { logs-scroll.copy-all(); } }
         Text { x: 374px; y: 110px; width: parent.width - 394px; height: 34px; text: root.logs-note; color: Theme.muted; font-size: 11px * Theme.font-scale; vertical-alignment: center; overflow: elide; }
-        // Filtered log pane; newest entries appear at the bottom.
+        // Filtered log table; newest entries appear at the top.
         logs-scroll := ScrollText {
-            x: 20px; y: 154px; width: parent.width - 40px; height: parent.height - 174px;
+            x: 0px; y: 0px; width: 1px; height: 1px; visible: false;
             text: root.logs-text; font-size: 11px; label: "Filtered log entries";
+        }
+        DataTable {
+            x: 20px; y: 154px; width: parent.width - 40px; height: parent.height - 174px;
+            columns: ["TIME", "LEVEL", "SOURCE", "MESSAGE"];
+            rows: root.log-rows;
+            w0: 0.60; w1: 0.60; w2: 0.90; w3: 4.20;
+            monospace: true;
+            empty-text: "No log entries match the current filter.";
+            label: "Filtered log entries";
         }
     }
 }

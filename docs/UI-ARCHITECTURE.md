@@ -564,7 +564,11 @@ description and a collapsible keyboard-accessible Read more details panel. A new
 Appearance & display section provides persisted text scale (100/115/130%) and
 refresh interval (0.5–10 s, default 1 s; hidden windows stay at 5 s). Preferences
 persist privately in `$XDG_STATE_HOME/ghosts-i2p/ui-preferences.conf` (0600,
-0700 parent). Dashboard
+0700 parent). Operational lists were upgraded from formatted text panes to
+structured `DataTable` tables with headers, zebra rows, cell tooltips and empty
+states for peers, country attribution, tunnels (direction/state/first hop/hops/
+age/id), destinations and streams, client services and logs, while hidden
+`ScrollText` panes preserve existing copy buttons. Dashboard
 key/value rows gained padded aligned columns and action buttons gained padded,
 elided labels with widened call sites; pages were verified with 1080×760
 headless screenshots plus expanded-details renders. Development binaries now

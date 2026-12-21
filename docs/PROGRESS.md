@@ -5275,6 +5275,29 @@ environments/network authorization.
   headless screenshots of the settings index, dedicated section pages and
   expanded Read more card; `git diff --check`.
 
+## 2026-12-21 — Structured data tables across operational pages
+
+- Added `ui/components/tables.slint` with exported `TableRow`/`DataTable`
+  components (fixed header, relative column weights, zebra rows, cell tooltips,
+  scrollbar, highlighted empty states and `table` accessibility role).
+- Added pure model row builders and tests for tunnels (direction/state/first
+  hop/hops/age/id), peers (transport/endpoint/router/country/details including
+  caps/version/addresses), country attribution (country/peers/share plus
+  status line), services (state/kind/name/listen/target or local destination/
+  max/ACL), destinations, active streams (destination/id/remote/sent/received)
+  and logs (time/level/source/message, newest first). Rust view projection
+  publishes typed `TableRow` models for every page; log filtering updates both
+  rows and the hidden copy text.
+- Replaced the raw text panes on Tunnels, Network/Peers, Destinations, Client
+  services and Logs with tables; retained hidden `ScrollText` panes so existing
+  Copy destinations/services/logs buttons continue to work. Verified all five
+  table pages with headless sample-data screenshots.
+- Validation: `cargo fmt --all -- --check`; workspace all-targets tests
+  (**786 passed, 3 ignored**); workspace doctests (**14 passed**); strict Clippy;
+  release workspace build; `cargo doc --locked --offline --workspace --no-deps`;
+  `mdbook build .`; `slint-viewer --project-root ui --check ui/dashboard.slint`;
+  and `git diff --check`.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:
