@@ -15,6 +15,9 @@ use zeroize::Zeroizing;
 pub const VERSION: u8 = 2;
 pub const PEER_TEST: u8 = 7;
 pub const HOLE_PUNCH: u8 = 11;
+/// Fixed 32-byte out-of-session header plus the 24-byte ciphertext suffix
+/// needed for SSU2 header masking (the AEAD tag plus the last 8 payload bytes).
+const MIN_DATAGRAM: usize = 32 + 24;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeerTestPacket {
@@ -151,7 +154,7 @@ pub fn encode_hole_punch(
 
 /// Decode an encrypted PeerTest or HolePunch packet with the local intro key.
 pub fn decode(bytes: &[u8], intro_key: &[u8; 32], network: u8) -> Result<Packets, Error> {
-    if !(48..=MAX_DATAGRAM).contains(&bytes.len()) {
+    if !(MIN_DATAGRAM..=MAX_DATAGRAM).contains(&bytes.len()) {
         return Err(Error::Length);
     }
     let ciphertext = &bytes[32..];
@@ -236,6 +239,17 @@ mod tests {
     use super::*;
     use crate::ssu2::blocks;
     use std::net::{Ipv4Addr, SocketAddr};
+
+    #[test]
+    fn short_out_of_session_packets_are_rejected_without_panicking() {
+        let key = [7u8; 32];
+        for length in 0..=96 {
+            let bytes = vec![0u8; length];
+            let result = decode(&bytes, &key, 2);
+            assert!(result.is_err(), "length={length} must be rejected");
+        }
+        assert!(decode(&[0u8; MIN_DATAGRAM], &key, 2).is_err());
+    }
 
     #[test]
     fn peer_test_and_hole_punch_round_trip_and_reject_tampering() {

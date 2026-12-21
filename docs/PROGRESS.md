@@ -5675,6 +5675,25 @@ environments/network authorization.
   Clippy; release workspace build; `slint-viewer --check`; `cargo doc`;
   `mdbook build .`; and `git diff --check`.
 
+## 2026-12-21 — Fix SSU2 out-of-session short-packet panic
+
+- The live daemon exited after a malformed/short SSU2 UDP datagram:
+  `panicked at crates/ghosts-i2p-transport/src/ssu2/out_of_session.rs:158:
+  range start index 18446744073709551615 out of range for slice of length 23`.
+  `decode` accepted datagrams of `48..=MAX_DATAGRAM`, but out-of-session packets
+  have a 32-byte header and header masking reads the final 24 bytes of
+  ciphertext (`bytes[32..]`), so lengths 48–55 underflowed `len - 24`.
+  This could be triggered by any stray/malformed UDP packet to the SSU2 port.
+- Changed the minimum accepted datagram to `32 + 24 = 56` bytes and added
+  `short_out_of_session_packets_are_rejected_without_panicking` covering every
+  length from 0 through 96 bytes.
+- Restarted the release daemon and UI; control socket/RuntimeStatus healthy
+  (34 peers, 3 outbound / 3 inbound tunnels, TransitTunnels=1 shortly after
+  startup, bundled GeoIP loaded). Validation: `cargo fmt --all -- --check`;
+  workspace all-targets tests (**802 passed, 3 ignored**); doctests
+  (**14 passed**); strict Clippy; release workspace build; Slint check;
+  `cargo doc`; `mdbook build .`; and `git diff --check`.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:
