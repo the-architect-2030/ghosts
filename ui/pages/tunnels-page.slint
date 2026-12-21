@@ -42,11 +42,11 @@ export component TunnelsPage inherits Rectangle {
         heading: "Tunnel pool"; tip: "Outbound and inbound tunnel pool entries with direction, state, first hop, hop count, age and tunnel id.";
         hint: "Active and pending tunnel counts plus the detailed pool entries from the daemon snapshot";
         ActionButton { x: parent.width - 166px; y: 12px; width: 146px; label: "Rebuild pools"; tip: "Drain/recreate outbound tunnel pools and clear inbound pools"; secondary: true; activate => { root.rebuild-tunnels(); } }
-        KeyValue { x: 0px; y: 52px; width: 340px; label: "Outbound active"; value: root.tunnel-text; }
-        KeyValue { x: 0px; y: 90px; width: 340px; label: "Pending (out / in)"; value: root.tunnel-pending-text; }
-        KeyValue { x: 0px; y: 128px; width: 340px; label: "Client connections"; value: root.client-text; }
+        KeyValue { x: 0px; y: 50px; width: parent.width / 3; label: "Active (out / in)"; value: root.tunnel-text; }
+        KeyValue { x: parent.width / 3; y: 50px; width: parent.width / 3; label: "Pending (out / in)"; value: root.tunnel-pending-text; }
+        KeyValue { x: parent.width * 2 / 3; y: 50px; width: parent.width / 3; label: "Clients (conn / listen)"; value: root.client-text; }
         DataTable {
-            x: 20px; y: 172px; width: parent.width - 40px; height: parent.height - 192px;
+            x: 20px; y: 104px; width: parent.width - 40px; height: parent.height - 124px;
             columns: ["DIR", "STATE", "FIRST HOP", "HOPS", "AGE", "ID"];
             rows: root.tunnel-rows;
             w0: 0.9; w1: 1.0; w2: 1.7; w3: 0.6; w4: 0.7; w5: 0.8;

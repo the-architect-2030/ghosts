@@ -3,8 +3,9 @@
 // Create, import from a daemon-local key path, publish, withdraw or remove
 // local destinations and inspect active LeaseSets/stream counters. Private keys
 // remain daemon-owned; the confirmation state is two-way bound to the root.
+// Form labels use FieldLabel hover help markers with plain-language guidance.
 import { Theme } from "../theme.slint";
-import { ActionButton, FieldInput } from "../components/controls.slint";
+import { ActionButton, FieldInput, FieldLabel } from "../components/controls.slint";
 import { Card, ScrollText } from "../components/display.slint";
 import { DataTable, TableRow } from "../components/tables.slint";
 
@@ -41,28 +42,34 @@ export component DestinationsPage inherits Rectangle {
 
     // Create/import/publish/withdraw actions and the destructive removal trigger.
     Card {
-        x: 0px; y: 0px; width: 100%; height: 206px; heading: "Manage local destinations"; tip: "Create, import, publish, withdraw or remove daemon-owned local destinations; keys never leave the daemon.";
+        x: 0px; y: 0px; width: 100%; height: 242px; heading: "Manage local destinations"; tip: "Create, import, publish, withdraw or remove daemon-owned local destinations; keys never leave the daemon.";
         hint: "Private keys never leave the daemon; import reads an explicit daemon-local key file";
-        Text { x: 20px; y: 54px; text: "Destination alias or b32"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 20px; y: 68px; width: 300px; label: "Destination alias or b32"; placeholder: "site.i2p or ....b32.i2p"; text <=> root.destination-input; }
-        ActionButton { x: 328px; y: 66px; width: 92px; label: "Publish"; tip: "Publish a LeaseSet for this destination to connected peers"; activate => { root.publish-destination(); } }
-        ActionButton { x: 428px; y: 66px; width: 108px; label: "Withdraw"; tip: "Publish an immediately-expiring zero-lease LeaseSet2 withdrawal"; secondary: true; activate => { root.withdraw-destination(); } }
-        ActionButton { x: 20px; y: 108px; width: 160px; label: "Create destination"; tip: "Create a new persisted local destination; private keys stay in the daemon"; secondary: true; activate => { root.create-destination(); } }
-        ActionButton { x: 190px; y: 108px; width: 96px; label: "Remove"; danger: true; activate => {
+        FieldLabel {
+            x: 20px; y: 64px; width: 300px; text: "Destination alias or b32";
+            tip: "Name or address of an existing local destination. Used for Publish, Withdraw and Remove.";
+        }
+        FieldInput { x: 20px; y: 88px; width: 300px; label: "Destination alias or b32"; placeholder: "site.i2p or ....b32.i2p"; text <=> root.destination-input; }
+        ActionButton { x: 328px; y: 86px; width: 92px; label: "Publish"; tip: "Publish a fresh LeaseSet so other I2P users can reach this destination"; activate => { root.publish-destination(); } }
+        ActionButton { x: 428px; y: 86px; width: 108px; label: "Withdraw"; tip: "Publish an immediately-expiring LeaseSet so new connections cannot reach this destination"; secondary: true; activate => { root.withdraw-destination(); } }
+        ActionButton { x: 20px; y: 132px; width: 160px; label: "Create destination"; tip: "Create a new persistent local destination; private keys stay in the daemon"; secondary: true; activate => { root.create-destination(); } }
+        ActionButton { x: 190px; y: 132px; width: 96px; label: "Remove"; tip: "Remove this destination and its aliases after confirmation"; danger: true; activate => {
             root.confirm-title = "Remove local destination?";
             root.confirm-message = "The requested destination, its aliases and leases are removed from the daemon. Active streams or bound services block removal; destination keys cannot be exported.";
             root.confirm-action-label = "Remove";
             root.confirm-kind = 3;
             root.confirm-show = true;
         } }
-        Text { x: 296px; y: 108px; width: parent.width - 316px; text: root.destination-note; color: Theme.muted; font-size: 11px * Theme.font-scale; wrap: word-wrap; }
-        Text { x: 20px; y: 146px; text: "Import key file (daemon-local path, binary or base64 private keys)"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 20px; y: 160px; width: 320px; label: "Import key file path"; placeholder: "/home/.../privatekeys.dat"; text <=> root.destination-import-path; }
-        ActionButton { x: 348px; y: 158px; width: 92px; label: "Import"; tip: "Import a daemon-local binary or Base64 modern destination private-key file"; secondary: true; activate => { root.import-destination(); } }
+        Text { x: 296px; y: 126px; width: parent.width - 316px; height: 44px; text: root.destination-note; color: Theme.muted; font-size: 11px * Theme.font-scale; vertical-alignment: center; wrap: word-wrap; }
+        FieldLabel {
+            x: 20px; y: 174px; width: 320px; text: "Import private key file (daemon-local path)";
+            tip: "Load an existing destination from a binary or Base64 private-key file on this computer. The file path must be daemon-local.";
+        }
+        FieldInput { x: 20px; y: 198px; width: 320px; label: "Import key file path"; placeholder: "/home/.../privatekeys.dat"; text <=> root.destination-import-path; }
+        ActionButton { x: 348px; y: 196px; width: 92px; label: "Import"; tip: "Import a daemon-local binary or Base64 modern destination private-key file"; secondary: true; activate => { root.import-destination(); } }
     }
     // Read-only public addresses, LeaseSets and stream counters.
     Card {
-        x: 0px; y: 218px; width: 100%; height: parent.height - 218px; heading: "Destinations, leases & streams"; tip: "Public destination addresses, active LeaseSets and stream byte counters.";
+        x: 0px; y: 254px; width: 100%; height: parent.height - 254px; heading: "Destinations, leases & streams"; tip: "Public destination addresses, active LeaseSets and stream byte counters.";
         hint: "Public addresses and counters from the daemon snapshot";
         ActionButton { x: parent.width - 196px; y: 12px; width: 176px; label: "Copy destinations"; tip: "Copy public destination addresses, LeaseSets and stream counters; private keys are never included"; secondary: true; activate => { destinations-scroll.copy-all(); } }
         destinations-scroll := ScrollText {
@@ -70,16 +77,22 @@ export component DestinationsPage inherits Rectangle {
             text: root.destinations-list-text; font-size: 12px;
             label: "Local destinations, leases and streams";
         }
-        Text { x: 20px; y: 56px; text: "Local destinations"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
+        FieldLabel {
+            x: 20px; y: 56px; width: parent.width - 40px; text: "Local destinations";
+            tip: "Local destinations managed by this router, including public address, aliases, published LeaseSets and active streams.";
+        }
         DataTable {
-            x: 20px; y: 72px; width: parent.width - 40px; height: 150px;
+            x: 20px; y: 82px; width: parent.width - 40px; height: 132px;
             columns: ["TYPE", "ADDRESS", "ALIASES", "LEASESETS", "STREAMS"];
             rows: root.destination-rows;
             w0: 0.75; w1: 1.35; w2: 1.35; w3: 1.70; w4: 0.60;
             empty-text: "No local destinations yet. Create one to get a destination address; private keys stay inside the daemon. Persistent destinations are saved by the daemon; transient identities are marked explicitly and never exported.";
             label: "Local destinations, leases and streams";
         }
-        Text { x: 20px; y: 232px; text: "Streams"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
+        FieldLabel {
+            x: 20px; y: 222px; width: parent.width - 40px; text: "Streams";
+            tip: "Active I2P streaming connections for local destinations, with bytes sent and received.";
+        }
         DataTable {
             x: 20px; y: 248px; width: parent.width - 40px; height: parent.height - 268px;
             columns: ["DESTINATION", "ID", "REMOTE", "SENT", "RECEIVED"];

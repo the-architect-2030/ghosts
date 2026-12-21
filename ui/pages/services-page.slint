@@ -2,9 +2,10 @@
 //
 // Adds, updates, stops, starts or removes local SOCKS/HTTP/SAM/I2CP/TCP/UDP
 // services. Listener changes apply in the daemon poll loop, and destructive
-// removal is routed through the root confirmation overlay.
+// removal is routed through the root confirmation overlay. Form labels use
+// FieldLabel hover help markers with plain-language explanations.
 import { Theme } from "../theme.slint";
-import { ActionButton, FieldInput, SelectField } from "../components/controls.slint";
+import { ActionButton, FieldInput, FieldLabel, SelectField } from "../components/controls.slint";
 import { Card, ScrollText } from "../components/display.slint";
 import { DataTable, TableRow } from "../components/tables.slint";
 
@@ -46,40 +47,67 @@ export component ServicesPage inherits Rectangle {
 
     // Add/update/stop/start/remove form for local client services.
     Card {
-        x: 0px; y: 0px; width: 100%; height: 286px; heading: "Manage client services"; tip: "Add, update, start, stop or remove local SOCKS/HTTP/SAM/I2CP/TCP/UDP client services.";
+        x: 0px; y: 0px; width: 100%; height: 330px; heading: "Manage client services"; tip: "Add, update, start, stop or remove local SOCKS/HTTP/SAM/I2CP/TCP/UDP client services.";
         hint: "Add, stop, start, update or remove by kind and name; changes apply in the daemon poll loop";
-        Text { x: 20px; y: 58px; text: "Kind"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        SelectField { x: 20px; y: 72px; width: 108px; label: "Service kind"; options: ["socks", "http", "sam", "i2cp", "tcp-client", "tcp-server", "udp"]; value <=> root.service-kind-input; }
-        Text { x: 136px; y: 58px; text: "Name"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 136px; y: 72px; width: 108px; label: "Service name"; placeholder: "SOCKS"; text <=> root.service-name-input; }
-        Text { x: 252px; y: 58px; text: "Listen"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 252px; y: 72px; width: 136px; label: "Service listen address"; placeholder: "127.0.0.1:14447"; text <=> root.service-listen-input; }
-        Text { x: 396px; y: 58px; text: "Local destination"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 396px; y: 72px; width: parent.width - 416px; label: "Service local destination alias or b32"; placeholder: "alias/b32 (blank=keep)"; text <=> root.service-local-destination-input; }
-        Text { x: 20px; y: 110px; text: "Target (destination or local IP)"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 20px; y: 124px; width: 204px; label: "Service target destination or local IP"; placeholder: "destination.i2p or 127.0.0.1"; text <=> root.service-target-input; }
-        Text { x: 232px; y: 110px; text: "Port"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 232px; y: 124px; width: 60px; label: "Service target port"; placeholder: "0"; text <=> root.service-port-input; }
-        Text { x: 300px; y: 110px; text: "Max conn"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 300px; y: 124px; width: 68px; label: "Service max connections"; placeholder: "0"; text <=> root.service-max-connections-input; }
-        ActionButton { x: 376px; y: 122px; width: 68px; label: "Add"; activate => { root.add-service(); } }
-        ActionButton { x: 452px; y: 122px; width: 86px; label: "Remove"; tip: "Remove the client service identified by kind and name"; danger: true; activate => {
+        FieldLabel {
+            x: 20px; y: 64px; width: 140px; text: "Kind";
+            tip: "Choose the service type: proxy, client interface or TCP/UDP forwarder.";
+        }
+        SelectField { x: 20px; y: 90px; width: 140px; label: "Service kind"; options: ["socks", "http", "sam", "i2cp", "tcp-client", "tcp-server", "udp"]; value <=> root.service-kind-input; }
+        FieldLabel {
+            x: 172px; y: 64px; width: 140px; text: "Name";
+            tip: "A short name that identifies this service in the list.";
+        }
+        FieldInput { x: 172px; y: 90px; width: 140px; label: "Service name"; placeholder: "SOCKS"; text <=> root.service-name-input; }
+        FieldLabel {
+            x: 324px; y: 64px; width: 140px; text: "Listen";
+            tip: "Local address and port where apps connect to this service.";
+        }
+        FieldInput { x: 324px; y: 90px; width: 140px; label: "Service listen address"; placeholder: "127.0.0.1:14447"; text <=> root.service-listen-input; }
+        FieldLabel {
+            x: 476px; y: 64px; width: parent.width - 496px; text: "Local destination";
+            tip: "Optional local destination alias or b32 to bind this service to. Leave it blank to use the default.";
+        }
+        FieldInput { x: 476px; y: 90px; width: parent.width - 496px; label: "Service local destination alias or b32"; placeholder: "alias/b32 (blank=keep)"; text <=> root.service-local-destination-input; }
+
+        FieldLabel {
+            x: 20px; y: 136px; width: 300px; text: "Target (destination or local IP)";
+            tip: "Remote .i2p destination for client tunnels, or a local IP address for server/forwarder services.";
+        }
+        FieldInput { x: 20px; y: 162px; width: 300px; label: "Service target destination or local IP"; placeholder: "destination.i2p or 127.0.0.1"; text <=> root.service-target-input; }
+        FieldLabel {
+            x: 332px; y: 136px; width: 80px; text: "Port";
+            tip: "Remote destination port for client tunnels, or local service port for server/forwarder services.";
+        }
+        FieldInput { x: 332px; y: 162px; width: 80px; label: "Service target port"; placeholder: "0"; text <=> root.service-port-input; }
+        FieldLabel {
+            x: 424px; y: 136px; width: 90px; text: "Max conn";
+            tip: "Maximum simultaneous connections. 0 uses the default (16); TCP services allow 1 to 64.";
+        }
+        FieldInput { x: 424px; y: 162px; width: 90px; label: "Service max connections"; placeholder: "0"; text <=> root.service-max-connections-input; }
+        ActionButton { x: 526px; y: 160px; width: 76px; label: "Add"; tip: "Create the client service from the fields above"; activate => { root.add-service(); } }
+        ActionButton { x: 614px; y: 160px; width: 100px; label: "Remove"; tip: "Remove the client service identified by kind and name"; danger: true; activate => {
             root.confirm-title = "Remove client service?";
             root.confirm-message = "The configured client service or forwarder is removed from the daemon. Running listeners for that service are closed.";
             root.confirm-action-label = "Remove";
             root.confirm-kind = 4;
             root.confirm-show = true;
         } }
-        Text { x: 20px; y: 158px; text: "Allowed peers (TCP server allowlist: 44-char Base64 DestinationHashes, comma or space separated)"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 20px; y: 172px; width: parent.width - 40px; label: "Service allowed peers"; placeholder: "blank = open; Base64 destination hashes"; text <=> root.service-allowed-peers-input; }
-        ActionButton { x: 20px; y: 210px; width: 72px; label: "Stop"; tip: "Stop the service listener but retain its configuration as dormant"; secondary: true; activate => { root.stop-service(); } }
-        ActionButton { x: 100px; y: 210px; width: 72px; label: "Start"; tip: "Start a stopped client service"; secondary: true; activate => { root.start-service(); } }
-        ActionButton { x: 180px; y: 210px; width: 86px; label: "Update"; tip: "Rebuild the service with new listen/target fields, rolling back on failure"; secondary: true; activate => { root.update-service(); } }
-        Text { x: 278px; y: 210px; width: parent.width - 298px; text: root.service-note; color: Theme.muted; font-size: 11px * Theme.font-scale; wrap: word-wrap; }
+
+        FieldLabel {
+            x: 20px; y: 208px; width: parent.width - 40px; text: "Allowed peers (TCP server allowlist: 44-char Base64 DestinationHashes)";
+            tip: "For TCP server services: comma-separated Base64 destination hashes allowed to connect. Leave blank to allow anyone.";
+        }
+        FieldInput { x: 20px; y: 234px; width: parent.width - 40px; label: "Service allowed peers"; placeholder: "blank = open; Base64 destination hashes"; text <=> root.service-allowed-peers-input; }
+
+        ActionButton { x: 20px; y: 282px; width: 80px; label: "Stop"; tip: "Stop the service listener but keep its configuration as dormant"; secondary: true; activate => { root.stop-service(); } }
+        ActionButton { x: 110px; y: 282px; width: 80px; label: "Start"; tip: "Start a stopped client service"; secondary: true; activate => { root.start-service(); } }
+        ActionButton { x: 200px; y: 282px; width: 96px; label: "Update"; tip: "Rebuild the service with new listen/target fields, rolling back on failure"; secondary: true; activate => { root.update-service(); } }
+        Text { x: 308px; y: 274px; width: parent.width - 328px; height: 48px; text: root.service-note; color: Theme.muted; font-size: 11px * Theme.font-scale; vertical-alignment: center; wrap: word-wrap; }
     }
     // Current running/dormant services and forwarders.
     Card {
-        x: 0px; y: 298px; width: 100%; height: parent.height - 298px; heading: "Services & forwarders (running or stopped)"; tip: "Running and dormant client-service listener details, bound destinations and ACL summaries.";
+        x: 0px; y: 342px; width: 100%; height: parent.height - 342px; heading: "Services & forwarders (running or stopped)"; tip: "Running and dormant client-service listener details, bound destinations and ACL summaries.";
         hint: "Live listener addresses, bound destinations, targets and ACL summaries from the daemon snapshot";
         ActionButton { x: parent.width - 140px; y: 12px; width: 120px; label: "Copy services"; tip: "Copy listener addresses, bound destinations, targets and ACL summaries to the clipboard"; secondary: true; activate => { services-scroll.copy-all(); } }
         services-scroll := ScrollText {

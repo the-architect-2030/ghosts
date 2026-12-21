@@ -324,6 +324,7 @@ export component Dashboard inherits Window {
             background: #141a28; border-color: Theme.border; border-width: 1px; border-radius: 12px;
             Text { x: 12px; y: 10px; text: "LOCAL CONTROL"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; letter-spacing: 0.8px; }
             Text { x: 12px; y: 30px; width: 156px; text: root.socket-text; color: Theme.muted; font-size: 11px * Theme.font-scale; overflow: elide; }
+            Rectangle { x: 12px; y: 30px; width: 156px; height: 18px; background: transparent; Tooltip { text: @markdown("\{root.socket-text}"); } }
             Text { x: 12px; y: 52px; width: 156px; text: root.live ? "Closing hides to tray. Ctrl+1..7 switches pages." : "Router state stays daemon-owned."; color: Theme.dim; font-size: 11px * Theme.font-scale; wrap: word-wrap; }
         }
     }

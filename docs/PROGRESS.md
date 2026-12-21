@@ -5526,6 +5526,31 @@ environments/network authorization.
   (**793 passed, 3 ignored**); workspace doctests (**14 passed**); strict
   Clippy; release workspace build; `git diff --check`.
 
+## 2026-12-21 — Polish operational pages and unify hover help
+
+- Updated `FieldLabel` so the InfoTip hover marker sits immediately after the
+  label text (clamped before the field edge with elision for long labels)
+  instead of floating at the far right of wide columns.
+- Reworked the **Network & peers**, **Destinations**, **Client services** and
+  **Logs & diagnostics** forms to use the same roomier spacing and `FieldLabel`
+  hover-help pattern as Settings, with plain-language tooltips for filters,
+  peer actions, destination Publish/Withdraw/Create/Remove/Import, service
+  fields and log filters. Adjusted card heights/table areas so controls and
+  tables still fit cleanly.
+- Improved **Tunnels** by laying out the pool summary across three columns
+  (`Active`, `Pending`, `Clients`) and moving the table up for more rows.
+- Shortened truncated tunnel-policy labels (`HTTP Close idle (ms)`,
+  `SOCKS Max window`, `SOCKS Close idle (ms)`), tightened the Daemon controls
+  field alignment, and added a hover tooltip with the full control socket path
+  in the sidebar.
+- Evidence: rendered screenshots for all six operational pages and all settings
+  sections at 1080×900; added
+  `operational_pages_have_hover_help_and_roomier_forms`.
+- Validation: `cargo fmt --all -- --check`; workspace all-targets tests
+  (**794 passed, 3 ignored**); workspace doctests (**14 passed**); strict
+  Clippy; release workspace build; `slint-viewer --project-root ui --check
+  ui/dashboard.slint`; `mdbook build .`; and `git diff --check`.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

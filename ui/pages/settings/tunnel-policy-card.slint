@@ -157,7 +157,7 @@ export component TunnelPolicyCard inherits Rectangle {
             text <=> root.cfg-httpproxy-max-window-input;
         }
         FieldLabel {
-            x: 404px; y: 216px; width: 176px; text: "HTTP proxy Close idle ms";
+            x: 404px; y: 216px; width: 176px; text: "HTTP Close idle (ms)";
             tip: "Close an inactive HTTP proxy stream after this many milliseconds. 0 disables automatic idle close.";
         }
         FieldInput {
@@ -222,7 +222,7 @@ export component TunnelPolicyCard inherits Rectangle {
             value <=> root.cfg-socksproxy-profile-input;
         }
         FieldLabel {
-            x: 212px; y: 360px; width: 176px; text: "SOCKS proxy Max window";
+            x: 212px; y: 360px; width: 176px; text: "SOCKS Max window";
             tip: "Largest receive window per SOCKS proxy stream. Larger can be faster but uses more memory. Default 512.";
         }
         FieldInput {
@@ -231,7 +231,7 @@ export component TunnelPolicyCard inherits Rectangle {
             text <=> root.cfg-socksproxy-max-window-input;
         }
         FieldLabel {
-            x: 404px; y: 360px; width: 176px; text: "SOCKS proxy Close idle ms";
+            x: 404px; y: 360px; width: 176px; text: "SOCKS Close idle (ms)";
             tip: "Close an inactive SOCKS proxy stream after this many milliseconds. 0 disables automatic idle close.";
         }
         FieldInput {

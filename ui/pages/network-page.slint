@@ -3,9 +3,10 @@
 // Combines peer/NetDb/address-book counters with peer filters, full-router-hash
 // actions, a peer table and a local country summary table. Local GeoIP
 // attribution is optional and never leaves the daemon/same-user control socket.
-// No map or trend graph graphics are rendered.
+// No map or trend graph graphics are rendered. Filter and action fields use
+// FieldLabel so each input has a plain-language hover help marker.
 import { Theme } from "../theme.slint";
-import { ActionButton, FieldInput } from "../components/controls.slint";
+import { ActionButton, FieldInput, FieldLabel } from "../components/controls.slint";
 import { Card, StatCard } from "../components/display.slint";
 import { DataTable, TableRow } from "../components/tables.slint";
 
@@ -56,40 +57,49 @@ export component NetworkPage inherits Rectangle {
         x: 0px; y: 148px; width: 100%; height: parent.height - 152px; heading: "Peers & local country attribution"; tip: "Connected peers, filters, lookup/actions and optional local-only offline GeoIP attribution.";
         hint: root.peer-note;
         // Free-text and transport filters apply through the root callbacks.
-        Text { x: 20px; y: 52px; text: "Search peer fields"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 20px; y: 66px; width: 210px; label: "Peer search"; placeholder: "endpoint, router, country, version"; text <=> root.peer-search-input; }
-        Text { x: 240px; y: 52px; text: "Transport"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 240px; y: 66px; width: 88px; label: "Peer transport filter"; placeholder: "ntcp2/ssu2"; text <=> root.peer-transport-input; }
-        ActionButton { x: 338px; y: 64px; width: 68px; label: "Filter"; activate => { root.apply-peer-filter(); } }
-        ActionButton { x: 414px; y: 64px; width: 68px; label: "Clear"; secondary: true; activate => { root.clear-peer-filter(); } }
+        FieldLabel {
+            x: 20px; y: 56px; width: 220px; text: "Search peer fields";
+            tip: "Filter the peer table by endpoint, router hash, country, version or capability.";
+        }
+        FieldInput { x: 20px; y: 82px; width: 220px; label: "Peer search"; placeholder: "endpoint, router, country"; text <=> root.peer-search-input; }
+        FieldLabel {
+            x: 252px; y: 56px; width: 100px; text: "Transport";
+            tip: "Show only NTCP2 or SSU2 peers. Leave it blank to show both.";
+        }
+        FieldInput { x: 252px; y: 82px; width: 100px; label: "Peer transport filter"; placeholder: "ntcp2/ssu2"; text <=> root.peer-transport-input; }
+        ActionButton { x: 364px; y: 80px; width: 76px; label: "Filter"; tip: "Apply the search and transport filters to the peer table"; activate => { root.apply-peer-filter(); } }
+        ActionButton { x: 448px; y: 80px; width: 76px; label: "Clear"; tip: "Clear both peer filters and show all connected peers"; secondary: true; activate => { root.clear-peer-filter(); } }
         // Peer actions require a full 64-hex router hash to avoid accidental writes.
-        Text { x: 20px; y: 98px; text: "Peer action (full 64-hex router hash)"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 20px; y: 112px; width: 200px; label: "Peer router hash"; placeholder: "64 hex characters"; text <=> root.peer-router-input; }
-        ActionButton { x: 228px; y: 110px; width: 116px; label: "Disconnect"; tip: "Disconnect matching NTCP2/SSU2 sessions for this full router hash"; danger: true; activate => { root.disconnect-peer(); } }
-        ActionButton { x: 352px; y: 110px; width: 88px; label: "Connect"; tip: "Dial a stored RouterInfo endpoint for this full router hash"; secondary: true; activate => { root.connect-peer(); } }
-        ActionButton { x: 448px; y: 110px; width: 104px; label: "Reconnect"; tip: "Disconnect if present, then dial the stored RouterInfo endpoint"; secondary: true; activate => { root.reconnect-peer(); } }
-        ActionButton { x: 560px; y: 110px; width: 88px; label: "Lookup"; tip: "Start a bounded iterative RouterInfo lookup for this router hash"; secondary: true; activate => { root.lookup-peer(); } }
+        FieldLabel {
+            x: 20px; y: 120px; width: 280px; text: "Peer action (full 64-hex router hash)";
+            tip: "Paste a full 64-character lowercase/uppercase hex router hash before using Disconnect, Connect, Reconnect or Lookup.";
+        }
+        FieldInput { x: 20px; y: 146px; width: 260px; label: "Peer router hash"; placeholder: "64 hex characters"; text <=> root.peer-router-input; }
+        ActionButton { x: 292px; y: 144px; width: 116px; label: "Disconnect"; tip: "Disconnect matching NTCP2/SSU2 sessions for this full router hash"; danger: true; activate => { root.disconnect-peer(); } }
+        ActionButton { x: 418px; y: 144px; width: 88px; label: "Connect"; tip: "Dial a stored RouterInfo endpoint for this full router hash"; secondary: true; activate => { root.connect-peer(); } }
+        ActionButton { x: 514px; y: 144px; width: 104px; label: "Reconnect"; tip: "Disconnect if present, then dial the stored RouterInfo endpoint"; secondary: true; activate => { root.reconnect-peer(); } }
+        ActionButton { x: 626px; y: 144px; width: 88px; label: "Lookup"; tip: "Start a bounded iterative RouterInfo lookup for this router hash"; secondary: true; activate => { root.lookup-peer(); } }
         // Left pane: peer table.
         DataTable {
-            x: 20px; y: 154px; width: parent.width * 0.62 - 32px; height: parent.height - 174px;
+            x: 20px; y: 200px; width: parent.width * 0.62 - 32px; height: parent.height - 220px;
             columns: ["TYPE", "ENDPOINT", "ROUTER", "COUNTRY", "DETAILS"];
             rows: root.peer-rows;
             w0: 0.72; w1: 1.45; w2: 1.05; w3: 1.25; w4: 1.45;
             empty-text: "No established peers. Connected NTCP2/SSU2 sessions appear here with transport, endpoint, router hash prefix and local-only country attribution.";
             label: "Peer details";
         }
-        Rectangle { x: parent.width * 0.62 - 6px; y: 154px; width: 1px; height: parent.height - 174px; background: Theme.border; }
+        Rectangle { x: parent.width * 0.62 - 6px; y: 200px; width: 1px; height: parent.height - 220px; background: Theme.border; }
         // Right pane: country summary status and country table (no map graphic).
         Text {
-            x: parent.width * 0.62 + 6px; y: 152px;
+            x: parent.width * 0.62 + 6px; y: 198px;
             width: parent.width * 0.38 - 26px; height: 34px;
             text: root.country-status-text; color: Theme.muted;
             font-size: 10px * Theme.font-scale; wrap: word-wrap;
             vertical-alignment: center; overflow: elide;
         }
         DataTable {
-            x: parent.width * 0.62 + 6px; y: 190px;
-            width: parent.width * 0.38 - 26px; height: parent.height - 210px;
+            x: parent.width * 0.62 + 6px; y: 236px;
+            width: parent.width * 0.38 - 26px; height: parent.height - 256px;
             columns: ["COUNTRY", "PEERS", "SHARE"];
             rows: root.country-rows;
             w0: 2.50; w1: 0.55; w2: 0.65;

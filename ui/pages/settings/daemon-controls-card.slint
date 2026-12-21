@@ -48,22 +48,22 @@ export component DaemonControlsCard inherits Rectangle {
         hint: "Quick bandwidth limit, SU3 reseed import and restart/shutdown actions.";
 
         FieldLabel {
-            x: 20px; y: 72px; width: 240px; text: "Quick bandwidth limit (KiB/s)";
+            x: 20px; y: 72px; width: 176px; text: "Quick bandwidth limit (KiB/s)";
             tip: "Maximum speed Ghosts may use, in KiB per second. Higher values let Ghosts help the network more; 1 to 1,000,000 is allowed.";
         }
         FieldInput {
-            x: 270px; y: 98px; width: 96px;
+            x: 212px; y: 98px; width: 110px;
             label: "Quick bandwidth limit KiB/s";
             text <=> root.bandwidth-input;
         }
         ActionButton {
-            x: 378px; y: 96px; width: 76px;
+            x: 334px; y: 96px; width: 76px;
             label: "Apply";
             tip: "Apply the new bandwidth limit to the running Ghosts daemon immediately.";
             activate => { root.apply-bandwidth(); }
         }
         Text {
-            x: 470px; y: 90px; width: parent.width - 490px; height: 46px;
+            x: 422px; y: 90px; width: parent.width - 442px; height: 46px;
             text: "\{root.bandwidth-current} · \{root.bandwidth-note}";
             color: Theme.muted; font-size: 11px * Theme.font-scale;
             vertical-alignment: center; wrap: word-wrap;
@@ -72,7 +72,7 @@ export component DaemonControlsCard inherits Rectangle {
         Rectangle { x: 20px; y: 142px; width: parent.width - 40px; height: 1px; background: Theme.border; }
 
         FieldLabel {
-            x: 20px; y: 152px; width: 300px; text: "Reseed SU3 file (signed file)";
+            x: 20px; y: 152px; width: 240px; text: "Reseed SU3 file (signed file)";
             tip: "Path to a signed router list file (SU3) on this computer. Importing it adds verified routers to Ghosts's network database.";
         }
         FieldInput {

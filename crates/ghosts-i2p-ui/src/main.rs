@@ -3893,6 +3893,41 @@ mod tests {
     }
 
     #[test]
+    fn operational_pages_have_hover_help_and_roomier_forms() {
+        let (_, files) = slint_sources();
+        for (name, spacing_marker) in [
+            ("network-page.slint", "y: 82px"),
+            ("destinations-page.slint", "y: 88px"),
+            ("services-page.slint", "y: 90px"),
+            ("logs-page.slint", "y: 82px"),
+        ] {
+            let text = files
+                .iter()
+                .find(|(path, _)| path.to_string_lossy().ends_with(name))
+                .map(|(_, text)| text.as_str())
+                .unwrap_or_else(|| panic!("missing {name}"));
+            assert!(text.contains("FieldLabel {"), "{name} lacks hover labels");
+            assert!(text.contains("tip: \""), "{name} lacks hover help text");
+            assert!(
+                text.contains(spacing_marker),
+                "{name} did not adopt roomier form spacing"
+            );
+        }
+        let tunnels = files
+            .iter()
+            .find(|(path, _)| path.to_string_lossy().ends_with("tunnels-page.slint"))
+            .map(|(_, text)| text.as_str())
+            .unwrap();
+        assert!(tunnels.contains("Clients (conn / listen)"));
+        let dashboard = files
+            .iter()
+            .find(|(path, _)| path.to_string_lossy().ends_with("dashboard.slint"))
+            .map(|(_, text)| text.as_str())
+            .unwrap();
+        assert!(dashboard.contains("@markdown(\"\\{root.socket-text}\")"));
+    }
+
+    #[test]
     fn settings_cards_have_plain_language_help_tips_and_roomier_details() {
         let (root, files) = slint_sources();
         let markup = files
