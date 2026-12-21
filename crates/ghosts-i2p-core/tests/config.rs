@@ -213,7 +213,7 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert_eq!(format_percent_micros(12_500_000), "12.5");
     assert_eq!(parse_percent_micros("100").unwrap(), 100_000_000);
     assert_eq!(parse_percent_micros("0.000001").unwrap(), 1);
-    assert_eq!(defaults.max_transit_tunnels, 25_000);
+    assert_eq!(defaults.max_transit_tunnels, 3_500);
     assert_eq!(
         (
             defaults.outbound_length,

@@ -3441,6 +3441,10 @@ impl LiveNode {
     pub fn transit_enabled(&self) -> bool {
         self.transit.is_some()
     }
+
+    pub fn transit_tunnel_count(&self) -> usize {
+        self.transit.as_ref().map_or(0, Registry::active_count)
+    }
     pub fn ntp_active(&self) -> bool {
         self.ntp.is_some()
     }
@@ -11560,11 +11564,12 @@ impl LiveNode {
             self.last_summary_log = Instant::now();
             let outbound = self.outbound_pool.as_ref().map_or(0, |pool| pool.active());
             let summary = format!(
-                "uptime={}s peers={} outbound_tunnels={} inbound_tunnels={} routers={} leasesets={} streams={} clients={}",
+                "uptime={}s peers={} outbound_tunnels={} inbound_tunnels={} transit_tunnels={} routers={} leasesets={} streams={} clients={}",
                 self.started.elapsed().as_secs(),
                 self.established_peers().len(),
                 outbound,
                 self.inbound_ready.len(),
+                self.transit_tunnel_count(),
                 self.router_count(),
                 self.remote_destinations.len(),
                 self.streams.len(),
@@ -11827,6 +11832,7 @@ impl LiveNode {
                 "live",
                 self.started.elapsed().as_secs(),
             );
+            let transit_tunnels = self.transit.as_ref().map_or(0, Registry::active_count);
             control.set_runtime_stats(RuntimeStats {
                 peers: self.by_peer.len(),
                 ntcp_connections: self.connections.len(),
@@ -11834,6 +11840,7 @@ impl LiveNode {
                 outbound_tunnel_pending: tunnels.outbound_pending,
                 inbound_tunnels: tunnels.inbound,
                 inbound_tunnel_pending: tunnels.inbound_pending,
+                transit_tunnels,
                 netdb_routers: self.engine.router_count(),
                 streams: self.streams.len(),
                 client_connections: self.client_conns.len(),

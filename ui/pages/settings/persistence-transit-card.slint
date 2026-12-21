@@ -26,7 +26,7 @@ export component PersistenceTransitCard inherits Rectangle {
     Card {
         details-open <=> root.details-open;
         details-offset: 110px;
-        details: "Controls how profiles, the address book and the NetDB are checkpointed, whether the router forwards transit tunnels, and the maximum transit tunnel count. These live fields apply immediately with daemon validation and rollback.";
+        details: "Controls how profiles, the address book and the NetDB are checkpointed, whether the router forwards transit tunnels, and the maximum transit tunnel count (default 3500, allowed 2..25000; users can raise or lower it here or in the config file). These live fields apply immediately with daemon validation and rollback.";
         width: 100%; height: 100%;
         heading: "Persistence & transit";
         hint: "Checkpoint saving and transit participation limits.";

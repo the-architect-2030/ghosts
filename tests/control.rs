@@ -127,6 +127,7 @@ fn control_runtime_status_reports_live_metrics() {
         outbound_tunnel_pending: 2,
         inbound_tunnels: 1,
         inbound_tunnel_pending: 1,
+        transit_tunnels: 7,
         netdb_routers: 9,
         streams: 4,
         client_connections: 5,
@@ -184,6 +185,7 @@ fn control_runtime_status_reports_live_metrics() {
         r#""FloodfillForwarded":4"#,
         r#""FloodfillLookups":5"#,
         r#""FloodfillRateLimited":1"#,
+        r#""TransitTunnels":7"#,
     ] {
         assert!(out.contains(expected), "missing {expected} in {out}");
     }

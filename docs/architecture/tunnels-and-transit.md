@@ -66,7 +66,7 @@ service bindings to the new destination hash.
 `build_transit` derives the runtime registry from config:
 
 - disabled when `share==0` or `notransit=true`,
-- tunnel cap from `limits.transittunnels` (2..=25000),
+- tunnel cap from `limits.transittunnels` (default 3500, bounds 2..=25000),
 - per-peer cap derived from the tunnel cap,
 - per-tunnel replay cells = fixed 1,048,576 budget divided by tunnel cap
   (bounded to 1..=1024),

@@ -807,7 +807,7 @@ impl Default for RouterConfig {
             limits_coresize: 0,
             limits_openfiles: 0,
             limits_zombies_micros: 0,
-            max_transit_tunnels: 25_000,
+            max_transit_tunnels: 3_500,
             precomputation_elgamal: false,
             meshnets_yggdrasil: false,
             meshnets_yggaddress: None,

@@ -260,7 +260,7 @@ and serves bounded Unix control requests inside the poll loop.
 - RouterConfig bandwidth is applied to RouterEngine transport policy
   (global/peer/burst rates); share=0 or `notransit=true` disables transit
   acceptance even when requested. `limits.transittunnels` (2..=25000, default
-  25000) sizes the live transit registry and splits its 1,048,576 replay-cell
+  3500) sizes the live transit registry and splits its 1,048,576 replay-cell
   budget across the tunnel cap; both settings hot-apply/drain on config reload.
   Listen/network/config parsing flow through the live CLI.
 - NAT-PMP runtime: `UdpNatPmpTransport` (port 5351), `enable_nat_pmp`/

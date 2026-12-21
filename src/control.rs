@@ -215,6 +215,7 @@ pub struct RuntimeStats {
     pub outbound_tunnel_pending: usize,
     pub inbound_tunnels: usize,
     pub inbound_tunnel_pending: usize,
+    pub transit_tunnels: usize,
     pub netdb_routers: usize,
     pub streams: usize,
     pub client_connections: usize,
@@ -2780,7 +2781,7 @@ impl Control {
     }
     fn snapshot_json(&self) -> String {
         format!(
-            "{{\"Revision\":{},\"Router\":{{\"Version\":{},\"Status\":{},\"Uptime\":{},\"Network\":{},\"DescriptorBytes\":{}}},\"Stats\":{{\"Peers\":{},\"NtcpConnections\":{},\"OutboundTunnels\":{},\"OutboundTunnelPending\":{},\"InboundTunnels\":{},\"InboundTunnelPending\":{},\"NetDbRouters\":{},\"Streams\":{},\"ClientConnections\":{},\"ClientListeners\":{},\"Socks\":{},\"HttpProxy\":{},\"Sam\":{},\"I2cp\":{},\"TcpClientForwards\":{},\"TcpServerForwards\":{},\"UdpForwarders\":{},\"AddressBookEntries\":{},\"Ssu2\":{},\"BandwidthKbps\":{}}},\"Config\":{},\"TunnelConfig\":{},\"DestinationList\":{},\"PeerList\":{},\"ServiceList\":{},\"TunnelList\":{{\"Outbound\":{},\"OutboundPending\":{},\"Inbound\":{},\"InboundPending\":{}}},\"TunnelEntries\":{},\"GeoIP\":{},\"Logs\":{},\"LogsDropped\":{}}}",
+            "{{\"Revision\":{},\"Router\":{{\"Version\":{},\"Status\":{},\"Uptime\":{},\"Network\":{},\"DescriptorBytes\":{}}},\"Stats\":{{\"Peers\":{},\"NtcpConnections\":{},\"OutboundTunnels\":{},\"OutboundTunnelPending\":{},\"InboundTunnels\":{},\"InboundTunnelPending\":{},\"NetDbRouters\":{},\"Streams\":{},\"ClientConnections\":{},\"ClientListeners\":{},\"Socks\":{},\"HttpProxy\":{},\"Sam\":{},\"I2cp\":{},\"TcpClientForwards\":{},\"TcpServerForwards\":{},\"UdpForwarders\":{},\"AddressBookEntries\":{},\"Ssu2\":{},\"BandwidthKbps\":{},\"TransitTunnels\":{}}},\"Config\":{},\"TunnelConfig\":{},\"DestinationList\":{},\"PeerList\":{},\"ServiceList\":{},\"TunnelList\":{{\"Outbound\":{},\"OutboundPending\":{},\"Inbound\":{},\"InboundPending\":{}}},\"TunnelEntries\":{},\"GeoIP\":{},\"Logs\":{},\"LogsDropped\":{}}}",
             self.revision,
             string_json(&self.version),
             string_json(&self.status),
@@ -2807,6 +2808,7 @@ impl Control {
             self.stats.address_book_entries,
             self.stats.ssu2_enabled,
             self.bandwidth_kbps,
+            self.stats.transit_tunnels,
             self.config_json(),
             self.tunnel_config_json(),
             self.destinations_json(),
@@ -2914,7 +2916,7 @@ impl Control {
             "RouterInfo" => result_response(
                 id,
                 &format!(
-                    "{{\"Version\":{},\"Status\":{},\"Uptime\":{},\"i2p.router.version\":{},\"i2p.router.status\":{},\"i2p.router.uptime\":{},\"i2p.router.netdb.knownpeers\":{},\"i2p.router.netdb.activepeers\":{},\"i2p.router.netdb.floodfills\":{},\"i2p.router.netdb.leasesets\":{},\"i2p.router.net.tunnels.participating\":0,\"i2p.router.net.tunnels.inbound\":{},\"i2p.router.net.tunnels.outbound\":{},\"i2p.router.net.tunnels.successrate\":0,\"i2p.router.net.tunnels.totalsuccessrate\":0,\"i2p.router.net.tunnels.queue\":0,\"i2p.router.net.tunnels.tbmqueue\":0,\"i2p.router.net.bw.in\":{},\"i2p.router.net.bw.out\":{}}}",
+                    "{{\"Version\":{},\"Status\":{},\"Uptime\":{},\"i2p.router.version\":{},\"i2p.router.status\":{},\"i2p.router.uptime\":{},\"i2p.router.netdb.knownpeers\":{},\"i2p.router.netdb.activepeers\":{},\"i2p.router.netdb.floodfills\":{},\"i2p.router.netdb.leasesets\":{},\"i2p.router.net.tunnels.participating\":{},\"i2p.router.net.tunnels.inbound\":{},\"i2p.router.net.tunnels.outbound\":{},\"i2p.router.net.tunnels.successrate\":0,\"i2p.router.net.tunnels.totalsuccessrate\":0,\"i2p.router.net.tunnels.queue\":0,\"i2p.router.net.tunnels.tbmqueue\":0,\"i2p.router.net.bw.in\":{},\"i2p.router.net.bw.out\":{}}}",
                     string_json(&self.version),
                     string_json(&self.status),
                     self.uptime_seconds,
@@ -2925,6 +2927,7 @@ impl Control {
                     self.stats.peers,
                     self.stats.netdb_floodfills,
                     self.stats.netdb_leasesets,
+                    self.stats.transit_tunnels,
                     self.stats.inbound_tunnels,
                     self.stats.outbound_tunnels,
                     self.bandwidth_kbps,
@@ -2934,7 +2937,7 @@ impl Control {
             "RuntimeStatus" => result_response(
                 id,
                 &format!(
-                    "{{\"Version\":{},\"Status\":{},\"Uptime\":{},\"Network\":{},\"DescriptorBytes\":{},\"Peers\":{},\"NtcpConnections\":{},\"OutboundTunnels\":{},\"OutboundTunnelPending\":{},\"InboundTunnels\":{},\"InboundTunnelPending\":{},\"NetDbRouters\":{},\"Streams\":{},\"ClientConnections\":{},\"ClientListeners\":{},\"Socks\":{},\"HttpProxy\":{},\"Sam\":{},\"I2cp\":{},\"TcpClientForwards\":{},\"TcpServerForwards\":{},\"UdpForwarders\":{},\"AddressBookEntries\":{},\"Ssu2\":{},\"BandwidthKbps\":{},\"Floodfill\":{},\"NetDbFloodfills\":{},\"NetDbLeaseSets\":{},\"FloodfillRecords\":{},\"FloodfillForwarded\":{},\"FloodfillLookups\":{},\"FloodfillRateLimited\":{}}}",
+                    "{{\"Version\":{},\"Status\":{},\"Uptime\":{},\"Network\":{},\"DescriptorBytes\":{},\"Peers\":{},\"NtcpConnections\":{},\"OutboundTunnels\":{},\"OutboundTunnelPending\":{},\"InboundTunnels\":{},\"InboundTunnelPending\":{},\"NetDbRouters\":{},\"Streams\":{},\"ClientConnections\":{},\"ClientListeners\":{},\"Socks\":{},\"HttpProxy\":{},\"Sam\":{},\"I2cp\":{},\"TcpClientForwards\":{},\"TcpServerForwards\":{},\"UdpForwarders\":{},\"AddressBookEntries\":{},\"Ssu2\":{},\"BandwidthKbps\":{},\"Floodfill\":{},\"NetDbFloodfills\":{},\"NetDbLeaseSets\":{},\"FloodfillRecords\":{},\"FloodfillForwarded\":{},\"FloodfillLookups\":{},\"FloodfillRateLimited\":{},\"TransitTunnels\":{}}}",
                     string_json(&self.version),
                     string_json(&self.status),
                     self.uptime_seconds,
@@ -2966,7 +2969,8 @@ impl Control {
                     self.stats.floodfill_records,
                     self.stats.floodfill_forwarded,
                     self.stats.floodfill_lookups,
-                    self.stats.floodfill_rate_limited
+                    self.stats.floodfill_rate_limited,
+                    self.stats.transit_tunnels
                 ),
             ),
             "I2PControl" => {

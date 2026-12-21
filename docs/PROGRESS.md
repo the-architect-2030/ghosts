@@ -5298,6 +5298,39 @@ environments/network authorization.
   `mdbook build .`; `slint-viewer --project-root ui --check ui/dashboard.slint`;
   and `git diff --check`.
 
+## 2026-12-21 — Cap default transit tunnels at 3500 and expose live transit count
+
+- Changed the default `limits.transittunnels` / `MaxTransitTunnels` from 25000
+  to **3500**, keeping the configurable validation range `2..=25000`; users can
+  still raise or lower it from the config file or the Settings UI (updated
+  offline/editor defaults, Settings details text, config template comment and
+  docs). Added default-value coverage in the core config tests.
+- Exposed live transit registry occupancy: added `Registry::active_count`,
+  `LiveNode::transit_tunnel_count`, `RuntimeStats.transit_tunnels`, real
+  `i2p.router.net.tunnels.participating` in RouterInfo, `TransitTunnels` in
+  RuntimeStatus/StateSnapshot Stats JSON, and `transit_tunnels=` in the periodic
+  stats log.
+- Live runtime check with `./target/release/ghosts-i2p` (new defaults): listens
+  on NTCP2/SSU2 `51777`, HTTP proxy `14444`, SOCKS `14447`; web console, SAM and
+  UPnP are disabled and no longer bound/attempted; `MaxTransitTunnels=3500`;
+  router reached 8 NTCP2 peers, stable inbound/outbound tunnels, 77 NetDb
+  routers, 26 known floodfills, address-book entries and paid SOCKS requests to
+  `i2pd.i2p` (HTTP 200). Cross-check with i2pd on `51888` (21204 routers, 1675
+  floodfills, 99 LeaseSets, 66 client tunnels, 2481 transit tunnels while
+  floodfill=true, bandwidth=100000, share=15 and public port forwarded) shows
+  Ghosts defaults differ substantially (floodfill=false, bandwidth=32 KiB/s,
+  no inbound forward on 51777, transient destination pools only), explaining
+  the lower NetDb/floodfill/transit counts (`TransitTunnels=0`). Observed
+  follow-up issue during live checks: HTTP proxy GET/CONNECT requests returned
+  502/timeout after the 30 s pending deadline while SOCKS succeeded; needs
+  separate investigation before HTTP proxy can be considered validated on the
+  public network.
+- Validation: `cargo fmt --all -- --check`; workspace all-targets tests
+  (**786 passed, 3 ignored**); workspace doctests (**14 passed**); strict Clippy;
+  release workspace build; `cargo doc --locked --offline --workspace --no-deps`;
+  `mdbook build .`; `slint-viewer --project-root ui --check ui/dashboard.slint`;
+  and `git diff --check`.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

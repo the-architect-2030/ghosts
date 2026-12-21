@@ -210,7 +210,7 @@ Key behavior:
   pause.
 - `share` controls transit participation; `share=0` or `notransit=true`
   disables transit. `limits.transittunnels` bounds active transit tunnels
-  (default 25000, range `2..=25000`).
+  (default 3500, range `2..=25000`).
 - `nettime.ntpservers` defaults to i2pd's `0..3.pool.ntp.org` list; an explicit
   empty value clears it. `nettime.enabled=true` requires at least three servers.
 - `reseed.verify=false` is rejected as an unsafe security downgrade (stricter

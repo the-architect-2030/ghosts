@@ -84,6 +84,10 @@ impl Registry {
         self.clock = now;
         Ok(())
     }
+    pub fn active_count(&self) -> usize {
+        self.table.len()
+    }
+
     pub fn expire(&mut self, now: Monotonic) -> Result<usize, Error> {
         self.advance(now)?;
         let before = self.table.len();

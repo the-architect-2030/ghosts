@@ -293,7 +293,7 @@ impl ViewData {
             editor_persist_addressbook: "true".into(),
             editor_persist_netdb_interval: "60".into(),
             editor_notransit: "false".into(),
-            editor_max_transit_tunnels: "25000".into(),
+            editor_max_transit_tunnels: "3500".into(),
             editor_i2pcontrol_enabled: "false".into(),
             editor_i2pcontrol_address: "127.0.0.1".into(),
             editor_i2pcontrol_port: "17650".into(),
