@@ -55,6 +55,7 @@ pub struct RuntimeStatus {
     pub address_book_entries: u64,
     pub ssu2_enabled: bool,
     pub bandwidth_kbps: u64,
+    pub transit_tunnels: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1416,6 +1417,7 @@ fn parse_runtime_status(response: &str) -> Result<RuntimeStatus, Error> {
         address_book_entries: extract_number(response, "\"AddressBookEntries\":").unwrap_or(0),
         ssu2_enabled: extract_bool(response, "\"Ssu2\":"),
         bandwidth_kbps: extract_number(response, "\"BandwidthKbps\":").unwrap_or(0),
+        transit_tunnels: extract_number(response, "\"TransitTunnels\":").unwrap_or(0),
     })
 }
 fn parse_config_snapshot(response: &str) -> Result<ConfigSnapshot, Error> {

@@ -469,3 +469,18 @@ edges between already-locked crates and enables one existing feature:
   powerpc64le/s390x, with Rust's self-contained musl CRT/libc for musl targets.
   Foreign-architecture binaries were not executed in this environment; full
   target-distribution runtime/security validation remains an external gate.
+
+## Bundled GeoIP compression edge — 2026-12-21
+
+The root daemon crate adds a direct edge to already-locked `flate2` 1.1.11
+(MIT/Apache-2.0) with `default-features = false, features = ["rust_backend"]`
+to read the embedded gzip-compressed DB-IP Lite country dataset. This adds no
+new package version to `Cargo.lock`; only the `ghosts-i2p -> flate2` edge.
+`flate2`'s `rust_backend` uses pure-Rust `miniz_oxide` + `crc32fast`, has no
+native library or `links` key, and the decoder is bounded by the existing
+64 MiB decompressed-byte, 512-byte line, 2,000,000-row and 300-country limits
+in `src/geoip.rs`. The gzip file is compiled into the binary with
+`include_bytes!`; no network, update check, subprocess or external lookup is
+performed. The dataset is DB-IP Lite under CC BY 4.0 (see
+`contrib/geoip/README.md` and `THIRD_PARTY_LICENSES.md`); country display names
+come from the MIT-licensed umpirsky/country-list fixture.

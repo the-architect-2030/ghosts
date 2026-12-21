@@ -599,6 +599,17 @@ file. The UI unit test now reads the whole `ui/` tree, asserts the modular
 imports/files/comments, and the existing markup accessibility/tray coverage
 still runs across the combined sources.
 
+**Transit count and bundled GeoIP progress (2026-12-21):** the Tunnels page now
+shows a **Transit tunnels** stat card with the live active transit relay count
+and configured cap/disabled note from `StateSnapshot.Stats.TransitTunnels` and
+the live config. The daemon now embeds an offline DB-IP Lite (CC BY 4.0,
+db-ip.com) country dataset (`contrib/geoip/`, gzip parsed with pure-Rust
+`flate2`/`miniz_oxide`, bounded and cached) and loads it by default so Network
+and NetDb country flags/names work with no setup; `--geoip DIR` / Settings Load
+still override it with a local MaxMind GeoLite2 CSV folder for the run and
+Clear disables labels until restart. No DNS, HTTP, update check or third-party
+GeoIP service is contacted at runtime (privacy note retained in UI and docs).
+
 **NetDb known-routers page (2026-12-21):** added a dedicated **NetDb** page
 (`ui/pages/netdb-page.slint`, sidebar/tray entry and `Ctrl+8`) listing every
 router stored in the local NetDb in a paged structured table with columns

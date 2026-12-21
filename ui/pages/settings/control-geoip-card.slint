@@ -41,11 +41,11 @@ export component ControlGeoipCard inherits Rectangle {
         details-open <=> root.details-open;
         details-offset: root.collapsed-height;
         details-height: root.details-height;
-        details: "I2PControl is an optional interface that lets compatible tools inspect or control Ghosts. Address, port and certificate changes need a Ghosts restart. The reseed certificate folder overrides the built-in certificates used when importing signed router lists. GeoIP loading reads a country database from a folder on this computer only and never makes network requests. Use Clear to remove the displayed country names.";
-        tip: "Settings for the optional I2PControl service, certificate files and offline country lookup data. Hover the i icons beside each label for plain explanations.";
+        details: "I2PControl is an optional interface that lets compatible tools inspect or control Ghosts. Address, port and certificate changes need a Ghosts restart. The reseed certificate folder overrides the built-in certificates used when importing signed router lists. A compact country database (DB-IP Lite, CC BY 4.0, db-ip.com) is built into Ghosts and loaded offline automatically for country flags and summaries: lookups run locally on this computer only and never send addresses to the internet or use DNS. You can optionally point at a local MaxMind GeoLite2 Country CSV folder to override the built-in data for this daemon run, or use Clear to stop showing country labels until restart.";
+        tip: "Settings for the optional I2PControl service, certificate files and offline country lookup data. GeoIP uses bundled DB-IP Lite (CC BY 4.0, db-ip.com) data locally; hover the i icons beside each label for plain explanations.";
         width: 100%; height: 100%;
         heading: "Control listener, certificates & GeoIP";
-        hint: "I2PControl listener, TLS certificate paths and offline GeoIP dataset.";
+        hint: "I2PControl listener, TLS certificate paths and local-only offline GeoIP dataset (bundled DB-IP Lite).";
 
         FieldLabel {
             x: 20px; y: 72px; width: 176px; text: "I2PControl enabled";
@@ -109,25 +109,25 @@ export component ControlGeoipCard inherits Rectangle {
         }
 
         FieldLabel {
-            x: 20px; y: 216px; width: 368px; text: "Offline GeoIP directory (local folder)";
-            tip: "Folder containing a local GeoIP country database. Ghosts reads it offline to show peer countries and never downloads location data from the internet.";
+            x: 20px; y: 216px; width: 368px; text: "Offline GeoIP directory override (optional)";
+            tip: "Leave blank to use the bundled DB-IP Lite data (loaded locally with no network access). Enter a folder with local MaxMind GeoLite2 Country CSV files to override it for this daemon run.";
         }
         FieldInput {
             x: 20px; y: 242px; width: 368px;
             label: "Offline GeoIP dataset directory path";
-            placeholder: "/path/to/geoip";
+            placeholder: "/path/to/GeoLite2-CSV-dir";
             text <=> root.geoip-path-input;
         }
         ActionButton {
             x: 404px; y: 240px; width: 118px;
             label: "Load GeoIP";
-            tip: "Load the offline country database from the folder above. Nothing is downloaded from the internet.";
+            tip: "Load the offline MaxMind GeoLite2 CSV folder above as a local override. Nothing is downloaded from the internet.";
             activate => { root.geoip-load(); }
         }
         ActionButton {
             x: 534px; y: 240px; width: 84px;
             label: "Clear";
-            tip: "Stop using the loaded offline GeoIP data and remove country labels from peers.";
+            tip: "Stop using the loaded offline GeoIP data and remove country labels from peers until restart.";
             secondary: true;
             activate => { root.geoip-clear(); }
         }

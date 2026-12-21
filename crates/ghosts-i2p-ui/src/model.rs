@@ -1472,6 +1472,25 @@ impl DashboardModel {
         self.snapshot.as_ref().map(|snapshot| &snapshot.config)
     }
 
+    pub fn transit_tunnels_text(&self) -> String {
+        self.runtime()
+            .map(|runtime| runtime.transit_tunnels.to_string())
+            .unwrap_or_else(|| "—".to_owned())
+    }
+
+    pub fn transit_note_text(&self) -> String {
+        let Some(config) = self.config() else {
+            return "transit relays".to_owned();
+        };
+        if config.notransit {
+            "disabled by config".to_owned()
+        } else if config.share == 0 {
+            format!("cap {} · transit share 0%", config.max_transit_tunnels)
+        } else {
+            format!("cap {}", config.max_transit_tunnels)
+        }
+    }
+
     pub fn services(&self) -> &[ServiceSnapshot] {
         self.snapshot
             .as_ref()
@@ -2141,10 +2160,14 @@ impl DashboardModel {
             return "GeoIP: not configured (offline dataset optional)".to_owned();
         }
         if geoip.loaded {
-            format!(
+            let mut status = format!(
                 "GeoIP: loaded · {} prefixes · {} countries",
                 geoip.prefixes, geoip.countries
-            )
+            );
+            if geoip.message.contains("DB-IP") {
+                status.push_str(" · DB-IP Lite (CC BY 4.0)");
+            }
+            status
         } else if geoip.message.is_empty() {
             "GeoIP: configured but unavailable".to_owned()
         } else {
@@ -2162,7 +2185,7 @@ impl DashboardModel {
         };
         if snapshot.peers.is_empty() {
             return format!(
-                "{}\n\nNo active peers to attribute.\n\nCountry attribution is optional and local-only: load an offline GeoIP dataset in the daemon; no DNS or clearnet lookups are performed.",
+                "{}\n\nNo active peers to attribute.\n\nCountry attribution is local-only (bundled DB-IP Lite data or an operator-supplied offline dataset); no DNS or clearnet lookups are performed.",
                 self.geoip_status_text()
             );
         }
@@ -2259,6 +2282,7 @@ impl DashboardModel {
         ));
         out.push_str(&format!("client_listeners={}\n", runtime.client_listeners));
         out.push_str(&format!("bandwidth_kbps={}\n", runtime.bandwidth_kbps));
+        out.push_str(&format!("transit_tunnels={}\n", runtime.transit_tunnels));
         out.push_str(&format!(
             "address_book_entries={}\n",
             runtime.address_book_entries
@@ -2628,6 +2652,7 @@ fn benchmark_snapshot(peers: u64) -> StateSnapshot {
             address_book_entries: 12,
             ssu2_enabled: true,
             bandwidth_kbps: 256,
+            transit_tunnels: 5,
         },
         config: ConfigSnapshot {
             bandwidth_kbps: 256,
@@ -2935,6 +2960,7 @@ mod tests {
                 address_book_entries: 2,
                 ssu2_enabled: true,
                 bandwidth_kbps: 64,
+                transit_tunnels: 5,
             },
             config: ConfigSnapshot {
                 bandwidth_kbps: 64,
@@ -3513,6 +3539,7 @@ mod tests {
             "i2pcontrol_password_set=false",
             "httpproxy_inbound_length=3",
             "shareddest_profile=2",
+            "transit_tunnels=5",
             "site.i2p",
             "live runtime started",
             "redacted: private keys, passwords and raw key material are never present",
@@ -3520,6 +3547,27 @@ mod tests {
             assert!(report.contains(section), "missing {section}\n{report}");
         }
         assert!(!report.contains("PRIVATE KEY"));
+    }
+
+    #[test]
+    fn transit_tunnels_text_reflects_live_count_and_config() {
+        let mut model = DashboardModel::default();
+        assert_eq!(model.transit_tunnels_text(), "—");
+        assert_eq!(model.transit_note_text(), "transit relays");
+        model.apply_snapshot(snapshot(3, 9, 2, 1));
+        assert_eq!(model.transit_tunnels_text(), "5");
+        assert_eq!(model.transit_note_text(), "cap 25000");
+        let mut disabled = model.snapshot.clone().unwrap();
+        disabled.runtime.transit_tunnels = 0;
+        disabled.config.notransit = true;
+        model.apply_snapshot(disabled);
+        assert_eq!(model.transit_tunnels_text(), "0");
+        assert_eq!(model.transit_note_text(), "disabled by config");
+        let mut zero_share = model.snapshot.clone().unwrap();
+        zero_share.config.notransit = false;
+        zero_share.config.share = 0;
+        model.apply_snapshot(zero_share);
+        assert_eq!(model.transit_note_text(), "cap 25000 · transit share 0%");
     }
 
     #[test]

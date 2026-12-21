@@ -1,8 +1,22 @@
-//! Optional offline country attribution for public router/peer endpoints.
-//! Loads an operator-supplied MaxMind GeoLite2 Country CSV directory locally;
-//! no DNS, HTTP or external lookup is performed, and private/reserved addresses
-//! always remain `Unknown`.
-use std::{net::IpAddr, path::Path};
+//! Offline country attribution for public router/peer endpoints.
+//! By default loads a bundled, offline DB-IP Lite country range dataset embedded
+//! in the binary; operators may instead supply a local MaxMind GeoLite2 Country
+//! CSV directory. No DNS, HTTP or external lookup is performed, and
+//! private/reserved addresses always remain `Unknown`.
+use flate2::read::GzDecoder;
+use std::{
+    io::{BufRead, BufReader, Cursor},
+    net::IpAddr,
+    path::Path,
+    sync::{Arc, OnceLock},
+};
+
+const BUNDLED_DBIP_GZ: &[u8] = include_bytes!("../contrib/geoip/dbip-country-lite-2026-12.csv.gz");
+const BUNDLED_COUNTRIES_TSV: &str = include_str!("../contrib/geoip/countries.tsv");
+/// Human-readable label for the embedded offline dataset (also used in
+/// `GeoIPStatus` attribution messages).
+pub const BUNDLED_LABEL: &str = "DB-IP Lite 2026-12";
+static BUNDLED: OnceLock<Result<Arc<GeoIpDb>, Error>> = OnceLock::new();
 
 const MAX_BLOCKS_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_LOCATIONS_BYTES: u64 = 4 * 1024 * 1024;
@@ -36,6 +50,13 @@ pub struct GeoIpDb {
     countries: Vec<Country>,
     v4: Vec<Vec<(u32, u16)>>,
     v6: Vec<Vec<(u128, u16)>>,
+    // Contiguous range-start indexes for the bundled DB-IP Lite dataset. The
+    // rows cover the full IPv4/IPv6 space, so the last start <= address is the
+    // containing range; `u16::MAX` marks ranges with no known country (`ZZ`).
+    v4_starts: Vec<u32>,
+    v4_ranges: Vec<u16>,
+    v6_starts: Vec<u128>,
+    v6_ranges: Vec<u16>,
     prefixes: usize,
 }
 
@@ -248,7 +269,152 @@ fn load_blocks(
     Ok(())
 }
 
+fn load_bundled_countries() -> Result<Vec<Country>, Error> {
+    let mut countries: Vec<Country> = Vec::new();
+    for line in BUNDLED_COUNTRIES_TSV.lines() {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (iso, name) = line.split_once('\t').ok_or(Error::InvalidFormat)?;
+        if iso.len() != 2
+            || !iso.bytes().all(|byte| byte.is_ascii_uppercase())
+            || name.is_empty()
+            || name.len() > 96
+            || !name.is_ascii()
+        {
+            return Err(Error::InvalidFormat);
+        }
+        if countries.len() >= MAX_COUNTRIES {
+            return Err(Error::Limit);
+        }
+        countries.push(Country {
+            iso: iso.to_owned(),
+            name: name.to_owned(),
+        });
+    }
+    if countries.is_empty() {
+        return Err(Error::InvalidFormat);
+    }
+    countries.sort_by(|a, b| a.iso.cmp(&b.iso));
+    Ok(countries)
+}
+
+fn parse_bundled() -> Result<GeoIpDb, Error> {
+    let countries = load_bundled_countries()?;
+    let mut codes = std::collections::BTreeMap::new();
+    for (index, country) in countries.iter().enumerate() {
+        let index = u16::try_from(index).map_err(|_| Error::Limit)?;
+        codes.insert(country.iso.as_str(), index);
+    }
+    let decoder = GzDecoder::new(Cursor::new(BUNDLED_DBIP_GZ));
+    let mut reader = BufReader::with_capacity(64 * 1024, decoder);
+    let mut line = Vec::new();
+    let mut v4_starts = Vec::new();
+    let mut v4_ranges = Vec::new();
+    let mut v6_starts = Vec::new();
+    let mut v6_ranges = Vec::new();
+    let mut previous_v4: Option<u32> = None;
+    let mut previous_v6: Option<u128> = None;
+    let mut rows = 0usize;
+    let mut decompressed = 0u64;
+    loop {
+        line.clear();
+        let read = reader
+            .read_until(b'\n', &mut line)
+            .map_err(|_| Error::InvalidFormat)?;
+        if read == 0 {
+            break;
+        }
+        decompressed = decompressed.saturating_add(read as u64);
+        if decompressed > MAX_BLOCKS_BYTES || line.len() > MAX_LINE_BYTES {
+            return Err(Error::InvalidFormat);
+        }
+        rows += 1;
+        if rows > MAX_BLOCK_LINES {
+            return Err(Error::Limit);
+        }
+        let text = std::str::from_utf8(&line).map_err(|_| Error::InvalidFormat)?;
+        let text = text.trim_end_matches(['\r', '\n']);
+        if text.is_empty() {
+            continue;
+        }
+        let mut fields = text.split(',');
+        let (Some(start), Some(end), Some(code), None) =
+            (fields.next(), fields.next(), fields.next(), fields.next())
+        else {
+            return Err(Error::InvalidFormat);
+        };
+        let start: IpAddr = start.parse().map_err(|_| Error::InvalidFormat)?;
+        let end: IpAddr = end.parse().map_err(|_| Error::InvalidFormat)?;
+        let country = if code == "ZZ" {
+            u16::MAX
+        } else {
+            *codes.get(code).ok_or(Error::InvalidFormat)?
+        };
+        match (start, end) {
+            (IpAddr::V4(start), IpAddr::V4(end)) => {
+                let start = u32::from(start);
+                let end = u32::from(end);
+                let expected = match previous_v4 {
+                    None if start == 0 => 0,
+                    None => return Err(Error::InvalidFormat),
+                    Some(previous) => previous.checked_add(1).ok_or(Error::InvalidFormat)?,
+                };
+                if start != expected || end < start {
+                    return Err(Error::InvalidFormat);
+                }
+                v4_starts.push(start);
+                v4_ranges.push(country);
+                previous_v4 = Some(end);
+            }
+            (IpAddr::V6(start), IpAddr::V6(end)) => {
+                let start = u128::from(start);
+                let end = u128::from(end);
+                let expected = match previous_v6 {
+                    None if start == 0 => 0,
+                    None => return Err(Error::InvalidFormat),
+                    Some(previous) => previous.checked_add(1).ok_or(Error::InvalidFormat)?,
+                };
+                if start != expected || end < start {
+                    return Err(Error::InvalidFormat);
+                }
+                v6_starts.push(start);
+                v6_ranges.push(country);
+                previous_v6 = Some(end);
+            }
+            _ => return Err(Error::InvalidFormat),
+        }
+    }
+    if previous_v4 != Some(u32::MAX) || previous_v6 != Some(u128::MAX) {
+        return Err(Error::InvalidFormat);
+    }
+    let prefixes = v4_starts.len() + v6_starts.len();
+    if prefixes == 0 || v4_ranges.len() != v4_starts.len() || v6_ranges.len() != v6_starts.len() {
+        return Err(Error::InvalidFormat);
+    }
+    Ok(GeoIpDb {
+        countries,
+        v4: vec![Vec::new(); 33],
+        v6: vec![Vec::new(); 129],
+        v4_starts,
+        v4_ranges,
+        v6_starts,
+        v6_ranges,
+        prefixes,
+    })
+}
+
 impl GeoIpDb {
+    /// Load the embedded offline DB-IP Lite country dataset. The database is
+    /// compiled into the binary and cached per process; no file or network
+    /// access occurs.
+    pub fn load_bundled() -> Result<Arc<Self>, Error> {
+        match BUNDLED.get_or_init(|| parse_bundled().map(Arc::new)) {
+            Ok(database) => Ok(Arc::clone(database)),
+            Err(error) => Err(*error),
+        }
+    }
+
     /// Load `GeoLite2-Country-Locations-en.csv`,
     /// `GeoLite2-Country-Blocks-IPv4.csv` and optionally IPv6 blocks from a
     /// directory. Paths are operator-supplied; no discovery or downloads occur.
@@ -323,6 +489,10 @@ impl GeoIpDb {
             countries,
             v4,
             v6,
+            v4_starts: Vec::new(),
+            v4_ranges: Vec::new(),
+            v6_starts: Vec::new(),
+            v6_ranges: Vec::new(),
             prefixes,
         })
     }
@@ -334,6 +504,14 @@ impl GeoIpDb {
         match ip {
             IpAddr::V4(address) => {
                 let value = u32::from(address);
+                if !self.v4_starts.is_empty() {
+                    let position = self.v4_starts.partition_point(|&start| start <= value);
+                    let index = *self.v4_ranges.get(position.checked_sub(1)?)?;
+                    if index == u16::MAX {
+                        return None;
+                    }
+                    return self.countries.get(usize::from(index));
+                }
                 for prefix in (0..=32usize).rev() {
                     let mask = if prefix == 0 {
                         0
@@ -350,6 +528,14 @@ impl GeoIpDb {
             }
             IpAddr::V6(address) => {
                 let value = u128::from(address);
+                if !self.v6_starts.is_empty() {
+                    let position = self.v6_starts.partition_point(|&start| start <= value);
+                    let index = *self.v6_ranges.get(position.checked_sub(1)?)?;
+                    if index == u16::MAX {
+                        return None;
+                    }
+                    return self.countries.get(usize::from(index));
+                }
                 for prefix in (0..=128usize).rev() {
                     let mask = if prefix == 0 {
                         0
@@ -381,6 +567,16 @@ impl GeoIpDb {
         }
         for (_, index) in self.v6.iter().flatten() {
             active.insert(*index);
+        }
+        for &index in &self.v4_ranges {
+            if index != u16::MAX {
+                active.insert(index);
+            }
+        }
+        for &index in &self.v6_ranges {
+            if index != u16::MAX {
+                active.insert(index);
+            }
         }
         active.len()
     }

@@ -5583,6 +5583,42 @@ environments/network authorization.
   ui/dashboard.slint`; `cargo doc`; `mdbook build .`; headless NetDb page
   screenshot; and `git diff --check`.
 
+## 2026-12-21 — Show transit tunnels and bundle offline GeoIP country data
+
+- **Transit tunnels in UI:** `RuntimeStatus` now parses the daemon's
+  `TransitTunnels` stat and the **Tunnels** page adds a fourth
+  **TRANSIT TUNNELS** stat card showing the live active relay count with a
+  subtitle for the configured `limits.transittunnels` cap, `disabled by config`
+  when `notransit` is set, or `transit share 0%` when transit bandwidth share
+  is zero. Diagnostics include `transit_tunnels=`.
+- **Bundled offline GeoIP dataset:** added
+  `contrib/geoip/dbip-country-lite-2026-12.csv.gz` (unmodified DB-IP Lite
+  official monthly download, CC BY 4.0, SHA-256 recorded in
+  `contrib/geoip/README.md`) and `contrib/geoip/countries.tsv` (English display
+  names from MIT-licensed umpirsky/country-list, ASCII-folded, `XK` added).
+  `src/geoip.rs` now parses and caches the embedded gzip ranges with the
+  existing 64 MiB/512-byte-line/2,000,000-row/300-country bounds (pure-Rust
+  `flate2` `rust_backend`/`miniz_oxide`, no new crate versions) and loads them
+  automatically when no `--geoip DIR` override is configured. Private,
+  loopback, link-local and reserved addresses still return `Unknown`.
+- **Privacy:** lookups are local-only against the compiled-in dataset; there
+  are no runtime downloads, update checks, DNS or HTTP calls and no third-party
+  GeoIP service is contacted. Settings `Load GeoIP` still overrides with a
+  local MaxMind GeoLite2 CSV directory for the daemon run and `Clear` disables
+  labels until restart; attribution (`IP Geolocation by DB-IP`, CC BY 4.0,
+  db-ip.com) is shown in Settings and NetDb hints plus `NOTICE.md`,
+  `THIRD_PARTY_LICENSES.md`, `contrib/geoip/README.md` and
+  `docs/DEPENDENCIES.md`.
+- **Verification:** live release daemon reports `GeoIPStatus` loaded with
+  711,243 ranges / 250 countries and NetDb routers across 88 countries with
+  real flags/names; `StateSnapshot.Stats.TransitTunnels` is served; steady-state
+  daemon CPU ~0.8% and RSS ~45 MiB. Added bundled-GeoIP lookup/cache/private-IP
+  test and transit UI/model/config tests; Tunnels page screenshot rendered at
+  1080×760. Validation: `cargo fmt --all -- --check`; workspace all-targets
+  tests (**799 passed, 3 ignored**); workspace doctests (**14 passed**); strict
+  Clippy; release workspace build; `slint-viewer --check`; `cargo doc`;
+  `mdbook build .`; and `git diff --check`.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

@@ -36,7 +36,8 @@ bounded Unix-socket JSON-RPC client. The UI:
    trend graphs or map graphics.
 2. **Network:** connected peer table with filtering, peer details and
    connect/disconnect/lookup actions.
-3. **NetDb:** paged table of all known routers with offline GeoIP country flags,
+3. **NetDb:** paged table of all known routers with bundled offline GeoIP
+   country flags (DB-IP Lite, CC BY 4.0, db-ip.com; local-only),
    role/connected markers, capability, version, endpoint, address count and
    update age, plus search, role filter and refresh/pagination controls.
 4. **Tunnels:** inbound/outbound tunnel details (hops, age, IDs, state) and
@@ -49,6 +50,12 @@ bounded Unix-socket JSON-RPC client. The UI:
 8. **Settings:** validated configuration editor with changed-field and
    restart-required preview, persistence/trust settings, and confirmed signed
    SU3 reseed import.
+
+Country flags on Network and NetDb use a bundled offline DB-IP Lite (CC BY 4.0,
+db-ip.com) dataset compiled into the daemon, with local-only lookups and no DNS
+or clearnet requests; an operator-supplied MaxMind GeoLite2 CSV directory can
+override it or Clear can disable labels for the current run. The Tunnels page
+also shows active transit tunnel relays with the configured transit cap.
 
 The controls use disabled/confirmation states for destructive actions,
 auto-dismissing feedback toasts, tooltips/info buttons and keyboard shortcuts

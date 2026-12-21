@@ -25,22 +25,25 @@ export component TunnelsPage inherits Rectangle {
     in property <bool> live;
     in property <string> tunnel-text;
     in property <string> tunnel-pending-text;
+    in property <string> transit-tunnels-text;
+    in property <string> transit-note;
     in property <string> streams-text;
     in property <string> client-text;
     in property <[TableRow]> tunnel-rows;
 
-    // Headline tunnel and stream metric cards.
+    // Headline tunnel, transit and stream metric cards.
     HorizontalLayout {
         x: 0px; y: 0px; width: 100%; height: 134px; spacing: 12px;
         StatCard { title: "TUNNELS OUT / IN"; tip: "Active established outbound and inbound tunnel pool entries"; value: root.live ? root.tunnel-text : "—"; subtitle: "active established tunnels"; }
         StatCard { title: "PENDING"; tip: "Tunnel builds currently in progress (outbound / inbound)"; value: root.live ? root.tunnel-pending-text : "—"; subtitle: "builds in progress"; }
+        StatCard { title: "TRANSIT TUNNELS"; tip: "Active tunnels relayed for other I2P routers (TunnelData transit); subtitle shows the configured transit cap or if transit is disabled"; value: root.live ? root.transit-tunnels-text : "—"; subtitle: root.transit-note; }
         StatCard { title: "STREAMS"; tip: "Active destination streaming connections"; value: root.live ? root.streams-text : "—"; subtitle: "active destination streams"; }
     }
     // Pool summary and detailed tunnel table.
     Card {
         x: 0px; y: 148px; width: 100%; height: parent.height - 152px;
         heading: "Tunnel pool"; tip: "Outbound and inbound tunnel pool entries with direction, state, first hop, hop count, age and tunnel id.";
-        hint: "Active and pending tunnel counts plus the detailed pool entries from the daemon snapshot";
+        hint: "Active and pending tunnel counts, transit relays and detailed pool entries from the daemon snapshot";
         ActionButton { x: parent.width - 166px; y: 12px; width: 146px; label: "Rebuild pools"; tip: "Drain/recreate outbound tunnel pools and clear inbound pools"; secondary: true; activate => { root.rebuild-tunnels(); } }
         KeyValue { x: 0px; y: 50px; width: parent.width / 3; label: "Active (out / in)"; value: root.tunnel-text; }
         KeyValue { x: parent.width / 3; y: 50px; width: parent.width / 3; label: "Pending (out / in)"; value: root.tunnel-pending-text; }

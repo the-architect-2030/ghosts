@@ -23,6 +23,14 @@ AddressBook URL defaults are copied from PurpleI2P/i2pd commit
 `5cfd8d67ccc10b28e2455fa5601c0f72ec31f4e0` and retain upstream BSD-3-Clause
 attribution.
 
+Bundled offline country data under `contrib/geoip/` is derived from the DB-IP
+IP to Country Lite database (<https://db-ip.com/>), licensed under Creative
+Commons Attribution 4.0 International
+(<https://creativecommons.org/licenses/by/4.0/>) — **IP Geolocation by
+DB-IP**. English country display names come from the MIT-licensed
+umpirsky/country-list project. See `contrib/geoip/README.md` and
+`THIRD_PARTY_LICENSES.md` for source/version/checksum details.
+
 No existing C++ source files or build rules are replaced by this scaffold.
 No foreign-language wrapper or implementation will be included in ghosts-i2p.
 

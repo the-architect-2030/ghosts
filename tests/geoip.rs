@@ -59,6 +59,30 @@ fn offline_geoip_uses_longest_prefix_and_rejects_private_addresses() {
 }
 
 #[test]
+fn bundled_offline_geoip_loads_without_network_or_files() {
+    use std::sync::Arc;
+    let db = GeoIpDb::load_bundled().unwrap();
+    assert!(!db.is_empty());
+    assert!(db.prefix_count() > 500_000);
+    assert!(db.country_count() >= 240);
+    let lookup = |text: &str| {
+        db.lookup_ip(text.parse::<IpAddr>().unwrap())
+            .map(|country| (country.iso.as_str(), country.name.as_str()))
+    };
+    assert_eq!(lookup("8.8.8.8"), Some(("US", "United States")));
+    assert_eq!(lookup("1.1.1.1"), Some(("AU", "Australia")));
+    assert_eq!(lookup("91.198.174.192"), Some(("NL", "Netherlands")));
+    assert_eq!(lookup("185.248.14.220"), Some(("TR", "Turkey")));
+    assert_eq!(lookup("2620:fe::fe"), Some(("US", "United States")));
+    assert_eq!(lookup("2a00:1450:4001:81f::200e"), Some(("DE", "Germany")));
+    assert_eq!(lookup("10.0.0.1"), None);
+    assert_eq!(lookup("127.0.0.1"), None);
+    assert_eq!(lookup("2001:db8::1"), None);
+    let again = GeoIpDb::load_bundled().unwrap();
+    assert!(Arc::ptr_eq(&db, &again));
+}
+
+#[test]
 fn malformed_or_missing_geoip_dataset_fails_closed_without_paths() {
     let tmp = Fixture::new();
     let missing = tmp.path().join("none");

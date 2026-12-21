@@ -967,10 +967,13 @@ and serves bounded Unix control requests inside the poll loop.
   added with validated listen/target parameters or removed (deregistering their
   listener/socket cleanly); live StateSnapshot service entries and log events
   update automatically.
-- Offline GeoIP country attribution: `--geoip DIR` loads an operator-supplied
-  MaxMind GeoLite2 Country CSV directory locally (locations + IPv4/IPv6 blocks)
-  with bounded parsing and longest-prefix lookup. Private/loopback/reserved
-  addresses always report `Unknown`; no DNS/HTTP lookup occurs. Peer snapshots
+- Offline GeoIP country attribution: the daemon embeds a local DB-IP Lite
+  country range database (CC BY 4.0) by default, so peer and NetDb country flags
+  work with no network lookup or setup. `--geoip DIR` (or Settings `GeoIp`
+  load/clear) can override it at runtime with an operator-supplied MaxMind
+  GeoLite2 Country CSV directory (locations + IPv4/IPv6 blocks) using bounded
+  parsing and longest-prefix lookup. Private/loopback/reserved addresses always
+  report `Unknown`; no DNS/HTTP lookup occurs. Peer snapshots
   carry `country` (ISO) and `countryName`; `GeoIPStatus` reports configured/
   loaded/prefix/country counts and unavailability never blocks routing. The UI
   parses peers and shows a country badge plus aggregate country summary on the

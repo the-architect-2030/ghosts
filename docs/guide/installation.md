@@ -42,8 +42,10 @@ discovered public IPv4 for NTCP2/SSU2. Without UPnP or `--advertise`/`host=`, th
 router runs unpublished/local-UI mode. Supplied `--listen`/`--advertise` options are
 written into the config file on first install instead of being hard-coded as
 systemd CLI overrides, so config/UI edits stay authoritative. `--geoip` selects
-an offline country dataset. Use `--no-enable` if you want the files installed
-without enabling the user service.
+an offline MaxMind GeoLite2 CSV directory to override the bundled DB-IP Lite
+country dataset used locally for peer/NetDb flags (bundled data works with no
+setup and performs no network lookup). Use `--no-enable` if you want the files
+installed without enabling the user service.
 
 ## Native packages
 

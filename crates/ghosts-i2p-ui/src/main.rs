@@ -111,6 +111,8 @@ struct ViewData {
     netdb: String,
     tunnel: String,
     tunnel_pending: String,
+    transit_tunnels: String,
+    transit_note: String,
     streams: String,
     client: String,
     services: String,
@@ -260,6 +262,8 @@ impl ViewData {
             netdb: "0".into(),
             tunnel: "0 / 0".into(),
             tunnel_pending: "0 / 0".into(),
+            transit_tunnels: "—".into(),
+            transit_note: "transit relays".into(),
             streams: "0".into(),
             client: "0 / 0".into(),
             services: "None".into(),
@@ -418,6 +422,8 @@ impl ViewData {
                 "{} / {}",
                 runtime.outbound_tunnel_pending, runtime.inbound_tunnel_pending
             ),
+            transit_tunnels: model.transit_tunnels_text(),
+            transit_note: model.transit_note_text(),
             streams: runtime.streams.to_string(),
             client: format!(
                 "{} / {}",
@@ -678,6 +684,8 @@ fn publish(dashboard: &Dashboard, view: ViewData, init_editor: bool) {
     dashboard.set_netdb_text(view.netdb.into());
     dashboard.set_tunnel_text(view.tunnel.into());
     dashboard.set_tunnel_pending_text(view.tunnel_pending.into());
+    dashboard.set_transit_tunnels_text(view.transit_tunnels.into());
+    dashboard.set_transit_note(view.transit_note.into());
     dashboard.set_streams_text(view.streams.into());
     dashboard.set_client_text(view.client.into());
     dashboard.set_services_text(view.services.into());
@@ -4093,6 +4101,9 @@ mod tests {
             .map(|(_, text)| text.as_str())
             .unwrap();
         assert!(tunnels.contains("Clients (conn / listen)"));
+        assert!(tunnels.contains("TRANSIT TUNNELS"));
+        assert!(tunnels.contains("transit-tunnels-text"));
+        assert!(tunnels.contains("transit-note"));
         let dashboard = files
             .iter()
             .find(|(path, _)| path.to_string_lossy().ends_with("dashboard.slint"))

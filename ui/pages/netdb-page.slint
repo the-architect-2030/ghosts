@@ -49,7 +49,7 @@ export component NetDbPage inherits Rectangle {
     Card {
         x: 0px; y: 148px; width: 100%; height: parent.height - 152px;
         heading: "NetDb routers"; tip: "All routers currently stored in the local NetDb with capability, version, endpoint, address count and update age. Hover any table cell for the full value; ● marks a currently connected router.";
-        hint: "All routers known by the local NetDb; country flags come from optional offline GeoIP data (no DNS or clearnet lookups).";
+        hint: "All routers known by the local NetDb; country flags come from bundled offline DB-IP Lite data (CC BY 4.0, db-ip.com), with no DNS or clearnet lookups.";
 
         FieldLabel {
             x: 20px; y: 56px; width: 280px; text: "Search known routers";

@@ -59,10 +59,13 @@ compromise the host or block the poll loop.
 
 ### GeoIP attribution (offline)
 
-Peer country display is also an online-privacy concern. GeoIP reads
-operator-supplied MaxMind CSV files locally, never performs network/DNS
-lookups, and leaves private/loopback/reserved addresses as `Unknown`. Peer
-snapshots attach country codes only from that offline data.
+Peer country display is also an online-privacy concern. GeoIP reads a bundled
+offline DB-IP Lite country range database embedded in the daemon (or an
+operator-supplied local MaxMind GeoLite2 CSV directory override), never performs
+network/DNS lookups, never downloads updates, and leaves
+private/loopback/reserved addresses as `Unknown`. Peer and NetDb snapshots
+attach country codes only from that local offline data; Settings Clear disables
+attribution for the current daemon run.
 
 ## Failure modes and limits
 

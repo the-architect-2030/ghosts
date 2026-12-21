@@ -57,7 +57,7 @@ fn daemon_client_parses_runtime_status() {
         assert!(input.contains("RuntimeStatus"));
         stream
             .write_all(
-                br#"{"id":3,"result":{"Version":"0.1.0","Status":"live","Uptime":12,"Network":2,"DescriptorBytes":900,"Peers":1,"NtcpConnections":1,"OutboundTunnels":2,"InboundTunnels":2,"NetDbRouters":7,"Streams":3,"ClientConnections":4,"ClientListeners":2,"Socks":true,"HttpProxy":true,"Sam":true,"I2cp":false,"TcpClientForwards":1,"TcpServerForwards":2,"UdpForwarders":3,"AddressBookEntries":4,"Ssu2":true,"BandwidthKbps":256},"error":null}"#,
+                br#"{"id":3,"result":{"Version":"0.1.0","Status":"live","Uptime":12,"Network":2,"DescriptorBytes":900,"Peers":1,"NtcpConnections":1,"OutboundTunnels":2,"InboundTunnels":2,"NetDbRouters":7,"Streams":3,"ClientConnections":4,"ClientListeners":2,"Socks":true,"HttpProxy":true,"Sam":true,"I2cp":false,"TcpClientForwards":1,"TcpServerForwards":2,"UdpForwarders":3,"AddressBookEntries":4,"Ssu2":true,"BandwidthKbps":256,"TransitTunnels":11},"error":null}"#,
             )
             .unwrap();
     });
@@ -86,6 +86,7 @@ fn daemon_client_parses_runtime_status() {
     assert_eq!(status.address_book_entries, 4);
     assert!(status.ssu2_enabled);
     assert_eq!(status.bandwidth_kbps, 256);
+    assert_eq!(status.transit_tunnels, 11);
     server.join().unwrap();
     let _ = std::fs::remove_file(&path);
 }
@@ -293,7 +294,7 @@ fn daemon_client_parses_revisioned_state_snapshot() {
                 assert!(input.contains("StateSnapshot"));
                 stream
                     .write_all(
-                        br#"{"id":8,"result":{"Revision":7,"Router":{"Version":"1.2.3","Status":"live","Uptime":42,"Network":2,"DescriptorBytes":300},"Stats":{"Peers":3,"NtcpConnections":2,"OutboundTunnels":1,"OutboundTunnelPending":1,"InboundTunnels":2,"InboundTunnelPending":0,"NetDbRouters":9,"Streams":1,"ClientConnections":4,"ClientListeners":2,"Socks":true,"HttpProxy":false,"Sam":true,"I2cp":false,"TcpClientForwards":1,"TcpServerForwards":0,"UdpForwarders":1,"AddressBookEntries":5,"Ssu2":true,"BandwidthKbps":128},"Config":{"BandwidthKbps":128,"LogLevel":"warn","Share":50,"NtpEnabled":true,"NtpIntervalHours":24,"NtpServers":[],"ConfigPathConfigured":true,"ReloadRequested":false,"LastReload":null},"TunnelConfig":{"Configured":true,"Sections":[{"name":"web","kind":"client","summary":"client 127.0.0.1:16668 -> example.i2p:80 keys=transient"}],"LastOk":true,"LastMessage":"tunnel section web added; restart required"},"DestinationList":[],"PeerList":[],"ServiceList":[],"TunnelList":{"Outbound":1,"OutboundPending":1,"Inbound":2,"InboundPending":0},"Logs":[],"LogsDropped":0},"error":null}"#,
+                        br#"{"id":8,"result":{"Revision":7,"Router":{"Version":"1.2.3","Status":"live","Uptime":42,"Network":2,"DescriptorBytes":300},"Stats":{"Peers":3,"NtcpConnections":2,"OutboundTunnels":1,"OutboundTunnelPending":1,"InboundTunnels":2,"InboundTunnelPending":0,"NetDbRouters":9,"Streams":1,"ClientConnections":4,"ClientListeners":2,"Socks":true,"HttpProxy":false,"Sam":true,"I2cp":false,"TcpClientForwards":1,"TcpServerForwards":0,"UdpForwarders":1,"AddressBookEntries":5,"Ssu2":true,"BandwidthKbps":128,"TransitTunnels":5},"Config":{"BandwidthKbps":128,"LogLevel":"warn","Share":50,"NtpEnabled":true,"NtpIntervalHours":24,"NtpServers":[],"ConfigPathConfigured":true,"ReloadRequested":false,"LastReload":null},"TunnelConfig":{"Configured":true,"Sections":[{"name":"web","kind":"client","summary":"client 127.0.0.1:16668 -> example.i2p:80 keys=transient"}],"LastOk":true,"LastMessage":"tunnel section web added; restart required"},"DestinationList":[],"PeerList":[],"ServiceList":[],"TunnelList":{"Outbound":1,"OutboundPending":1,"Inbound":2,"InboundPending":0},"Logs":[],"LogsDropped":0},"error":null}"#,
                     )
                     .unwrap();
             }
@@ -307,6 +308,7 @@ fn daemon_client_parses_revisioned_state_snapshot() {
     assert_eq!(snapshot.runtime.outbound_tunnel_pending, 1);
     assert_eq!(snapshot.runtime.inbound_tunnel_pending, 0);
     assert_eq!(snapshot.runtime.bandwidth_kbps, 128);
+    assert_eq!(snapshot.runtime.transit_tunnels, 5);
     assert_eq!(snapshot.config.log_level, "warn");
     assert!(snapshot.config.ntp_enabled);
     assert!(snapshot.tunnel_config.configured);

@@ -190,9 +190,13 @@ systemd, so the bundled user unit is useful only where the operator supplies
 compatible user-service tooling; `--install-user` and direct daemon invocation
 also work on musl systems.
 
-No GeoIP database is bundled or downloaded; operator-supplied MaxMind GeoLite2
-Country CSV files belong in `~/.local/share/ghosts-i2p/geoip/` (or any chosen
-daemon-local directory passed with `--geoip`).
+The daemon embeds a compact offline country range database from DB-IP Lite
+(CC BY 4.0, <https://db-ip.com/>) so peer/NetDb country flags work by default;
+nothing is downloaded at build time or runtime. Operators can optionally
+override it for a daemon run with local MaxMind GeoLite2 Country CSV files in
+`~/.local/share/ghosts-i2p/geoip/` (or any chosen daemon-local directory passed
+with `--geoip`); private/reserved addresses remain `Unknown` and no DNS/HTTP
+lookup is ever performed.
 
 ## Service and user files
 

@@ -56,6 +56,8 @@ export component Dashboard inherits Window {
     in property <string> netdb-text: "0";
     in property <string> tunnel-text: "0 / 0";
     in property <string> tunnel-pending-text: "0 / 0";
+    in property <string> transit-tunnels-text: "0";
+    in property <string> transit-note: "transit relays";
     in property <string> streams-text: "0";
     in property <string> client-text: "0 / 0";
     in property <string> services-text: "None";
@@ -448,6 +450,8 @@ export component Dashboard inherits Window {
         live: root.live;
         rebuild-tunnels => { root.rebuild-tunnels(); }
         streams-text: root.streams-text;
+        transit-note: root.transit-note;
+        transit-tunnels-text: root.transit-tunnels-text;
         tunnel-rows: root.tunnel-rows;
         tunnel-pending-text: root.tunnel-pending-text;
         tunnel-text: root.tunnel-text;

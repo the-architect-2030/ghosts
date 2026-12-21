@@ -46,7 +46,7 @@ We need crate boundaries that:
 | `src/live/ssu2.rs` | live SSU2 socket adapter, relay/PeerTest/NAT and time sampling |
 | `src/live/client.rs` | local listener/client connection state machines |
 | `src/control.rs` | bounded JSON-RPC engine, snapshots, config validation preview |
-| `src/geoip.rs` | offline MaxMind CSV country attribution |
+| `src/geoip.rs` | bundled offline DB-IP Lite country attribution plus optional MaxMind CSV override |
 | `src/install.rs` | XDG user install and live-store preparation |
 | `src/nat/` | UPnP IGD and NAT-PMP codecs/lifecycle |
 | `src/reseed_tls.rs` | pure-Rust TLS 1.3 adapter for online SU3 reseed |

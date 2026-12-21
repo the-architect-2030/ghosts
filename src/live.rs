@@ -2624,7 +2624,7 @@ pub struct LiveNode {
     wall_floor_ms: AtomicU64,
     peer_time: Option<TimeAdjuster>,
     ssu2: Option<ssu2::Ssu2Runtime>,
-    geoip: Option<crate::geoip::GeoIpDb>,
+    geoip: Option<Arc<crate::geoip::GeoIpDb>>,
     geoip_view: GeoIpView,
     shutdown_requested: bool,
     restart_requested: bool,
@@ -2949,22 +2949,41 @@ impl LiveNode {
         let endpoint_reassembly = Endpoint::new(64, 256 * 1024)?;
         let publication = Publication::new(local_id, Duration::from_secs(10))?;
         let (geoip, geoip_view) = match settings.geoip_dir.as_deref() {
-            None => (
-                None,
-                GeoIpView {
-                    configured: false,
-                    loaded: false,
-                    prefixes: 0,
-                    countries: 0,
-                    message: "Offline GeoIP not configured".to_owned(),
-                },
-            ),
-            Some(path) => match crate::geoip::GeoIpDb::load(path) {
+            None => match crate::geoip::GeoIpDb::load_bundled() {
                 Ok(database) => {
                     let prefixes = database.prefix_count();
                     let countries = database.country_count();
                     (
                         Some(database),
+                        GeoIpView {
+                            configured: true,
+                            loaded: true,
+                            prefixes,
+                            countries,
+                            message: format!(
+                                "Bundled offline GeoIP dataset loaded ({})",
+                                crate::geoip::BUNDLED_LABEL
+                            ),
+                        },
+                    )
+                }
+                Err(_) => (
+                    None,
+                    GeoIpView {
+                        configured: true,
+                        loaded: false,
+                        prefixes: 0,
+                        countries: 0,
+                        message: "Bundled offline GeoIP dataset unavailable".to_owned(),
+                    },
+                ),
+            },
+            Some(path) => match crate::geoip::GeoIpDb::load(path) {
+                Ok(database) => {
+                    let prefixes = database.prefix_count();
+                    let countries = database.country_count();
+                    (
+                        Some(Arc::new(database)),
                         GeoIpView {
                             configured: true,
                             loaded: true,
@@ -10853,7 +10872,7 @@ impl LiveNode {
                     countries: database.country_count(),
                     message: "Offline GeoIP dataset loaded".to_owned(),
                 };
-                self.geoip = Some(database);
+                self.geoip = Some(Arc::new(database));
                 self.geoip_view = view.clone();
                 Ok((view, "Offline GeoIP dataset loaded".to_owned()))
             }

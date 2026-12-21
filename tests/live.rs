@@ -6295,7 +6295,25 @@ fn live_node_loads_offline_geoip_without_blocking_routing() {
     let listener = UnixListener::bind(&socket).unwrap();
     runtime.attach_control_socket(listener).unwrap();
     let text = snapshot(&mut runtime, &socket);
+    assert!(
+        text.contains(r#""GeoIP":{"Configured":true,"Loaded":true"#),
+        "{text}"
+    );
+    assert!(
+        text.contains(r#""Message":"Bundled offline GeoIP dataset loaded (DB-IP Lite"#),
+        "{text}"
+    );
+    assert!(text.contains(r#""Countries":250"#), "{text}");
+    let clear = call(
+        &mut runtime,
+        &socket,
+        r#"{"id":1,"method":"GeoIp","params":{"Action":"clear"}}"#,
+    );
+    assert!(clear.contains(r#""Accepted":true"#), "{clear}");
+    runtime.poll_once(Duration::from_millis(5)).unwrap();
+    let text = snapshot(&mut runtime, &socket);
     assert!(text.contains(r#""GeoIP":{"Configured":false"#), "{text}");
+    assert!(text.contains("Offline GeoIP not configured"), "{text}");
     let load = format!(
         r#"{{"id":2,"method":"GeoIp","params":{{"Action":"load","Path":"{}"}}}}"#,
         dir.to_str().unwrap()
