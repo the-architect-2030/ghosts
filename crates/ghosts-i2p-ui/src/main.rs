@@ -2100,6 +2100,10 @@ fn main() {
             .map(|client| client.path().to_owned())
     });
     let dashboard = Dashboard::new().expect("create Slint dashboard");
+    // Match the installed desktop file basename (`ghosts-i2p-ui.desktop`) so
+    // Wayland compositors (KDE/GNOME) can associate the window with its app
+    // icon instead of falling back to the generic Wayland placeholder.
+    let _ = slint::set_xdg_app_id("ghosts-i2p-ui");
     let tray = Tray::new().expect("create Slint tray icon");
     let window_state_home = diagnostics_state_home().ok();
     let initial_window_geometry = window_state_home
@@ -3993,6 +3997,7 @@ mod tests {
             "columns: [\"COUNTRY\", \"ROUTER\", \"ROLE\", \"CAPS\", \"VERSION\", \"ENDPOINT\", \"AGE\"]",
             "rows: root.netdb-router-rows;",
             "if root.page == 7: NetDbPage {",
+            "icon: @image-url(\"tray-icon.png\");",
             "label: \"Tunnel pool details\"",
             "label: \"Local destinations, leases and streams\"",
             "label: \"Client services and forwarders\"",

@@ -301,7 +301,7 @@ pub fn install_user(options: &InstallOptions) -> Result<InstallReport, Error> {
     fs::write(&unit_path, unit).map_err(|error| Error::Io(error.kind()))?;
 
     let desktop = format!(
-        "[Desktop Entry]\nType=Application\nName=Ghosts-I2P UI\nComment=Slint desktop client for the Ghosts-I2P daemon\nExec={} --minimized\nIcon=ghosts-i2p\nTerminal=false\nCategories=Network;\nStartupNotify=true\nX-GNOME-Autostart-enabled=true\n",
+        "[Desktop Entry]\nType=Application\nName=Ghosts-I2P UI\nComment=Slint desktop client for the Ghosts-I2P daemon\nExec={} --minimized\nIcon=ghosts-i2p\nTerminal=false\nCategories=Network;\nStartupNotify=true\nStartupWMClass=ghosts-i2p-ui\nX-GNOME-Autostart-enabled=true\n",
         quote_exec(&ui)?
     );
     let desktop_path = applications_dir.join("ghosts-i2p-ui.desktop");

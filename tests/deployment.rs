@@ -86,6 +86,7 @@ fn packaged_systemd_and_autostart_entries_keep_required_lifecycle_contract() {
         "Icon=ghosts-i2p",
         "Terminal=false",
         "Categories=Network;",
+        "StartupWMClass=ghosts-i2p-ui",
         "X-GNOME-Autostart-enabled=true",
     ] {
         assert!(

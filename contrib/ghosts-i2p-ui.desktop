@@ -7,4 +7,5 @@ Icon=ghosts-i2p
 Terminal=false
 Categories=Network;
 StartupNotify=true
+StartupWMClass=ghosts-i2p-ui
 X-GNOME-Autostart-enabled=true

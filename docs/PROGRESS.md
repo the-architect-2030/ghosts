@@ -5694,6 +5694,28 @@ environments/network authorization.
   (**14 passed**); strict Clippy; release workspace build; Slint check;
   `cargo doc`; `mdbook build .`; and `git diff --check`.
 
+## 2026-12-21 — Fix KDE Wayland taskbar icon and desktop app id
+
+- KDE Wayland showed the generic Wayland logo because the Slint window had no
+  explicit `xdg_app_id` and the development run had no matching desktop entry
+  or icon in the user's XDG data directories (Winit ignores `set_window_icon`
+  on Wayland and compositors resolve the taskbar icon from `app_id` →
+  `ghosts-i2p-ui.desktop` → `Icon=ghosts-i2p`). The window also had no Slint
+  `icon` property for X11.
+- Set `slint::set_xdg_app_id("ghosts-i2p-ui")` immediately after creating the
+  Dashboard (matching `ghosts-i2p-ui.desktop`), added `icon:
+  @image-url("tray-icon.png")` to the Dashboard window for X11/task switchers,
+  and added `StartupWMClass=ghosts-i2p-ui` to `contrib/ghosts-i2p-ui.desktop`
+  and the `--install-user` generated desktop entry.
+- Installed the desktop entry and 128px/scalable icons into the current user's
+  `~/.local/share/applications` and `~/.local/share/icons/hicolor/...` with an
+  absolute `Exec` for this development build, refreshed the desktop/KDE caches
+  (`update-desktop-database`, `kbuildsycoca6`), and restarted the release UI.
+- Validation: deployment desktop contract test, UI tests, `slint-viewer
+  --check`, workspace tests (**802 passed, 3 ignored**), doctests
+  (**14 passed**), strict Clippy, release workspace build, `cargo doc`,
+  `mdbook build .`, and `git diff --check`.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:
