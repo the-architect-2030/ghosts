@@ -5619,6 +5619,28 @@ environments/network authorization.
   Clippy; release workspace build; `slint-viewer --check`; `cargo doc`;
   `mdbook build .`; and `git diff --check`.
 
+## 2026-12-21 — Polish Dashboard detail cards and add row help
+
+- Reworked the shared `KeyValue` row (`ui/components/display.slint`) so the
+  label takes available space (with an adjacent `InfoTip` when `tip` is set)
+  and the value is right-aligned to the card edge, wrapping/eliding only when
+  very long instead of starting at a fixed midpoint. Rows are taller (46 px)
+  with optional hairline dividers; value text uses a bounded width so long
+  service forwarder lists stay inside the card.
+- Added hover/focus info tooltips to every **Router identity** and **Daemon
+  services** row on the Dashboard, explaining Network ID, Descriptor, version,
+  bandwidth limit, Country attribution (most common connected-peer country from
+  bundled offline DB-IP Lite; local-only, private/Unknown behavior), enabled
+  services, forwarders, SSU2/hosts, log level and transit share. The Tunnels
+  summary rows also explain active/pending pools and client listeners.
+- Evidence: rendered Dashboard and Tunnels screenshots at 1080×760 with
+  long forwarder values; OCR confirmed all labels/values render without
+  clipping. Added `dashboard_detail_rows_have_value_tooltips_and_aligned_layout`.
+- Validation: `cargo fmt --all -- --check`; workspace all-targets tests
+  (**800 passed, 3 ignored**); workspace doctests (**14 passed**); strict
+  Clippy; release workspace build; `slint-viewer --check`; `cargo doc`;
+  `mdbook build .`; and `git diff --check`.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

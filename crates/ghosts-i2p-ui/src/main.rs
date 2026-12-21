@@ -4113,6 +4113,38 @@ mod tests {
     }
 
     #[test]
+    fn dashboard_detail_rows_have_value_tooltips_and_aligned_layout() {
+        let (_, files) = slint_sources();
+        let page = files
+            .iter()
+            .find(|(path, _)| path.to_string_lossy().ends_with("dashboard-page.slint"))
+            .map(|(_, text)| text.as_str())
+            .unwrap();
+        assert!(page.contains("tip: \"I2P network number"));
+        assert!(page.contains("tip: \"Most common country"));
+        assert!(page.contains("tip: \"Configured percentage"));
+        assert!(page.contains("tip: \"Local client listener protocols"));
+        assert!(page.contains("tip: \"Active TCP client/server and UDP"));
+        assert!(page.matches("KeyValue {").count() >= 10);
+        assert!(page.matches("divider: true").count() >= 8);
+        let display = files
+            .iter()
+            .find(|(path, _)| path.to_string_lossy().ends_with("components/display.slint"))
+            .map(|(_, text)| text.as_str())
+            .unwrap();
+        assert!(display.contains("export component KeyValue"));
+        assert!(display.contains("in property <string> tip: \"\";"));
+        assert!(display.contains("horizontal-alignment: right;"));
+        assert!(display.contains("InfoTip"));
+        let tunnels = files
+            .iter()
+            .find(|(path, _)| path.to_string_lossy().ends_with("tunnels-page.slint"))
+            .map(|(_, text)| text.as_str())
+            .unwrap();
+        assert!(tunnels.contains("tip: \"Established outbound / inbound tunnel"));
+    }
+
+    #[test]
     fn settings_cards_have_plain_language_help_tips_and_roomier_details() {
         let (root, files) = slint_sources();
         let markup = files

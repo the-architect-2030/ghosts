@@ -599,6 +599,13 @@ file. The UI unit test now reads the whole `ui/` tree, asserts the modular
 imports/files/comments, and the existing markup accessibility/tray coverage
 still runs across the combined sources.
 
+**Dashboard detail-card polish (2026-12-21):** `KeyValue` now keeps labels
+left-aligned with an adjacent info help marker and right-aligns values to the
+card edge with taller divided rows and bounded wrapping for long values.
+Every Dashboard Router identity / Daemon services row has a plain-language
+tooltip (including Country attribution, bandwidth limit and transit share);
+Tunnels summary rows explain active/pending pools and client listeners.
+
 **Transit count and bundled GeoIP progress (2026-12-21):** the Tunnels page now
 shows a **Transit tunnels** stat card with the live active transit relay count
 and configured cap/disabled note from `StateSnapshot.Stats.TransitTunnels` and

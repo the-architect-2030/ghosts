@@ -71,20 +71,70 @@ export component DashboardPage inherits Rectangle {
         Card {
             heading: "Router identity"; tip: "RouterInfo identity managed by the daemon; private keys never leave the daemon.";
             hint: root.live ? "Daemon-managed identity and descriptor" : "Offline signed snapshot";
-            KeyValue { y: 58px; width: 100%; label: "Network ID"; value: root.loaded ? "\{root.network}" : "—"; }
-            KeyValue { y: 98px; width: 100%; label: "Descriptor"; value: root.loaded && root.bytes > 0 ? "\{root.bytes} bytes" : "—"; }
-            KeyValue { y: 138px; width: 100%; label: root.live ? "Daemon version" : "Signed on"; value: root.live ? root.version-text : (root.loaded ? root.published : "—"); }
-            KeyValue { y: 178px; width: 100%; label: "Bandwidth limit"; value: root.bandwidth-current; }
-            KeyValue { y: 218px; width: 100%; label: "Country attribution"; value: root.country-text; }
+            KeyValue {
+                y: 58px; width: 100%; divider: true;
+                label: "Network ID";
+                value: root.loaded ? "\{root.network}" : "—";
+                tip: "I2P network number this router joins. Network 2 is the public I2P network; other numbers are isolated test networks.";
+            }
+            KeyValue {
+                y: 104px; width: 100%; divider: true;
+                label: "Descriptor";
+                value: root.loaded && root.bytes > 0 ? "\{root.bytes} bytes" : "—";
+                tip: "Size of the signed RouterInfo descriptor published to the NetDb. It contains public keys, addresses and capabilities only; private keys never leave the daemon.";
+            }
+            KeyValue {
+                y: 150px; width: 100%; divider: true;
+                label: root.live ? "Daemon version" : "Signed on";
+                value: root.live ? root.version-text : (root.loaded ? root.published : "—");
+                tip: root.live ? "Version of the running Ghosts-I2P daemon process (separate from the desktop UI)." : "Timestamp when the offline snapshot's signed RouterInfo was published.";
+            }
+            KeyValue {
+                y: 196px; width: 100%; divider: true;
+                label: "Bandwidth limit";
+                value: root.bandwidth-current;
+                tip: "Configured router bandwidth limit in KiB/s. A value of 8192 KiB/s is shown when the configuration is unlimited; change it in Settings under Throughput and bandwidth.";
+            }
+            KeyValue {
+                y: 242px; width: 100%;
+                label: "Country attribution";
+                value: root.country-text;
+                tip: "Most common country among your currently connected peers (code, plus a count of other countries if present). Derived locally from the bundled offline DB-IP Lite dataset; private/reserved addresses stay Unknown and no DNS or internet lookup occurs.";
+            }
         }
         Card {
-            heading: "Daemon services"; tip: "Summary of enabled client listeners and configured forwarders.";
+            heading: "Daemon services"; tip: "Summary of enabled client listeners, configured forwarders, transport status, logging and transit policy.";
             hint: "Client listeners and forwarders reported by the daemon";
-            KeyValue { y: 58px; width: 100%; label: "Enabled services"; value: root.services-text; }
-            KeyValue { y: 98px; width: 100%; label: "Forwarders"; value: root.forwarders-text; }
-            KeyValue { y: 138px; width: 100%; label: "SSU2 / hosts"; value: "\{root.ssu2-text} · \{root.hosts-text} hosts"; }
-            KeyValue { y: 178px; width: 100%; label: "Log level"; value: root.config-log-level; }
-            KeyValue { y: 218px; width: 100%; label: "Transit share"; value: root.config-share; }
+            KeyValue {
+                y: 58px; width: 100%; divider: true;
+                label: "Enabled services";
+                value: root.services-text;
+                tip: "Local client listener protocols currently active: SOCKS, HTTP, SAM or I2CP. Disabled or unconfigured services are not listed here.";
+            }
+            KeyValue {
+                y: 104px; width: 100%; divider: true;
+                label: "Forwarders";
+                value: root.forwarders-text;
+                tip: "Active TCP client/server and UDP port-forward services that carry traffic to or from I2P destinations. Values are counts of configured forwarders from the daemon snapshot.";
+            }
+            KeyValue {
+                y: 150px; width: 100%; divider: true;
+                label: "SSU2 / hosts";
+                value: "\{root.ssu2-text} · \{root.hosts-text} hosts";
+                tip: "Whether the SSU2 UDP transport is enabled, plus the number of local address-book hostname entries used to resolve I2P names.";
+            }
+            KeyValue {
+                y: 196px; width: 100%; divider: true;
+                label: "Log level";
+                value: root.config-log-level;
+                tip: "Minimum severity written to the daemon log ring: debug, info, warn, error or none. Lower levels produce more detail; change it in Settings.";
+            }
+            KeyValue {
+                y: 242px; width: 100%;
+                label: "Transit share";
+                value: root.config-share;
+                tip: "Configured percentage of router resources this router may contribute to relaying other users' tunnels. 0% disables transit; active transit tunnels and the configured cap are shown on the Tunnels page.";
+            }
         }
     }
 }
