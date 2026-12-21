@@ -41,11 +41,39 @@ struct PeerFilter {
     version: u64,
 }
 
+#[derive(Default)]
+struct NetDbFilter {
+    query: String,
+    kind: String,
+    page: u64,
+    version: u64,
+}
+
+const NETDB_PAGE_SIZE: u64 = 100;
+
 fn current_peer_filter(filter: &Arc<Mutex<PeerFilter>>) -> (String, String, u64) {
     filter
         .lock()
         .map(|value| (value.query.clone(), value.transport.clone(), value.version))
         .unwrap_or_default()
+}
+
+fn current_netdb_filter(filter: &Arc<Mutex<NetDbFilter>>) -> (String, String, u64, u64) {
+    filter
+        .lock()
+        .map(|value| {
+            (
+                value.query.clone(),
+                if value.kind.is_empty() {
+                    "all".to_owned()
+                } else {
+                    value.kind.clone()
+                },
+                value.page,
+                value.version,
+            )
+        })
+        .unwrap_or_else(|_| (String::new(), "all".to_owned(), 0, 0))
 }
 
 fn current_log_filter(filter: &Arc<Mutex<LogFilter>>) -> (String, String, String) {
@@ -93,8 +121,13 @@ struct ViewData {
     country: String,
     country_summary: String,
     country_status: String,
+    netdb_floodfills: String,
+    netdb_countries: String,
+    netdb_page_text: String,
+    netdb_page_count: i32,
     tunnel_rows: Vec<Vec<String>>,
     peer_rows: Vec<Vec<String>>,
+    netdb_rows: Vec<Vec<String>>,
     country_rows: Vec<Vec<String>>,
     service_rows: Vec<Vec<String>>,
     destination_rows: Vec<Vec<String>>,
@@ -237,8 +270,13 @@ impl ViewData {
             country: "Unknown".into(),
             country_summary: "No daemon snapshot loaded.".into(),
             country_status: "No daemon snapshot loaded.".into(),
+            netdb_floodfills: "—".into(),
+            netdb_countries: "—".into(),
+            netdb_page_text: "No router list loaded yet.".into(),
+            netdb_page_count: 1,
             tunnel_rows: Vec::new(),
             peer_rows: Vec::new(),
+            netdb_rows: Vec::new(),
             country_rows: Vec::new(),
             service_rows: Vec::new(),
             destination_rows: Vec::new(),
@@ -398,8 +436,15 @@ impl ViewData {
             country: model.country_badge_text(),
             country_summary: model.country_summary_text_filtered(peer_query, peer_transport),
             country_status: model.country_table_status_filtered(peer_query, peer_transport),
+            netdb_floodfills: model.netdb_floodfills_text(),
+            netdb_countries: model.netdb_countries_text(),
+            netdb_page_text: model.netdb_page_text(),
+            netdb_page_count: i32::try_from(model.netdb_page_count())
+                .unwrap_or(i32::MAX)
+                .max(1),
             tunnel_rows: model.tunnels_table_rows(),
             peer_rows: model.peers_table_rows_filtered(peer_query, peer_transport),
+            netdb_rows: model.netdb_table_rows(),
             country_rows: model.country_table_rows_filtered(peer_query, peer_transport),
             service_rows: model.services_table_rows(),
             destination_rows: model.destinations_table_rows(),
@@ -643,8 +688,13 @@ fn publish(dashboard: &Dashboard, view: ViewData, init_editor: bool) {
     dashboard.set_country_text(view.country.into());
     dashboard.set_country_summary_text(view.country_summary.into());
     dashboard.set_country_status_text(view.country_status.into());
+    dashboard.set_netdb_floodfills_text(view.netdb_floodfills.into());
+    dashboard.set_netdb_countries_text(view.netdb_countries.into());
+    dashboard.set_netdb_page_text(view.netdb_page_text.into());
+    dashboard.set_netdb_page_count(view.netdb_page_count);
     dashboard.set_tunnel_rows(table_model(view.tunnel_rows));
     dashboard.set_peer_rows(table_model(view.peer_rows));
+    dashboard.set_netdb_router_rows(table_model(view.netdb_rows));
     dashboard.set_country_rows(table_model(view.country_rows));
     dashboard.set_service_rows(table_model(view.service_rows));
     dashboard.set_destination_rows(table_model(view.destination_rows));
@@ -2248,6 +2298,10 @@ fn main() {
     }
     let log_filter = Arc::new(Mutex::new(LogFilter::default()));
     let peer_filter = Arc::new(Mutex::new(PeerFilter::default()));
+    let netdb_filter = Arc::new(Mutex::new(NetDbFilter {
+        kind: "all".to_owned(),
+        ..NetDbFilter::default()
+    }));
 
     let spawn_action =
         |socket: Option<PathBuf>,
@@ -2715,6 +2769,91 @@ fn main() {
                 .into(),
         );
         dashboard.set_control_note("Peer filter cleared.".into());
+    });
+
+    let apply_netdb_filter_weak = dashboard.as_weak();
+    let apply_netdb_filter_state = netdb_filter.clone();
+    dashboard.on_apply_netdb_filter(move || {
+        let Some(dashboard) = apply_netdb_filter_weak.upgrade() else {
+            return;
+        };
+        let query = dashboard.get_netdb_search_input().trim().to_owned();
+        let kind = dashboard.get_netdb_kind_input().trim().to_ascii_lowercase();
+        if !matches!(kind.as_str(), "all" | "floodfill" | "router" | "connected") {
+            dashboard.set_control_note("NetDb filter type is invalid.".into());
+            return;
+        }
+        if let Ok(mut filter) = apply_netdb_filter_state.lock() {
+            filter.query = query;
+            filter.kind = kind;
+            filter.page = 0;
+            filter.version = filter.version.wrapping_add(1);
+        }
+        dashboard.set_netdb_page(0);
+        dashboard.set_control_note("NetDb filter updated.".into());
+    });
+    let clear_netdb_filter_weak = dashboard.as_weak();
+    let clear_netdb_filter_state = netdb_filter.clone();
+    dashboard.on_clear_netdb_filter(move || {
+        let Some(dashboard) = clear_netdb_filter_weak.upgrade() else {
+            return;
+        };
+        dashboard.set_netdb_search_input("".into());
+        dashboard.set_netdb_kind_input("all".into());
+        dashboard.set_netdb_page(0);
+        if let Ok(mut filter) = clear_netdb_filter_state.lock() {
+            filter.query.clear();
+            filter.kind = "all".to_owned();
+            filter.page = 0;
+            filter.version = filter.version.wrapping_add(1);
+        }
+        dashboard.set_control_note("NetDb filter cleared.".into());
+    });
+    let refresh_netdb_weak = dashboard.as_weak();
+    let refresh_netdb_state = netdb_filter.clone();
+    dashboard.on_netdb_refresh(move || {
+        let Some(dashboard) = refresh_netdb_weak.upgrade() else {
+            return;
+        };
+        if let Ok(mut filter) = refresh_netdb_state.lock() {
+            filter.version = filter.version.wrapping_add(1);
+        }
+        dashboard.set_control_note("Refreshing NetDb router list…".into());
+    });
+    let prev_netdb_weak = dashboard.as_weak();
+    let prev_netdb_state = netdb_filter.clone();
+    dashboard.on_netdb_prev(move || {
+        let Some(dashboard) = prev_netdb_weak.upgrade() else {
+            return;
+        };
+        let current = dashboard.get_netdb_page();
+        if current <= 0 {
+            return;
+        }
+        let next = current - 1;
+        dashboard.set_netdb_page(next);
+        if let Ok(mut filter) = prev_netdb_state.lock() {
+            filter.page = u64::try_from(next).unwrap_or(0);
+            filter.version = filter.version.wrapping_add(1);
+        }
+    });
+    let next_netdb_weak = dashboard.as_weak();
+    let next_netdb_state = netdb_filter.clone();
+    dashboard.on_netdb_next(move || {
+        let Some(dashboard) = next_netdb_weak.upgrade() else {
+            return;
+        };
+        let current = dashboard.get_netdb_page();
+        let pages = dashboard.get_netdb_page_count().max(1);
+        if current + 1 >= pages {
+            return;
+        }
+        let next = current + 1;
+        dashboard.set_netdb_page(next);
+        if let Ok(mut filter) = next_netdb_state.lock() {
+            filter.page = u64::try_from(next).unwrap_or(0);
+            filter.version = filter.version.wrapping_add(1);
+        }
     });
 
     let spawn_peer_action =
@@ -3425,6 +3564,7 @@ fn main() {
     let stop_worker = stop.clone();
     let worker_filter = log_filter.clone();
     let worker_peer_filter = peer_filter.clone();
+    let worker_netdb_filter = netdb_filter.clone();
     let worker_visible = visible.clone();
     let worker_latest_config = latest_config.clone();
     let worker_refresh_ms = refresh_ms.clone();
@@ -3439,6 +3579,8 @@ fn main() {
         let mut last_log_poll = Instant::now() - Duration::from_secs(5);
         let mut last_filter_version = 0u64;
         let mut last_peer_filter_version = 0u64;
+        let mut last_netdb_version = u64::MAX;
+        let mut last_netdb_poll = Instant::now() - Duration::from_secs(5);
         let mut logs_dirty = true;
         let mut logs_were_paused = false;
         let mut offline_backoff_ms = 200u64;
@@ -3453,6 +3595,11 @@ fn main() {
                 current_peer_filter(&worker_peer_filter);
             if peer_filter_version != last_peer_filter_version {
                 last_peer_filter_version = peer_filter_version;
+                needs_publish = true;
+            }
+            let (netdb_query, netdb_kind, netdb_page, netdb_version) =
+                current_netdb_filter(&worker_netdb_filter);
+            if netdb_version != last_netdb_version {
                 needs_publish = true;
             }
             let paused_now = logs_paused(&worker_filter);
@@ -3525,6 +3672,26 @@ fn main() {
                             model.apply_logs(logs);
                             logs_dirty = true;
                         }
+                    }
+                }
+                if visible_now
+                    && was_live == Some(true)
+                    && (netdb_version != last_netdb_version
+                        || last_netdb_poll.elapsed() >= Duration::from_secs(2))
+                {
+                    last_netdb_version = netdb_version;
+                    last_netdb_poll = Instant::now();
+                    if let Some(client) = &client {
+                        match client.netdb_routers(
+                            &netdb_query,
+                            &netdb_kind,
+                            netdb_page.saturating_mul(NETDB_PAGE_SIZE),
+                            NETDB_PAGE_SIZE,
+                        ) {
+                            Ok(page) => model.apply_netdb_page(page),
+                            Err(_) => model.clear_netdb_page(),
+                        }
+                        needs_publish = true;
                     }
                 }
                 if visible_now && needs_publish {
@@ -3731,6 +3898,7 @@ mod tests {
             "components/tables.slint",
             "pages/dashboard-page.slint",
             "pages/network-page.slint",
+            "pages/netdb-page.slint",
             "pages/tunnels-page.slint",
             "pages/destinations-page.slint",
             "pages/services-page.slint",
@@ -3778,6 +3946,7 @@ mod tests {
             "import { Tray } from \"tray.slint\";",
             "import { DashboardPage } from \"pages/dashboard-page.slint\";",
             "import { NetworkPage } from \"pages/network-page.slint\";",
+            "import { NetDbPage } from \"pages/netdb-page.slint\";",
             "import { TunnelsPage } from \"pages/tunnels-page.slint\";",
             "import { DestinationsPage } from \"pages/destinations-page.slint\";",
             "import { ServicesPage } from \"pages/services-page.slint\";",
@@ -3812,6 +3981,10 @@ mod tests {
             "accessible-label: root.label;",
             "label: \"Peer details\"",
             "label: \"Country summary\"",
+            "label: \"Known NetDb routers\"",
+            "columns: [\"COUNTRY\", \"ROUTER\", \"ROLE\", \"CAPS\", \"VERSION\", \"ENDPOINT\", \"AGE\"]",
+            "rows: root.netdb-router-rows;",
+            "if root.page == 7: NetDbPage {",
             "label: \"Tunnel pool details\"",
             "label: \"Local destinations, leases and streams\"",
             "label: \"Client services and forwarders\"",
@@ -3873,7 +4046,7 @@ mod tests {
                 "dashboard markup missing {expected}"
             );
         }
-        for page in 0..=6 {
+        for page in 0..=7 {
             let entry = format!("root.show-page({page})");
             assert!(markup.contains(&entry), "tray menu missing {entry}");
         }
@@ -3897,6 +4070,7 @@ mod tests {
         let (_, files) = slint_sources();
         for (name, spacing_marker) in [
             ("network-page.slint", "y: 82px"),
+            ("netdb-page.slint", "y: 82px"),
             ("destinations-page.slint", "y: 88px"),
             ("services-page.slint", "y: 90px"),
             ("logs-page.slint", "y: 82px"),

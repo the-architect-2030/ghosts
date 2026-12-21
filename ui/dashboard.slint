@@ -18,6 +18,7 @@ import { Pill, Spirit } from "components/foundation.slint";
 import { TableRow } from "components/tables.slint";
 import { DashboardPage } from "pages/dashboard-page.slint";
 import { NetworkPage } from "pages/network-page.slint";
+import { NetDbPage } from "pages/netdb-page.slint";
 import { TunnelsPage } from "pages/tunnels-page.slint";
 import { DestinationsPage } from "pages/destinations-page.slint";
 import { ServicesPage } from "pages/services-page.slint";
@@ -67,6 +68,7 @@ export component Dashboard inherits Window {
     in property <string> country-status-text: "No daemon snapshot loaded.";
     in property <[TableRow]> tunnel-rows: [];
     in property <[TableRow]> peer-rows: [];
+    in property <[TableRow]> netdb-router-rows: [];
     in property <[TableRow]> country-rows: [];
     in property <[TableRow]> service-rows: [];
     in property <[TableRow]> destination-rows: [];
@@ -228,6 +230,13 @@ export component Dashboard inherits Window {
     in-out property <string> peer-transport-input: "";
     in-out property <string> peer-router-input: "";
     in property <string> peer-note: "Filter by endpoint/router/country/version, or enter a full 64-hex router hash for peer actions.";
+    in-out property <string> netdb-search-input: "";
+    in-out property <string> netdb-kind-input: "all";
+    in-out property <int> netdb-page: 0;
+    in property <int> netdb-page-count: 1;
+    in property <string> netdb-floodfills-text: "—";
+    in property <string> netdb-countries-text: "—";
+    in property <string> netdb-page-text: "No router list loaded yet.";
     in-out property <string> log-level-input: "";
     in-out property <string> log-source-input: "";
     in-out property <string> log-search-input: "";
@@ -257,6 +266,11 @@ export component Dashboard inherits Window {
     callback connect-peer();
     callback reconnect-peer();
     callback lookup-peer();
+    callback apply-netdb-filter();
+    callback clear-netdb-filter();
+    callback netdb-refresh();
+    callback netdb-prev();
+    callback netdb-next();
     callback apply-log-filter();
     callback clear-log-filter();
     callback toggle-log-pause();
@@ -285,7 +299,7 @@ export component Dashboard inherits Window {
     private property <string> confirm-message: "";
     private property <string> confirm-action-label: "Confirm";
     private property <int> confirm-kind: 0;
-    private property <string> page-title: root.page == 0 ? "Dashboard" : root.page == 1 ? "Network & peers" : root.page == 2 ? "Tunnels" : root.page == 3 ? "Destinations" : root.page == 4 ? "Client services" : root.page == 5 ? "Logs & diagnostics" : "Settings";
+    private property <string> page-title: root.page == 0 ? "Dashboard" : root.page == 1 ? "Network & peers" : root.page == 7 ? "NetDb" : root.page == 2 ? "Tunnels" : root.page == 3 ? "Destinations" : root.page == 4 ? "Client services" : root.page == 5 ? "Logs & diagnostics" : "Settings";
 
     key-scope := FocusScope {
         x: 0px; y: 0px; width: root.width; height: root.height;
@@ -296,6 +310,7 @@ export component Dashboard inherits Window {
         KeyBinding { keys: @keys(Control + "5"); activated => { root.page = 4; } }
         KeyBinding { keys: @keys(Control + "6"); activated => { root.page = 5; } }
         KeyBinding { keys: @keys(Control + "7"); activated => { root.page = 6; } }
+        KeyBinding { keys: @keys(Control + "8"); activated => { root.page = 7; } }
         KeyBinding { keys: @keys(Control + R); enabled: root.live; activated => { root.reload-config(); } }
         KeyBinding { keys: @keys(Escape); enabled: root.confirm-show; activated => { root.confirm-show = false; } }
 
@@ -313,6 +328,7 @@ export component Dashboard inherits Window {
             x: 12px; y: 86px; width: 184px; spacing: 5px;
             NavItem { height: 42px; glyph: "◉"; label: "Dashboard"; tip: "Overview of router identity, peers, tunnels, streams and services"; active: root.page == 0; activate => { root.page = 0; } }
             NavItem { height: 42px; glyph: "◎"; label: "Network & peers"; tip: "Connected peers, lookup, peer actions and local country attribution"; active: root.page == 1; activate => { root.page = 1; } }
+            NavItem { height: 42px; glyph: "▤"; label: "NetDb"; tip: "All known routers in the local NetDb with country flags, role, version and endpoint"; active: root.page == 7; activate => { root.page = 7; } }
             NavItem { height: 42px; glyph: "⇄"; label: "Tunnels"; tip: "Outbound/inbound tunnel pool entries and rebuild action"; active: root.page == 2; activate => { root.page = 2; } }
             NavItem { height: 42px; glyph: "◇"; label: "Destinations"; tip: "Local destination keys, LeaseSet publication and streams"; active: root.page == 3; activate => { root.page = 3; } }
             NavItem { height: 42px; glyph: "▣"; label: "Client services"; tip: "SOCKS/HTTP/SAM/I2CP/TCP/UDP local listeners and forwarders"; active: root.page == 4; activate => { root.page = 4; } }
@@ -325,7 +341,7 @@ export component Dashboard inherits Window {
             Text { x: 12px; y: 10px; text: "LOCAL CONTROL"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; letter-spacing: 0.8px; }
             Text { x: 12px; y: 30px; width: 156px; text: root.socket-text; color: Theme.muted; font-size: 11px * Theme.font-scale; overflow: elide; }
             Rectangle { x: 12px; y: 30px; width: 156px; height: 18px; background: transparent; Tooltip { text: @markdown("\{root.socket-text}"); } }
-            Text { x: 12px; y: 52px; width: 156px; text: root.live ? "Closing hides to tray. Ctrl+1..7 switches pages." : "Router state stays daemon-owned."; color: Theme.dim; font-size: 11px * Theme.font-scale; wrap: word-wrap; }
+            Text { x: 12px; y: 52px; width: 156px; text: root.live ? "Closing hides to tray. Ctrl+1..8 switches pages." : "Router state stays daemon-owned."; color: Theme.dim; font-size: 11px * Theme.font-scale; wrap: word-wrap; }
         }
     }
 
@@ -502,6 +518,26 @@ export component Dashboard inherits Window {
         log-rows: root.log-rows;
         save-diagnostics => { root.save-diagnostics(); }
         toggle-log-pause => { root.toggle-log-pause(); }
+    }
+
+
+    // Page 7: netdb-page
+    if root.page == 7: NetDbPage {
+        x: 232px; y: 88px; width: root.width - 256px; height: root.height - 138px;
+        page-title: root.page-title;
+        apply-netdb-filter => { root.apply-netdb-filter(); }
+        clear-netdb-filter => { root.clear-netdb-filter(); }
+        countries-text: root.netdb-countries-text;
+        floodfills-text: root.netdb-floodfills-text;
+        live: root.live;
+        netdb-kind-input <=> root.netdb-kind-input;
+        netdb-next => { root.netdb-next(); }
+        netdb-prev => { root.netdb-prev(); }
+        netdb-refresh => { root.netdb-refresh(); }
+        netdb-rows: root.netdb-router-rows;
+        netdb-search-input <=> root.netdb-search-input;
+        page-text: root.netdb-page-text;
+        total-text: root.netdb-text;
     }
 
 

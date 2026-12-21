@@ -2517,6 +2517,106 @@ fn control_tunnel_config_actions_validate_and_queue() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn control_netdb_routers_pages_filters_and_validates() {
+    use ghosts_i2p::control::{Control, NetDbRouterStatus};
+    let mut control = Control::local();
+    control.set_netdb_router_statuses(vec![
+        NetDbRouterStatus {
+            router: "aa".repeat(32),
+            country: "DE".into(),
+            country_name: "Germany".into(),
+            caps: "Rf".into(),
+            version: "0.9.71".into(),
+            endpoint: "ntcp2 8.8.8.8:4567".into(),
+            addresses: 2,
+            age_seconds: 120,
+            floodfill: true,
+            connected: true,
+        },
+        NetDbRouterStatus {
+            router: "bb".repeat(32),
+            country: "US".into(),
+            country_name: "United States".into(),
+            caps: "R".into(),
+            version: "0.9.70".into(),
+            endpoint: "ssu2 8.8.4.4:4567".into(),
+            addresses: 1,
+            age_seconds: 3600,
+            floodfill: false,
+            connected: false,
+        },
+        NetDbRouterStatus {
+            router: "cc".repeat(32),
+            country: "Unknown".into(),
+            country_name: "Unknown".into(),
+            caps: "R".into(),
+            version: String::new(),
+            endpoint: String::new(),
+            addresses: 0,
+            age_seconds: 60,
+            floodfill: false,
+            connected: false,
+        },
+    ]);
+    let page = String::from_utf8(control.handle(
+        br#"{"id":1,"method":"NetDbRouters","params":{"Search":"","Kind":"all","Offset":1,"Limit":1}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(page.contains(r#""Total":3"#), "{page}");
+    assert!(page.contains(r#""Matched":3"#), "{page}");
+    assert!(page.contains(r#""Offset":1"#), "{page}");
+    assert!(page.contains(r#""Floodfills":1"#), "{page}");
+    assert!(page.contains(r#""Countries":2"#), "{page}");
+    assert!(page.contains(r#""router":"bbbb"#), "{page}");
+    assert!(!page.contains(r#""router":"aaaa"#), "{page}");
+    let floodfills = String::from_utf8(control.handle(
+        br#"{"id":2,"method":"NetDbRouters","params":{"Search":"germany","Kind":"floodfill","Offset":0,"Limit":100}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(floodfills.contains(r#""Matched":1"#), "{floodfills}");
+    assert!(
+        floodfills.contains(r#""countryName":"Germany""#),
+        "{floodfills}"
+    );
+    assert!(floodfills.contains(r#""connected":true"#), "{floodfills}");
+    let connected = String::from_utf8(control.handle(
+        br#"{"id":3,"method":"NetDbRouters","params":{"Kind":"connected"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(connected.contains(r#""Matched":1"#), "{connected}");
+    let bad_kind = String::from_utf8(control.handle(
+        br#"{"id":4,"method":"NetDbRouters","params":{"Kind":"bogus"}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(bad_kind.contains("Invalid NetDb kind filter"), "{bad_kind}");
+    let bad_limit = String::from_utf8(control.handle(
+        br#"{"id":5,"method":"NetDbRouters","params":{"Limit":201}}"#,
+        10,
+    ))
+    .unwrap();
+    assert!(bad_limit.contains("Invalid NetDb limit"), "{bad_limit}");
+    // Cached NetDb changes do not disturb StateSnapshot revision checks.
+    let snapshot =
+        String::from_utf8(control.handle(br#"{"id":6,"method":"StateSnapshot","params":{}}"#, 10))
+            .unwrap();
+    let revision = snapshot
+        .split("\"Revision\":")
+        .nth(1)
+        .and_then(|rest| rest.split(',').next())
+        .unwrap()
+        .to_owned();
+    control.set_netdb_router_statuses(Vec::new());
+    let since = format!(r#"{{"id":7,"method":"StateSnapshot","params":{{"Since":{revision}}}}}"#);
+    let unchanged = String::from_utf8(control.handle(since.as_bytes(), 10)).unwrap();
+    assert!(unchanged.contains(r#""Unchanged":true"#), "{unchanged}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn control_geoip_actions_validate_and_queue() {
     use ghosts_i2p::control::{Control, GeoIpAction};
     let mut control = Control::local();

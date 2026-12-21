@@ -8,7 +8,7 @@ use ghosts_i2p_core::{
 };
 use ghosts_i2p_crypto::modern::rng::random_array;
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     fs::{File, OpenOptions, Permissions},
     io::Write,
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
@@ -22,6 +22,7 @@ pub const MAX_SNAPSHOT_PEERS: usize = 128;
 pub const MAX_SNAPSHOT_SERVICES: usize = 64;
 pub const MAX_SNAPSHOT_DESTINATIONS: usize = 64;
 pub const MAX_SNAPSHOT_STREAMS: usize = 64;
+pub const MAX_SNAPSHOT_NETDB_PAGE: usize = 200;
 pub const MAX_LOG_ENTRIES: usize = 256;
 pub const MAX_LOG_MESSAGE: usize = 256;
 
@@ -274,6 +275,23 @@ pub struct PeerStatus {
     pub caps: String,
     pub version: String,
     pub addresses: u64,
+}
+
+/// Cached public metadata for one known NetDb router. Kept separate from the
+/// smaller StateSnapshot PeerList so the UI can page through thousands of
+/// routers through the dedicated NetDbRouters RPC without bloating every poll.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct NetDbRouterStatus {
+    pub router: String,
+    pub country: String,
+    pub country_name: String,
+    pub caps: String,
+    pub version: String,
+    pub endpoint: String,
+    pub addresses: u64,
+    pub age_seconds: u64,
+    pub floodfill: bool,
+    pub connected: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -741,6 +759,7 @@ pub struct Control {
     revision: u64,
     destinations: Vec<LocalDestinationStatus>,
     peers: Vec<PeerStatus>,
+    netdb_routers: Vec<NetDbRouterStatus>,
     services: Vec<ServiceStatus>,
     torrents: Vec<TorrentStatus>,
     tunnels: TunnelStatus,
@@ -783,6 +802,7 @@ impl Control {
             revision: 0,
             destinations: Vec::new(),
             peers: Vec::new(),
+            netdb_routers: Vec::new(),
             services: Vec::new(),
             torrents: Vec::new(),
             tunnels: TunnelStatus::default(),
@@ -933,6 +953,23 @@ impl Control {
         if self.peers != peers {
             self.peers = peers;
             self.touch();
+        }
+    }
+    /// Cache all known routers for the dedicated NetDb page. This deliberately
+    /// does not bump the StateSnapshot revision so the UI can page the list
+    /// independently without making every snapshot consumer re-fetch.
+    pub fn set_netdb_router_statuses(&mut self, mut routers: Vec<NetDbRouterStatus>) {
+        routers.sort_by(|a, b| {
+            let a_unknown = a.country.is_empty() || a.country == "Unknown";
+            let b_unknown = b.country.is_empty() || b.country == "Unknown";
+            (a_unknown, a.country.as_str(), a.router.as_str()).cmp(&(
+                b_unknown,
+                b.country.as_str(),
+                b.router.as_str(),
+            ))
+        });
+        if self.netdb_routers != routers {
+            self.netdb_routers = routers;
         }
     }
     pub fn set_service_statuses(&mut self, mut services: Vec<ServiceStatus>) {
@@ -2750,6 +2787,80 @@ impl Control {
         out.push(']');
         out
     }
+    fn netdb_router_json(router: &NetDbRouterStatus) -> String {
+        format!(
+            "{{\"router\":{},\"country\":{},\"countryName\":{},\"caps\":{},\"version\":{},\"endpoint\":{},\"addresses\":{},\"ageSeconds\":{},\"floodfill\":{},\"connected\":{}}}",
+            string_json(&router.router),
+            string_json(&router.country),
+            string_json(&router.country_name),
+            string_json(&router.caps),
+            string_json(&router.version),
+            string_json(&router.endpoint),
+            router.addresses,
+            router.age_seconds,
+            router.floodfill,
+            router.connected
+        )
+    }
+    fn netdb_routers_response(
+        &self,
+        search: &str,
+        kind: &str,
+        offset: usize,
+        limit: usize,
+    ) -> String {
+        let total = self.netdb_routers.len();
+        let floodfills = self.netdb_routers.iter().filter(|r| r.floodfill).count();
+        let countries: BTreeSet<&str> = self
+            .netdb_routers
+            .iter()
+            .filter(|r| !r.country.is_empty() && r.country != "Unknown")
+            .map(|r| r.country.as_str())
+            .collect();
+        let needle = search.trim().to_ascii_lowercase();
+        let kind = kind.trim().to_ascii_lowercase();
+        let matching: Vec<&NetDbRouterStatus> = self
+            .netdb_routers
+            .iter()
+            .filter(|router| {
+                let kind_matches = match kind.as_str() {
+                    "floodfill" => router.floodfill,
+                    "router" => !router.floodfill,
+                    "connected" => router.connected,
+                    _ => true,
+                };
+                if !kind_matches {
+                    return false;
+                }
+                needle.is_empty()
+                    || [
+                        router.router.as_str(),
+                        router.country.as_str(),
+                        router.country_name.as_str(),
+                        router.caps.as_str(),
+                        router.version.as_str(),
+                        router.endpoint.as_str(),
+                    ]
+                    .iter()
+                    .any(|field| field.to_ascii_lowercase().contains(&needle))
+            })
+            .collect();
+        let matched = matching.len();
+        let offset = offset.min(matched);
+        let mut routers = String::from("[");
+        for (index, router) in matching.iter().skip(offset).take(limit).enumerate() {
+            if index > 0 {
+                routers.push(',');
+            }
+            routers.push_str(&Self::netdb_router_json(router));
+        }
+        routers.push(']');
+        format!(
+            "{{\"Total\":{total},\"Matched\":{matched},\"Offset\":{offset},\"Limit\":{limit},\"Floodfills\":{},\"Countries\":{},\"Routers\":{routers}}}",
+            floodfills,
+            countries.len()
+        )
+    }
     fn services_json(&self) -> String {
         let mut out = String::from("[");
         for (index, service) in self.services.iter().enumerate() {
@@ -3997,6 +4108,50 @@ impl Control {
                 )
             }
             "GeoIPStatus" => result_response(id, &self.geoip_json()),
+            "NetDbRouters" => {
+                let search = match params.get("Search") {
+                    None | Some(Value::Null) => String::new(),
+                    Some(Value::String(value))
+                        if value.len() <= 128
+                            && !value.bytes().any(|byte| byte.is_ascii_control()) =>
+                    {
+                        value.clone()
+                    }
+                    _ => return error_response(id, -32602, "Invalid NetDb search"),
+                };
+                let kind = match params.get("Kind") {
+                    None | Some(Value::Null) => "all",
+                    Some(Value::String(value))
+                        if matches!(
+                            value.as_str(),
+                            "all" | "floodfill" | "router" | "connected"
+                        ) =>
+                    {
+                        value.as_str()
+                    }
+                    _ => return error_response(id, -32602, "Invalid NetDb kind filter"),
+                };
+                let offset = match params.get("Offset") {
+                    None | Some(Value::Null) => 0usize,
+                    Some(Value::Number(value)) if (0..=1_000_000).contains(value) => {
+                        *value as usize
+                    }
+                    _ => return error_response(id, -32602, "Invalid NetDb offset"),
+                };
+                let limit = match params.get("Limit") {
+                    None | Some(Value::Null) => 100usize,
+                    Some(Value::Number(value))
+                        if (1..=MAX_SNAPSHOT_NETDB_PAGE as i64).contains(value) =>
+                    {
+                        *value as usize
+                    }
+                    _ => return error_response(id, -32602, "Invalid NetDb limit"),
+                };
+                result_response(
+                    id,
+                    &self.netdb_routers_response(&search, kind, offset, limit),
+                )
+            }
             "StateSnapshot" => {
                 let since = match params.get("Since") {
                     None | Some(Value::Null) => None,

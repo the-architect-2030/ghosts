@@ -12,10 +12,10 @@ mod web;
 use crate::{
     control::{
         ConfigProposal, ConfigView, Control, DestinationAction, GeoIpAction, GeoIpView,
-        LeaseSetStatus, LocalDestinationStatus, LookupAction, MAX_REQUEST, PeerAction, PeerStatus,
-        ReseedAction, RuntimeStats, ServiceAction, ServiceStatus, StreamStatus, TunnelAction,
-        TunnelConfigAction, TunnelConfigSectionStatus, TunnelConfigView, TunnelDetail,
-        TunnelStatus,
+        LeaseSetStatus, LocalDestinationStatus, LookupAction, MAX_REQUEST, NetDbRouterStatus,
+        PeerAction, PeerStatus, ReseedAction, RuntimeStats, ServiceAction, ServiceStatus,
+        StreamStatus, TunnelAction, TunnelConfigAction, TunnelConfigSectionStatus,
+        TunnelConfigView, TunnelDetail, TunnelStatus,
     },
     engine::{Error as EngineError, RouterEngine},
     nat::{
@@ -2589,6 +2589,7 @@ pub struct LiveNode {
     dial_cursor: usize,
     floodfill_count_cache: Option<(Instant, usize)>,
     tunnel_peer_cache: Option<(Instant, usize, Vec<PoolPeer>)>,
+    last_netdb_status_refresh: Instant,
     last_cache_save: Instant,
     last_summary_log: Instant,
     started: Instant,
@@ -3326,6 +3327,9 @@ impl LiveNode {
             dial_cursor: 0,
             floodfill_count_cache: None,
             tunnel_peer_cache: None,
+            last_netdb_status_refresh: Instant::now()
+                .checked_sub(Duration::from_secs(30))
+                .unwrap_or_else(Instant::now),
             last_cache_save: Instant::now(),
             last_summary_log: Instant::now(),
             started: Instant::now(),
@@ -4752,6 +4756,82 @@ impl LiveNode {
             }
         }
         peers.into_iter().map(|(_, status)| status).collect()
+    }
+
+    /// Build the cached public NetDb router list for the dedicated NetDb page.
+    /// Runs at most every 30 seconds so the UI can page/filter thousands of
+    /// routers without reparsing the whole store on every event-loop wake.
+    fn netdb_status_tick(&mut self) -> Result<(), LiveError> {
+        if self.last_netdb_status_refresh.elapsed() < Duration::from_secs(30) {
+            return Ok(());
+        }
+        self.last_netdb_status_refresh = Instant::now();
+        let wall = self.wall()?;
+        let records = self.engine.stored_routers(wall)?;
+        let mut routers = Vec::with_capacity(records.len());
+        for (peer, raw) in records {
+            let Ok(info) = RouterInfo::parse(&raw) else {
+                continue;
+            };
+            let caps = info
+                .options()
+                .get("caps")
+                .copied()
+                .unwrap_or_default()
+                .to_owned();
+            let version = info
+                .options()
+                .get("router.version")
+                .or_else(|| info.options().get("v"))
+                .copied()
+                .unwrap_or_default()
+                .to_owned();
+            let mut endpoint = String::new();
+            let mut observed_ip = None;
+            for address in info.addresses() {
+                if !matches!(address.transport, Transport::Ntcp2 | Transport::Ssu2) {
+                    continue;
+                }
+                let Ok(checked) =
+                    address.check_with_reserved_policy(wall, self.config.reservedrange)
+                else {
+                    continue;
+                };
+                let Some(address_endpoint) = checked.endpoint else {
+                    continue;
+                };
+                if observed_ip.is_none() {
+                    observed_ip = Some(address_endpoint.ip());
+                }
+                if endpoint.is_empty() {
+                    let label = match address.transport {
+                        Transport::Ntcp2 => "ntcp2",
+                        Transport::Ssu2 => "ssu2",
+                        _ => "addr",
+                    };
+                    endpoint = format!("{label} {address_endpoint}");
+                }
+            }
+            let (country, country_name) = self.country_for_ip(observed_ip);
+            let floodfill = caps.contains('f') && !caps.contains('H');
+            let connected = self.by_peer.contains_key(&peer) || self.ssu2_handle(&peer).is_some();
+            routers.push(NetDbRouterStatus {
+                router: hex_bytes(peer.as_bytes()),
+                country,
+                country_name,
+                caps,
+                version,
+                endpoint,
+                addresses: info.addresses().len() as u64,
+                age_seconds: wall.seconds().saturating_sub(info.published().seconds()),
+                floodfill,
+                connected,
+            });
+        }
+        if let Some(control) = self.control.as_mut() {
+            control.set_netdb_router_statuses(routers);
+        }
+        Ok(())
     }
 
     fn collect_service_statuses(&self) -> Vec<ServiceStatus> {
@@ -11964,6 +12044,7 @@ impl LiveNode {
         self.poll_publication();
         self.auto_dial_tick();
         self.netdb_discovery_tick()?;
+        self.netdb_status_tick()?;
         self.nat_tick()?;
         self.expire_connections();
         if !self.settings.refresh_interval.is_zero()

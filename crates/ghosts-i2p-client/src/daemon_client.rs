@@ -109,6 +109,33 @@ pub struct PeerSnapshot {
     pub addresses: u64,
 }
 
+/// Public metadata for one router in the local NetDb list page.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct NetDbRouterSnapshot {
+    pub router: String,
+    pub country: String,
+    pub country_name: String,
+    pub caps: String,
+    pub version: String,
+    pub endpoint: String,
+    pub addresses: u64,
+    pub age_seconds: u64,
+    pub floodfill: bool,
+    pub connected: bool,
+}
+
+/// One bounded, filtered page of known NetDb routers plus global counters.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct NetDbRouterPage {
+    pub total: u64,
+    pub matched: u64,
+    pub offset: u64,
+    pub limit: u64,
+    pub floodfills: u64,
+    pub countries: u64,
+    pub routers: Vec<NetDbRouterSnapshot>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServiceSnapshot {
     pub name: String,
@@ -492,6 +519,41 @@ impl DaemonClient {
             return Err(Error::Malformed);
         }
         parse_config_snapshot(&response)
+    }
+    /// Fetch one bounded page of known NetDb routers with optional search and
+    /// kind filter. The daemon returns at most 200 rows per call.
+    pub fn netdb_routers(
+        &self,
+        search: &str,
+        kind: &str,
+        offset: u64,
+        limit: u64,
+    ) -> Result<NetDbRouterPage, Error> {
+        if search.len() > 128
+            || !matches!(kind, "all" | "floodfill" | "router" | "connected")
+            || offset > 1_000_000
+            || !(1..=200).contains(&limit)
+        {
+            return Err(Error::Malformed);
+        }
+        let request = format!(
+            "{{\"id\":31,\"method\":\"NetDbRouters\",\"params\":{{\"Search\":{},\"Kind\":{},\"Offset\":{offset},\"Limit\":{limit}}}}}",
+            json_string(search)?,
+            json_string(kind)?,
+        );
+        let response = self.call(&request)?;
+        if !response.contains("\"error\":null") {
+            return Err(Error::Malformed);
+        }
+        Ok(NetDbRouterPage {
+            total: extract_number(&response, "\"Total\":").ok_or(Error::Malformed)?,
+            matched: extract_number(&response, "\"Matched\":").ok_or(Error::Malformed)?,
+            offset: extract_number(&response, "\"Offset\":").ok_or(Error::Malformed)?,
+            limit: extract_number(&response, "\"Limit\":").ok_or(Error::Malformed)?,
+            floodfills: extract_number(&response, "\"Floodfills\":").unwrap_or(0),
+            countries: extract_number(&response, "\"Countries\":").unwrap_or(0),
+            routers: parse_netdb_routers(&response)?,
+        })
     }
     pub fn start_service(&self, kind: &str, name: &str) -> Result<(), Error> {
         let request = format!(
@@ -1211,6 +1273,26 @@ fn parse_peers_with_key(response: &str, key: &str) -> Result<Vec<PeerSnapshot>, 
         });
     }
     Ok(peers)
+}
+
+fn parse_netdb_routers(response: &str) -> Result<Vec<NetDbRouterSnapshot>, Error> {
+    let mut routers = Vec::new();
+    for object in array_objects(response, "\"Routers\":") {
+        routers.push(NetDbRouterSnapshot {
+            router: extract_string(&object, "\"router\":").ok_or(Error::Malformed)?,
+            country: extract_string(&object, "\"country\":").unwrap_or_else(|| "Unknown".into()),
+            country_name: extract_string(&object, "\"countryName\":")
+                .unwrap_or_else(|| "Unknown".into()),
+            caps: extract_string(&object, "\"caps\":").unwrap_or_default(),
+            version: extract_string(&object, "\"version\":").unwrap_or_default(),
+            endpoint: extract_string(&object, "\"endpoint\":").unwrap_or_default(),
+            addresses: extract_number(&object, "\"addresses\":").unwrap_or(0),
+            age_seconds: extract_number(&object, "\"ageSeconds\":").unwrap_or(0),
+            floodfill: extract_bool(&object, "\"floodfill\":"),
+            connected: extract_bool(&object, "\"connected\":"),
+        });
+    }
+    Ok(routers)
 }
 
 fn parse_services(response: &str) -> Result<Vec<ServiceSnapshot>, Error> {

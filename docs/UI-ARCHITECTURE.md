@@ -87,8 +87,9 @@ UI-02..UI-07.
 
 **UI-02 progress (2026-12-17):** `ui/dashboard.slint` now has a shared
 `Theme` design-token global, reusable navigation/stat/card/pill/button
-components, sidebar navigation (Dashboard, Network & peers, Tunnels,
-Destinations, Client services, Logs, Settings), a top connection/health strip
+components, sidebar navigation (Dashboard, Network & peers, NetDb,
+Tunnels, Destinations, Client services, Logs, Settings), a top
+connection/health strip
 with live state pill, version, uptime and country placeholder, footer command
 feedback, and responsive card layouts from compact 820 px width.
 Dashboard shows plain live peer/NetDb/tunnel/stream stat cards (no graphs),
@@ -171,7 +172,7 @@ entries visible; resuming triggers an immediate log refresh. Diagnostics and
 country summaries include GeoIP dataset status.
 
 **UI-06 keyboard shortcuts progress (2026-12-17):** the Dashboard root is
-wrapped in a forwarding `FocusScope` with `Ctrl+1..7` page navigation,
+wrapped in a forwarding `FocusScope` with `Ctrl+1..8` page navigation,
 `Ctrl+R` config reload (when live), and `Escape` to dismiss the confirmation
 overlay. The sidebar status card advertises the page shortcuts. Country summary
 rows now include proportional text bars for quick peer-country comparison and
@@ -468,7 +469,7 @@ Cards/StatCards carry accessible group labels (with subtitle descriptions), all
 scrollable list panes have explicit labels, and the command toast is an
 assertive/polite live region. The worker poll cadence and tray page clamp are
 pure model helpers with unit coverage for visible/hidden/offline intervals and
-page bounds. The tray menu now exposes all seven pages (including Destinations
+page bounds. The tray menu now exposes all eight pages (including Destinations
 and Client services) plus a Hide window callback. A static markup test checks
 the accessibility landmarks, scroll labels, tray page entries and hide callback.
 UI-06 is complete within software scope; real desktop screen-reader/AT-SPI and
@@ -597,6 +598,20 @@ markup/accessibility landmarks; added purpose/section comments to every Slint
 file. The UI unit test now reads the whole `ui/` tree, asserts the modular
 imports/files/comments, and the existing markup accessibility/tray coverage
 still runs across the combined sources.
+
+**NetDb known-routers page (2026-12-21):** added a dedicated **NetDb** page
+(`ui/pages/netdb-page.slint`, sidebar/tray entry and `Ctrl+8`) listing every
+router stored in the local NetDb in a paged structured table with columns
+`COUNTRY · ROUTER · ROLE · CAPS · VERSION · ENDPOINT · AGE`. Country flags
+come from the optional offline GeoIP dataset (unknown when not configured or
+unmapped), `●` marks currently connected routers, and the page supports search
+and role filtering (all/floodfill/router/connected) plus Previous/Next
+pagination, Filter/Clear/Refresh actions and headline Known routers, Floodfills
+and Countries cards. To keep snapshots and CPU bounded, the daemon caches
+router metadata every 30 seconds and serves it through a dedicated bounded
+`NetDbRouters` JSON-RPC method (max 200 rows, search/kind/offset/limit) instead
+of adding thousands of routers to every `StateSnapshot`; the UI fetches pages
+only while its window is visible.
 
 Remaining UI slices: true row-widget virtualization only if UI-05 lists
 outgrow bounded single-text rendering, and real-desktop GPU/frame/CPU/memory

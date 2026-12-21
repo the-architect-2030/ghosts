@@ -180,7 +180,7 @@ remain complete within their documented scopes.
 - [x] Control actions for config validate/apply/reload, peer actions, lookups, reseed, destinations, tunnels, services, logs and lifecycle.
 - [x] Private store persistence for identity, RouterInfo cache, profiles, address book, local destinations and config/state records.
 - [x] Atomic updates, file locks, restrictive permissions, corruption detection and recovery/failure tests.
-- [x] Slint desktop client (`ghosts-i2p-ui`) with seven operational pages, tray, reconnect/backoff, service/destination/config/log controls and headless benchmark.
+- [x] Slint desktop client (`ghosts-i2p-ui`) with eight operational pages (including the paged NetDb known-routers table with offline country flags), tray, reconnect/backoff, service/destination/config/log controls and headless benchmark.
 - [x] User-level installer, systemd/autostart templates and `ghosts-i2p --daemon-live`/`--daemon-init-live`/install/stop/restart/status commands.
 - [x] Pure-Rust policy: project code forbids `unsafe`, no C/C++/FFI, no native TLS/`ring`/AWS-LC/assembly fallbacks.
 

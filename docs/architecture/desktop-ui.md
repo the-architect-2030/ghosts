@@ -29,27 +29,30 @@ bounded Unix-socket JSON-RPC client. The UI:
   minimized, hide when visible), starts maximized with no saved state, and
   remembers its normal logical size/maximized state under XDG state.
 
-### Seven operational pages
+### Eight operational pages
 
 1. **Dashboard:** peer/NetDb/tunnel/stream counters, country summary and status
    cards from redacted snapshots; values are plain numeric readouts with no
    trend graphs or map graphics.
 2. **Network:** connected peer table with filtering, peer details and
    connect/disconnect/lookup actions.
-3. **Tunnels:** inbound/outbound tunnel details (hops, age, IDs, state) and
+3. **NetDb:** paged table of all known routers with offline GeoIP country flags,
+   role/connected markers, capability, version, endpoint, address count and
+   update age, plus search, role filter and refresh/pagination controls.
+4. **Tunnels:** inbound/outbound tunnel details (hops, age, IDs, state) and
    pool rebuild action.
-4. **Destinations:** local destination list plus create/import,
+5. **Destinations:** local destination list plus create/import,
    publish/withdraw and remove actions with confirmations.
-5. **Services:** SOCKS/HTTP/SAM/SAM-UDP/I2CP/TCP/UDP service management with
+6. **Services:** SOCKS/HTTP/SAM/SAM-UDP/I2CP/TCP/UDP service management with
    add/update/remove and start/stop toggles.
-6. **Settings:** validated configuration editor with changed-field and
+7. **Logs:** bounded tail with level/search filtering and copy action.
+8. **Settings:** validated configuration editor with changed-field and
    restart-required preview, persistence/trust settings, and confirmed signed
    SU3 reseed import.
-7. **Logs:** bounded tail with level/search filtering and copy action.
 
 The controls use disabled/confirmation states for destructive actions,
 auto-dismissing feedback toasts, tooltips/info buttons and keyboard shortcuts
-(`Ctrl+1`–`Ctrl+7`, `Ctrl+R`, `Escape`) so the operator can understand and
+(`Ctrl+1`–`Ctrl+8`, `Ctrl+R`, `Escape`) so the operator can understand and
 undo mistakes quickly.
 
 ### Slint source layout
@@ -72,8 +75,9 @@ independently:
 - `ui/components/tables.slint` — structured `TableRow`/`DataTable` with header,
   zebra rows, tooltips, scrolling and empty states used for peers, country
   summary, tunnels, destinations/streams, services and logs.
-- `ui/pages/*.slint` — `DashboardPage`, `NetworkPage`, `TunnelsPage`,
-  `DestinationsPage`, `ServicesPage`, `LogsPage`, `SettingsPage`.
+- `ui/pages/*.slint` — `DashboardPage`, `NetworkPage`, `NetDbPage`,
+  `TunnelsPage`, `DestinationsPage`, `ServicesPage`, `LogsPage`,
+  `SettingsPage`.
 - `ui/pages/settings/*.slint` — independent settings sections for appearance &
   display (text scale and refresh interval), configuration editor,
   persistence/transit, trust/family, control/GeoIP, proxy/web console,

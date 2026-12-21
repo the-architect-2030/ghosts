@@ -1,0 +1,96 @@
+// NetDb known-routers page.
+//
+// Shows every RouterInfo currently stored in the local NetDb through a paged,
+// filtered table with country flags from optional offline GeoIP data. The UI
+// fetches bounded pages from the daemon's cached NetDb list so large router
+// databases remain responsive; no map or graph graphics are rendered.
+import { Theme } from "../theme.slint";
+import { ActionButton, FieldInput, FieldLabel, SelectField } from "../components/controls.slint";
+import { Card, StatCard } from "../components/display.slint";
+import { DataTable, TableRow } from "../components/tables.slint";
+
+export component NetDbPage inherits Rectangle {
+    // The page root is positioned by Dashboard; it fills the content area and
+    // exposes the main accessibility landmark just like the other pages.
+    background: transparent;
+    accessible-role: main;
+    accessible-label: root.page-title;
+
+    // Supplied by the shell so this page exposes the active page title to accessibility.
+    in property <string> page-title;
+
+    // Actions forwarded to the root Dashboard callbacks.
+    callback apply-netdb-filter();
+    callback clear-netdb-filter();
+    callback netdb-refresh();
+    callback netdb-prev();
+    callback netdb-next();
+
+    // Two-way bound filter fields owned by the root Dashboard.
+    in-out property <string> netdb-search-input;
+    in-out property <string> netdb-kind-input;
+
+    // Read-only snapshot data and labels passed down by the shell.
+    in property <bool> live;
+    in property <string> total-text;
+    in property <string> floodfills-text;
+    in property <string> countries-text;
+    in property <string> page-text;
+    in property <[TableRow]> netdb-rows;
+
+    // Headline NetDb counters.
+    HorizontalLayout {
+        x: 0px; y: 0px; width: 100%; height: 134px; spacing: 12px;
+        StatCard { title: "KNOWN ROUTERS"; tip: "All validated RouterInfo records currently stored in the local NetDb"; value: root.live ? root.total-text : "—"; subtitle: "all known routers"; }
+        StatCard { title: "FLOODFILLS"; tip: "Known routers advertising the floodfill capability (caps f)"; value: root.live ? root.floodfills-text : "—"; subtitle: "floodfill routers"; }
+        StatCard { title: "COUNTRIES"; tip: "Distinct countries attributed from router endpoints using optional local-only offline GeoIP data"; value: root.live ? root.countries-text : "—"; subtitle: "offline GeoIP attribution"; }
+    }
+    // Search/kind filters, pagination and the known-router table.
+    Card {
+        x: 0px; y: 148px; width: 100%; height: parent.height - 152px;
+        heading: "NetDb routers"; tip: "All routers currently stored in the local NetDb with capability, version, endpoint, address count and update age. Hover any table cell for the full value; ● marks a currently connected router.";
+        hint: "All routers known by the local NetDb; country flags come from optional offline GeoIP data (no DNS or clearnet lookups).";
+
+        FieldLabel {
+            x: 20px; y: 56px; width: 280px; text: "Search known routers";
+            tip: "Filter by router hash, country, capability, version or endpoint.";
+        }
+        FieldInput {
+            x: 20px; y: 82px; width: 280px;
+            label: "NetDb router search";
+            placeholder: "router, country, version, endpoint";
+            text <=> root.netdb-search-input;
+        }
+        FieldLabel {
+            x: 312px; y: 56px; width: 140px; text: "Type";
+            tip: "Choose all routers, floodfills only, ordinary routers only, or routers currently connected as a peer.";
+        }
+        SelectField {
+            x: 312px; y: 82px; width: 140px;
+            label: "NetDb router type filter";
+            options: ["all", "floodfill", "router", "connected"];
+            value <=> root.netdb-kind-input;
+        }
+        ActionButton { x: 464px; y: 80px; width: 78px; label: "Filter"; tip: "Apply the search text and router-type filter"; activate => { root.apply-netdb-filter(); } }
+        ActionButton { x: 550px; y: 80px; width: 78px; label: "Clear"; tip: "Clear the NetDb search and type filter and return to the first page"; secondary: true; activate => { root.clear-netdb-filter(); } }
+        ActionButton { x: 636px; y: 80px; width: 90px; label: "Refresh"; tip: "Request a fresh bounded page of known routers from the daemon"; secondary: true; activate => { root.netdb-refresh(); } }
+
+        Text {
+            x: 20px; y: 136px; width: parent.width - 310px; height: 30px;
+            text: root.page-text; color: Theme.muted;
+            font-size: 11px * Theme.font-scale;
+            vertical-alignment: center; overflow: elide;
+        }
+        ActionButton { x: parent.width - 250px; y: 130px; width: 110px; label: "◀ Previous"; tip: "Show the previous page of known routers"; secondary: true; activate => { root.netdb-prev(); } }
+        ActionButton { x: parent.width - 128px; y: 130px; width: 108px; label: "Next ▶"; tip: "Show the next page of known routers"; secondary: true; activate => { root.netdb-next(); } }
+
+        DataTable {
+            x: 20px; y: 180px; width: parent.width - 40px; height: parent.height - 200px;
+            columns: ["COUNTRY", "ROUTER", "ROLE", "CAPS", "VERSION", "ENDPOINT", "AGE"];
+            rows: root.netdb-rows;
+            w0: 1.45; w1: 0.90; w2: 1.05; w3: 0.50; w4: 0.65; w5: 1.70; w6: 0.50;
+            empty-text: "No known routers match the current filter. Routers are learned by reseed and exploratory NetDb lookups; clear the filter or wait for discovery to add more.";
+            label: "Known NetDb routers";
+        }
+    }
+}

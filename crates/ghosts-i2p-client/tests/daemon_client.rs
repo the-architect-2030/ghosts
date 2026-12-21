@@ -91,6 +91,51 @@ fn daemon_client_parses_runtime_status() {
 }
 
 #[test]
+fn daemon_client_parses_paged_netdb_router_list() {
+    let dir = std::env::temp_dir();
+    let path = dir.join(format!("ghosts-i2p-ui-netdb-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut input = String::new();
+        stream.read_to_string(&mut input).unwrap();
+        assert!(input.contains("\"NetDbRouters\""), "{input}");
+        assert!(input.contains("\"Search\":\"germany\""), "{input}");
+        assert!(input.contains("\"Kind\":\"floodfill\""), "{input}");
+        assert!(input.contains("\"Offset\":100"), "{input}");
+        assert!(input.contains("\"Limit\":100"), "{input}");
+        stream
+            .write_all(
+                br#"{"id":31,"result":{"Total":4467,"Matched":12,"Offset":100,"Limit":100,"Floodfills":431,"Countries":52,"Routers":[{"router":"aabb","country":"DE","countryName":"Germany","caps":"Rf","version":"0.9.71","endpoint":"ntcp2 1.2.3.4:4567","addresses":2,"ageSeconds":120,"floodfill":true,"connected":true}]},"error":null}"#,
+            )
+            .unwrap();
+    });
+    let client = DaemonClient::new(&path);
+    let page = client
+        .netdb_routers("germany", "floodfill", 100, 100)
+        .unwrap();
+    assert_eq!(page.total, 4_467);
+    assert_eq!(page.matched, 12);
+    assert_eq!(page.offset, 100);
+    assert_eq!(page.limit, 100);
+    assert_eq!(page.floodfills, 431);
+    assert_eq!(page.countries, 52);
+    assert_eq!(page.routers.len(), 1);
+    assert_eq!(page.routers[0].router, "aabb");
+    assert_eq!(page.routers[0].country, "DE");
+    assert_eq!(page.routers[0].country_name, "Germany");
+    assert_eq!(page.routers[0].endpoint, "ntcp2 1.2.3.4:4567");
+    assert_eq!(page.routers[0].addresses, 2);
+    assert_eq!(page.routers[0].age_seconds, 120);
+    assert!(page.routers[0].floodfill);
+    assert!(page.routers[0].connected);
+    assert!(client.netdb_routers("x", "bad", 0, 100).is_err());
+    server.join().unwrap();
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
 fn daemon_client_parses_network_setting_update() {
     let dir = std::env::temp_dir();
     let path = dir.join(format!("ghosts-i2p-ui-net-{}.sock", std::process::id()));

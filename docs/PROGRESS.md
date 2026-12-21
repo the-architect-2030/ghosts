@@ -5551,6 +5551,38 @@ environments/network authorization.
   Clippy; release workspace build; `slint-viewer --project-root ui --check
   ui/dashboard.slint`; `mdbook build .`; and `git diff --check`.
 
+## 2026-12-21 — Add paged NetDb known-routers page with country flags
+
+- Added a dedicated **NetDb** operational page (`ui/pages/netdb-page.slint`,
+  page index `7`, sidebar/tray entry and `Ctrl+8`) listing all routers stored
+  in the local NetDb. The structured table shows `COUNTRY` (flag + code +
+  country name from optional offline GeoIP), `ROUTER` hash prefix, `ROLE`
+  (`●` marks connected, floodfill vs ordinary router), `CAPS`, `VERSION`,
+  `ENDPOINT` and `AGE`, with Known routers / Floodfills / Countries stat
+  cards, free-text search, role filter (all/floodfill/router/connected),
+  Filter/Clear/Refresh buttons, Previous/Next pagination and plain-language
+  hover help on every field and button.
+- Added a dedicated bounded `NetDbRouters` control RPC (`Search`, `Kind`,
+  `Offset`, `Limit` max 200) backed by cached `NetDbRouterStatus` rows. The
+  live loop refreshes the cache from `engine.stored_routers` at most every
+  30 seconds (without bumping `StateSnapshot` revisions), so thousands of
+  RouterInfos are never added to every snapshot poll and the daemon/UI stay
+  responsive. The UI worker fetches only the current 100-row page while the
+  window is visible and every 2 seconds after a filter/page/refresh change.
+- Added `NetDbRouterSnapshot`/`NetDbRouterPage` and
+  `DaemonClient::netdb_routers` parsing plus control/MockIPC/UI model tests
+  covering paging, search/kind filters, validation bounds, invalid limits,
+  snapshot-revision isolation, flags, connected markers and page/age text.
+- Live verification: queried the running release daemon against 6,467 stored
+  routers in ~1 ms for a 100-row page (713 floodfills); all 6,467 rows are
+  reachable via paging and the cached metadata refresh keeps steady-state CPU
+  bounded (30-second cache cadence).
+- Validation: `cargo fmt --all -- --check`; workspace all-targets tests
+  (**797 passed, 3 ignored**); workspace doctests (**14 passed**); strict
+  Clippy; release workspace build; `slint-viewer --project-root ui --check
+  ui/dashboard.slint`; `cargo doc`; `mdbook build .`; headless NetDb page
+  screenshot; and `git diff --check`.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

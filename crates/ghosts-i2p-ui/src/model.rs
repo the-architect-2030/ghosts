@@ -1,8 +1,8 @@
 //! Pure UI state/formatting model for the Slint client. Kept independent from
 //! the Slint event loop so formatting and preference handling are unit-testable.
 use ghosts_i2p_client::daemon_client::{
-    ConfigSnapshot, LogEntry, PeerSnapshot, RouterInfo, RuntimeStatus, ServiceSnapshot,
-    StateSnapshot, TunnelConfigSectionSnapshot,
+    ConfigSnapshot, LogEntry, NetDbRouterPage, PeerSnapshot, RouterInfo, RuntimeStatus,
+    ServiceSnapshot, StateSnapshot, TunnelConfigSectionSnapshot,
 };
 
 pub fn next_reconnect_backoff(current_ms: u64, max_ms: u64) -> u64 {
@@ -27,9 +27,9 @@ pub fn worker_poll_interval_ms(
     }
 }
 
-/// Tray page indices are bounded to the seven implemented operational pages.
+/// Tray page indices are bounded to the eight implemented operational pages.
 pub fn clamp_dashboard_page(page: i32) -> i32 {
-    page.clamp(0, 6)
+    page.clamp(0, 7)
 }
 
 /// Offline Unicode regional-indicator flag for an ISO 3166-1 alpha-2 country
@@ -1316,6 +1316,7 @@ pub fn write_diagnostics_file(
 #[derive(Debug, Default)]
 pub struct DashboardModel {
     pub snapshot: Option<StateSnapshot>,
+    pub netdb_page: Option<NetDbRouterPage>,
     pub logs: Vec<LogEntry>,
 }
 
@@ -1331,6 +1332,136 @@ impl DashboardModel {
 
     pub fn set_offline(&mut self) {
         self.snapshot = None;
+        self.netdb_page = None;
+    }
+
+    pub fn apply_netdb_page(&mut self, page: NetDbRouterPage) {
+        self.netdb_page = Some(page);
+    }
+
+    pub fn clear_netdb_page(&mut self) {
+        self.netdb_page = None;
+    }
+
+    pub fn netdb_floodfills_text(&self) -> String {
+        self.netdb_page
+            .as_ref()
+            .map(|page| page.floodfills.to_string())
+            .unwrap_or_else(|| "—".to_owned())
+    }
+
+    pub fn netdb_countries_text(&self) -> String {
+        self.netdb_page
+            .as_ref()
+            .map(|page| page.countries.to_string())
+            .unwrap_or_else(|| "—".to_owned())
+    }
+
+    pub fn netdb_page_count(&self) -> u64 {
+        self.netdb_page
+            .as_ref()
+            .map(|page| {
+                if page.matched == 0 || page.limit == 0 {
+                    1
+                } else {
+                    page.matched.div_ceil(page.limit)
+                }
+            })
+            .unwrap_or(1)
+    }
+
+    pub fn netdb_page_text(&self) -> String {
+        let Some(page) = &self.netdb_page else {
+            return "No router list loaded yet.".to_owned();
+        };
+        if page.total == 0 {
+            return "No routers are stored in the local NetDb yet.".to_owned();
+        }
+        if page.matched == 0 {
+            return format!(
+                "No known routers match the current filter · {} total known",
+                page.total
+            );
+        }
+        if page.routers.is_empty() {
+            return format!(
+                "No routers on this page · {} matching · {} total known",
+                page.matched, page.total
+            );
+        }
+        let start = page.offset.saturating_add(1);
+        let end = page
+            .offset
+            .saturating_add(page.routers.len() as u64)
+            .min(page.matched);
+        format!(
+            "Showing {start}–{end} of {} matching routers · {} total known",
+            page.matched, page.total
+        )
+    }
+
+    pub fn netdb_table_rows(&self) -> Vec<Vec<String>> {
+        let Some(page) = &self.netdb_page else {
+            return Vec::new();
+        };
+        page.routers
+            .iter()
+            .map(|router| {
+                let country = if router.country == "Unknown" || router.country.is_empty() {
+                    "🏳 Unknown".to_owned()
+                } else if router.country_name == "Unknown" || router.country_name.is_empty() {
+                    format!("{} {}", country_flag(&router.country), router.country)
+                } else {
+                    format!(
+                        "{} {} · {}",
+                        country_flag(&router.country),
+                        router.country,
+                        router.country_name
+                    )
+                };
+                let role = match (router.connected, router.floodfill) {
+                    (true, true) => "● Floodfill",
+                    (true, false) => "● Router",
+                    (false, true) => "Floodfill",
+                    (false, false) => "Router",
+                };
+                let short_router: String = router.router.chars().take(12).collect();
+                let age = if router.age_seconds >= 86_400 {
+                    format!("{}d", router.age_seconds / 86_400)
+                } else if router.age_seconds >= 3_600 {
+                    format!("{}h", router.age_seconds / 3_600)
+                } else if router.age_seconds >= 60 {
+                    format!("{}m", router.age_seconds / 60)
+                } else {
+                    format!("{}s", router.age_seconds)
+                };
+                vec![
+                    country,
+                    if short_router.is_empty() {
+                        "—".to_owned()
+                    } else {
+                        short_router
+                    },
+                    role.to_owned(),
+                    if router.caps.is_empty() {
+                        "—".to_owned()
+                    } else {
+                        router.caps.clone()
+                    },
+                    if router.version.is_empty() {
+                        "—".to_owned()
+                    } else {
+                        router.version.clone()
+                    },
+                    if router.endpoint.is_empty() {
+                        "—".to_owned()
+                    } else {
+                        router.endpoint.clone()
+                    },
+                    age,
+                ]
+            })
+            .collect()
     }
 
     pub fn runtime(&self) -> Option<&RuntimeStatus> {
@@ -3390,6 +3521,66 @@ mod tests {
         }
         assert!(!report.contains("PRIVATE KEY"));
     }
+
+    #[test]
+    fn netdb_page_formats_flags_roles_pages_and_ages() {
+        use ghosts_i2p_client::daemon_client::{NetDbRouterPage, NetDbRouterSnapshot};
+        let mut model = DashboardModel::default();
+        model.apply_netdb_page(NetDbRouterPage {
+            total: 4_467,
+            matched: 250,
+            offset: 100,
+            limit: 100,
+            floodfills: 431,
+            countries: 52,
+            routers: vec![
+                NetDbRouterSnapshot {
+                    router: "aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899"
+                        .into(),
+                    country: "DE".into(),
+                    country_name: "Germany".into(),
+                    caps: "Rf".into(),
+                    version: "0.9.71".into(),
+                    endpoint: "ntcp2 185.248.14.220:51777".into(),
+                    addresses: 2,
+                    age_seconds: 120,
+                    floodfill: true,
+                    connected: true,
+                },
+                NetDbRouterSnapshot {
+                    router: "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+                        .into(),
+                    country: "Unknown".into(),
+                    country_name: "Unknown".into(),
+                    caps: "R".into(),
+                    version: "".into(),
+                    endpoint: "".into(),
+                    addresses: 1,
+                    age_seconds: 7_200,
+                    floodfill: false,
+                    connected: false,
+                },
+            ],
+        });
+        assert_eq!(model.netdb_floodfills_text(), "431");
+        assert_eq!(model.netdb_countries_text(), "52");
+        assert_eq!(model.netdb_page_count(), 3);
+        assert_eq!(
+            model.netdb_page_text(),
+            "Showing 101–102 of 250 matching routers · 4467 total known"
+        );
+        let rows = model.netdb_table_rows();
+        assert_eq!(rows.len(), 2);
+        assert!(rows[0][0].contains("🇩🇪") && rows[0][0].contains("Germany"));
+        assert_eq!(rows[0][1], "aabbccddeeff");
+        assert_eq!(rows[0][2], "● Floodfill");
+        assert_eq!(rows[0][3], "Rf");
+        assert_eq!(rows[0][4], "0.9.71");
+        assert_eq!(rows[0][6], "2m");
+        assert!(rows[1][0].contains("Unknown"));
+        assert_eq!(rows[1][2], "Router");
+        assert_eq!(rows[1][6], "2h");
+    }
 }
 
 #[cfg(test)]
@@ -3425,7 +3616,7 @@ mod backoff_tests {
         );
         assert_eq!(clamp_dashboard_page(-4), 0);
         assert_eq!(clamp_dashboard_page(3), 3);
-        assert_eq!(clamp_dashboard_page(99), 6);
+        assert_eq!(clamp_dashboard_page(99), 7);
     }
 }
 
