@@ -174,6 +174,7 @@ fn stop_command_requests_daemon_shutdown_over_local_socket() {
     let output = Command::new(env!("CARGO_BIN_EXE_ghosts-i2p"))
         .arg("--stop")
         .env("XDG_RUNTIME_DIR", &base)
+        .env("GHOSTS_I2P_CONTROL_SOCKET", &base)
         .output()
         .unwrap();
     assert!(output.status.success());

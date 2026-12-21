@@ -30,9 +30,13 @@ same store. Do not delete `.ghosts-i2p-lock` while a process is running.
 
 ## UI shows disconnected state
 
-- Confirm the daemon is running: `ghosts-i2p --status`.
-- Ensure `XDG_RUNTIME_DIR` matches between daemon and UI; the default socket is
-  `$XDG_RUNTIME_DIR/ghosts-i2p/control.sock`.
+- Confirm the daemon is running: `ghosts-i2p --status` from the same binary
+  location/mode.
+- Development binaries under `target/` use
+  `/tmp/ghosts-i2p-dev-<uid>/run/ghosts-i2p/control.sock`; installed package
+  binaries use `$XDG_RUNTIME_DIR/ghosts-i2p/control.sock`. Set
+  `GHOSTS_I2P_DEV_ROOT` or `GHOSTS_I2P_CONTROL_SOCKET` consistently when
+  overriding those bases.
 - Pass `--socket PATH` to `ghosts-i2p-ui` if using a non-standard socket.
 - Check the daemon log tail in the UI Logs page or `LogsTail` control method.
   The UI reconnects with bounded backoff; it does not start the daemon itself.

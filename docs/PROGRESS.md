@@ -5132,6 +5132,41 @@ environments/network authorization.
   `mdbook build .`; `slint-viewer -p ui --check ui/dashboard.slint`; and
   `git diff --check`.
 
+## 2026-12-21 — Temporary runtime defaults for development binaries
+
+- Added `ghosts-i2p-client::paths`: executables launched directly from Cargo
+  `target/<profile>/` or `target/<triple>/<profile>/` directories now default
+  to a private per-user temporary root (`$TMPDIR/ghosts-i2p-dev-<uid>`, normally
+  `/tmp/ghosts-i2p-dev-<uid>`, mode `0700`). Installed package binaries,
+  `~/.local/bin` installs, extracted package paths and explicit `--install-user`
+  installs continue to use normal XDG/home locations.
+- Development layout: `config/ghosts-i2p/ghosts-i2p.conf`,
+  `data/ghosts-i2p/router`, `state/ghosts-i2p/ui-window.conf` (and diagnostics)
+  and `run/ghosts-i2p/control.sock`; the OS clears `/tmp` on reboot.
+  `GHOSTS_I2P_DEV_ROOT` selects a custom absolute development root (forcing
+  development mode) and `GHOSTS_I2P_CONTROL_SOCKET` overrides the socket base in
+  both modes.
+- `--prepare-live`, `--daemon-live` and `--daemon-init-live` accept an omitted
+  `DIR` and default to the dev/XDG store and config paths. Default daemon starts
+  auto-prepare the default config/store when missing and load the default config
+  when present; explicit `DIR`/`--config` arguments remain authoritative.
+  `--status`, `--stop`, `--restart`, the UI default socket and UI state use the
+  same path resolver.
+- Tests: `paths` unit tests cover target-vs-installed executable detection,
+  dev-root validation and private-directory permissions;
+  `tests/dev_runtime.rs` runs `--prepare-live`, default `--daemon-live` and
+  `--stop` from a target binary with `TMPDIR` isolation and asserts no XDG
+  config/data/state/runtime paths are created. Existing CLI/deployment/control
+  tests set `GHOSTS_I2P_CONTROL_SOCKET` explicitly for isolated test sockets.
+- Updated README, `docs/LIVE-RUNTIME.md`, `docs/PACKAGING.md`,
+  `docs/guide/running.md`, `docs/guide/build-and-package.md` and
+  `docs/guide/troubleshooting.md` with the development/installed path contract.
+- Validation: `cargo fmt --all -- --check`; workspace all-targets tests
+  (**783 passed, 3 ignored**); workspace doctests (**14 passed**); strict Clippy;
+  release workspace build; `cargo doc --locked --offline --workspace --no-deps`;
+  `mdbook build .`; `slint-viewer -p ui --check ui/dashboard.slint`; and
+  `git diff --check`.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

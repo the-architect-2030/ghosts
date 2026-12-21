@@ -1572,13 +1572,7 @@ fn config_update(values: &ConfigEditorValues) -> ConfigUpdate {
 }
 
 fn diagnostics_state_home() -> Result<PathBuf, String> {
-    match std::env::var_os("XDG_STATE_HOME") {
-        Some(value) if !value.is_empty() => Ok(PathBuf::from(value)),
-        _ => match std::env::var_os("HOME") {
-            Some(value) if !value.is_empty() => Ok(PathBuf::from(value).join(".local/state")),
-            _ => Err("HOME or XDG_STATE_HOME required".to_owned()),
-        },
-    }
+    ghosts_i2p_client::paths::state_home().map_err(|error| error.to_string())
 }
 
 fn apply_window_geometry(dashboard: &Dashboard, geometry: WindowGeometry) {
@@ -1951,9 +1945,7 @@ fn toast_tone(note: &str) -> i32 {
 fn main() {
     let mut minimized = false;
     let mut benchmark = None;
-    let mut socket = DaemonClient::default_socket()
-        .ok()
-        .map(|client| client.path().to_owned());
+    let mut socket = None;
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut index = 0;
     while index < args.len() {
@@ -2007,6 +1999,11 @@ fn main() {
         print!("{}", model::run_benchmark(iterations));
         return;
     }
+    let socket = socket.or_else(|| {
+        DaemonClient::default_socket()
+            .ok()
+            .map(|client| client.path().to_owned())
+    });
     let dashboard = Dashboard::new().expect("create Slint dashboard");
     let tray = Tray::new().expect("create Slint tray icon");
     let window_state_home = diagnostics_state_home().ok();

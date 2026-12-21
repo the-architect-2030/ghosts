@@ -43,7 +43,7 @@ full architecture, configuration, operation and security notes.
   **16 rejected/aliases** out of the i2pd option inventory. Retired or
   unsupported settings fail explicitly instead of being silently ignored. See
   [docs/M04.md](docs/M04.md) for the live inventory.
-- Workspace tests currently record **779 passed, 3 ignored**, plus **14
+- Workspace tests currently record **783 passed, 3 ignored**, plus **14
   doctests**; CI and local checks also cover strict Clippy, formatting and
   release builds.
 - Pure-Rust i2pd router/daemon full-parity modules M54–M68 are complete,
@@ -87,31 +87,25 @@ touch the public network; they return early unless
 
 ### Run a local daemon
 
-The store parent directory must be private (not group/world-writable; `/tmp`
-itself is rejected):
+Running a development build directly from `target/release/` automatically
+keeps config, router store, UI state and the control socket under the private
+temporary root `/tmp/ghosts-i2p-dev-<uid>/` (mode `0700`), which is cleared on
+reboot and does not pollute your home directory. `--prepare-live` creates the
+default config and store there:
 
 ```bash
-install -d -m 700 /tmp/ghosts-i2p-dev
-cat > /tmp/ghosts-i2p-dev/offline.conf <<'EOF'
-reseed.urls=
-reseed.yggurls=
-http.enabled=false
-httpproxy.enabled=false
-socksproxy.enabled=false
-sam.enabled=false
-ssu2.enabled=false
-upnp.enabled=false
-addressbook.defaulturl=
-addressbook.subscriptions=
-EOF
-./target/release/ghosts-i2p --daemon-init-live /tmp/ghosts-i2p-dev/live \
-  --listen 127.0.0.1:14567 --advertise 8.8.8.8:4567 --dial-peers 0 \
-  --config /tmp/ghosts-i2p-dev/offline.conf
+./target/release/ghosts-i2p --prepare-live
+# Optionally edit /tmp/ghosts-i2p-dev-<uid>/config/ghosts-i2p/ghosts-i2p.conf
+# to disable default listeners/reseed for a purely offline loopback test.
+./target/release/ghosts-i2p --daemon-live \
+  --listen 127.0.0.1:14567 --advertise 8.8.8.8:4567 --dial-peers 0
 ```
 
-Start `./target/release/ghosts-i2p-ui` in another terminal, or manage the daemon
-with `./target/release/ghosts-i2p --status` and `--stop`. See
-[docs/guide/running.md](docs/guide/running.md) and
+Start `./target/release/ghosts-i2p-ui` in another terminal (it uses the same
+temporary control socket and UI-state root), or manage the daemon with
+`./target/release/ghosts-i2p --status` and `--stop`. Explicit `DIR`/`--config`
+arguments remain available; installed package binaries use normal XDG paths.
+See [docs/guide/running.md](docs/guide/running.md) and
 [docs/guide/client-services.md](docs/guide/client-services.md).
 
 ### Packages and per-user install

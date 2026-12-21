@@ -235,6 +235,7 @@ fn configured_i2pcontrol_tls_listener_uses_config_password_and_certificate() {
             config_path.to_str().unwrap(),
         ])
         .env("XDG_RUNTIME_DIR", &runtime)
+        .env("GHOSTS_I2P_CONTROL_SOCKET", &runtime)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -277,6 +278,7 @@ fn configured_i2pcontrol_tls_listener_uses_config_password_and_certificate() {
     let stop = Command::new(env!("CARGO_BIN_EXE_ghosts-i2p"))
         .arg("--stop")
         .env("XDG_RUNTIME_DIR", &runtime)
+        .env("GHOSTS_I2P_CONTROL_SOCKET", &runtime)
         .output()
         .unwrap();
     assert!(stop.status.success(), "{stop:?}");

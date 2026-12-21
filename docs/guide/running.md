@@ -5,58 +5,56 @@ The daemon is invoked explicitly; it does not auto-start by itself. Use
 
 ## Local development run
 
-This runs a private store under a private parent directory, listens on loopback,
-and advertises a synthetic public address for loopback testing. `--dial-peers 0`
-prevents outgoing peer attempts.
+Development binaries under `target/` automatically use the private temporary
+tree `/tmp/ghosts-i2p-dev-<uid>/` for config, router store, UI state and control
+socket. Nothing is written under `~/.config`, `~/.local/share` or
+`~/.local/state` by this flow, and `/tmp` is cleared on reboot. The first
+command creates the default config/store; edit the printed config path to
+disable network services for an offline loopback test.
 
 ```bash
 cd ~/Projects/i2pd/ghosts-i2p
-install -d -m 700 /tmp/ghosts-i2p-dev
-cat > /tmp/ghosts-i2p-dev/offline.conf <<'EOF'
-reseed.urls=
-reseed.yggurls=
-http.enabled=false
-httpproxy.enabled=false
-socksproxy.enabled=false
-sam.enabled=false
-ssu2.enabled=false
-upnp.enabled=false
-addressbook.defaulturl=
-addressbook.subscriptions=
-EOF
+./target/release/ghosts-i2p --prepare-live
+# Edit /tmp/ghosts-i2p-dev-<uid>/config/ghosts-i2p/ghosts-i2p.conf to add:
+# reseed.urls=
+# reseed.yggurls=
+# http.enabled=false
+# httpproxy.enabled=false
+# socksproxy.enabled=false
+# sam.enabled=false
+# ssu2.enabled=false
+# upnp.enabled=false
+# addressbook.defaulturl=
+# addressbook.subscriptions=
 
-./target/release/ghosts-i2p --daemon-init-live /tmp/ghosts-i2p-dev/live \
+./target/release/ghosts-i2p --daemon-live \
   --listen 127.0.0.1:14567 \
   --advertise 8.8.8.8:4567 \
-  --dial-peers 0 \
-  --config /tmp/ghosts-i2p-dev/offline.conf
+  --dial-peers 0
 ```
 
-The process runs in the foreground on the `mio` event loop. On subsequent runs,
-use the existing store:
+The process runs in the foreground on the `mio` event loop. The same default
+config/store is reused on subsequent runs; `--daemon-live` also auto-prepares
+that temporary store after a reboot if it is missing. You can still pass an
+explicit `DIR` or `--config FILE`; explicit paths are always honored.
 
-```bash
-./target/release/ghosts-i2p --daemon-live /tmp/ghosts-i2p-dev/live \
-  --listen 127.0.0.1:14567 \
-  --advertise 8.8.8.8:4567 \
-  --dial-peers 0 \
-  --config /tmp/ghosts-i2p-dev/offline.conf
-```
-
-From another terminal:
+From another terminal (also launched from `target/release/`, so it resolves the
+same temporary control socket and UI state):
 
 ```bash
 ./target/release/ghosts-i2p --status
 ./target/release/ghosts-i2p --stop
 ```
 
-`Ctrl+C` also stops a foreground run. The control socket is
-`$XDG_RUNTIME_DIR/ghosts-i2p/control.sock` (set `XDG_RUNTIME_DIR` consistently when
-using status/stop or the UI). With `unix.handle_sigtstp=true` in the main
-config, `SIGTSTP` suspends router transports (closing peer connections and
-resetting tunnel pools) and `SIGCONT` resumes them while keeping the control
-socket and local listeners bound; the default `false` keeps normal OS signal
-behavior.
+`Ctrl+C` also stops a foreground run. In development mode the control socket is
+`/tmp/ghosts-i2p-dev-<uid>/run/ghosts-i2p/control.sock`; installed package
+binaries use `$XDG_RUNTIME_DIR/ghosts-i2p/control.sock` instead. Set
+`GHOSTS_I2P_DEV_ROOT=/absolute/dir` to choose another development root, or
+`XDG_RUNTIME_DIR`/`GHOSTS_I2P_CONTROL_SOCKET` consistently if overriding the
+socket base. With `unix.handle_sigtstp=true` in the main config, `SIGTSTP`
+suspends router transports (closing peer connections and resetting tunnel
+pools) and `SIGCONT` resumes them while keeping the control socket and local
+listeners bound; the default `false` keeps normal OS signal behavior.
 
 ## Desktop client
 

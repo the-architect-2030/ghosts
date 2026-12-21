@@ -7,7 +7,7 @@ use std::process::ExitCode;
 const STATUS: &str = "ghosts-i2p is an experimental pure-Rust I2P router.\nLive NTCP2 TCP and optional SSU2 UDP operation are available with --daemon-live,\nalong with NetDb, tunnel pools, destinations, streaming and local client listeners.\nNo anonymity protection is active. Use --help for commands.\n";
 const RESTART_EXIT_CODE: u8 = 75;
 const HELP: &str = "ghosts-i2p — pure-Rust I2P router rewrite\n\nUsage: ghosts-i2p [--help | --version | --status | --stop | --restart]\n       ghosts-i2p --install-user [--listen ADDR] [--advertise ADDR] [--geoip DIR] [--no-enable]
-       ghosts-i2p --prepare-live DIR [--config FILE]\n       ghosts-i2p --check-config < FILE (validate main INI on stdin)\n       ghosts-i2p --init-offline DIR\n       ghosts-i2p --snapshot-offline DIR (redacted viewer JSON)\n       ghosts-i2p --check-offline DIR\n       ghosts-i2p --refresh-offline DIR\n       ghosts-i2p --daemon-offline DIR\n       ghosts-i2p --daemon-init-offline DIR\n       ghosts-i2p --daemon-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] [--certs DIR] [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n       ghosts-i2p --daemon-init-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] [--certs DIR] [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n\nWith no arguments, show status. Offline commands require Linux,\nan absolute path and the default network (2). Live commands run the mio router\nloop with a Unix control socket and nonblocking NTCP2 TCP / optional SSU2 UDP\nlisteners; --listen defaults to 0.0.0.0:4567 (or config port), and --advertise\nor host= publishes a public NTCP2 address (UPnP can discover one when enabled).\nBuilt-in i2pd-compatible reseed URLs and bundled SU3 signer certificates are\nused by default; --certs DIR overrides the trust directory for local SU3 files\nor HTTPS URLs. HTTPS chains use pure-Rust rustls with webpki roots. Stored peers\nare dialed (up to --dial-peers). No anonymity protection is active.\n";
+       ghosts-i2p --prepare-live [DIR] [--config FILE]\n       ghosts-i2p --check-config < FILE (validate main INI on stdin)\n       ghosts-i2p --init-offline DIR\n       ghosts-i2p --snapshot-offline DIR (redacted viewer JSON)\n       ghosts-i2p --check-offline DIR\n       ghosts-i2p --refresh-offline DIR\n       ghosts-i2p --daemon-offline DIR\n       ghosts-i2p --daemon-init-offline DIR\n       ghosts-i2p --daemon-live [DIR] [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] [--certs DIR] [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n       ghosts-i2p --daemon-init-live [DIR] [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] [--certs DIR] [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n\nWith no arguments, show status. Offline commands require Linux,\nan absolute path and the default network (2). Live commands run the mio router\nloop with a Unix control socket and nonblocking NTCP2 TCP / optional SSU2 UDP\nlisteners; --listen defaults to 0.0.0.0:4567 (or config port), and --advertise\nor host= publishes a public NTCP2 address (UPnP can discover one when enabled).\nBuilt-in i2pd-compatible reseed URLs and bundled SU3 signer certificates are\nused by default; --certs DIR overrides the trust directory for local SU3 files\nor HTTPS URLs. HTTPS chains use pure-Rust rustls with webpki roots. Stored peers\nare dialed (up to --dial-peers). No anonymity protection is active.\nWhen DIR is omitted, development binaries under target/ use a private\n/tmp/ghosts-i2p-dev-<uid>/ tree for config, store, UI state and socket (cleared\non reboot); installed package binaries use XDG user paths. --install-user always\nperforms a normal user installation. GHOSTS_I2P_DEV_ROOT overrides the\ndevelopment root.\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Action {
@@ -58,14 +58,14 @@ enum Command {
         enable: bool,
     },
     PrepareLive {
-        path: std::path::PathBuf,
+        path: Option<std::path::PathBuf>,
         config: Option<std::path::PathBuf>,
     },
     CheckConfig,
     Offline(Action, std::path::PathBuf),
     Live {
         init: bool,
-        path: std::path::PathBuf,
+        path: Option<std::path::PathBuf>,
         listen: Option<std::net::SocketAddr>,
         advertise: Option<std::net::SocketAddr>,
         config: Option<std::path::PathBuf>,
@@ -77,7 +77,8 @@ enum Command {
     },
 }
 
-fn parse_command(mut args: impl Iterator<Item = OsString>) -> Result<Command, &'static str> {
+fn parse_command(args: impl Iterator<Item = OsString>) -> Result<Command, &'static str> {
+    let mut args = args.peekable();
     let command = match args.next().as_deref() {
         None => Command::Status,
         Some(arg) if arg == "--help" || arg == "-h" => Command::Help,
@@ -141,15 +142,23 @@ fn parse_command(mut args: impl Iterator<Item = OsString>) -> Result<Command, &'
             }
         }
         Some(arg) if arg == "--prepare-live" => {
-            let path =
-                std::path::PathBuf::from(args.next().ok_or("expected an absolute directory path")?);
-            if !path.is_absolute()
-                || path.file_name().is_none()
-                || path
-                    .components()
-                    .any(|c| c == std::path::Component::ParentDir)
+            let mut path = None;
+            if args
+                .peek()
+                .and_then(|value| value.to_str())
+                .is_some_and(|value| !value.starts_with("--"))
             {
-                return Err("expected an absolute directory path without parent traversal");
+                let value = args.next().ok_or("expected an absolute directory path")?;
+                let parsed = std::path::PathBuf::from(value);
+                if !parsed.is_absolute()
+                    || parsed.file_name().is_none()
+                    || parsed
+                        .components()
+                        .any(|c| c == std::path::Component::ParentDir)
+                {
+                    return Err("expected an absolute directory path without parent traversal");
+                }
+                path = Some(parsed);
             }
             let mut config = None;
             while let Some(option) = args.next() {
@@ -178,15 +187,23 @@ fn parse_command(mut args: impl Iterator<Item = OsString>) -> Result<Command, &'
         Some(arg) if arg == "--check-config" => Command::CheckConfig,
         Some(flag) if flag == "--daemon-live" || flag == "--daemon-init-live" => {
             let init = flag == "--daemon-init-live";
-            let path =
-                std::path::PathBuf::from(args.next().ok_or("expected an absolute directory path")?);
-            if !path.is_absolute()
-                || path.file_name().is_none()
-                || path
-                    .components()
-                    .any(|c| c == std::path::Component::ParentDir)
+            let mut path = None;
+            if args
+                .peek()
+                .and_then(|value| value.to_str())
+                .is_some_and(|value| !value.starts_with("--"))
             {
-                return Err("expected an absolute directory path without parent traversal");
+                let value = args.next().ok_or("expected an absolute directory path")?;
+                let parsed = std::path::PathBuf::from(value);
+                if !parsed.is_absolute()
+                    || parsed.file_name().is_none()
+                    || parsed
+                        .components()
+                        .any(|c| c == std::path::Component::ParentDir)
+                {
+                    return Err("expected an absolute directory path without parent traversal");
+                }
+                path = Some(parsed);
             }
             let mut listen = None;
             let mut advertise = None;
@@ -1100,18 +1117,25 @@ fn main() -> ExitCode {
         Command::PrepareLive { path, config } => {
             #[cfg(target_os = "linux")]
             {
+                let path = match path {
+                    Some(path) => path,
+                    None => match ghosts_i2p_client::paths::default_store_path() {
+                        Ok(path) => path,
+                        Err(error) => {
+                            let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
+                            return ExitCode::FAILURE;
+                        }
+                    },
+                };
                 let config_path = match config {
                     Some(path) => path,
-                    None => {
-                        let config_home = std::env::var_os("XDG_CONFIG_HOME")
-                            .map(std::path::PathBuf::from)
-                            .or_else(|| {
-                                std::env::var_os("HOME")
-                                    .map(|home| std::path::PathBuf::from(home).join(".config"))
-                            })
-                            .unwrap_or_default();
-                        config_home.join("ghosts-i2p/ghosts-i2p.conf")
-                    }
+                    None => match ghosts_i2p_client::paths::default_config_path() {
+                        Ok(path) => path,
+                        Err(error) => {
+                            let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
+                            return ExitCode::FAILURE;
+                        }
+                    },
                 };
                 match ghosts_i2p::install::prepare_live_store(&config_path, &path) {
                     Ok(report) => {
@@ -1209,12 +1233,9 @@ fn main() -> ExitCode {
                         return ExitCode::FAILURE;
                     }
                 };
-                let socket_base = match std::env::var_os("GHOSTS_I2P_CONTROL_SOCKET")
-                    .map(std::path::PathBuf::from)
-                    .or_else(|| std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from))
-                {
-                    Some(base) => base,
-                    None => {
+                let socket_base = match ghosts_i2p_client::paths::control_socket_base() {
+                    Ok(base) => base,
+                    Err(_) => {
                         let _ = writeln!(
                             io::stderr().lock(),
                             "ghosts-i2p: XDG_RUNTIME_DIR or GHOSTS_I2P_CONTROL_SOCKET required"
@@ -1303,10 +1324,53 @@ fn main() -> ExitCode {
                     time::{Clock, SystemClock},
                 };
                 use std::time::Duration;
-                let live_config_path = config.clone();
-                let config = match config {
+                let using_default_paths = path.is_none() && config.is_none();
+                let store_path = match path {
+                    Some(path) => path,
+                    None => match ghosts_i2p_client::paths::default_store_path() {
+                        Ok(path) => path,
+                        Err(error) => {
+                            let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
+                            return ExitCode::FAILURE;
+                        }
+                    },
+                };
+                let default_config_path = if config.is_none() {
+                    match ghosts_i2p_client::paths::default_config_path() {
+                        Ok(path) => Some(path),
+                        Err(error) => {
+                            let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
+                            return ExitCode::FAILURE;
+                        }
+                    }
+                } else {
+                    None
+                };
+                let mut init = init;
+                if using_default_paths {
+                    let Some(config_path) = default_config_path.as_deref() else {
+                        let _ = writeln!(
+                            io::stderr().lock(),
+                            "ghosts-i2p: missing default live config path"
+                        );
+                        return ExitCode::FAILURE;
+                    };
+                    if (init || !store_path.exists() || !config_path.is_file())
+                        && let Err(error) =
+                            ghosts_i2p::install::prepare_live_store(config_path, &store_path)
+                    {
+                        let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                    // Default paths are idempotently prepared above; always open
+                    // the existing store rather than creating it a second time.
+                    init = false;
+                }
+                let live_config_path = config
+                    .or_else(|| default_config_path.filter(|config_path| config_path.is_file()));
+                let config = match &live_config_path {
                     Some(config_path) => {
-                        let metadata = match std::fs::metadata(&config_path) {
+                        let metadata = match std::fs::metadata(config_path) {
                             Ok(metadata) if metadata.len() <= 65_536 => metadata,
                             _ => {
                                 let _ = writeln!(
@@ -1317,7 +1381,7 @@ fn main() -> ExitCode {
                             }
                         };
                         let _ = metadata;
-                        let text = match std::fs::read_to_string(&config_path) {
+                        let text = match std::fs::read_to_string(config_path) {
                             Ok(text) => text,
                             Err(_) => {
                                 let _ = writeln!(
@@ -1412,7 +1476,7 @@ fn main() -> ExitCode {
                     }
                 };
                 let router = if init {
-                    let parent = match path.parent() {
+                    let parent = match store_path.parent() {
                         Some(parent) => parent,
                         None => {
                             let _ = writeln!(
@@ -1422,7 +1486,7 @@ fn main() -> ExitCode {
                             return ExitCode::FAILURE;
                         }
                     };
-                    let name = match path.file_name().and_then(|n| n.to_str()) {
+                    let name = match store_path.file_name().and_then(|n| n.to_str()) {
                         Some(name) => name,
                         None => {
                             let _ =
@@ -1444,7 +1508,7 @@ fn main() -> ExitCode {
                         }
                     }
                 } else {
-                    match DataDir::open(&path) {
+                    match DataDir::open(&store_path) {
                         Ok(dir) => match Router::resume(dir, &config, now) {
                             Ok(router) => router,
                             Err(error) => {
@@ -1614,7 +1678,7 @@ fn main() -> ExitCode {
                             if control_path.is_absolute() {
                                 control_path.to_path_buf()
                             } else {
-                                path.join(control_path)
+                                store_path.join(control_path)
                             }
                         };
                         Some((
@@ -2112,12 +2176,9 @@ fn main() -> ExitCode {
                 } else if dial_peers > 0 {
                     let _ = node.connect_known_peers(dial_peers);
                 }
-                let socket_base = match std::env::var_os("GHOSTS_I2P_CONTROL_SOCKET")
-                    .map(std::path::PathBuf::from)
-                    .or_else(|| std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from))
-                {
-                    Some(base) => base,
-                    None => {
+                let socket_base = match ghosts_i2p_client::paths::control_socket_base() {
+                    Ok(base) => base,
+                    Err(_) => {
                         node.shutdown();
                         let _ = writeln!(
                             io::stderr().lock(),
@@ -2449,15 +2510,29 @@ mod tests {
             ])
             .unwrap(),
             Command::PrepareLive {
-                path: std::path::PathBuf::from("/tmp/ghosts-i2p-store"),
+                path: Some(std::path::PathBuf::from("/tmp/ghosts-i2p-store")),
                 config: Some(std::path::PathBuf::from("/tmp/ghosts-i2p.conf")),
             }
         );
         assert_eq!(
             parse(&["--prepare-live", "/tmp/ghosts-i2p-store"]).unwrap(),
             Command::PrepareLive {
-                path: std::path::PathBuf::from("/tmp/ghosts-i2p-store"),
+                path: Some(std::path::PathBuf::from("/tmp/ghosts-i2p-store")),
                 config: None,
+            }
+        );
+        assert_eq!(
+            parse(&["--prepare-live"]).unwrap(),
+            Command::PrepareLive {
+                path: None,
+                config: None,
+            }
+        );
+        assert_eq!(
+            parse(&["--prepare-live", "--config", "/tmp/ghosts-i2p.conf"]).unwrap(),
+            Command::PrepareLive {
+                path: None,
+                config: Some(std::path::PathBuf::from("/tmp/ghosts-i2p.conf")),
             }
         );
         assert!(parse(&["--prepare-live", "relative"]).is_err());
@@ -2490,7 +2565,7 @@ mod tests {
             ]),
             Ok(Command::Live {
                 init: false,
-                path: std::path::PathBuf::from("/tmp/ghosts-i2p-test"),
+                path: Some(std::path::PathBuf::from("/tmp/ghosts-i2p-test")),
                 listen: Some("127.0.0.1:0".parse().unwrap()),
                 advertise: Some("8.8.8.8:4567".parse().unwrap()),
                 config: Some(std::path::PathBuf::from("/tmp/ghosts-i2p.conf")),
@@ -2535,7 +2610,22 @@ mod tests {
             ])
             .is_err()
         );
-        assert!(parse(&["--daemon-live"]).is_err());
+        assert!(matches!(
+            parse(&["--daemon-live"]),
+            Ok(Command::Live {
+                path: None,
+                config: None,
+                ..
+            })
+        ));
+        assert!(matches!(
+            parse(&["--daemon-live", "--listen", "127.0.0.1:0"]),
+            Ok(Command::Live {
+                path: None,
+                listen: Some(_),
+                ..
+            })
+        ));
         assert!(parse(&["--daemon-live", "relative"]).is_err());
         assert!(parse(&["--daemon-init-live", "/tmp/a", "--listen", "bad"]).is_err());
         assert!(parse(&["--daemon-live", "/tmp/a", "--nope", "x"]).is_err());

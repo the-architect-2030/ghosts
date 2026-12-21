@@ -227,6 +227,13 @@ ghosts-i2p-ui
 - **Updates** keep user config and identity. **Uninstall** removes packaged
   files only; user config, identity and optional GeoIP data are intentionally
   not owned by the package manager.
+- **Development binaries vs installed packages:** binaries launched directly
+  from Cargo `target/<profile>/` directories use the private temporary tree
+  `/tmp/ghosts-i2p-dev-<uid>/` for config, store, UI state and socket (cleared
+  on reboot) and do not create home XDG files by default. Package-installed
+  binaries under `/usr/bin` (and explicit `--install-user` installs under
+  `~/.local/bin`) use the normal XDG locations above. See
+  `docs/LIVE-RUNTIME.md` for the complete path mapping and override variables.
 - **Desktop autostart:** use KDE Startup settings for `ghosts-i2p-ui --minimized`
   or copy `/usr/share/applications/ghosts-i2p-ui.desktop` to
   `~/.config/autostart/ghosts-i2p-ui.desktop`.

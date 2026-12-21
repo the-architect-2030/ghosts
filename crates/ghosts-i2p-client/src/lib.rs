@@ -15,6 +15,8 @@
 //!   modules.
 //! * UI/daemon IPC: [`daemon_client`] decodes control-API snapshots and sends
 //!   bounded requests to the daemon's Unix socket from a separate process.
+//! * Runtime layout: [`paths`] selects temporary development roots for
+//!   `target/` binaries and normal XDG paths for installed binaries.
 //!
 //! For newcomers: every service engine validates limits and fails closed on
 //! malformed client input; live sockets are owned by the root daemon. See the
@@ -26,6 +28,7 @@ pub mod daemon_client;
 pub mod http_proxy;
 pub mod i2cp;
 pub mod manager;
+pub mod paths;
 pub mod sam;
 pub mod socks_proxy;
 pub mod tcp_tunnel;

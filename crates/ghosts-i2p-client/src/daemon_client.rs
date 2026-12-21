@@ -412,11 +412,9 @@ impl DaemonClient {
         }
     }
     pub fn default_socket() -> Result<Self, Error> {
-        let dir =
-            std::env::var_os("XDG_RUNTIME_DIR").ok_or(Error::Io(std::io::ErrorKind::NotFound))?;
-        Ok(Self::new(
-            PathBuf::from(dir).join("ghosts-i2p/control.sock"),
-        ))
+        crate::paths::default_socket_path()
+            .map(Self::new)
+            .map_err(|_| Error::Io(std::io::ErrorKind::NotFound))
     }
     pub fn path(&self) -> &Path {
         &self.path

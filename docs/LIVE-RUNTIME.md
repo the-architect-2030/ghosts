@@ -45,6 +45,40 @@ failed URL bootstrap logs a warning while the daemon continues locally.
 append redacted daemon log entries to a private regular file; `pidfile`
 optionally writes and cleans up the live daemon PID file.
 
+## Development and installed runtime paths
+
+Runtime defaults depend on where the executable lives:
+
+- **Development binaries** launched directly from a Cargo `target/<profile>/`
+  directory (including cross-target `target/<triple>/<profile>/` directories)
+  never write config, router store, UI state or control sockets into the home
+  directory by default. They use the private per-user tree
+  `$TMPDIR/ghosts-i2p-dev-<uid>/` (normally `/tmp/ghosts-i2p-dev-<uid>/`, mode
+  `0700`):
+  - `config/ghosts-i2p/ghosts-i2p.conf`
+  - `data/ghosts-i2p/router`
+  - `state/ghosts-i2p/ui-window.conf` (and UI diagnostics exports)
+  - `run/ghosts-i2p/control.sock`
+  Because the root is under `/tmp`, a system reboot clears it. `TMPDIR` selects
+  another temporary base, and `GHOSTS_I2P_DEV_ROOT` selects a custom absolute
+  development root while forcing development mode.
+- **Installed binaries** (`/usr/bin/ghosts-i2p`, `/usr/bin/ghosts-i2p-ui`,
+  `~/.local/bin/...`, extracted tarball/package staging paths) use normal XDG
+  locations:
+  - `$XDG_CONFIG_HOME/ghosts-i2p/ghosts-i2p.conf` (default `~/.config/...`)
+  - `$XDG_DATA_HOME/ghosts-i2p/router` (default `~/.local/share/...`)
+  - `$XDG_STATE_HOME/ghosts-i2p/ui-window.conf` (default `~/.local/state/...`)
+  - `$XDG_RUNTIME_DIR/ghosts-i2p/control.sock`
+- `--prepare-live` / `--daemon-live` / `--daemon-init-live` accept an optional
+  store `DIR`; when omitted, development binaries use the temporary tree and
+  installed binaries use XDG data paths. `--prepare-live` and default-path
+  daemon starts create the default config/store on demand. `--config` can still
+  select an explicit file anywhere.
+- `GHOSTS_I2P_CONTROL_SOCKET` overrides the control-socket base directory in
+  both modes (the `ghosts-i2p/control.sock` suffix is still appended).
+- `--install-user` is an explicit normal per-user installation and always writes
+  normal XDG/home locations, regardless of the source binary location.
+
 ## Evidence
 
 `tests/live.rs` runs two distinct persisted Ghosts-I2P identities through a real

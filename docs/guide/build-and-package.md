@@ -63,27 +63,22 @@ Quick smoke checks:
 > crates still need to be downloaded, omit `--offline` (CI runs the same checks
 > with `--locked` only).
 
-For a local daemon test, use a private parent directory (never create the store
-directly in `/tmp`):
+For a local daemon test, `--prepare-live` with no arguments creates the default
+development config/store under the private temporary root
+`/tmp/ghosts-i2p-dev-<uid>/` (mode `0700`, cleared on reboot); target binaries
+never use home XDG paths for default development state:
 
 ```bash
-install -d -m 700 /tmp/ghosts-i2p-dev
-cat > /tmp/ghosts-i2p-dev/offline.conf <<'EOF'
-reseed.urls=
-reseed.yggurls=
-http.enabled=false
-httpproxy.enabled=false
-socksproxy.enabled=false
-sam.enabled=false
-ssu2.enabled=false
-upnp.enabled=false
-addressbook.defaulturl=
-addressbook.subscriptions=
-EOF
-./target/release/ghosts-i2p --daemon-init-live /tmp/ghosts-i2p-dev/live \
-  --listen 127.0.0.1:14567 --advertise 8.8.8.8:4567 --dial-peers 0 \
-  --config /tmp/ghosts-i2p-dev/offline.conf
+./target/release/ghosts-i2p --prepare-live
+./target/release/ghosts-i2p --daemon-live \
+  --listen 127.0.0.1:14567 --advertise 8.8.8.8:4567 --dial-peers 0
 ```
+
+You can still supply explicit private paths such as `/tmp/ghosts-i2p-dev/...`
+or `--config FILE`; explicit arguments are honored. Installed package binaries
+use normal XDG paths (`~/.config/ghosts-i2p`, `~/.local/share/ghosts-i2p`,
+`~/.local/state/ghosts-i2p`, `$XDG_RUNTIME_DIR/ghosts-i2p`). Use
+`GHOSTS_I2P_DEV_ROOT` to select another absolute development root.
 
 See [Running Ghosts-I2P](running.md) for the full local and public-network command
 lines and `--status`/`--stop` usage.

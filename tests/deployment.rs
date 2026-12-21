@@ -118,6 +118,7 @@ fn cli_live_daemon_restart_and_stop_lifecycle_round_trips() {
             config.to_str().unwrap(),
         ])
         .env("XDG_RUNTIME_DIR", &runtime)
+        .env("GHOSTS_I2P_CONTROL_SOCKET", &runtime)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -126,6 +127,7 @@ fn cli_live_daemon_restart_and_stop_lifecycle_round_trips() {
     let restart = Command::new(env!("CARGO_BIN_EXE_ghosts-i2p"))
         .arg("--restart")
         .env("XDG_RUNTIME_DIR", &runtime)
+        .env("GHOSTS_I2P_CONTROL_SOCKET", &runtime)
         .output()
         .unwrap();
     assert!(restart.status.success(), "{restart:?}");
@@ -148,6 +150,7 @@ fn cli_live_daemon_restart_and_stop_lifecycle_round_trips() {
             config.to_str().unwrap(),
         ])
         .env("XDG_RUNTIME_DIR", &runtime)
+        .env("GHOSTS_I2P_CONTROL_SOCKET", &runtime)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -156,6 +159,7 @@ fn cli_live_daemon_restart_and_stop_lifecycle_round_trips() {
     let stop = Command::new(env!("CARGO_BIN_EXE_ghosts-i2p"))
         .arg("--stop")
         .env("XDG_RUNTIME_DIR", &runtime)
+        .env("GHOSTS_I2P_CONTROL_SOCKET", &runtime)
         .output()
         .unwrap();
     assert!(stop.status.success(), "{stop:?}");
@@ -334,6 +338,7 @@ fn prepared_store_starts_and_stops_packaged_live_daemon() {
             "0",
         ])
         .env("XDG_RUNTIME_DIR", &runtime)
+        .env("GHOSTS_I2P_CONTROL_SOCKET", &runtime)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -342,6 +347,7 @@ fn prepared_store_starts_and_stops_packaged_live_daemon() {
     let stop = Command::new(env!("CARGO_BIN_EXE_ghosts-i2p"))
         .arg("--stop")
         .env("XDG_RUNTIME_DIR", &runtime)
+        .env("GHOSTS_I2P_CONTROL_SOCKET", &runtime)
         .output()
         .unwrap();
     assert!(stop.status.success(), "{stop:?}");
