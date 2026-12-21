@@ -75,9 +75,10 @@ independently:
   display (text scale and refresh interval), configuration editor,
   persistence/transit, trust/family, control/GeoIP, proxy/web console,
   credentials, tunnel policy, tunnel file sections, runtime policy, daemon
-  controls, network/transports and client listeners/address book. Each section
-  has a plain description and a collapsible Read more details panel; sections
-  reflow in a vertical layout when expanded.
+  controls, network/transports and client listeners/address book. Settings opens
+  on a section index (`settings-index-item.slint`); every section opens on its
+  own dedicated page with a Back button, a plain description and a collapsible
+  Read more details panel.
 - `ui/tray.slint` — system tray icon and menu.
 
 Pages receive only the properties/callbacks they need from `Dashboard`; each

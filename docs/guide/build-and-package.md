@@ -184,11 +184,12 @@ icon and documentation:
 The packaged user service creates `~/.config/ghosts-i2p/ghosts-i2p.conf` and the private
 identity store under `~/.local/share/ghosts-i2p/router` on first start. Built-in
 defaults use non-conflicting Ghosts-I2P local ports (HTTP proxy 14444, SOCKS
-14447, web console 17070, SAM 17656, I2CP 17654, NTCP2/SSU2 14567) with reseed
-mirrors/certificates and UPnP discovery/mapping with automatic NAT-PMP fallback;
-default log level is `info` on stdout. A gateway maps TCP+UDP and auto-publishes
-the external IPv4 for NTCP2/SSU2. Without a gateway the service falls back to unpublished/local UI
-operation. The Settings UI edits and persists the daemon-owned config for the
+14447, web console 17070, SAM 17656, I2CP 17654, NTCP2/SSU2 51777), with HTTP/
+SOCKS proxies, NTCP2/SSU2 and reseed mirrors/certificates enabled and web
+console, SAM and UPnP disabled by default; default log level is `info` on stdout.
+Enable `upnp.enabled=true` when you want TCP+UDP mapping and external IPv4
+auto-publication for NTCP2/SSU2; otherwise set `--advertise`/`host=` or use
+unpublished/local UI operation. The Settings UI edits and persists the daemon-owned config for the
 next restart; `--geoip` can be added through `systemctl --user edit`.
 
 After installing a package:
@@ -207,7 +208,7 @@ Without building a package, the release binary can install user-level files:
 
 ```bash
 ./target/release/ghosts-i2p --install-user \
-  [--listen ADDR] [--advertise PUBLIC_IP:14567] [--geoip DIR] [--no-enable]
+  [--listen ADDR] [--advertise PUBLIC_IP:51777] [--geoip DIR] [--no-enable]
 ```
 
 Endpoint options are written into a newly created config file rather than

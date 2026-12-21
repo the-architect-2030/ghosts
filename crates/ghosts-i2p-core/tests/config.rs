@@ -23,6 +23,7 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
         (defaults.network_id, defaults.port, defaults.share),
         (2, 0, 100)
     );
+    assert_eq!(DEFAULT_ROUTER_PORT, 51_777);
     assert!(defaults.ipv4 && !defaults.ipv6);
     assert_eq!(
         defaults.ntp_servers,
@@ -66,7 +67,7 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert!(defaults.log_file.is_none());
     assert!(!defaults.log_clftime);
     assert!(defaults.pid_file.is_none());
-    assert!(defaults.upnp_enabled);
+    assert!(!defaults.upnp_enabled);
     assert_eq!(defaults.upnp_name, "Ghosts-I2P");
     assert!(defaults.addressbook_enabled);
     assert_eq!(
@@ -81,7 +82,7 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
             .collect::<Vec<_>>()
     );
     assert!(defaults.addressbook_hostsfile.is_none());
-    assert!(defaults.sam_enabled);
+    assert!(!defaults.sam_enabled);
     assert_eq!(defaults.sam_address.to_string(), "127.0.0.1");
     assert_eq!((defaults.sam_port, defaults.sam_udp_port), (17656, 0));
     assert!(!defaults.i2cp_enabled);
@@ -104,7 +105,7 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
         defaults.i2pcontrol_key,
         std::path::PathBuf::from("i2pcontrol.key.pem")
     );
-    assert!(defaults.http_enabled && !defaults.http_auth);
+    assert!(!defaults.http_enabled && !defaults.http_auth);
     assert_eq!(defaults.http_address.to_string(), "127.0.0.1");
     assert_eq!(defaults.http_port, 17070);
     assert_eq!(defaults.http_user, "i2pd");

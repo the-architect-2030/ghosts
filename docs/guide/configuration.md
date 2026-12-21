@@ -47,7 +47,7 @@ The current supported set (177 keys) is grouped by purpose:
 
 Key behavior:
 
-- `http.enabled=true` (default true, matching i2pd) starts the bounded local status console
+- `http.enabled=true` (default false) starts the bounded local status console
   at `http.address:http.port` (default `127.0.0.1:17070`). `http.auth=true`
   requires a nonempty `http.pass` and enables Basic authentication with
   `http.user`. `http.strictheaders`/`http.hostname` enforce Host checking, and
@@ -172,7 +172,7 @@ Key behavior:
   live runtime performs SOCKS5 UDP ASSOCIATE and relays SSU2 datagrams through
   the proxy, reconnecting the association on loss. HTTP and other schemes fail
   validation.
-- `sam.enabled=true` (default true, matching i2pd) configures the SAM
+- `sam.enabled=true` (default false) configures the SAM
   TCP/UDP listener; `i2cp.enabled=true` (default false) configures I2CP.
   `sam.singlethread`/`i2cp.singlethread` accept only `true` in Ghosts-I2P'
   single-event-loop runtime; `false` fails closed. `i2cp.inboundlimit` and
@@ -194,8 +194,7 @@ Key behavior:
   responses are parsed as untrusted hosts updates (1 MiB host text max,
   gzip/chunked supported), persist when `persist.addressbook=true`, retry after
   failed attempts and refresh hourly.
-- `upnp.enabled=true` (default true, an intentional improvement over i2pd's
-  Linux default) runs bounded SSDP discovery, maps the NTCP2 TCP and SSU2 UDP
+- `upnp.enabled=true` (default false) runs bounded SSDP discovery, maps the NTCP2 TCP and SSU2 UDP
   listeners through a validated private UPnP gateway and, when `nat=true` with
   no explicit `--advertise`/`host`, publishes the discovered public IPv4 for
   both NTCP2 and SSU2 (refreshing/republishing when it changes; explicit

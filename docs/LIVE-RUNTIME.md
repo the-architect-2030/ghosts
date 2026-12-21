@@ -24,9 +24,9 @@
 ```bash
 ghosts-i2p
 ghosts-i2p --daemon-init-live /abs/store \
-  --listen 0.0.0.0:14567 --advertise PUBLIC_IP:14567 \
-  [--ssu2-listen 0.0.0.0:14567 --ssu2-advertise PUBLIC_IP:14567] [--config main.conf]
-ghosts-i2p --daemon-live /abs/store --listen 0.0.0.0:14567 \
+  --listen 0.0.0.0:51777 --advertise PUBLIC_IP:51777 \
+  [--ssu2-listen 0.0.0.0:51777 --ssu2-advertise PUBLIC_IP:51777] [--config main.conf]
+ghosts-i2p --daemon-live /abs/store --listen 0.0.0.0:51777 \
   [--reseed signed.su3 | --reseed-url https://reseed.example/i2pseeds.su3] \
   [--certs /path/to/reseed-certs] [--dial-peers 8] \
   [--socks 127.0.0.1:14447] [--http 127.0.0.1:14444] \
@@ -51,7 +51,8 @@ stdout. `pidfile` optionally writes and cleans up the live daemon PID file.
 Running `ghosts-i2p` with no arguments starts the live router with default
 configuration/store, real-network reseed/bootstrap, new non-conflicting local
 ports (HTTP proxy 14444, SOCKS 14447, web console 17070, SAM 17656, I2CP 17654,
-I2PControl 17650, BOB 12827, NTCP2/SSU2 14567), and live terminal logs.
+I2PControl 17650, BOB 12827, NTCP2/SSU2 51777), and live terminal logs. Web
+console, SAM and UPnP are disabled by default; enable them in config when needed.
 
 ## Development and installed runtime paths
 
@@ -281,10 +282,11 @@ and serves bounded Unix control requests inside the poll loop.
   established peers, and private or reserved external addresses are ignored
   under `reservedrange=true`. Explicit advertised endpoints take precedence.
   UPnP and NAT-PMP map both the NTCP2 TCP and SSU2 UDP listener ports;
-  `upnp.enabled` defaults true and automatic NAT-PMP fallback uses the private
-  default-route gateway from `/proc/net/route` when UPnP is unavailable. Without
-  a gateway the daemon still starts unpublished/local unless
-  `--advertise`/`host=`/the Settings UI supplies an endpoint.
+  `upnp.enabled` defaults false; when enabled, automatic NAT-PMP fallback uses
+  the private default-route gateway from `/proc/net/route` when UPnP is
+  unavailable (explicit `--nat-pmp` also works independently). Without UPnP or
+  `--advertise`/`host=`/the Settings UI endpoint, the daemon still starts
+  unpublished/local.
 - Unpublished/NAT descriptors match i2pd by retaining transport stubs rather
   than dropping all addresses: router caps stay `U`/`Uf` unless an address has
   both `host` and `port`, while non-published NTCP2 advertises `caps`/`s`/`v`

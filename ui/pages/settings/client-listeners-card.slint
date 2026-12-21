@@ -32,9 +32,9 @@ export component ClientListenersCard inherits Rectangle {
     Card {
         details-open <=> root.details-open;
         details-offset: 184px;
-        details: "Restart-required local SAM, BOB and I2CP listener endpoints and the address-book enable switch. Proxy listeners and the web console are configured in other sections.";
+        details: "Restart-required local SAM, BOB and I2CP listener endpoints and the address-book enable switch. SAM is disabled by default; proxy listeners and the web console are configured in other sections.";
         width: 100%; height: 100%;
-        heading: "Client listeners & address book"; hint: "SAM, BOB, I2CP and address-book client listener settings.";
+        heading: "Client listeners & address book"; hint: "SAM, BOB, I2CP and address-book client listener settings (SAM disabled by default).";
         Text { x: 20px; y: 54px; text: "SAM enabled"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         BoolField { x: 20px; y: 68px; width: 184px; label: "Config SAM enabled"; value <=> root.cfg-sam-enabled-input; }
         Text { x: 212px; y: 54px; text: "SAM address"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }

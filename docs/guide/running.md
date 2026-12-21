@@ -26,18 +26,20 @@ address book, and prints timestamped `info`/`warn` logs to stdout. Defaults use
 ports chosen not to collide with i2pd/other routers:
 
 ```text
-NTCP2 TCP + SSU2 UDP  0.0.0.0:14567
+NTCP2 TCP + SSU2 UDP  0.0.0.0:51777
 HTTP proxy            127.0.0.1:14444
 SOCKS proxy           127.0.0.1:14447
-Web console           127.0.0.1:17070
-SAM                   127.0.0.1:17656
+Web console (disabled) 127.0.0.1:17070
+SAM (disabled)        127.0.0.1:17656
 I2CP (disabled)       127.0.0.1:17654
 I2PControl (disabled) 127.0.0.1:17650
 ```
 
-UPnP/NAT-PMP mapping is attempted automatically; when unavailable the daemon
-logs a warning and continues with outbound connections. Use `Ctrl+C` to stop a
-foreground run.
+UPnP/NAT-PMP mapping and automatic public endpoint publication are disabled by
+default; enable `upnp.enabled=true` (with `nat=true`) or pass explicit
+`--nat-pmp`/`--advertise`/`host=` when you want inbound reachability. Without
+them the router still dials outbound peers and builds tunnels. Use `Ctrl+C` to
+stop a foreground run.
 
 From another terminal (also launched from `target/release/`, so it resolves the
 same control socket and UI state):
@@ -75,15 +77,17 @@ daemon running. `ghosts-i2p-ui --minimized` starts hidden to tray and
 provides Appearance & display controls for text scale (100%, 115%, 130%) and
 live refresh interval (0.5–10 s); both are saved privately in
 `$XDG_STATE_HOME/ghosts-i2p/ui-preferences.conf` (or the development state
-root). Settings sections show a plain-language description and a collapsible
-Read more panel for technical details.
+root). Settings opens on a section index; each section opens in its own page
+with a plain-language description and a collapsible Read more panel for technical
+details.
 
 ## Optional SSU2 and client listeners
 
-SSU2 UDP, HTTP/SOCKS proxies, web console, SAM, and NTCP2 are enabled by default
-on the Ghosts-I2P ports listed above with UPnP/NAT-PMP mapping. Override or
-enable additional listeners with CLI flags or the corresponding configuration
-keys:
+SSU2 UDP, HTTP/SOCKS proxies and NTCP2 are enabled by default on the Ghosts-I2P
+ports listed above. The web console, SAM and I2CP are disabled by default, and
+UPnP/NAT-PMP mapping is opt-in (`upnp.enabled=true` or explicit `--nat-pmp`).
+Override or enable additional listeners with CLI flags or the corresponding
+configuration keys:
 
 ```text
 --socks 127.0.0.1:14447 --http 127.0.0.1:14444
@@ -117,8 +121,8 @@ To choose explicit live endpoints/store, pass them directly:
 
 ```bash
 ./target/release/ghosts-i2p --daemon-live /abs/store \
-  --listen 0.0.0.0:14567 --advertise PUBLIC_IP:14567 \
-  --ssu2-listen 0.0.0.0:14567 --ssu2-advertise PUBLIC_IP:14567 \
+  --listen 0.0.0.0:51777 --advertise PUBLIC_IP:51777 \
+  --ssu2-listen 0.0.0.0:51777 --ssu2-advertise PUBLIC_IP:51777 \
   --dial-peers 16
 ```
 
@@ -129,17 +133,16 @@ For an explicit local archive or custom mirror list, pass `--reseed
 URL reseed attempts fail, the daemon logs a warning and continues with its local
 NetDb/UI.
 
-Ghosts-I2P defaults keep i2pd-compatible keys and enabled services while using
-non-conflicting local ports: HTTP proxy `14444`, SOCKS `14447`, web console
-`17070`, SAM `17656`, I2CP `17654`, NTCP2/SSU2 `14567`. Default log level is
-`info` written to stdout. UPnP discovery/mapping is enabled by default on Linux
-with a NAT-PMP default-gateway fallback. When a
-gateway is available the daemon maps both TCP and UDP listeners and publishes
-the discovered public IPv4 for NTCP2 and SSU2 automatically, refreshing the
-RouterInfo when the address changes; no manual `--advertise`/certificate/reseed
-setup is required. Without a gateway, startup logs a warning and continues
-unpublished/local, or set `--advertise`/`host=` through the config file or the
-Settings UI. Disable default local services in the config file if they conflict
+Ghosts-I2P defaults keep i2pd-compatible keys while using non-conflicting local
+ports: HTTP proxy `14444`, SOCKS `14447`, web console `17070`, SAM `17656`, I2CP
+`17654`, NTCP2/SSU2 `51777`. Default log level is `info` written to stdout. The
+web console, SAM and UPnP are disabled by default. Enable `upnp.enabled=true`
+(with `nat=true`) to try UPnP discovery/mapping with NAT-PMP default-gateway
+fallback; when a gateway is available the daemon maps both TCP and UDP listeners
+and publishes the discovered public IPv4 for NTCP2 and SSU2 automatically. Without
+UPnP or an explicit `--advertise`/`host=`, the router starts unpublished/local and
+still connects outbound, or set `--advertise`/`host=` through the config file or
+Settings UI for manual reachability. Disable default local services in the config file if they conflict
 with ports already in use. Public-network interoperability and real reseed
 validation remain external gates; Ghosts-I2P does not claim production anonymity. An opt-in
 `tests/public_interop.rs` probe can resume a preseeded live store to test public

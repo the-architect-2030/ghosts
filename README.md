@@ -29,17 +29,17 @@ full architecture, configuration, operation and security notes.
 - Live NTCP2 TCP and SSU2 UDP transports, NetDb, tunnel pools, destinations,
   streaming, ratchet sessions, local SOCKS/HTTP/SAM/I2CP listeners, TCP/UDP
   forwarders, NTCP2/SSU2 outbound proxies, proxy destination policies, bounded
-  address-book subscriptions, UPnP/NAT-PMP automatic mapping and external-IP
+  address-book subscriptions, opt-in UPnP/NAT-PMP mapping and external-IP
   publication, SU3/ZIP reseed and pure-Rust TLS 1.3/1.2 HTTPS reseed support.
 - i2pd-compatible configuration keys with Ghosts-I2P non-conflicting local
   defaults (HTTP proxy 14444, SOCKS 14447, web console 17070, SAM 17656, I2CP
-  17654, NTCP2/SSU2 14567) so it can coexist with i2pd/other routers, plus
-  NTP/address-book/reseed defaults and Ghosts-I2P improvements: UPnP enabled
-  by default on Linux, TCP+UDP mapping, automatic NAT-PMP fallback, automatic
-  public NTCP2+SSU2 RouterInfo publication, a commented config template, and
-  comprehensive Settings UI coverage for network/NAT/transport/client-listener
-  configuration. Default log level is `info` written to stdout in the live
-  daemon.
+  17654, NTCP2/SSU2 51777) so it can coexist with i2pd/other routers, plus
+  NTP/address-book/reseed defaults. Web console, SAM and UPnP are disabled by
+  default; when enabled, UPnP/NAT-PMP supports TCP+UDP mapping and automatic
+  public NTCP2+SSU2 RouterInfo publication. Ghosts-I2P also ships a commented
+  config template and comprehensive Settings UI coverage (split into individual
+  settings pages) for network/NAT/transport/client-listener configuration.
+  Default log level is `info` written to stdout in the live daemon.
 - Bounded Unix-socket JSON-RPC control API with an optional HTTPS I2PControl
   listener.
 - Typed, fail-closed INI/CLI configuration: **177 supported**, **0 deferred**,
@@ -99,8 +99,9 @@ the real I2P network using the default paths and settings:
 
 It automatically creates the default config, router identity/store, reseeds
 from the built-in HTTPS mirrors, dials peers, builds tunnels, starts the default
-local services on the Ghosts-I2P ports above, and prints timestamped live logs
-to the terminal. Development binaries keep config, router store, UI state and
+local HTTP/SOCKS proxies and NTCP2/SSU2 listeners on the Ghosts-I2P ports above
+(web console, SAM and UPnP remain disabled by default), and prints timestamped
+live logs to the terminal. Development binaries keep config, router store, UI state and
 the control socket under the private temporary root
 `/tmp/ghosts-i2p-dev-<uid>/` (mode `0700`), cleared on reboot, unless a
 persistent `ghosts-i2p` directory already exists under `~/.config`,
@@ -112,8 +113,9 @@ control socket and UI-state root), and stop the daemon with
 `./target/release/ghosts-i2p --stop` or `Ctrl+C`. Explicit `DIR`/`--config`/
 `--listen`/`--advertise` arguments remain available for controlled tests;
 installed package binaries always use normal XDG paths. The desktop client
-saves text scale and live refresh interval in `ui-preferences.conf`, and rounds
-its settings into described sections with collapsible Read more details. See
+saves text scale and live refresh interval in `ui-preferences.conf`, and splits
+its settings into individual section pages with descriptions and collapsible
+Read more details. See
 [docs/guide/running.md](docs/guide/running.md) and
 [docs/guide/client-services.md](docs/guide/client-services.md).
 
@@ -138,16 +140,14 @@ directly:
 
 ```bash
 ./target/release/ghosts-i2p --install-user \
-  [--advertise PUBLIC_IP:14567] [--geoip DIR] [--no-enable]
+  [--advertise PUBLIC_IP:51777] [--geoip DIR] [--no-enable]
 ```
 
 Packages install a user service and separate desktop launcher. Built-in defaults
-follow i2pd: HTTP/SOCKS proxies, web console, SAM, NTCP2/SSU2 and
-reseed mirrors/certificates are ready, while UPnP discovery/mapping is enabled
-by default on Linux with automatic NAT-PMP fallback; a gateway maps TCP and UDP
-and publishes the discovered public IPv4 for NTCP2 and SSU2. Without a gateway
-the router falls back to unpublished local/UI mode until `--advertise`/`host=`
-or the Settings UI supplies an endpoint.
+enable HTTP/SOCKS proxies, NTCP2/SSU2 and reseed mirrors/certificates, while the
+web console, SAM and UPnP discovery/mapping are disabled by default. Enable UPnP
+(or set `host=`/`--advertise`) when you want automatic public endpoint discovery;
+without a public endpoint the router runs unpublished/local-UI mode.
 
 ```bash
 systemctl --user enable --now ghosts-i2p.service

@@ -29,16 +29,17 @@ The release binary can install itself for the current user:
 
 ```bash
 ./target/release/ghosts-i2p --install-user \
-  [--listen ADDR] [--advertise PUBLIC_IP:14567] [--geoip DIR] [--no-enable]
+  [--listen ADDR] [--advertise PUBLIC_IP:51777] [--geoip DIR] [--no-enable]
 ```
 
 This prepares the user config/store and desktop/systemd user integration files.
 Built-in defaults use Ghosts-I2P non-conflicting local ports (HTTP proxy 14444,
-SOCKS 14447, web console 17070, SAM 17656, I2CP 17654, NTCP2/SSU2 14567), enable
-HTTP/SOCKS proxies, web console, SAM, NTCP2/SSU2, reseed mirrors/certificates
-and UPnP discovery/mapping with `nat=true` plus automatic NAT-PMP fallback; a gateway maps TCP+UDP and auto-publishes the
-discovered public IPv4 for NTCP2/SSU2. Without a gateway the router falls back
-to unpublished/local-UI mode. Supplied `--listen`/`--advertise` options are
+SOCKS 14447, web console 17070, SAM 17656, I2CP 17654, NTCP2/SSU2 51777), enable
+HTTP/SOCKS proxies, NTCP2/SSU2 and reseed mirrors/certificates, while the web
+console, SAM and UPnP discovery/mapping are disabled by default. Enable
+`upnp.enabled=true` (with `nat=true`) to map TCP+UDP and auto-publish a
+discovered public IPv4 for NTCP2/SSU2. Without UPnP or `--advertise`/`host=`, the
+router runs unpublished/local-UI mode. Supplied `--listen`/`--advertise` options are
 written into the config file on first install instead of being hard-coded as
 systemd CLI overrides, so config/UI edits stay authoritative. `--geoip` selects
 an offline country dataset. Use `--no-enable` if you want the files installed

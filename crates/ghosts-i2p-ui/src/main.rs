@@ -253,7 +253,7 @@ impl ViewData {
             editor_ipv4: "true".into(),
             editor_ipv6: "false".into(),
             editor_nat: "true".into(),
-            editor_upnp_enabled: "true".into(),
+            editor_upnp_enabled: "false".into(),
             editor_upnp_name: "Ghosts-I2P".into(),
             editor_host: "".into(),
             editor_ntcp2_enabled: "true".into(),
@@ -263,7 +263,7 @@ impl ViewData {
             editor_ssu2_published: "true".into(),
             editor_ssu2_port: "0".into(),
             editor_addressbook_enabled: "true".into(),
-            editor_sam_enabled: "true".into(),
+            editor_sam_enabled: "false".into(),
             editor_sam_address: "127.0.0.1".into(),
             editor_sam_port: "17656".into(),
             editor_sam_udp_port: "0".into(),
@@ -3675,6 +3675,7 @@ mod tests {
             "pages/logs-page.slint",
             "pages/settings-page.slint",
             "pages/settings/appearance-card.slint",
+            "pages/settings/settings-index-item.slint",
             "pages/settings/config-editor-card.slint",
             "pages/settings/persistence-transit-card.slint",
             "pages/settings/trust-family-card.slint",
@@ -3694,7 +3695,7 @@ mod tests {
             );
         }
         assert!(
-            names.len() >= 26,
+            names.len() >= 27,
             "expected modular Slint source tree, got {} files",
             names.len()
         );
@@ -3781,6 +3782,13 @@ mod tests {
             "options: [\"0.5 s\", \"1 s\", \"2 s\", \"3 s\", \"5 s\", \"10 s\"]",
             "details-open <=> root.details-open;",
             "font-size: 15px * Theme.font-scale;",
+            "component SettingsIndexItem",
+            "SettingsIndexItem {",
+            "label: \"← All settings\";",
+            "private property <int> section: 0;",
+            "if root.section == 1: AppearanceCard {",
+            "if root.section == 2: ConfigEditorCard {",
+            "if root.section == 13: RuntimePolicyCard {",
         ] {
             assert!(
                 markup.contains(expected),

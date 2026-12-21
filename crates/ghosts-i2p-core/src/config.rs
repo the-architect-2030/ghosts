@@ -80,6 +80,7 @@ pub const DEFAULT_ADDRESSBOOK_SUBSCRIPTIONS: &[&str] = &["http://reg.i2p/hosts.t
 
 /// Bounded maximum entries for operator-supplied `reseed.urls`/`reseed.yggurls`.
 pub const MAX_RESEED_URLS: usize = 32;
+pub const DEFAULT_ROUTER_PORT: u16 = 51_777;
 
 /// Metadata-only configuration errors. No key/value text is copied into errors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -699,7 +700,7 @@ impl Default for RouterConfig {
             log_file: None,
             log_clftime: false,
             pid_file: None,
-            upnp_enabled: true,
+            upnp_enabled: false,
             upnp_name: "Ghosts-I2P".to_owned(),
             addressbook_enabled: true,
             addressbook_default_url: Some(DEFAULT_ADDRESSBOOK_URL.to_owned()),
@@ -708,7 +709,7 @@ impl Default for RouterConfig {
                 .map(|url| (*url).to_owned())
                 .collect(),
             addressbook_hostsfile: None,
-            sam_enabled: true,
+            sam_enabled: false,
             sam_address: IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
             sam_port: 17656,
             sam_udp_port: 0,
@@ -734,7 +735,7 @@ impl Default for RouterConfig {
             socksproxy_enabled: true,
             socksproxy_address: IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
             socksproxy_port: 14447,
-            http_enabled: true,
+            http_enabled: false,
             http_address: IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
             http_port: 17070,
             http_auth: false,

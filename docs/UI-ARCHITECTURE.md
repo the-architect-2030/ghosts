@@ -558,12 +558,13 @@ virtualization while caps stay bounded).
 **UI polish update (2026-12-21):** at operator request all graph widgets were
 removed: `StatCard` sparklines and the `CountryMap` component/projection model
 were deleted from the UI and benchmark; the Network page right column now shows
-only the text country summary. Settings was reorganized into a vertical flow of
-described sections with a collapsible Read more details panel (keyboard
-accessible) and a new Appearance & display section for persisted text scale
-(100/115/130%) and refresh interval (0.5–10 s, default 1 s; hidden windows stay
-at 5 s). Preferences persist privately in
-`$XDG_STATE_HOME/ghosts-i2p/ui-preferences.conf` (0600, 0700 parent). Dashboard
+only the text country summary. Settings was split into a section index plus one
+dedicated page per section (Back button returns to the index), each with a plain
+description and a collapsible keyboard-accessible Read more details panel. A new
+Appearance & display section provides persisted text scale (100/115/130%) and
+refresh interval (0.5–10 s, default 1 s; hidden windows stay at 5 s). Preferences
+persist privately in `$XDG_STATE_HOME/ghosts-i2p/ui-preferences.conf` (0600,
+0700 parent). Dashboard
 key/value rows gained padded aligned columns and action buttons gained padded,
 elided labels with widened call sites; pages were verified with 1080×760
 headless screenshots plus expanded-details renders. Development binaries now

@@ -122,16 +122,16 @@ signature/signer CN is trusted when supplying custom material.
 
 ## Port bind failures or public reachability
 
-The default NTCP2/SSU2 port is `14567`; local services default to HTTP proxy
-`14444`, SOCKS `14447`, web console `17070`, SAM `17656`, and I2CP `17654`,
-chosen to avoid i2pd's customary ports. Override ports or disable listeners in
-config if they still conflict with another service. The dev tree prints
-timestamped logs to stdout at default `loglevel=info`. For public operation, defaults enable
-UPnP discovery/mapping and automatic NAT-PMP fallback, map both TCP and UDP
-listeners, and auto-publish a public external IPv4 for NTCP2 and SSU2 when no
-explicit `--advertise`/`host` is set. Without a gateway, forward TCP/UDP ports
-at the firewall/NAT and advertise the reachable address via `--advertise`/`host=`
-or the Settings UI (`Nat`, `UpnpEnabled`, `Host`, `Ntcp2*`, `Ssu2*`).
+The default NTCP2/SSU2 port is `51777`; local services default to HTTP proxy
+`14444`, SOCKS `14447`, web console `17070` (disabled by default), SAM `17656`
+(disabled by default), and I2CP `17654` (disabled by default), chosen to avoid
+i2pd's customary ports. Override ports or enable/disable listeners in config if
+they still conflict with another service. The dev tree prints timestamped logs
+to stdout at default `loglevel=info`. UPnP mapping is disabled by default; set
+`upnp.enabled=true` to try UPnP/NAT-PMP mapping and auto-publish a public
+external IPv4 for NTCP2 and SSU2. Otherwise forward TCP/UDP ports at the
+firewall/NAT and advertise the reachable address via `--advertise`/`host=` or the
+Settings UI (`Nat`, `UpnpEnabled`, `Host`, `Ntcp2*`, `Ssu2*`).
 Loopback/private addresses are not published as public transport addresses
 under the default `reservedrange=true` policy unless auto-mapped.
 

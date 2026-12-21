@@ -36,9 +36,9 @@ export component ProxyWebConsoleCard inherits Rectangle {
     Card {
         details-open <=> root.details-open;
         details-offset: 226px;
-        details: "Restart-required listener addresses, ports and web console options (authentication, Host header checks, hostname, webroot, language and theme). Console authentication requires a configured web console password in the Write-only credentials section.";
+        details: "Restart-required listener addresses, ports and web console options (authentication, Host header checks, hostname, webroot, language and theme). The web console is disabled by default. Console authentication requires a configured web console password in the Write-only credentials section.";
         width: 100%; height: 100%;
-        heading: "Proxy listeners & web console"; hint: "Local HTTP/SOCKS proxy listeners and web console settings.";
+        heading: "Proxy listeners & web console"; hint: "Local HTTP/SOCKS proxy listeners and web console settings (web console disabled by default).";
         Text { x: 20px; y: 54px; text: "HTTP proxy enabled"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } BoolField { x: 20px; y: 68px; width: 184px; label: "HTTP proxy enabled"; value <=> root.cfg-httpproxy-enabled-input; }
         Text { x: 212px; y: 54px; text: "HTTP proxy address"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 212px; y: 68px; width: 184px; label: "HTTP proxy listen address"; placeholder: "127.0.0.1"; text <=> root.cfg-httpproxy-address-input; }
         Text { x: 404px; y: 54px; text: "HTTP proxy port"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 404px; y: 68px; width: 184px; label: "HTTP proxy listen port"; placeholder: "14444"; text <=> root.cfg-httpproxy-port-input; }

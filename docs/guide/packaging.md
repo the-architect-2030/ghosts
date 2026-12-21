@@ -46,11 +46,11 @@ launcher and icon. On first start the packaged user service creates
 `~/.config/ghosts-i2p/ghosts-i2p.conf` and the private store under
 `~/.local/share/ghosts-i2p/router`. Built-in defaults use
 non-conflicting Ghosts-I2P local ports (HTTP proxy 14444, SOCKS 14447, web
-console 17070, SAM 17656, I2CP 17654, NTCP2/SSU2 14567), enable HTTP/SOCKS
-proxies, web console, SAM, NTCP2/SSU2, reseed mirrors/certificates, UPnP
-discovery/mapping and automatic NAT-PMP fallback, and log at `info` on stdout; a UPnP-capable gateway
-maps TCP+UDP and auto-publishes the external IPv4 for NTCP2/SSU2, while
-without a gateway the service stays unpublished/local UI. The Settings UI edits
+console 17070, SAM 17656, I2CP 17654, NTCP2/SSU2 51777), enable HTTP/SOCKS
+proxies, NTCP2/SSU2 and reseed mirrors/certificates, disable the web console,
+SAM and UPnP by default, and log at `info` on stdout. Enable `upnp.enabled=true`
+to map TCP+UDP and auto-publish the external IPv4 for NTCP2/SSU2; otherwise the
+service stays unpublished/local UI unless `host=`/`--advertise` is configured. The Settings UI edits
 the config for live/restart application; `--geoip` can be added through a user
 service override when needed.
 

@@ -1,0 +1,55 @@
+// Settings index row.
+//
+// Each settings section is opened as its own sub-page from the Settings index.
+// The row is keyboard focusable and exposes its title/description to assistive
+// technology, mirroring the navigation model of the main sidebar.
+import { Theme } from "../../theme.slint";
+
+export component SettingsIndexItem inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    callback open();
+
+    min-height: 66px;
+    preferred-height: 66px;
+    max-height: 66px;
+    background: area.has-hover ? Theme.surface-hi : Theme.surface;
+    border-color: focus.has-focus ? Theme.accent : Theme.border;
+    border-width: focus.has-focus ? 2px : 1px;
+    border-radius: 12px;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-description: root.description;
+    accessible-action-default => { root.open(); }
+    Text {
+        x: 20px; y: 10px; width: parent.width - 80px;
+        text: root.title; color: Theme.text;
+        font-size: 14px * Theme.font-scale; font-weight: 700; overflow: elide;
+    }
+    Text {
+        x: 20px; y: 35px; width: parent.width - 80px;
+        text: root.description; color: Theme.muted;
+        font-size: 11px * Theme.font-scale; overflow: elide;
+    }
+    Text {
+        x: parent.width - 46px; y: 0px; width: 26px; height: 100%;
+        text: "›"; color: Theme.accent;
+        font-size: 20px * Theme.font-scale;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    focus := FocusScope {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        focus-on-click: true;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.open();
+                return accept;
+            }
+            return reject;
+        }
+        area := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { focus.focus(); root.open(); }
+        }
+    }
+}

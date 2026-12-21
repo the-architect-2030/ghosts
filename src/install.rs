@@ -15,7 +15,7 @@ use std::{
     process::Command,
 };
 
-const CONFIG_TEMPLATE: &str = "# Ghosts-I2P main configuration (i2pd-compatible keys; see docs/M04.md)\n# Built-in defaults use Ghosts-I2P non-conflicting local ports so this router can\n# coexist with i2pd: HTTP proxy 14444, SOCKS 14447, web console 17070, SAM 17656,\n# I2CP 17654, NTCP2/SSU2 14567. Default log level is info, printed to stdout.\n# UPnP mapping/external-address discovery, i2pd reseed mirrors and bundled SU3\n# signer certificates are enabled by default; no manual NAT or reseed setup is required.\n# Uncomment and edit supported options below as needed:\n# loglevel=info\n# bandwidth=O\n# port=14567\n# host=\n# nat=true\n# upnp.enabled=false\n# http.enabled=true\n# http.port=17070\n# httpproxy.enabled=true\n# httpproxy.port=14444\n# socksproxy.enabled=true\n# socksproxy.port=14447\n# sam.enabled=true\n# sam.port=17656\n# ssu2.enabled=true\n# reseed.urls=\n";
+const CONFIG_TEMPLATE: &str = "# Ghosts-I2P main configuration (i2pd-compatible keys; see docs/M04.md)\n# Built-in defaults use Ghosts-I2P non-conflicting local ports so this router can\n# coexist with i2pd: HTTP proxy 14444, SOCKS 14447, web console 17070, SAM 17656,\n# I2CP 17654, NTCP2/SSU2 51777. Default log level is info, printed to stdout.\n# Web console, SAM and UPnP are disabled by default; HTTP/SOCKS proxies, NTCP2/SSU2\n# and i2pd reseed mirrors with bundled SU3 signer certificates are enabled.\n# Uncomment and edit supported options below as needed:\n# loglevel=info\n# bandwidth=O\n# port=51777\n# host=\n# nat=true\n# upnp.enabled=false\n# http.enabled=false\n# http.port=17070\n# httpproxy.enabled=true\n# httpproxy.port=14444\n# socksproxy.enabled=true\n# socksproxy.port=14447\n# sam.enabled=false\n# sam.port=17656\n# ssu2.enabled=true\n# reseed.urls=\n";
 fn install_config_text(listen: SocketAddr, advertise: Option<SocketAddr>) -> String {
     let mut text = CONFIG_TEMPLATE.to_owned();
     match listen.ip() {
@@ -312,7 +312,7 @@ pub fn install_user(options: &InstallOptions) -> Result<InstallReport, Error> {
     let mut warnings = Vec::new();
     if options.advertise.is_none() {
         warnings.push(
-            "No --advertise address given: the router starts unpublished unless UPnP discovers a public external address (local/UI only without UPnP)."
+            "No --advertise address given: the router starts unpublished unless UPnP is enabled (disabled by default) and discovers a public external address."
                 .to_owned(),
         );
     }

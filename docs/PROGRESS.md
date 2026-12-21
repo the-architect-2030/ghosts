@@ -5252,6 +5252,29 @@ environments/network authorization.
   `mdbook build .`; `slint-viewer --project-root ui --check ui/dashboard.slint`;
   `ghosts-i2p-ui --benchmark`; and `git diff --check`.
 
+## 2026-12-21 — Safer defaults (port 51777, web/SAM/UPnP off) and split settings pages
+
+- Changed Ghosts-I2P defaults: NTCP2/SSU2 listen port fallback is now `51777`
+  (`DEFAULT_ROUTER_PORT`), `--install-user` defaults to `0.0.0.0:51777`, and the
+  config template/help/docs reflect the new port. Web console (`http.enabled`),
+  SAM (`sam.enabled`) and UPnP (`upnp.enabled`) now default to disabled; HTTP/
+  SOCKS proxies, NTCP2/SSU2, address-book and reseed defaults remain enabled.
+  Updated the Slint offline/editor defaults (`cfg-upnp-enabled-input`,
+  `cfg-sam-enabled-input`), card descriptions/placeholders, install warning,
+  and documentation (README, M04/M53, LIVE-RUNTIME, PACKAGING, running/install/
+  packaging/configuration/troubleshooting guides, UI architecture).
+- Split Settings out of one long scroll into a **Settings sections index** plus
+  one dedicated page per section (13 sections) with a Back button and shared
+  Read more details panel. Added `ui/pages/settings/settings-index-item.slint`
+  (keyboard/accessibility row), reflowing per-section layouts, scroll reset on
+  navigation and updated Slint modular/markup tests.
+- Validation: `cargo fmt --all -- --check`; workspace all-targets tests
+  (**785 passed, 3 ignored**); workspace doctests (**14 passed**); strict Clippy;
+  release workspace build; `cargo doc --locked --offline --workspace --no-deps`;
+  `mdbook build .`; `slint-viewer --project-root ui --check ui/dashboard.slint`;
+  headless screenshots of the settings index, dedicated section pages and
+  expanded Read more card; `git diff --check`.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

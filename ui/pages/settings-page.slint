@@ -1,9 +1,14 @@
-// Settings, configuration and daemon-control page.
+// Settings hub and individual settings sub-pages.
+import { Theme } from "../theme.slint";
 //
-// The page is a vertically scrollable form. Live-editable fields apply with
-// daemon validation/rollback; network, NAT, transport, listener, trust and
-// tunnel-file changes are persisted for the next daemon restart. Configuration
-// values are bound two-way to the root so Rust can read/write them directly.
+// Settings opens on an index of sections; selecting a section switches to a
+// dedicated scrollable page showing that section only, with a Back button to
+// the index. Live-editable fields apply with daemon validation/rollback;
+// network, NAT, transport, listener, trust and tunnel-file changes are
+// persisted for the next daemon restart. Values are bound two-way to the root
+// so Rust can read/write them directly.
+import { ActionButton } from "../components/controls.slint";
+import { SettingsIndexItem } from "settings/settings-index-item.slint";
 import { AppearanceCard } from "settings/appearance-card.slint";
 import { ConfigEditorCard } from "settings/config-editor-card.slint";
 import { PersistenceTransitCard } from "settings/persistence-transit-card.slint";
@@ -27,6 +32,9 @@ export component SettingsPage inherits Rectangle {
 
     // Supplied by the shell so this page exposes the active page title to accessibility.
     in property <string> page-title;
+
+    // 0 shows the Settings index; 1..=13 show one dedicated settings section.
+    private property <int> section: 0;
 
     // Client-only appearance preferences owned by the root Dashboard.
     in-out property <string> ui-scale-input;
@@ -180,28 +188,132 @@ export component SettingsPage inherits Rectangle {
     in property <string> tf-note;
     in property <string> tf-list-text;
 
-    // Vertically scrollable settings form. A vertical layout reflows sections
-    // when a section's "Read more" details expand, so card heights are derived
-    // from each section component instead of hard-coded page offsets.
-    settings-flick := Flickable {
+    // Settings index: every section opens as its own page instead of showing
+    // all configuration forms in one long scroll.
+    index-flick := Flickable {
         x: 0px; y: 0px; width: parent.width; height: parent.height;
+        visible: root.section == 0;
         accessible-role: region;
-        accessible-label: "Settings configuration form";
-        content-width: settings-flick.width;
-        content-height: max(settings-flick.height, settings-layout.preferred-height + 12px);
-        settings-layout := VerticalLayout {
+        accessible-label: "Settings sections";
+        content-width: index-flick.width;
+        content-height: max(index-flick.height, index-layout.preferred-height + 12px);
+        index-layout := VerticalLayout {
             x: 0px; y: 0px;
-            width: settings-flick.width - 14px;
+            width: index-flick.width - 14px;
+            spacing: 8px;
+            Rectangle {
+                min-height: 42px; preferred-height: 42px; max-height: 42px;
+                Text {
+                    x: 2px; y: 4px; width: 100%; height: 34px;
+                    text: "Choose a section to configure. Each section opens in its own page.";
+                    color: Theme.muted; font-size: 12px * Theme.font-scale;
+                    vertical-alignment: center; overflow: elide;
+                }
+            }
+            SettingsIndexItem {
+                title: "Appearance & display";
+                description: "Text size and how often live router data refreshes.";
+                open => { section-flick.content-y = 0px; root.section = 1; }
+            }
+            SettingsIndexItem {
+                title: "Configuration editor";
+                description: "Core router settings for logging, bandwidth, ports and time sync.";
+                open => { section-flick.content-y = 0px; root.section = 2; }
+            }
+            SettingsIndexItem {
+                title: "Network, NAT & transports";
+                description: "NAT, UPnP, NTCP2/SSU2 transports and web console listener address.";
+                open => { section-flick.content-y = 0px; root.section = 3; }
+            }
+            SettingsIndexItem {
+                title: "Proxy listeners & web console";
+                description: "Local HTTP/SOCKS proxy listeners and web console settings.";
+                open => { section-flick.content-y = 0px; root.section = 4; }
+            }
+            SettingsIndexItem {
+                title: "Client listeners & address book";
+                description: "SAM, BOB, I2CP and address-book client listener settings.";
+                open => { section-flick.content-y = 0px; root.section = 5; }
+            }
+            SettingsIndexItem {
+                title: "Tunnel & client policy";
+                description: "Hop counts, quantities, profiles, windows and idle timeouts.";
+                open => { section-flick.content-y = 0px; root.section = 6; }
+            }
+            SettingsIndexItem {
+                title: "Tunnel & client file sections";
+                description: "Add, update or remove client and server tunnel sections.";
+                open => { section-flick.content-y = 0px; root.section = 7; }
+            }
+            SettingsIndexItem {
+                title: "Persistence & transit";
+                description: "Checkpoint saving and transit participation limits.";
+                open => { section-flick.content-y = 0px; root.section = 8; }
+            }
+            SettingsIndexItem {
+                title: "Trust & family";
+                description: "Trusted routers, local family and trusted family lists.";
+                open => { section-flick.content-y = 0px; root.section = 9; }
+            }
+            SettingsIndexItem {
+                title: "Control listener, certificates & GeoIP";
+                description: "I2PControl listener, TLS certificate paths and offline GeoIP dataset.";
+                open => { section-flick.content-y = 0px; root.section = 10; }
+            }
+            SettingsIndexItem {
+                title: "Write-only credentials";
+                description: "Set or replace the web console and I2PControl passwords.";
+                open => { section-flick.content-y = 0px; root.section = 11; }
+            }
+            SettingsIndexItem {
+                title: "Daemon controls";
+                description: "Quick bandwidth limit, SU3 reseed import and restart/shutdown actions.";
+                open => { section-flick.content-y = 0px; root.section = 12; }
+            }
+            SettingsIndexItem {
+                title: "Runtime listeners & policy";
+                description: "Read-only summary of listener flags, policy and GeoIP state.";
+                open => { section-flick.content-y = 0px; root.section = 13; }
+            }
+        }
+    }
+    if root.section == 0 && index-flick.content-height > index-flick.height: Rectangle {
+        x: parent.width - 5px;
+        y: clamp(0px, (-index-flick.content-y / max(1px, index-flick.content-height - index-flick.height)) * (index-flick.height - clamp(18px, (index-flick.height / index-flick.content-height) * index-flick.height, index-flick.height)), max(0px, index-flick.height - clamp(18px, (index-flick.height / index-flick.content-height) * index-flick.height, index-flick.height)));
+        width: 4px;
+        height: clamp(18px, (index-flick.height / index-flick.content-height) * index-flick.height, index-flick.height);
+        background: #3b4660; border-radius: 2px;
+    }
+
+    // Dedicated section page: Back button plus exactly one settings card.
+    section-flick := Flickable {
+        x: 0px; y: 0px; width: parent.width; height: parent.height;
+        visible: root.section != 0;
+        accessible-role: region;
+        accessible-label: "Settings section";
+        content-width: section-flick.width;
+        content-height: max(section-flick.height, section-layout.preferred-height + 12px);
+        section-layout := VerticalLayout {
+            x: 0px; y: 0px;
+            width: section-flick.width - 14px;
             spacing: 12px;
-            // Section: Appearance & display (client preferences)
-            AppearanceCard {
+            Rectangle {
+                min-height: 40px; preferred-height: 40px; max-height: 40px;
+                ActionButton {
+                    x: 0px; y: 3px; width: 190px;
+                    label: "← All settings"; secondary: true;
+                    activate => { index-flick.content-y = 0px; root.section = 0; }
+                }
+            }
+            // Section 1: Appearance & display (client preferences)
+            if root.section == 1: AppearanceCard {
                 ui-scale-changed(value) => { root.ui-scale-changed(value); }
                 ui-refresh-changed(value) => { root.ui-refresh-changed(value); }
                 ui-refresh-input <=> root.ui-refresh-input;
                 ui-scale-input <=> root.ui-scale-input;
             }
-            // Section: Configuration editor
-            ConfigEditorCard {
+            // Section 2: Configuration editor
+            if root.section == 2: ConfigEditorCard {
                 apply-config => { root.apply-config(); }
                 apply-config-preset => { root.apply-config-preset(); }
                 cfg-bandwidth-input <=> root.cfg-bandwidth-input;
@@ -225,8 +337,8 @@ export component SettingsPage inherits Rectangle {
                 reload-config => { root.reload-config(); }
                 validate-config => { root.validate-config(); }
             }
-            // Section: Network, NAT & transports
-            NetworkTransportsCard {
+            // Section 3: Network, NAT & transports
+            if root.section == 3: NetworkTransportsCard {
                 cfg-host-input <=> root.cfg-host-input;
                 cfg-http-address-input <=> root.cfg-http-address-input;
                 cfg-http-port-input <=> root.cfg-http-port-input;
@@ -240,8 +352,8 @@ export component SettingsPage inherits Rectangle {
                 cfg-upnp-enabled-input <=> root.cfg-upnp-enabled-input;
                 cfg-upnp-name-input <=> root.cfg-upnp-name-input;
             }
-            // Section: Proxy listeners & web console
-            ProxyWebConsoleCard {
+            // Section 4: Proxy listeners & web console
+            if root.section == 4: ProxyWebConsoleCard {
                 cfg-http-auth-input <=> root.cfg-http-auth-input;
                 cfg-http-enabled-input <=> root.cfg-http-enabled-input;
                 cfg-http-hostname-input <=> root.cfg-http-hostname-input;
@@ -258,8 +370,8 @@ export component SettingsPage inherits Rectangle {
                 cfg-socksproxy-enabled-input <=> root.cfg-socksproxy-enabled-input;
                 cfg-socksproxy-port-input <=> root.cfg-socksproxy-port-input;
             }
-            // Section: Client listeners & address book
-            ClientListenersCard {
+            // Section 5: Client listeners & address book
+            if root.section == 5: ClientListenersCard {
                 cfg-addressbook-enabled-input <=> root.cfg-addressbook-enabled-input;
                 cfg-bob-address-input <=> root.cfg-bob-address-input;
                 cfg-bob-enabled-input <=> root.cfg-bob-enabled-input;
@@ -272,8 +384,8 @@ export component SettingsPage inherits Rectangle {
                 cfg-sam-port-input <=> root.cfg-sam-port-input;
                 cfg-sam-udp-port-input <=> root.cfg-sam-udp-port-input;
             }
-            // Section: Tunnel & client policy
-            TunnelPolicyCard {
+            // Section 6: Tunnel & client policy
+            if root.section == 6: TunnelPolicyCard {
                 cfg-exploratory-inbound-length-input <=> root.cfg-exploratory-inbound-length-input;
                 cfg-exploratory-inbound-quantity-input <=> root.cfg-exploratory-inbound-quantity-input;
                 cfg-exploratory-outbound-length-input <=> root.cfg-exploratory-outbound-length-input;
@@ -300,8 +412,8 @@ export component SettingsPage inherits Rectangle {
                 cfg-socksproxy-outbound-quantity-input <=> root.cfg-socksproxy-outbound-quantity-input;
                 cfg-socksproxy-profile-input <=> root.cfg-socksproxy-profile-input;
             }
-            // Section: Tunnel & client file sections
-            TunnelSectionsCard {
+            // Section 7: Tunnel & client file sections
+            if root.section == 7: TunnelSectionsCard {
                 confirm-action-label <=> root.confirm-action-label;
                 confirm-kind <=> root.confirm-kind;
                 confirm-message <=> root.confirm-message;
@@ -329,24 +441,24 @@ export component SettingsPage inherits Rectangle {
                 tunnel-config-add => { root.tunnel-config-add(); }
                 tunnel-config-update => { root.tunnel-config-update(); }
             }
-            // Section: Persistence & transit
-            PersistenceTransitCard {
+            // Section 8: Persistence & transit
+            if root.section == 8: PersistenceTransitCard {
                 cfg-max-transit-tunnels-input <=> root.cfg-max-transit-tunnels-input;
                 cfg-notransit-input <=> root.cfg-notransit-input;
                 cfg-persist-addressbook-input <=> root.cfg-persist-addressbook-input;
                 cfg-persist-netdb-interval-input <=> root.cfg-persist-netdb-interval-input;
                 cfg-persist-profiles-input <=> root.cfg-persist-profiles-input;
             }
-            // Section: Trust & family
-            TrustFamilyCard {
+            // Section 9: Trust & family
+            if root.section == 9: TrustFamilyCard {
                 cfg-family-input <=> root.cfg-family-input;
                 cfg-trust-enabled-input <=> root.cfg-trust-enabled-input;
                 cfg-trust-family-input <=> root.cfg-trust-family-input;
                 cfg-trust-hidden-input <=> root.cfg-trust-hidden-input;
                 cfg-trust-routers-input <=> root.cfg-trust-routers-input;
             }
-            // Section: Control listener, certificates & GeoIP
-            ControlGeoipCard {
+            // Section 10: Control listener, certificates & GeoIP
+            if root.section == 10: ControlGeoipCard {
                 cfg-certs-dir-input <=> root.cfg-certs-dir-input;
                 cfg-i2pcontrol-address-input <=> root.cfg-i2pcontrol-address-input;
                 cfg-i2pcontrol-cert-input <=> root.cfg-i2pcontrol-cert-input;
@@ -358,14 +470,14 @@ export component SettingsPage inherits Rectangle {
                 geoip-load => { root.geoip-load(); }
                 geoip-path-input <=> root.geoip-path-input;
             }
-            // Section: Write-only credentials
-            CredentialsCard {
+            // Section 11: Write-only credentials
+            if root.section == 11: CredentialsCard {
                 cfg-http-password-input <=> root.cfg-http-password-input;
                 cfg-i2pcontrol-password-input <=> root.cfg-i2pcontrol-password-input;
                 credential-status-text: root.credential-status-text;
             }
-            // Section: Daemon controls
-            DaemonControlsCard {
+            // Section 12: Daemon controls
+            if root.section == 12: DaemonControlsCard {
                 apply-bandwidth => { root.apply-bandwidth(); }
                 bandwidth-current: root.bandwidth-current;
                 bandwidth-input <=> root.bandwidth-input;
@@ -377,18 +489,17 @@ export component SettingsPage inherits Rectangle {
                 confirm-title <=> root.confirm-title;
                 reseed-path-input <=> root.reseed-path-input;
             }
-            // Section: Read-only runtime listeners & policy
-            RuntimePolicyCard {
+            // Section 13: Read-only runtime listeners & policy
+            if root.section == 13: RuntimePolicyCard {
                 runtime-policy-text: root.runtime-policy-text;
             }
         }
     }
-    // Slim proportional scrollbar thumb for the settings form.
-    if settings-flick.content-height > settings-flick.height: Rectangle {
+    if root.section != 0 && section-flick.content-height > section-flick.height: Rectangle {
         x: parent.width - 5px;
-        y: clamp(0px, (-settings-flick.content-y / max(1px, settings-flick.content-height - settings-flick.height)) * (settings-flick.height - clamp(18px, (settings-flick.height / settings-flick.content-height) * settings-flick.height, settings-flick.height)), max(0px, settings-flick.height - clamp(18px, (settings-flick.height / settings-flick.content-height) * settings-flick.height, settings-flick.height)));
+        y: clamp(0px, (-section-flick.content-y / max(1px, section-flick.content-height - section-flick.height)) * (section-flick.height - clamp(18px, (section-flick.height / section-flick.content-height) * section-flick.height, section-flick.height)), max(0px, section-flick.height - clamp(18px, (section-flick.height / section-flick.content-height) * section-flick.height, section-flick.height)));
         width: 4px;
-        height: clamp(18px, (settings-flick.height / settings-flick.content-height) * settings-flick.height, settings-flick.height);
+        height: clamp(18px, (section-flick.height / section-flick.content-height) * section-flick.height, section-flick.height);
         background: #3b4660; border-radius: 2px;
     }
 }
