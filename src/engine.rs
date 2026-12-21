@@ -4,7 +4,7 @@
 use crate::router::{Error as RouterError, Router};
 use ghosts_i2p_core::storage::{DataDir, RecordKey, StorageError};
 use ghosts_i2p_core::{
-    config::RouterConfig,
+    config::{Bandwidth, RouterConfig},
     limits::{Budget, Quota},
     time::{Monotonic, Timestamp},
     wire::{Hash32, RouterHash},
@@ -156,6 +156,15 @@ impl RouterEngine {
         wall: Timestamp,
     ) -> Result<bool, RouterError> {
         self.router.update(addresses, properties, wall)
+    }
+    /// Update the configured bandwidth class and RouterInfo capability letter
+    /// without changing the transport rate limit.
+    pub fn set_bandwidth_cap(
+        &mut self,
+        bandwidth: Bandwidth,
+        wall: Timestamp,
+    ) -> Result<bool, RouterError> {
+        self.router.set_bandwidth(bandwidth, wall)
     }
     pub fn disconnect_session(&mut self, handle: Handle, mono: Monotonic) -> Result<usize, Error> {
         if mono < self.mono {

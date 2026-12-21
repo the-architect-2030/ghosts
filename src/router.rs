@@ -1,7 +1,7 @@
 //! Offline local router identity lifecycle. The caller supplies an exclusively
 //! locked private root, network configuration and clock. No path discovery.
 use ghosts_i2p_core::{
-    config::RouterConfig,
+    config::{Bandwidth, RouterConfig},
     storage::{DataDir, RecordKey, StorageError},
     time::Timestamp,
     wire::RouterHash,
@@ -57,6 +57,7 @@ pub struct Router {
     recovery_required: bool,
     check_reserved: bool,
     floodfill: bool,
+    bandwidth: Bandwidth,
 }
 fn state_key() -> RecordKey {
     RecordKey::new(NAME).expect("constant record name")
@@ -87,6 +88,7 @@ impl Router {
             recovery_required: false,
             check_reserved: config.reservedrange,
             floodfill: config.floodfill,
+            bandwidth: config.bandwidth,
         };
         state.persist(now)?;
         Ok(state)
@@ -132,6 +134,7 @@ impl Router {
             recovery_required: false,
             check_reserved: config.reservedrange,
             floodfill: config.floodfill,
+            bandwidth: config.bandwidth,
         })
     }
 
@@ -173,13 +176,36 @@ impl Router {
     pub fn check_reserved(&self) -> bool {
         self.check_reserved
     }
-    fn router_caps(&self, unreachable: bool) -> &'static str {
-        match (self.floodfill, unreachable) {
-            (true, true) => "Uf",
-            (true, false) => "Rf",
-            (false, true) => "U",
-            (false, false) => "R",
+    /// Bandwidth capability letter compatible with i2pd's `SetBandwidth` /
+    /// `UpdateCapsProperty` mapping. Client tunnel pools prefer high-bandwidth
+    /// routers (O/P/X), so omitting this class excludes a router from most
+    /// network transit selection.
+    fn bandwidth_cap(&self) -> char {
+        let cap = match self.bandwidth {
+            Bandwidth::Unlimited => 'X',
+            Bandwidth::Limited(kbps) if kbps > 2_048 => 'X',
+            Bandwidth::Limited(kbps) if kbps > 256 => 'P',
+            Bandwidth::Limited(kbps) if kbps > 128 => 'O',
+            Bandwidth::Limited(kbps) if kbps > 64 => 'N',
+            Bandwidth::Limited(kbps) if kbps > 48 => 'M',
+            Bandwidth::Limited(kbps) if kbps > 12 => 'L',
+            Bandwidth::Limited(_) => 'K',
+        };
+        // i2pd advertises floodfills with at least the high-bandwidth class.
+        if self.floodfill && !matches!(cap, 'X' | 'P') {
+            'O'
+        } else {
+            cap
         }
+    }
+    fn router_caps(&self, unreachable: bool) -> String {
+        let mut caps = String::with_capacity(4);
+        caps.push(self.bandwidth_cap());
+        if self.floodfill {
+            caps.push('f');
+        }
+        caps.push(if unreachable { 'U' } else { 'R' });
+        caps
     }
     fn addresses_unreachable(addresses: &[BuildAddress<'_>]) -> bool {
         !addresses.iter().any(BuildAddress::has_published_endpoint)
@@ -238,24 +264,21 @@ impl Router {
             &properties,
             &addresses,
             self.check_reserved,
-            caps,
+            &caps,
         )
         .map_err(|_| Error::InvalidRecord)?;
         self.commit(descriptor, now)?;
         Ok(true)
     }
 
-    /// Ensure the signed RouterInfo capability string matches `floodfill`.
-    /// Returns true when a refreshed descriptor was persisted.
-    pub fn ensure_floodfill_cap(&mut self, now: Timestamp) -> Result<bool, Error> {
+    /// Ensure the signed RouterInfo capability string matches the current
+    /// floodfill, reachability and bandwidth class. Returns true when a
+    /// refreshed descriptor was persisted.
+    pub fn ensure_caps(&mut self, now: Timestamp) -> Result<bool, Error> {
         if self.recovery_required {
             return Err(Error::RecoveryRequired);
         }
         let info = RouterInfo::parse(&self.descriptor).map_err(|_| Error::InvalidRecord)?;
-        let has_floodfill = info.capabilities().is_some_and(|caps| caps.contains('f'));
-        if has_floodfill == self.floodfill {
-            return Ok(false);
-        }
         let addresses: Vec<BuildAddress<'_>> = info
             .addresses()
             .iter()
@@ -270,6 +293,10 @@ impl Router {
                 options: address.options.clone(),
             })
             .collect();
+        let caps = self.router_caps(Self::addresses_unreachable(&addresses));
+        if info.capabilities() == Some(caps.as_str()) {
+            return Ok(false);
+        }
         let properties: Options<'_> = info
             .options()
             .iter()
@@ -286,7 +313,6 @@ impl Router {
                     .ok_or(Error::ClockRegression)?,
             )
         };
-        let caps = self.router_caps(Self::addresses_unreachable(&addresses));
         let descriptor = router_info::build_router_info_with_caps(
             &self.keys,
             timestamp,
@@ -294,11 +320,28 @@ impl Router {
             &properties,
             &addresses,
             self.check_reserved,
-            caps,
+            &caps,
         )
         .map_err(|_| Error::InvalidRecord)?;
         self.commit(descriptor, timestamp)?;
         Ok(true)
+    }
+
+    /// Update the configured bandwidth class and refresh the signed RouterInfo
+    /// capabilities when the class letter changes. Returns true when the
+    /// descriptor was rewritten.
+    pub fn set_bandwidth(&mut self, bandwidth: Bandwidth, now: Timestamp) -> Result<bool, Error> {
+        if self.bandwidth == bandwidth {
+            return Ok(false);
+        }
+        let previous = std::mem::replace(&mut self.bandwidth, bandwidth);
+        match self.ensure_caps(now) {
+            Ok(changed) => Ok(changed),
+            Err(error) => {
+                self.bandwidth = previous;
+                Err(error)
+            }
+        }
     }
 
     /// Ensure the signed RouterInfo carries exactly the configured family
@@ -362,7 +405,7 @@ impl Router {
             &properties,
             &addresses,
             self.check_reserved,
-            caps,
+            &caps,
         )
         .map_err(|_| Error::InvalidRecord)?;
         self.commit(descriptor, timestamp)?;
@@ -392,7 +435,7 @@ impl Router {
             properties,
             addresses,
             self.check_reserved,
-            caps,
+            &caps,
         )
         .map_err(|_| Error::InvalidRecord)?;
         if descriptor == self.descriptor {
@@ -414,7 +457,7 @@ impl Router {
             &Options::new(),
             &[],
             self.check_reserved,
-            caps,
+            &caps,
         )
         .map_err(|_| Error::InvalidRecord)?;
         self.commit(descriptor, now)

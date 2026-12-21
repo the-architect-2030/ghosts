@@ -2860,8 +2860,11 @@ impl LiveNode {
             if !router_has_valid_ntcp2_address(&descriptor, static_key, wall, config.reservedrange)?
             {
                 let info = RouterInfo::parse(&descriptor)?;
-                let unpublished_empty =
-                    info.addresses().is_empty() && info.options().get("caps").copied() == Some("U");
+                let unpublished_empty = info.addresses().is_empty()
+                    && info
+                        .options()
+                        .get("caps")
+                        .is_some_and(|caps| caps.contains('U'));
                 if !unpublished_empty {
                     return Err(LiveError::MissingAddress);
                 }
@@ -2894,7 +2897,7 @@ impl LiveNode {
             None
         };
         router.ensure_family_claim(family_name.as_deref(), family_signature.as_deref(), wall)?;
-        router.ensure_floodfill_cap(wall)?;
+        router.ensure_caps(wall)?;
         let local_record = router.descriptor()?.to_vec();
         let mut engine = RouterEngine::new(router, config, mono)?;
         let _ = engine.restore_cache(wall)?;
@@ -4297,81 +4300,118 @@ impl LiveNode {
                         peer,
                         self.transit.as_mut(),
                     );
-                    if let Ok(action) = action {
-                        let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
-                        match action {
-                            RelayAction::Forward { next, id, payload } => {
-                                let forwarded =
-                                    Message::new(Kind::ShortTunnelBuild, id, expires, &payload)?;
-                                self.pending_outbound.push(PendingOutbound {
-                                    peer: next,
-                                    kind: forwarded.kind(),
-                                    id: forwarded.id(),
-                                    expires: forwarded.expires(),
-                                    payload: forwarded.payload().to_vec(),
-                                });
-                            }
-                            RelayAction::Reply {
-                                to,
-                                tunnel,
-                                id,
-                                payload,
-                                garlic_tag,
-                                garlic_key,
-                            } => {
-                                let reply = Message::new(
-                                    Kind::ShortTunnelBuildReply,
-                                    id,
-                                    expires,
-                                    &payload,
-                                )?;
-                                if to == self.identity() {
-                                    if tunnel.value() == 1 {
-                                        let _ = self.finish_outbound_tunnel(&reply, wall, mono);
-                                    } else if let Some(registry) = self.transit.as_mut()
-                                        && let Ok(frames) =
-                                            registry.gateway_message(tunnel, &reply, wall, mono)
-                                    {
-                                        for (router, frame) in frames {
-                                            let forwarded = Message::parse(Format::Full, &frame)?;
-                                            self.pending_outbound.push(PendingOutbound {
-                                                peer: router,
-                                                kind: forwarded.kind(),
-                                                id: forwarded.id(),
-                                                expires: forwarded.expires(),
-                                                payload: forwarded.payload().to_vec(),
-                                            });
-                                        }
-                                    }
-                                } else {
-                                    let key =
-                                        OneWayReplyKey::new(Zeroizing::new(garlic_key), garlic_tag)
-                                            .map_err(|_| LiveError::Encrypted)?;
-                                    let wire = key
-                                        .seal(reply, wall, MAX_PAYLOAD)
-                                        .map_err(|_| LiveError::Encrypted)?;
-                                    let garlic = Message::new(
-                                        Kind::Garlic,
-                                        Self::random_message_id()?,
+                    match action {
+                        Ok(action) => {
+                            let expires =
+                                Timestamp::from_millis(wall.millis().saturating_add(60_000));
+                            match action {
+                                RelayAction::Forward { next, id, payload } => {
+                                    self.note_log(
+                                        "debug",
+                                        "transit",
+                                        format!(
+                                            "accepted transit build from {}; forwarding to {}",
+                                            hex_bytes(peer.as_bytes()),
+                                            hex_bytes(next.as_bytes())
+                                        ),
+                                    );
+                                    let forwarded = Message::new(
+                                        Kind::ShortTunnelBuild,
+                                        id,
                                         expires,
-                                        &wire,
-                                    )?;
-                                    let wrapped = tunnel_gateway(tunnel, &garlic)?;
-                                    let wrapper = Message::new(
-                                        Kind::TunnelGateway,
-                                        Self::random_message_id()?,
-                                        expires,
-                                        &wrapped,
+                                        &payload,
                                     )?;
                                     self.pending_outbound.push(PendingOutbound {
-                                        peer: to,
-                                        kind: wrapper.kind(),
-                                        id: wrapper.id(),
-                                        expires: wrapper.expires(),
-                                        payload: wrapper.payload().to_vec(),
+                                        peer: next,
+                                        kind: forwarded.kind(),
+                                        id: forwarded.id(),
+                                        expires: forwarded.expires(),
+                                        payload: forwarded.payload().to_vec(),
                                     });
                                 }
+                                RelayAction::Reply {
+                                    to,
+                                    tunnel,
+                                    id,
+                                    payload,
+                                    garlic_tag,
+                                    garlic_key,
+                                } => {
+                                    self.note_log(
+                                        "debug",
+                                        "transit",
+                                        format!(
+                                            "accepted transit endpoint build from {}",
+                                            hex_bytes(peer.as_bytes())
+                                        ),
+                                    );
+                                    let reply = Message::new(
+                                        Kind::ShortTunnelBuildReply,
+                                        id,
+                                        expires,
+                                        &payload,
+                                    )?;
+                                    if to == self.identity() {
+                                        if tunnel.value() == 1 {
+                                            let _ = self.finish_outbound_tunnel(&reply, wall, mono);
+                                        } else if let Some(registry) = self.transit.as_mut()
+                                            && let Ok(frames) =
+                                                registry.gateway_message(tunnel, &reply, wall, mono)
+                                        {
+                                            for (router, frame) in frames {
+                                                let forwarded =
+                                                    Message::parse(Format::Full, &frame)?;
+                                                self.pending_outbound.push(PendingOutbound {
+                                                    peer: router,
+                                                    kind: forwarded.kind(),
+                                                    id: forwarded.id(),
+                                                    expires: forwarded.expires(),
+                                                    payload: forwarded.payload().to_vec(),
+                                                });
+                                            }
+                                        }
+                                    } else {
+                                        let key = OneWayReplyKey::new(
+                                            Zeroizing::new(garlic_key),
+                                            garlic_tag,
+                                        )
+                                        .map_err(|_| LiveError::Encrypted)?;
+                                        let wire = key
+                                            .seal(reply, wall, MAX_PAYLOAD)
+                                            .map_err(|_| LiveError::Encrypted)?;
+                                        let garlic = Message::new(
+                                            Kind::Garlic,
+                                            Self::random_message_id()?,
+                                            expires,
+                                            &wire,
+                                        )?;
+                                        let wrapped = tunnel_gateway(tunnel, &garlic)?;
+                                        let wrapper = Message::new(
+                                            Kind::TunnelGateway,
+                                            Self::random_message_id()?,
+                                            expires,
+                                            &wrapped,
+                                        )?;
+                                        self.pending_outbound.push(PendingOutbound {
+                                            peer: to,
+                                            kind: wrapper.kind(),
+                                            id: wrapper.id(),
+                                            expires: wrapper.expires(),
+                                            payload: wrapper.payload().to_vec(),
+                                        });
+                                    }
+                                }
                             }
+                        }
+                        Err(error) => {
+                            self.note_log(
+                                "debug",
+                                "transit",
+                                format!(
+                                    "rejected transit build from {}: {error:?}",
+                                    hex_bytes(peer.as_bytes())
+                                ),
+                            );
                         }
                     }
                 }
@@ -8783,7 +8823,25 @@ impl LiveNode {
         }
         let wall = self.wall()?;
         let local_key = Hash32::from_bytes(*self.identity().as_bytes());
-        let floodfills = self.closest_floodfill_routers(local_key, 8, None)?;
+        let mut floodfills = self.closest_floodfill_routers(local_key, 8, None)?;
+        // Also include reachable connected floodfills outside the closest-8 set:
+        // direct publication to them matches i2pd's connected-floodfill path and
+        // makes a new router discoverable even if the closest floodfills are not
+        // currently connected or tunnel delivery is slow.
+        for peer in self.established_peers() {
+            if floodfills.len() >= 16 {
+                break;
+            }
+            if floodfills.contains(&peer) {
+                continue;
+            }
+            if let Ok(Some(raw)) = self.engine.get_router(peer, wall)
+                && let Ok(info) = RouterInfo::parse(&raw)
+                && info.capabilities().is_some_and(|caps| caps.contains('f'))
+            {
+                floodfills.push(peer);
+            }
+        }
         let payload = database_store(0, &self.local_record, None)?;
         let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
         let mut sent = 0usize;
@@ -8795,13 +8853,12 @@ impl LiveNode {
                 expires,
                 &payload,
             )?;
-            if tunnel_ready
-                && matches!(self.send_via_tunnel_for(None, peer, &message), Ok(cells) if cells > 0)
+            let connected = self.by_peer.contains_key(&peer) || self.ssu2_handle(&peer).is_some();
+            if (connected && self.send_i2np(peer, &message).is_ok())
+                || (tunnel_ready
+                    && matches!(self.send_via_tunnel_for(None, peer, &message), Ok(cells) if cells > 0))
+                || self.send_i2np(peer, &message).is_ok()
             {
-                sent += 1;
-                continue;
-            }
-            if self.send_i2np(peer, &message).is_ok() {
                 sent += 1;
             }
         }
@@ -10431,10 +10488,28 @@ impl LiveNode {
         let new_kbps = bandwidth_kbps(&next);
         let bandwidth_changed = next.bandwidth != self.config.bandwidth;
         let mono = self.mono().map_err(|_| "clock unavailable".to_owned())?;
+        let mut caps_changed = false;
         if bandwidth_changed {
             self.engine
                 .set_bandwidth_limit(new_kbps, mono)
                 .map_err(|_| "bandwidth update failed".to_owned())?;
+            let wall = self.wall().map_err(|_| "clock unavailable".to_owned())?;
+            match self.engine.set_bandwidth_cap(next.bandwidth, wall) {
+                Ok(changed) => {
+                    caps_changed = changed;
+                    if changed {
+                        self.local_record = self
+                            .engine
+                            .descriptor()
+                            .map_err(|_| "bandwidth capability update failed".to_owned())?
+                            .to_vec();
+                    }
+                }
+                Err(_) => {
+                    let _ = self.engine.set_bandwidth_limit(old_kbps, mono);
+                    return Err("bandwidth capability update failed".to_owned());
+                }
+            }
         }
         if let Some(runtime) = next_ntp.as_mut()
             && self
@@ -10445,6 +10520,16 @@ impl LiveNode {
         {
             if bandwidth_changed {
                 let _ = self.engine.set_bandwidth_limit(old_kbps, mono);
+                if caps_changed
+                    && let Ok(wall) = self.wall()
+                    && self
+                        .engine
+                        .set_bandwidth_cap(self.config.bandwidth, wall)
+                        .is_ok()
+                    && let Ok(descriptor) = self.engine.descriptor()
+                {
+                    self.local_record = descriptor.to_vec();
+                }
             }
             return Err("NTP runtime update failed".to_owned());
         }
@@ -10468,6 +10553,10 @@ impl LiveNode {
         self.settings.cache_save_interval =
             Duration::from_secs(u64::from(next.persist_netdb_interval_seconds));
         self.config = next;
+        if caps_changed {
+            let peers = self.established_peers();
+            let _ = self.publish_router_info(&peers);
+        }
         Ok(())
     }
 

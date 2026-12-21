@@ -93,7 +93,7 @@ export component DashboardPage inherits Rectangle {
                 y: 196px; width: 100%; divider: true;
                 label: "Bandwidth limit";
                 value: root.bandwidth-current;
-                tip: "Configured router bandwidth limit in KiB/s. A value of 8192 KiB/s is shown when the configuration is unlimited; change it in Settings under Throughput and bandwidth.";
+                tip: "Configured router bandwidth limit in KiB/s. A value of 8192 KiB/s is shown when the configuration is unlimited. The limit also sets the bandwidth class advertised to peers (high-bandwidth classes O/P/X are preferred as tunnel hops); change it in Settings under Throughput and bandwidth.";
             }
             KeyValue {
                 y: 242px; width: 100%;

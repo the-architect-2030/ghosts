@@ -103,7 +103,7 @@ fn transport_configuration_controls_publication_mtu_and_firewalled_state() {
     );
     let disabled_info = RouterInfo::parse(disabled.descriptor()).unwrap();
     assert!(disabled_info.addresses().is_empty());
-    assert_eq!(disabled_info.options().get("caps").copied(), Some("U"));
+    assert_eq!(disabled_info.options().get("caps").copied(), Some("LU"));
 
     let unpublished = make(
         "unpublished-transport",
@@ -117,7 +117,7 @@ fn transport_configuration_controls_publication_mtu_and_firewalled_state() {
     assert!(unpublished.ntcp_listener_addr().is_some());
     let unpublished_info = RouterInfo::parse(unpublished.descriptor()).unwrap();
     assert!(unpublished_info.addresses().is_empty());
-    assert_eq!(unpublished_info.options().get("caps").copied(), Some("U"));
+    assert_eq!(unpublished_info.options().get("caps").copied(), Some("LU"));
 
     let ssu2_only = make(
         "ssu2-transport-config",
@@ -619,7 +619,7 @@ fn unpublished_nat_router_with_transport_stub_completes_outbound_ntcp2() {
     )
     .unwrap();
     let info = RouterInfo::parse(a.descriptor()).unwrap();
-    assert_eq!(info.capabilities(), Some("U"));
+    assert_eq!(info.capabilities(), Some("LU"));
     let ntcp = info
         .addresses()
         .iter()
@@ -2281,7 +2281,7 @@ fn live_nat_pmp_maps_listener_and_cleans_up_on_shutdown() {
     // NAT-mode routers retain unpublished NTCP2/SSU2 transport stubs so they
     // can still authenticate outbound handshakes without claiming reachability.
     assert_eq!(initial.addresses().len(), 2);
-    assert_eq!(initial.options().get("caps").copied(), Some("U"));
+    assert_eq!(initial.options().get("caps").copied(), Some("LU"));
     let initial_ntcp = initial
         .addresses()
         .iter()
@@ -2338,7 +2338,7 @@ fn live_nat_pmp_maps_listener_and_cleans_up_on_shutdown() {
     let (published_at, ntcp_iv, ssu2_intro) = {
         let published =
             ghosts_i2p_protocol::router_info::RouterInfo::parse(node.descriptor()).unwrap();
-        assert_eq!(published.options().get("caps").copied(), Some("R"));
+        assert_eq!(published.options().get("caps").copied(), Some("LR"));
         assert_eq!(published.addresses().len(), 2);
         let ntcp = published
             .addresses()
@@ -4349,7 +4349,7 @@ fn live_node_combined_ntcp2_ssu2_addresses_and_ssu2_session() {
     let now = SystemClock::default().wall().unwrap();
     for node in [&a, &b] {
         let info = RouterInfo::parse(node.descriptor()).unwrap();
-        assert_eq!(info.capabilities(), Some("R"));
+        assert_eq!(info.capabilities(), Some("LR"));
         assert_eq!(info.options().get("router.version"), Some(&"0.9.71"));
         let mut ntcp2 = false;
         let mut ssu2 = false;
@@ -6763,7 +6763,7 @@ fn live_peer_details_and_disconnect_actions_via_control() {
         snapshot.contains(r#""PeerList":[{"router":""#),
         "{snapshot}"
     );
-    assert!(snapshot.contains(r#""caps":"R""#), "{snapshot}");
+    assert!(snapshot.contains(r#""caps":"LR""#), "{snapshot}");
     assert!(snapshot.contains(r#""version":"0.9.71""#), "{snapshot}");
     assert!(snapshot.contains(r#""addresses":1"#), "{snapshot}");
     let router = hex(b_id.as_bytes());
@@ -7703,10 +7703,12 @@ fn live_tunnel_specs_isolate_destinations_and_apply_idle_policy() {
 
 #[test]
 fn live_floodfill_capability_activation_refresh_and_transit_coexistence() {
+    use ghosts_i2p_core::config::Bandwidth;
     use ghosts_i2p_protocol::router_info::RouterInfo;
     let tmp = Fixture::new();
     let config = RouterConfig {
         network_id: 2,
+        bandwidth: Bandwidth::Limited(2048),
         floodfill: true,
         ..test_config()
     };
@@ -7744,7 +7746,7 @@ fn live_floodfill_capability_activation_refresh_and_transit_coexistence() {
     );
     assert!(a.floodfill_enabled());
     let info = RouterInfo::parse(a.descriptor()).unwrap();
-    assert!(info.capabilities().is_some_and(|caps| caps.contains('f')));
+    assert_eq!(info.capabilities(), Some("PfR"));
     assert!(a.transit_enabled());
     let a_id = a.identity();
     let b_id = b.identity();

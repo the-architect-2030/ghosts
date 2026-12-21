@@ -15,6 +15,103 @@ fn ts(ms: u64) -> Timestamp {
     Timestamp::from_millis(ms)
 }
 #[test]
+fn bandwidth_capability_classes_follow_i2pd_mapping_and_update_descriptor() {
+    use ghosts_i2p_core::config::Bandwidth;
+    let tmp = Fixture::new();
+    for (kbps, expected) in [
+        (1u32, "KU"),
+        (12, "KU"),
+        (13, "LU"),
+        (32, "LU"),
+        (48, "LU"),
+        (49, "MU"),
+        (64, "MU"),
+        (65, "NU"),
+        (128, "NU"),
+        (129, "OU"),
+        (256, "OU"),
+        (257, "PU"),
+        (2048, "PU"),
+        (2049, "XU"),
+    ] {
+        let config = RouterConfig {
+            bandwidth: Bandwidth::Limited(kbps),
+            floodfill: false,
+            ..RouterConfig::default()
+        };
+        let name = format!("caps-{kbps}");
+        let router = Router::initialize(
+            DataDir::create(tmp.path(), &name).unwrap(),
+            &config,
+            ts(1000),
+        )
+        .unwrap();
+        let info = RouterInfo::parse(router.descriptor().unwrap()).unwrap();
+        assert_eq!(info.capabilities(), Some(expected), "kbps={kbps}");
+    }
+    let floodfill_low = RouterConfig {
+        bandwidth: Bandwidth::Limited(32),
+        floodfill: true,
+        ..RouterConfig::default()
+    };
+    let router = Router::initialize(
+        DataDir::create(tmp.path(), "caps-floodfill-low").unwrap(),
+        &floodfill_low,
+        ts(1000),
+    )
+    .unwrap();
+    assert_eq!(
+        RouterInfo::parse(router.descriptor().unwrap())
+            .unwrap()
+            .capabilities(),
+        Some("OfU")
+    );
+
+    let config = RouterConfig {
+        floodfill: false,
+        ..RouterConfig::default()
+    };
+    let mut router = Router::initialize(
+        DataDir::create(tmp.path(), "caps-update").unwrap(),
+        &config,
+        ts(1000),
+    )
+    .unwrap();
+    assert_eq!(
+        RouterInfo::parse(router.descriptor().unwrap())
+            .unwrap()
+            .capabilities(),
+        Some("LU")
+    );
+    assert!(
+        router
+            .set_bandwidth(Bandwidth::Limited(2048), ts(2000))
+            .unwrap()
+    );
+    assert_eq!(
+        RouterInfo::parse(router.descriptor().unwrap())
+            .unwrap()
+            .capabilities(),
+        Some("PU")
+    );
+    assert_eq!(
+        router.set_bandwidth(Bandwidth::Limited(2048), ts(2001)),
+        Ok(false)
+    );
+    assert!(
+        router
+            .set_bandwidth(Bandwidth::Unlimited, ts(3000))
+            .unwrap()
+    );
+    assert_eq!(
+        RouterInfo::parse(router.descriptor().unwrap())
+            .unwrap()
+            .capabilities(),
+        Some("XU")
+    );
+}
+
+#[test]
 fn exclusive_restart_refresh_and_network_continuity() {
     let tmp = Fixture::new();
     let dir = DataDir::create(tmp.path(), "store").unwrap();

@@ -5641,6 +5641,40 @@ environments/network authorization.
   Clippy; release workspace build; `slint-viewer --check`; `cargo doc`;
   `mdbook build .`; and `git diff --check`.
 
+## 2026-12-21 — Fix zero transit tunnels: advertise bandwidth capability class
+
+- Root cause of `TransitTunnels = 0` despite `share=75`, `notransit=false`,
+  `limits.transittunnels=4096` and 30–128 connected peers: the signed local
+  RouterInfo `caps` contained only reachability/floodfill letters (`Rf`, `R`,
+  `U`) and omitted the i2pd bandwidth capability class. i2pd's default client
+  tunnel pools are high-bandwidth and select hops with
+  `GetHighBandwidthRandomRouter`, requiring caps `O`/`P`/`X`; first-hop
+  `GetRandomPeer(isHighBandwidth=true)` applies the same filter. Without a
+  class letter our router was only eligible for exploratory pools, so remote
+  routers rarely/never built transit tunnels through it.
+- Mapped configured `bandwidth` to i2pd's `SetBandwidth`/`UpdateCapsProperty`
+  classes (`K/L/M/N/O/P/X`; `X` for unlimited, floodfills advertise at least
+  `O`) and ordered caps like i2pd (`PfR`, `OfR`, `LR`, `LU` etc). Added
+  `Router::ensure_caps` (startup/reopen rewrites stale descriptors) and
+  `Router::set_bandwidth`/`RouterEngine::set_bandwidth_cap` so live Settings
+  bandwidth changes update the signed RouterInfo caps, `local_record` and
+  republish to peers.
+- RouterInfo publication now also sends directly to connected floodfills
+  outside the closest-8 set (matching i2pd's connected-floodfill path) instead
+  of assuming tunnel delivery always succeeded. Added debug logs for accepted
+  and rejected `ShortTunnelBuild` transit requests.
+- Live verification: rebuilt/restarted with `bandwidth=2048`, `floodfill=true`;
+  persisted RouterInfo advertised `caps=PfR`; `TransitTunnels` changed from
+  0 to 1 within ~1 minute (previously 0 for 30+ minutes); debug loglevel
+  restored to `info`. Dashboard Bandwidth limit tooltip now explains the
+  advertised bandwidth class and tunnel-hop preference.
+- Tests added/updated: `bandwidth_capability_classes_follow_i2pd_mapping_and_update_descriptor`,
+  cap expectations (`LU`/`LR`/`OfR`/`PfR`), floodfill/transit coexistence.
+  Validation: `cargo fmt --all -- --check`; workspace all-targets tests
+  (**801 passed, 3 ignored**); workspace doctests (**14 passed**); strict
+  Clippy; release workspace build; `slint-viewer --check`; `cargo doc`;
+  `mdbook build .`; and `git diff --check`.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:
