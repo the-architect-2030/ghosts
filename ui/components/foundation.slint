@@ -1,23 +1,15 @@
 // Small visual primitives shared by every Ghosts-I2P UI page.
 //
 // `Spirit`, `InfoTip` and `Pill` are intentionally dependency-free building
-// blocks: the ghost mark, the reusable hover/focus help icon used beside card
-// headings, and the compact status pill used in the top strip.
+// blocks: the shared ghost logo, the reusable hover/focus help icon used
+// beside card headings, and the compact status pill used in the top strip.
 import { Theme } from "../theme.slint";
 
-// Ghost mark used in the sidebar and dashboard hero banner. The two dark
-// rectangles are the eyes of the stylized ghost silhouette.
-export component Spirit inherits Rectangle {
-    Path {
-        viewbox-width: 64; viewbox-height: 64;
-        fill: Theme.accent;
-        commands: "M 7 31 C 7 -3 57 -3 57 31 L 57 55 Q 57 61 52 58 L 45 53 Q 43 51 41 53 L 34 59 Q 32 61 30 59 L 23 53 Q 21 51 19 53 L 12 58 Q 7 61 7 55 Z";
-    }
-    for xpos in [0.34, 0.61]: Rectangle {
-        x: parent.width * xpos; y: parent.height * 0.4;
-        width: parent.width * 0.085; height: parent.height * 0.15;
-        border-radius: self.width / 2; background: #171226;
-    }
+// Ghost mark used in the sidebar and dashboard hero banner. It renders the
+// same `tray-icon.svg` asset as the system tray, window icon and desktop entry
+// so the ghost silhouette stays identical everywhere.
+export component Spirit inherits Image {
+    source: @image-url("../tray-icon.svg");
 }
 
 // Hover/focus help icon shown beside card headings. `tip` accepts the same

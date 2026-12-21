@@ -3998,6 +3998,8 @@ mod tests {
             "rows: root.netdb-router-rows;",
             "if root.page == 7: NetDbPage {",
             "icon: @image-url(\"tray-icon.png\");",
+            "export component Spirit inherits Image",
+            "source: @image-url(\"../tray-icon.svg\");",
             "label: \"Tunnel pool details\"",
             "label: \"Local destinations, leases and streams\"",
             "label: \"Client services and forwarders\"",

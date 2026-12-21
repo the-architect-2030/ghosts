@@ -5716,6 +5716,14 @@ environments/network authorization.
   (**14 passed**), strict Clippy, release workspace build, `cargo doc`,
   `mdbook build .`, and `git diff --check`.
 
+## 2026-12-21 — Use the shared app/tray ghost asset in dashboard and sidebar
+
+- Replaced the custom monochrome `Spirit` path/eye drawing with the exact
+  `ui/tray-icon.svg` image asset used by the system tray icon, window icon and
+  installed desktop entry. The top-left sidebar logo and Dashboard hero ghost
+  now have the same silhouette, face and coloring as the app icon everywhere
+  instead of a different ghost shape.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:
