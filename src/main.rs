@@ -2284,7 +2284,11 @@ fn main() -> ExitCode {
                     Ok(listener) => listener,
                     Err(error) => {
                         node.shutdown();
-                        let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
+                        let _ = writeln!(
+                            io::stderr().lock(),
+                            "ghosts-i2p: cannot bind control socket under {}: {error}",
+                            socket_base.display()
+                        );
                         return ExitCode::FAILURE;
                     }
                 };

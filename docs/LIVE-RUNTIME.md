@@ -15,7 +15,9 @@
   inbound blocks are parsed/decoded (verified Data messages surface via
   `take_received`; RouterInfo blocks are admitted to the validated store).
 - Control socket JSON-RPC (`RouterInfo`, `RouterManager Shutdown`) is served
-  nonblocking in the same loop and remains bounded.
+  nonblocking in the same loop and remains bounded. Startup removes a stale
+  `control.sock` left by an unclean exit when no listener accepts connections,
+  while refusing to replace a socket with a live listener.
 
 ## CLI
 

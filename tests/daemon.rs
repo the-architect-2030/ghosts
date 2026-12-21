@@ -8,7 +8,8 @@ use ghosts_i2p_core::{
 };
 use std::{
     io::{Read, Write},
-    os::unix::net::UnixStream,
+    os::unix::fs::DirBuilderExt,
+    os::unix::net::{UnixListener, UnixStream},
     sync::{Arc, Barrier},
 };
 use support::Fixture;
@@ -77,4 +78,28 @@ fn daemon_rejects_duplicate_initialization_and_missing_store() {
     ));
     let missing = DataDir::open(&tmp.path().join("missing")).unwrap_err();
     assert!(matches!(missing, StorageError::Io(_)));
+}
+
+#[test]
+fn stale_control_socket_is_replaced_but_live_listener_is_protected() {
+    let tmp = Fixture::new();
+    let runtime = tmp.path().join("runtime");
+    std::fs::create_dir(&runtime).unwrap();
+    let dir = runtime.join("ghosts-i2p");
+    let socket_path = dir.join("control.sock");
+    std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+    {
+        let stale = UnixListener::bind(&socket_path).unwrap();
+        drop(stale);
+    }
+    assert!(socket_path.exists());
+    let listener = bind_control_socket(&runtime).unwrap();
+    assert!(socket_path.exists());
+    assert!(matches!(
+        bind_control_socket(&runtime),
+        Err(ghosts_i2p::daemon::Error::Io(std::io::ErrorKind::AddrInUse))
+    ));
+    drop(listener);
+    remove_control_socket(&runtime);
+    assert!(!socket_path.exists());
 }

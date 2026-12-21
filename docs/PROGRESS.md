@@ -5189,6 +5189,11 @@ environments/network authorization.
 - Address-book subscriptions now wait until both outbound and inbound tunnels
   are ready, retry after 60 seconds on failure, and try the next resolvable
   configured URL when one cannot start.
+- `bind_control_socket` now recovers a stale `control.sock` left by an unclean
+  exit (such as `Ctrl+C`/SIGINT) when no listener accepts connections, while
+  still protecting a live listener with `AddrInUse`. Live bind failures now name
+  the socket base in the error message. Regression test:
+  `stale_control_socket_is_replaced_but_live_listener_is_protected`.
 - Tests: added `no_argument_development_run_starts_live_router_with_terminal_logs`
   (isolated no-arg live start, stdout log assertions, offline config, stop via
   control socket) and updated defaults/parser/status tests. Live verification on
@@ -5198,7 +5203,7 @@ environments/network authorization.
   HTTP 200 for `i2pd.i2p`, web console routes returned 200 on port 17070, and
   terminal logs showed startup/session/reseed/addressbook/stats events.
 - Validation: `cargo fmt --all -- --check`; workspace all-targets tests
-  (**784 passed, 3 ignored**); workspace doctests (**14 passed**); strict Clippy;
+  (**785 passed, 3 ignored**); workspace doctests (**14 passed**); strict Clippy;
   release workspace build; `cargo doc --locked --offline --workspace --no-deps`;
   `mdbook build .`; `slint-viewer -p ui --check ui/dashboard.slint`; and
   `git diff --check`.

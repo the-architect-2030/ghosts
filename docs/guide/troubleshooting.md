@@ -38,6 +38,9 @@ same store. Do not delete `.ghosts-i2p-lock` while a process is running.
   `GHOSTS_I2P_DEV_ROOT` or `GHOSTS_I2P_CONTROL_SOCKET` consistently when
   overriding those bases.
 - Pass `--socket PATH` to `ghosts-i2p-ui` if using a non-standard socket.
+- A stale `control.sock` left by an unclean exit (`Ctrl+C`/kill) is removed
+  automatically on the next daemon start; a socket with a live listener still
+  fails with `AddrInUse` so two daemons do not silently steal the control path.
 - Check the daemon log tail in the UI Logs page or `LogsTail` control method.
   The UI reconnects with bounded backoff; it does not start the daemon itself.
 

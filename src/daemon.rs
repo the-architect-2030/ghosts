@@ -11,9 +11,9 @@ use ghosts_i2p_core::{
 };
 use std::{
     fs::{self, Permissions},
-    io::{Read, Write},
+    io::{self, Read, Write},
     net::Shutdown,
-    os::unix::fs::{DirBuilderExt, PermissionsExt},
+    os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt},
     os::unix::net::{UnixListener, UnixStream},
     path::Path,
     time::Duration,
@@ -177,7 +177,8 @@ impl Daemon {
 }
 
 /// Create `$XDG_RUNTIME_DIR/ghosts-i2p` (0700) and bind `control.sock` (0600).
-/// Refuses to replace an existing socket path.
+/// Removes a stale socket left by an unclean exit (for example SIGINT/kill),
+/// but refuses to replace a socket with a live listener.
 pub fn bind_control_socket(base: &Path) -> Result<UnixListener, Error> {
     let dir = base.join("ghosts-i2p");
     if !dir.exists() {
@@ -187,6 +188,23 @@ pub fn bind_control_socket(base: &Path) -> Result<UnixListener, Error> {
     }
     fs::set_permissions(&dir, Permissions::from_mode(0o700)).map_err(|e| Error::Io(e.kind()))?;
     let socket_path = dir.join("control.sock");
+    if let Ok(metadata) = fs::symlink_metadata(&socket_path) {
+        if !metadata.file_type().is_socket() {
+            return Err(Error::Io(io::ErrorKind::AddrInUse));
+        }
+        match UnixStream::connect(&socket_path) {
+            Ok(_) => return Err(Error::Io(io::ErrorKind::AddrInUse)),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
+                ) =>
+            {
+                fs::remove_file(&socket_path).map_err(|e| Error::Io(e.kind()))?;
+            }
+            Err(error) => return Err(Error::Io(error.kind())),
+        }
+    }
     let listener = UnixListener::bind(&socket_path).map_err(|e| Error::Io(e.kind()))?;
     fs::set_permissions(&socket_path, Permissions::from_mode(0o600))
         .map_err(|e| Error::Io(e.kind()))?;
