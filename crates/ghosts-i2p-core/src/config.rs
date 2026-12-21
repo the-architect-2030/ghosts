@@ -6,7 +6,7 @@ use crate::encoding::{Limits, base64_decode};
 use crate::wire::RouterHash;
 use std::collections::BTreeMap;
 use std::fmt;
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 
 mod destination;
@@ -80,7 +80,7 @@ pub const DEFAULT_ADDRESSBOOK_SUBSCRIPTIONS: &[&str] = &["http://reg.i2p/hosts.t
 
 /// Bounded maximum entries for operator-supplied `reseed.urls`/`reseed.yggurls`.
 pub const MAX_RESEED_URLS: usize = 32;
-pub const DEFAULT_ROUTER_PORT: u16 = 51_777;
+pub const DEFAULT_ROUTER_PORT: u16 = 14_567;
 
 /// Metadata-only configuration errors. No key/value text is copied into errors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -483,6 +483,26 @@ pub enum Bandwidth {
     Unlimited,
 }
 
+/// Parse a configured public host endpoint. Accepts a bare IP (advertised port
+/// follows the listener) or `IP:PORT` / `[IPv6]:PORT` (advertised transport
+/// port differs from the local listener, e.g. with NAT port forwarding).
+pub fn parse_public_host(value: &str) -> Result<Option<(IpAddr, Option<u16>)>, ConfigError> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    if let Ok(ip) = value.parse::<IpAddr>() {
+        return Ok(Some((ip, None)));
+    }
+    if let Ok(address) = value.parse::<SocketAddr>() {
+        if address.port() == 0 {
+            return Err(ConfigError::InvalidValue);
+        }
+        return Ok(Some((address.ip(), Some(address.port()))));
+    }
+    Err(ConfigError::InvalidValue)
+}
+
 /// Validated core configuration snapshot. Debug is deliberately metadata-only.
 #[derive(Clone, PartialEq, Eq)]
 pub struct RouterConfig {
@@ -500,6 +520,7 @@ pub struct RouterConfig {
     pub unix_handle_sigtstp: bool,
     pub floodfill: bool,
     pub host: Option<IpAddr>,
+    pub host_port: Option<u16>,
     pub address4: Option<std::net::Ipv4Addr>,
     pub address6: Option<std::net::Ipv6Addr>,
     pub nat: bool,
@@ -665,8 +686,9 @@ impl Default for RouterConfig {
             openbsd_unveil_enabled: true,
             openbsd_pledge_enabled: true,
             unix_handle_sigtstp: false,
-            floodfill: false,
+            floodfill: true,
             host: None,
+            host_port: None,
             address4: None,
             address6: None,
             nat: true,
@@ -1180,17 +1202,16 @@ impl RouterConfig {
                 "openbsd.pledge_enabled" => config.openbsd_pledge_enabled = boolean(value)?,
                 "unix.handle_sigtstp" => config.unix_handle_sigtstp = boolean(value)?,
                 "floodfill" => config.floodfill = boolean(value)?,
-                "host" => {
-                    config.host = if value.is_empty() {
-                        None
-                    } else {
-                        Some(
-                            value
-                                .parse::<IpAddr>()
-                                .map_err(|_| ConfigError::InvalidValue)?,
-                        )
-                    };
-                }
+                "host" => match parse_public_host(value)? {
+                    Some((host, port)) => {
+                        config.host = Some(host);
+                        config.host_port = port;
+                    }
+                    None => {
+                        config.host = None;
+                        config.host_port = None;
+                    }
+                },
                 "address4" => {
                     config.address4 = if value.is_empty() {
                         None
@@ -1921,6 +1942,7 @@ impl RouterConfig {
             || self.unix_handle_sigtstp != replacement.unix_handle_sigtstp
             || self.floodfill != replacement.floodfill
             || self.host != replacement.host
+            || self.host_port != replacement.host_port
             || self.address4 != replacement.address4
             || self.address6 != replacement.address6
             || self.nat != replacement.nat

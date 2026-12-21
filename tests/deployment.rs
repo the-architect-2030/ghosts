@@ -184,8 +184,8 @@ fn install_user_writes_xdg_assets_and_initializes_store_idempotently() {
         ui_binary: std::path::PathBuf::from("/opt/ghosts-i2p/bin/ghosts-i2p-ui"),
         config_home: config_home.clone(),
         data_home: data_home.clone(),
-        listen: "127.0.0.1:51777".parse().unwrap(),
-        advertise: Some("8.8.8.8:51777".parse().unwrap()),
+        listen: "127.0.0.1:14567".parse().unwrap(),
+        advertise: Some("8.8.8.8:14567".parse().unwrap()),
         geoip: Some(geoip.clone()),
         enable: false,
     };
@@ -208,7 +208,7 @@ fn install_user_writes_xdg_assets_and_initializes_store_idempotently() {
     assert!(template.contains("# upnp.enabled=false"));
     assert!(template.contains("i2pd reseed mirrors"));
     assert!(template.contains("address4=127.0.0.1\n"));
-    assert!(template.contains("port=51777\n"));
+    assert!(template.contains("port=14567\n"));
     assert!(template.contains("host=8.8.8.8\n"));
     let parsed = ghosts_i2p_core::config::RouterConfig::load(
         &template,
@@ -217,7 +217,7 @@ fn install_user_writes_xdg_assets_and_initializes_store_idempotently() {
     )
     .unwrap();
     assert_eq!(parsed.address4, Some(std::net::Ipv4Addr::new(127, 0, 0, 1)));
-    assert_eq!(parsed.port, 51777);
+    assert_eq!(parsed.port, 14567);
     assert_eq!(
         parsed.host,
         Some(std::net::IpAddr::V4(std::net::Ipv4Addr::new(8, 8, 8, 8)))

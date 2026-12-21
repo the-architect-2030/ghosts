@@ -13,7 +13,7 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
     assert_eq!(defaults.close_action, "ask");
     assert!(defaults.openbsd_pledge_file.is_none() && defaults.openbsd_unveil_file.is_none());
     assert!(defaults.openbsd_unveil_enabled && defaults.openbsd_pledge_enabled);
-    assert!(!defaults.unix_handle_sigtstp && !defaults.floodfill);
+    assert!(!defaults.unix_handle_sigtstp && defaults.floodfill);
     assert!(defaults.host.is_none() && defaults.address4.is_none());
     assert!(defaults.ifname.is_none() && defaults.ifname4.is_none() && defaults.ifname6.is_none());
     assert!(defaults.address6.is_none());
@@ -23,7 +23,7 @@ fn defaults_and_cli_over_file_precedence_are_explicit_and_offline() {
         (defaults.network_id, defaults.port, defaults.share),
         (2, 0, 100)
     );
-    assert_eq!(DEFAULT_ROUTER_PORT, 51_777);
+    assert_eq!(DEFAULT_ROUTER_PORT, 14_567);
     assert!(defaults.ipv4 && !defaults.ipv6);
     assert_eq!(
         defaults.ntp_servers,
@@ -684,9 +684,24 @@ fn invalid_typed_ranges_security_downgrades_and_unported_sync_are_rejected() {
         load("httpproxy.inbound.length=0", &[]).unwrap_err(),
         ConfigError::UnsafeSetting
     );
-    let floodfill = load("floodfill=true", &[]).unwrap();
-    assert!(floodfill.floodfill);
+    let floodfill = load("floodfill=false", &[]).unwrap();
+    assert!(!floodfill.floodfill);
     assert!(load("", &[]).unwrap().reload_requires_restart(&floodfill));
+    let public_host = load("host=8.8.8.8:51777", &[]).unwrap();
+    assert_eq!(
+        public_host.host,
+        Some(std::net::IpAddr::V4(std::net::Ipv4Addr::new(8, 8, 8, 8)))
+    );
+    assert_eq!(public_host.host_port, Some(51_777));
+    assert!(load("", &[]).unwrap().reload_requires_restart(&public_host));
+    assert_eq!(
+        load("host=8.8.8.8:0", &[]).unwrap_err(),
+        ConfigError::InvalidValue
+    );
+    assert_eq!(
+        load("host=not-an-ip", &[]).unwrap_err(),
+        ConfigError::InvalidValue
+    );
     let precomputation = load("precomputation.elgamal=true", &[]).unwrap();
     assert!(precomputation.precomputation_elgamal);
     assert!(

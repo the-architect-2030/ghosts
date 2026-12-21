@@ -47,7 +47,7 @@ export component ConfigEditorCard inherits Rectangle {
     Card {
         details-open <=> root.details-open;
         details-offset: 384px;
-        details: "Edit the daemon-owned main configuration. Live fields such as logging, bandwidth, transit share and NTP apply with daemon validation and rollback; port (default 51777), IP family, trust, transport and listener changes are saved for the next daemon restart. Presets only fill throughput, transit and tunnel-policy fields for preview.";
+        details: "Edit the daemon-owned main configuration. Live fields such as logging, bandwidth, transit share and NTP apply with daemon validation and rollback; port (default 14567), IP family, trust, transport and listener changes are saved for the next daemon restart. Presets only fill throughput, transit and tunnel-policy fields for preview.";
         width: 100%; height: 100%;
         heading: "Configuration editor";
         hint: "Core router settings for logging, bandwidth, ports and time sync.";

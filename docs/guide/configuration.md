@@ -95,9 +95,9 @@ Key behavior:
 - Compatibility-gated settings are parsed and validated but fail closed on
   activation where noted below (for example `meshnets.yggdrasil=true`).
   `precomputation.elgamal=true` activates the bounded fixed-base ElGamal
-  precomputation API (restart-required), `floodfill=true` activates the bounded
-  floodfill NetDb service and nonempty `family` activates signed router-family
-  claims (M55).
+  precomputation API (restart-required), `floodfill=true` (default true)
+  activates the bounded floodfill NetDb service and nonempty `family` activates
+  signed router-family claims (M55).
 - `reservedrange=true` is default and rejects reserved/private/loopback
   RouterInfo endpoints. `reservedrange=false` admits loopback/private/link-local
   reserved endpoints for controlled local networks (still rejecting unspecified,
@@ -110,9 +110,9 @@ Key behavior:
   `service`, Windows-only `insomnia`/`close` (`ask`/`minimize`/`exit`)
   and OpenBSD `openbsd.*` keys are validated and preserved as platform
   compatibility settings without applying foreign-platform behavior on Linux.
-  `floodfill=true` advertises `caps=f`, stores/serves/forwards RouterInfo,
-  standard/encrypted/meta LeaseSets and bounded lookup hints with storage and
-  per-second rate budgets and metrics (restart-required). `unix.handle_sigtstp=true`
+  `floodfill=true` (default true) advertises `caps=f`, stores/serves/forwards
+  RouterInfo, standard/encrypted/meta LeaseSets and bounded lookup hints with
+  storage and per-second rate budgets and metrics (restart-required). `unix.handle_sigtstp=true`
   enables reviewed SIGTSTP/SIGCONT
   handling: SIGTSTP disconnects router transports and SIGCONT restores tunnel
   pools/auto-dial while local control/client listeners stay bound; default
@@ -121,8 +121,10 @@ Key behavior:
   limits are validated; systemd/foreground service operation keeps the default
   `false`.
 - `host` sets the external public IP used to derive advertised NTCP2/SSU2
-  endpoints when `--advertise` is absent; `nat=false` falls back to
-  `address4`/`address6`. `address4` binds the IPv4 listener; `address6` is for
+  endpoints when `--advertise` is absent; `IP:PORT` (or `[IPv6]:PORT`) also sets
+  the external advertised port for both transports while local listeners keep
+  `port`/`ntcp2.port`/`ssu2.port` (useful for external 51777 → internal 14567
+  port forwarding). `nat=false` falls back to `address4`/`address6`. `address4` binds the IPv4 listener; `address6` is for
   IPv6-only binding (`ipv4=true` with `address6` is rejected). NAT-discovered
   UPnP/NAT-PMP IPv4 addresses are auto-published only when `nat=true` and no
   explicit advertised endpoint is configured. `ifname` derives

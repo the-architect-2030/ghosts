@@ -40,7 +40,7 @@ rotating destination identity and migrating service/forwarder bindings.
 
 ```bash
 ./target/release/ghosts-i2p --daemon-live /abs/store \
-  --listen 0.0.0.0:51777 --advertise PUBLIC_IP:51777 \
+  --listen 0.0.0.0:14567 --advertise PUBLIC_IP:14567 \
   --socks 127.0.0.1:14447 \
   --http 127.0.0.1:14444 \
   --sam 127.0.0.1:17656 \

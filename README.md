@@ -33,9 +33,9 @@ full architecture, configuration, operation and security notes.
   publication, SU3/ZIP reseed and pure-Rust TLS 1.3/1.2 HTTPS reseed support.
 - i2pd-compatible configuration keys with Ghosts-I2P non-conflicting local
   defaults (HTTP proxy 14444, SOCKS 14447, web console 17070, SAM 17656, I2CP
-  17654, NTCP2/SSU2 51777) so it can coexist with i2pd/other routers, plus
-  NTP/address-book/reseed defaults. Web console, SAM and UPnP are disabled by
-  default; when enabled, UPnP/NAT-PMP supports TCP+UDP mapping and automatic
+  17654, NTCP2/SSU2 14567) so it can coexist with i2pd/other routers, plus
+  NTP/address-book/reseed defaults. Floodfill is enabled by default; web
+  console, SAM and UPnP are disabled by default; when enabled, UPnP/NAT-PMP supports TCP+UDP mapping and automatic
   public NTCP2+SSU2 RouterInfo publication. Ghosts-I2P also ships a commented
   config template and comprehensive Settings UI coverage (split into individual
   settings pages) for network/NAT/transport/client-listener configuration.
@@ -46,7 +46,7 @@ full architecture, configuration, operation and security notes.
   **16 rejected/aliases** out of the i2pd option inventory. Retired or
   unsupported settings fail explicitly instead of being silently ignored. See
   [docs/M04.md](docs/M04.md) for the live inventory.
-- Workspace tests currently record **785 passed, 3 ignored**, plus **14
+- Workspace tests currently record **787 passed, 3 ignored**, plus **14
   doctests**; CI and local checks also cover strict Clippy, formatting and
   release builds.
 - Pure-Rust i2pd router/daemon full-parity modules M54–M68 are complete,
@@ -140,7 +140,7 @@ directly:
 
 ```bash
 ./target/release/ghosts-i2p --install-user \
-  [--advertise PUBLIC_IP:51777] [--geoip DIR] [--no-enable]
+  [--advertise PUBLIC_IP:14567] [--geoip DIR] [--no-enable]
 ```
 
 Packages install a user service and separate desktop launcher. Built-in defaults

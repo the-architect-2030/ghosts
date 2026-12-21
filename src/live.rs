@@ -505,7 +505,13 @@ fn config_view(config: &RouterConfig, path_configured: bool) -> Result<ConfigVie
         nat: config.nat,
         upnp_enabled: config.upnp_enabled,
         upnp_name: config.upnp_name.clone(),
-        host: config.host.map(|host| host.to_string()).unwrap_or_default(),
+        host: config
+            .host
+            .map(|host| match config.host_port {
+                Some(port) => std::net::SocketAddr::new(host, port).to_string(),
+                None => host.to_string(),
+            })
+            .unwrap_or_default(),
         ntcp2_enabled: config.ntcp2_enabled,
         ntcp2_published: config.ntcp2_published,
         ntcp2_port: config.ntcp2_port,
@@ -715,7 +721,11 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     ));
     out.push_str(&format!("floodfill={}\n", config.floodfill));
     if let Some(host) = config.host {
-        out.push_str(&format!("host={host}\n"));
+        if let Some(port) = config.host_port {
+            out.push_str(&format!("host={}\n", std::net::SocketAddr::new(host, port)));
+        } else {
+            out.push_str(&format!("host={host}\n"));
+        }
     }
     if let Some(address) = config.address4 {
         out.push_str(&format!("address4={address}\n"));
@@ -1132,6 +1142,7 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
                 && parsed.unix_handle_sigtstp == config.unix_handle_sigtstp
                 && parsed.floodfill == config.floodfill
                 && parsed.host == config.host
+                && parsed.host_port == config.host_port
                 && parsed.address4 == config.address4
                 && parsed.address6 == config.address6
                 && parsed.nat == config.nat
@@ -2989,24 +3000,47 @@ impl LiveNode {
                 format!("router store {}", engine.data_dir().root().display()),
             );
             if settings.ntcp_enabled {
+                let advertised = settings.advertised.map(|address| {
+                    std::net::SocketAddr::new(
+                        address.ip(),
+                        if address.port() == 0 {
+                            listen_addr.port()
+                        } else {
+                            address.port()
+                        },
+                    )
+                });
                 control.push_log(
                     wall.seconds(),
                     "info",
                     "ntcp2",
                     format!(
-                        "listening on {} (published={})",
-                        settings.listen, settings.ntcp_published
+                        "listening on {} (published={}, advertised={})",
+                        settings.listen,
+                        settings.ntcp_published,
+                        advertised.map_or_else(|| "none".to_owned(), |address| address.to_string())
                     ),
                 );
             }
             if let Some(ssu2) = settings.ssu2_listen {
+                let advertised = settings.ssu2_advertised.map(|address| {
+                    std::net::SocketAddr::new(
+                        address.ip(),
+                        if address.port() == 0 {
+                            ssu2_listen_addr.map_or(ssu2.port(), |bound| bound.port())
+                        } else {
+                            address.port()
+                        },
+                    )
+                });
                 control.push_log(
                     wall.seconds(),
                     "info",
                     "ssu2",
                     format!(
-                        "listening on {ssu2} (published={})",
-                        settings.ssu2_published
+                        "listening on {ssu2} (published={}, advertised={})",
+                        settings.ssu2_published,
+                        advertised.map_or_else(|| "none".to_owned(), |address| address.to_string())
                     ),
                 );
             }
@@ -10265,16 +10299,18 @@ impl LiveNode {
         next.nat = proposal.nat;
         next.upnp_enabled = proposal.upnp_enabled;
         next.upnp_name = proposal.upnp_name;
-        next.host = if proposal.host.is_empty() {
-            None
-        } else {
-            Some(
-                proposal
-                    .host
-                    .parse::<std::net::IpAddr>()
-                    .map_err(|_| "invalid host".to_owned())?,
-            )
-        };
+        match ghosts_i2p_core::config::parse_public_host(&proposal.host)
+            .map_err(|_| "invalid host".to_owned())?
+        {
+            Some((host, port)) => {
+                next.host = Some(host);
+                next.host_port = port;
+            }
+            None => {
+                next.host = None;
+                next.host_port = None;
+            }
+        }
         next.ntcp2_enabled = proposal.ntcp2_enabled;
         next.ntcp2_published = proposal.ntcp2_published;
         next.ntcp2_port = proposal.ntcp2_port;
@@ -12484,6 +12520,20 @@ mod config_format_tests {
         // Same-direction duplicates always keep the existing connection.
         assert!(!should_replace_ntcp2_connection(low, high, true, true));
         assert!(!should_replace_ntcp2_connection(low, high, false, false));
+    }
+
+    #[test]
+    fn format_config_file_preserves_public_host_and_external_port() {
+        let config = RouterConfig::load(
+            "port=14567\nhost=8.8.8.8:51777\nfloodfill=true\n",
+            &[],
+            ParseLimits::default(),
+        )
+        .unwrap();
+        let text = format_config_file(&config).unwrap();
+        assert!(text.contains("host=8.8.8.8:51777\n"), "{text}");
+        assert_eq!(config.host_port, Some(51_777));
+        assert!(text.contains("floodfill=true\n"), "{text}");
     }
 
     #[test]

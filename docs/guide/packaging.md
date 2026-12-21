@@ -46,7 +46,7 @@ launcher and icon. On first start the packaged user service creates
 `~/.config/ghosts-i2p/ghosts-i2p.conf` and the private store under
 `~/.local/share/ghosts-i2p/router`. Built-in defaults use
 non-conflicting Ghosts-I2P local ports (HTTP proxy 14444, SOCKS 14447, web
-console 17070, SAM 17656, I2CP 17654, NTCP2/SSU2 51777), enable HTTP/SOCKS
+console 17070, SAM 17656, I2CP 17654, NTCP2/SSU2 14567), enable HTTP/SOCKS
 proxies, NTCP2/SSU2 and reseed mirrors/certificates, disable the web console,
 SAM and UPnP by default, and log at `info` on stdout. Enable `upnp.enabled=true`
 to map TCP+UDP and auto-publish the external IPv4 for NTCP2/SSU2; otherwise the

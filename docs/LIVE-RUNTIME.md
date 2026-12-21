@@ -24,16 +24,17 @@
 ```bash
 ghosts-i2p
 ghosts-i2p --daemon-init-live /abs/store \
-  --listen 0.0.0.0:51777 --advertise PUBLIC_IP:51777 \
-  [--ssu2-listen 0.0.0.0:51777 --ssu2-advertise PUBLIC_IP:51777] [--config main.conf]
-ghosts-i2p --daemon-live /abs/store --listen 0.0.0.0:51777 \
+  --listen 0.0.0.0:14567 --advertise PUBLIC_IP:14567 \
+  [--ssu2-listen 0.0.0.0:14567 --ssu2-advertise PUBLIC_IP:14567] [--config main.conf]
+ghosts-i2p --daemon-live /abs/store --listen 0.0.0.0:14567 \
   [--reseed signed.su3 | --reseed-url https://reseed.example/i2pseeds.su3] \
   [--certs /path/to/reseed-certs] [--dial-peers 8] \
   [--socks 127.0.0.1:14447] [--http 127.0.0.1:14444] \
   [--sam 127.0.0.1:17656] [--i2cp 127.0.0.1:17654]
 ```
 
-`--advertise` or `host=` publishes a public NTCP2 endpoint on first init
+`--advertise` or `host=` (optionally `host=IP:PORT` to advertise an external
+port different from the local listener) publishes a public NTCP2 endpoint on first init
 (RouterInfo address validation rejects private/loopback addresses); with
 `upnp.enabled=true` and `nat=true`, first init may also start unpublished and
 let UPnP discovery supply the public IPv4. Tests dial a real loopback listener
@@ -51,7 +52,7 @@ stdout. `pidfile` optionally writes and cleans up the live daemon PID file.
 Running `ghosts-i2p` with no arguments starts the live router with default
 configuration/store, real-network reseed/bootstrap, new non-conflicting local
 ports (HTTP proxy 14444, SOCKS 14447, web console 17070, SAM 17656, I2CP 17654,
-I2PControl 17650, BOB 12827, NTCP2/SSU2 51777), and live terminal logs. Web
+I2PControl 17650, BOB 12827, NTCP2/SSU2 14567), and live terminal logs. Web
 console, SAM and UPnP are disabled by default; enable them in config when needed.
 
 ## Development and installed runtime paths
@@ -345,7 +346,8 @@ and serves bounded Unix control requests inside the poll loop.
   `/services` client services/tunnel details, `/peers`, `/logs` with validated
   `limit`/`level` query filters and `/config` read-only redacted configuration;
   dynamic content is HTML-escaped and passwords never render.
-- Network/address configuration: `host`, `address4`, `address6`, `nat` and
+- Network/address configuration: `host` (bare IP or `IP:PORT` to advertise a
+  distinct external forwarding port), `address4`, `address6`, `nat` and
   `stan` derive advertised endpoints in the absence of CLI `--advertise`, bind
   the configured local address (IPv4 or IPv6-only), fall back to address hosts
   when `nat=false`, and suppress publication for limited-connectivity mode.

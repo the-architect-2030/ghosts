@@ -19,6 +19,7 @@ use support::Fixture;
 
 fn test_config() -> RouterConfig {
     RouterConfig {
+        floodfill: false,
         http_enabled: false,
         httpproxy_enabled: false,
         socksproxy_enabled: false,

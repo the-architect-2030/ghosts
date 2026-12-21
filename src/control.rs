@@ -2054,12 +2054,17 @@ impl Control {
         };
         let host = match params.get("Host") {
             None | Some(Value::Null) => self.config_snapshot.host.clone(),
-            Some(Value::String(value)) if value.is_empty() => String::new(),
-            Some(Value::String(value)) => value
-                .trim()
-                .parse::<std::net::IpAddr>()
-                .map(|address| address.to_string())
-                .map_err(|_| "Invalid Host".to_owned())?,
+            Some(Value::String(value)) => {
+                match ghosts_i2p_core::config::parse_public_host(value)
+                    .map_err(|_| "Invalid Host".to_owned())?
+                {
+                    Some((address, Some(port))) => {
+                        std::net::SocketAddr::new(address, port).to_string()
+                    }
+                    Some((address, None)) => address.to_string(),
+                    None => String::new(),
+                }
+            }
             _ => return Err("Invalid Host".to_owned()),
         };
         let ntcp2_enabled = parse_bool_text("Ntcp2Enabled", self.config_snapshot.ntcp2_enabled)?;

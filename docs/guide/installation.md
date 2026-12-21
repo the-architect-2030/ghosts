@@ -29,12 +29,12 @@ The release binary can install itself for the current user:
 
 ```bash
 ./target/release/ghosts-i2p --install-user \
-  [--listen ADDR] [--advertise PUBLIC_IP:51777] [--geoip DIR] [--no-enable]
+  [--listen ADDR] [--advertise PUBLIC_IP:14567] [--geoip DIR] [--no-enable]
 ```
 
 This prepares the user config/store and desktop/systemd user integration files.
 Built-in defaults use Ghosts-I2P non-conflicting local ports (HTTP proxy 14444,
-SOCKS 14447, web console 17070, SAM 17656, I2CP 17654, NTCP2/SSU2 51777), enable
+SOCKS 14447, web console 17070, SAM 17656, I2CP 17654, NTCP2/SSU2 14567), enable
 HTTP/SOCKS proxies, NTCP2/SSU2 and reseed mirrors/certificates, while the web
 console, SAM and UPnP discovery/mapping are disabled by default. Enable
 `upnp.enabled=true` (with `nat=true`) to map TCP+UDP and auto-publish a

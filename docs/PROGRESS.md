@@ -5331,6 +5331,33 @@ environments/network authorization.
   `mdbook build .`; `slint-viewer --project-root ui --check ui/dashboard.slint`;
   and `git diff --check`.
 
+## 2026-12-21 — Restore 14567 listen port, enable floodfill, advertise external host:port
+
+- Reverted the default NTCP2/SSU2 listen port from 51777 back to **14567**
+  everywhere (config fallback, install/CLI defaults, config template, UI
+  labels/placeholders, help, tests and docs).
+- Enabled **floodfill by default** (`floodfill=true`); `floodfill=false` remains
+  supported and restart-required. Updated config template, tests and docs.
+- Extended the existing `host` option to accept `IP:PORT` or `[IPv6]:PORT` in
+  addition to a bare IP. A configured public port is advertised for **both**
+  NTCP2 and SSU2 while local listeners keep `port`/`ntcp2.port`/`ssu2.port`
+  (matching external NAT forwarding), persisted through config serialization,
+  control ConfigGet/Validate/Apply and UI editing. Startup logs now print both
+  listen and advertised endpoints.
+- Applied the requested deployment settings to the running dev config
+  `/tmp/ghosts-i2p-dev-1000/config/ghosts-i2p/ghosts-i2p.conf`:
+  `port=14567`, `host=185.248.14.220:51777`, `floodfill=true`. Restarted Ghosts
+  (live) and verified logs/listeners/ConfigGet: NTCP2+SSU2 listen on
+  `0.0.0.0:14567`, advertise `185.248.14.220:51777`, `Floodfill=true`,
+  `MaxTransitTunnels=3500`, web console/SAM/UPnP disabled, 8 NTCP2 peers, stable
+  tunnel pools. Router NAT still needs external TCP+UDP 51777 → internal 14567;
+  an in-host public-IP connect test failed (hairpin NAT or forwarding pending).
+- Validation: `cargo fmt --all -- --check`; workspace all-targets tests
+  (**787 passed, 3 ignored**); workspace doctests (**14 passed**); strict Clippy;
+  release workspace build; `cargo doc --locked --offline --workspace --no-deps`;
+  `mdbook build .`; `slint-viewer --project-root ui --check ui/dashboard.slint`;
+  and `git diff --check`.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

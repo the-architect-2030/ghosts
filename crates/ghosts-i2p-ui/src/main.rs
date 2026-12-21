@@ -1347,10 +1347,15 @@ fn read_config_editor(dashboard: &Dashboard) -> Result<ConfigEditorValues, Strin
     let host = dashboard.get_cfg_host_input().trim().to_owned();
     let host = if host.is_empty() {
         String::new()
+    } else if let Ok(address) = host.parse::<std::net::IpAddr>() {
+        address.to_string()
+    } else if let Ok(address) = host.parse::<std::net::SocketAddr>() {
+        if address.port() == 0 {
+            return Err("Host port must be 1..65535".to_owned());
+        }
+        address.to_string()
     } else {
-        host.parse::<std::net::IpAddr>()
-            .map_err(|_| "Host must be empty or an IP address".to_owned())?
-            .to_string()
+        return Err("Host must be empty, an IP address, or IP:port".to_owned());
     };
     let ntcp2_enabled = bool_input(
         dashboard.get_cfg_ntcp2_enabled_input().to_string(),

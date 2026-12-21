@@ -208,7 +208,7 @@ ghosts-i2p-ui
   (0600) and initializes `~/.local/share/ghosts-i2p/router`. No identity is created
   at package-install time. Built-in defaults use Ghosts-I2P non-conflicting
   local ports so the package can coexist with i2pd: HTTP proxy 14444, SOCKS
-  14447, web console 17070, SAM 17656, I2CP 17654, NTCP2/SSU2 51777. HTTP/SOCKS
+  14447, web console 17070, SAM 17656, I2CP 17654, NTCP2/SSU2 14567. HTTP/SOCKS
   proxies, NTCP2/SSU2, NTP/address-book defaults, reseed mirrors and bundled SU3
   signer certificates work automatically; the web console, SAM and UPnP are
   disabled by default and can be enabled in config. The default `info` log level

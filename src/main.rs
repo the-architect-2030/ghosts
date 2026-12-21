@@ -7,7 +7,7 @@ use std::process::ExitCode;
 const STATUS: &str = "ghosts-i2p is an experimental pure-Rust I2P router.\nLive NTCP2 TCP and optional SSU2 UDP operation are available with --daemon-live,\nalong with NetDb, tunnel pools, destinations, streaming and local client listeners.\nNo anonymity protection is active. Use --help for commands.\n";
 const RESTART_EXIT_CODE: u8 = 75;
 const HELP: &str = "ghosts-i2p — pure-Rust I2P router rewrite\n\nUsage: ghosts-i2p [--help | --version | --status | --stop | --restart]\n       ghosts-i2p --install-user [--listen ADDR] [--advertise ADDR] [--geoip DIR] [--no-enable]
-       ghosts-i2p --prepare-live [DIR] [--config FILE]\n       ghosts-i2p --check-config < FILE (validate main INI on stdin)\n       ghosts-i2p --init-offline DIR\n       ghosts-i2p --snapshot-offline DIR (redacted viewer JSON)\n       ghosts-i2p --check-offline DIR\n       ghosts-i2p --refresh-offline DIR\n       ghosts-i2p --daemon-offline DIR\n       ghosts-i2p --daemon-init-offline DIR\n       ghosts-i2p --daemon-live [DIR] [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] [--certs DIR] [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n       ghosts-i2p --daemon-init-live [DIR] [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] [--certs DIR] [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n\nWith no arguments, start the live I2P router using the default paths and network settings.\nUse --status for the short build status text. Offline commands require Linux,\nan absolute path and the default network (2). Live commands run the mio router\nloop with a Unix control socket and nonblocking NTCP2 TCP / optional SSU2 UDP\nlisteners; --listen defaults to 0.0.0.0:51777 (or config port), and --advertise\nor host= publishes a public NTCP2 address (UPnP can discover one when enabled).\nBuilt-in i2pd-compatible reseed URLs and bundled SU3 signer certificates are\nused by default; --certs DIR overrides the trust directory for local SU3 files\nor HTTPS URLs. HTTPS chains use pure-Rust rustls with webpki roots. Stored peers\nare dialed (up to --dial-peers). No anonymity protection is active.\nWhen DIR is omitted, development binaries under target/ use XDG user paths when\nan existing ghosts-i2p directory is present under ~/.config, ~/.local/share or\n~/.local/state (opt-in persistence); otherwise they use a private\n/tmp/ghosts-i2p-dev-<uid>/ tree for config, store, UI state and socket (cleared\non reboot). Installed package binaries always use XDG user paths. --install-user\nalways performs a normal user installation. GHOSTS_I2P_DEV_ROOT forces a custom\ndevelopment root. Default local ports avoid i2pd conflicts: HTTP proxy 14444,\nSOCKS 14447, web console 17070, SAM 17656, I2CP 17654, NTCP2/SSU2 51777.\nWeb console, SAM and UPnP are disabled by default and can be enabled in config.\nDefault log level is info and logs go to stdout unless logfile/log is configured.\n";
+       ghosts-i2p --prepare-live [DIR] [--config FILE]\n       ghosts-i2p --check-config < FILE (validate main INI on stdin)\n       ghosts-i2p --init-offline DIR\n       ghosts-i2p --snapshot-offline DIR (redacted viewer JSON)\n       ghosts-i2p --check-offline DIR\n       ghosts-i2p --refresh-offline DIR\n       ghosts-i2p --daemon-offline DIR\n       ghosts-i2p --daemon-init-offline DIR\n       ghosts-i2p --daemon-live [DIR] [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] [--certs DIR] [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n       ghosts-i2p --daemon-init-live [DIR] [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] [--certs DIR] [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n\nWith no arguments, start the live I2P router using the default paths and network settings.\nUse --status for the short build status text. Offline commands require Linux,\nan absolute path and the default network (2). Live commands run the mio router\nloop with a Unix control socket and nonblocking NTCP2 TCP / optional SSU2 UDP\nlisteners; --listen defaults to 0.0.0.0:14567 (or config port), and --advertise\nor host= publishes a public NTCP2 address (host=IP:PORT advertises a distinct external port; UPnP can discover one when enabled).\nBuilt-in i2pd-compatible reseed URLs and bundled SU3 signer certificates are\nused by default; --certs DIR overrides the trust directory for local SU3 files\nor HTTPS URLs. HTTPS chains use pure-Rust rustls with webpki roots. Stored peers\nare dialed (up to --dial-peers). No anonymity protection is active.\nWhen DIR is omitted, development binaries under target/ use XDG user paths when\nan existing ghosts-i2p directory is present under ~/.config, ~/.local/share or\n~/.local/state (opt-in persistence); otherwise they use a private\n/tmp/ghosts-i2p-dev-<uid>/ tree for config, store, UI state and socket (cleared\non reboot). Installed package binaries always use XDG user paths. --install-user\nalways performs a normal user installation. GHOSTS_I2P_DEV_ROOT forces a custom\ndevelopment root. Default local ports avoid i2pd conflicts: HTTP proxy 14444,\nSOCKS 14447, web console 17070, SAM 17656, I2CP 17654, NTCP2/SSU2 14567.\nWeb console, SAM and UPnP are disabled by default and can be enabled in config.\nDefault log level is info and logs go to stdout unless logfile/log is configured.\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Action {
@@ -1487,17 +1487,29 @@ fn main() -> ExitCode {
                         }
                     }
                 }
-                let configured_public = config.host.or_else(|| {
-                    if config.nat {
-                        None
-                    } else if config.ipv4 {
-                        config.address4.map(std::net::IpAddr::V4)
-                    } else {
-                        config.address6.map(std::net::IpAddr::V6)
-                    }
+                let cli_advertise = advertise.is_some();
+                let configured_public =
+                    config
+                        .host
+                        .map(|host| (host, config.host_port))
+                        .or_else(|| {
+                            if config.nat {
+                                None
+                            } else if config.ipv4 {
+                                config
+                                    .address4
+                                    .map(|host| (std::net::IpAddr::V4(host), None))
+                            } else {
+                                config
+                                    .address6
+                                    .map(|host| (std::net::IpAddr::V6(host), None))
+                            }
+                        });
+                let advertise = advertise.or_else(|| {
+                    configured_public.map(|(host, public_port)| {
+                        std::net::SocketAddr::new(host, public_port.unwrap_or(0))
+                    })
                 });
-                let advertise = advertise
-                    .or_else(|| configured_public.map(|host| std::net::SocketAddr::new(host, 0)));
                 if init
                     && !config.stan
                     && !config.upnp_enabled
@@ -1622,7 +1634,14 @@ fn main() -> ExitCode {
                     (config.ssu2_enabled && config.ssu2_published)
                         .then_some(advertise)
                         .flatten()
-                        .map(|address| std::net::SocketAddr::new(address.ip(), 0))
+                        .map(|address| {
+                            let port = if !cli_advertise && config.host_port.is_some() {
+                                address.port()
+                            } else {
+                                0
+                            };
+                            std::net::SocketAddr::new(address.ip(), port)
+                        })
                 });
                 let mut control = match std::env::var("GHOSTS_I2P_CONTROL_PASSWORD").ok() {
                     Some(password) => Control::new(password),
@@ -2594,7 +2613,7 @@ mod tests {
         assert_eq!(
             parse(&["--install-user"]).unwrap(),
             Command::InstallUser {
-                listen: "0.0.0.0:51777".parse().unwrap(),
+                listen: "0.0.0.0:14567".parse().unwrap(),
                 advertise: None,
                 geoip: None,
                 enable: true,
