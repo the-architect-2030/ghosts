@@ -5358,6 +5358,27 @@ environments/network authorization.
   `mdbook build .`; `slint-viewer --project-root ui --check ui/dashboard.slint`;
   and `git diff --check`.
 
+## 2026-12-21 — Explain missing inbound traffic and publish local RouterInfo to floodfills
+
+- Diagnosed why Ghosts was receiving no inbound traffic despite Rf RouterInfo
+  advertising `185.248.14.220:51777` on NTCP2/SSU2 and listeners on `14567`:
+  - External check-host TCP probes from multiple nodes returned `Connection
+    refused` on public TCP `51777`, while public TCP `51888` (i2pd) connected
+    successfully.
+  - Host UFW is active (`DEFAULT_INPUT_POLICY=REJECT`) and `/etc/ufw/user.rules`
+    allows only `51888/tcp+udp`, `44039/tcp+udp` and KDE Connect ports; nothing
+    allows Ghosts port `14567/tcp+udp`. So the router forward was being dropped/
+    rejected by the host firewall. Required host rule: allow `14567/tcp` and
+    `14567/udp` (external WAN `51777` forwards to internal `14567`).
+- Added missing RouterInfo self-publication: `LiveNode` now publishes its own
+  signed RouterInfo as a DatabaseStore to the closest stored floodfills through
+  the exploratory outbound tunnel every 60 seconds and on refreshes, with
+  direct-peer fallback. Previously it only sent updates directly to established
+  peers (none of which were floodfills), so remote routers could not discover it
+  for inbound NTCP2/SSU2 sessions.
+- Validation: workspace all-targets tests (**787 passed, 3 ignored**); doctests
+  (**14 passed**); strict Clippy; release build; `git diff --check`.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

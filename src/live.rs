@@ -2569,6 +2569,7 @@ pub struct LiveNode {
     transit: Option<Registry>,
     endpoint_reassembly: Endpoint,
     last_refresh: Instant,
+    last_router_info_publish: Instant,
     last_cache_save: Instant,
     last_summary_log: Instant,
     started: Instant,
@@ -3297,6 +3298,7 @@ impl LiveNode {
             transit,
             endpoint_reassembly,
             last_refresh: Instant::now(),
+            last_router_info_publish: Instant::now(),
             last_cache_save: Instant::now(),
             last_summary_log: Instant::now(),
             started: Instant::now(),
@@ -8355,9 +8357,51 @@ impl LiveNode {
         }
         self.local_record = self.engine.descriptor()?.to_vec();
         let peers = self.established_peers();
-        let _ = self.publish_router_info(&peers)?;
+        let _ = self.publish_router_info_to_floodfills(&peers)?;
         self.last_refresh = Instant::now();
         Ok(true)
+    }
+
+    /// Publish the local RouterInfo as a signed DatabaseStore to the closest
+    /// stored floodfills through the exploratory outbound tunnel (falling back
+    /// to direct connected peers). Without this, other routers only see our
+    /// RouterInfo during inbound handshakes and cannot discover us for inbound
+    /// NTCP2/SSU2 connections.
+    pub fn publish_router_info_to_floodfills(
+        &mut self,
+        peers: &[RouterHash],
+    ) -> Result<usize, LiveError> {
+        if self.config.trust_hidden {
+            return Ok(0);
+        }
+        let wall = self.wall()?;
+        let local_key = Hash32::from_bytes(*self.identity().as_bytes());
+        let floodfills = self.closest_floodfill_routers(local_key, 8, None)?;
+        let payload = database_store(0, &self.local_record, None)?;
+        let expires = Timestamp::from_millis(wall.millis().saturating_add(60_000));
+        let mut sent = 0usize;
+        let tunnel_ready = self.outbound_ready_for(None);
+        for &peer in &floodfills {
+            let message = Message::new(
+                Kind::DatabaseStore,
+                Self::random_message_id()?,
+                expires,
+                &payload,
+            )?;
+            if tunnel_ready
+                && matches!(self.send_via_tunnel_for(None, peer, &message), Ok(cells) if cells > 0)
+            {
+                sent += 1;
+                continue;
+            }
+            if self.send_i2np(peer, &message).is_ok() {
+                sent += 1;
+            }
+        }
+        if sent == 0 {
+            sent = self.publish_router_info(peers)?;
+        }
+        Ok(sent)
     }
 
     /// Send a DatabaseStore advertisement of this router's signed RouterInfo
@@ -11594,6 +11638,20 @@ impl LiveNode {
         {
             let _ = self.refresh_local_info();
             self.last_refresh = Instant::now();
+        }
+        if self.last_router_info_publish.elapsed() >= Duration::from_secs(60) {
+            self.last_router_info_publish = Instant::now();
+            let peers = self.established_peers();
+            if !peers.is_empty()
+                && let Ok(sent) = self.publish_router_info_to_floodfills(&peers)
+                && sent > 0
+            {
+                self.note_log(
+                    "debug",
+                    "netdb",
+                    format!("published local RouterInfo to {sent} floodfill(s)"),
+                );
+            }
         }
         self.publish_local_leasesets_tick();
         if self.last_summary_log.elapsed() >= Duration::from_secs(60) {
