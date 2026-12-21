@@ -1,6 +1,6 @@
 //! Bounded local web console (HTTP GET/HEAD only) on the live event loop.
 use super::*;
-use ghosts_core::{
+use ghosts_i2p_core::{
     http::{HttpLimits, Request as HttpRequest},
     i18n::{self, Language},
 };
@@ -678,7 +678,7 @@ impl LiveNode {
                     401,
                     "Unauthorized",
                     "text/plain",
-                    "WWW-Authenticate: Basic realm=\"Ghosts\"\r\n",
+                    "WWW-Authenticate: Basic realm=\"Ghosts-I2P\"\r\n",
                     "authentication required",
                     head_only,
                 );

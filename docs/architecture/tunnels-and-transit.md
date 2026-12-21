@@ -1,4 +1,4 @@
-# Tunnels and transit inside Ghosts
+# Tunnels and transit inside Ghosts-I2P
 
 ## The problem
 
@@ -17,7 +17,7 @@ Tunnel state also interacts with configuration reload and trust policy:
 turning transit off should drain active transits, changing the tunnel cap should
 resize policy, and untrusted peers must never be selected as hops.
 
-## How Ghosts solves it
+## How Ghosts-I2P solves it
 
 ### Pool lifecycle in the live runtime
 
@@ -85,8 +85,8 @@ silently.
 - A missing/rejected build, expired tunnel or unavailable next hop drops or
   times out bounded state rather than creating unbounded retries.
 - Reference interoperability for full garlic/tunnel paths with Java I2P/i2pd
-  remains external; loopback Ghosts tests cover build, transit and endpoint
+  remains external; loopback Ghosts-I2P tests cover build, transit and endpoint
   delivery end to end.
 
 See [M31](../M31.md)–[M35](../M35.md), `src/live.rs`,
-`crates/ghosts-tunnel/src/transit.rs` and [Guide: configuration](../guide/configuration.md).
+`crates/ghosts-i2p-tunnel/src/transit.rs` and [Guide: configuration](../guide/configuration.md).

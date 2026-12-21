@@ -1,13 +1,13 @@
 //! Offline local router identity lifecycle. The caller supplies an exclusively
 //! locked private root, network configuration and clock. No path discovery.
-use ghosts_core::{
+use ghosts_i2p_core::{
     config::RouterConfig,
     storage::{DataDir, RecordKey, StorageError},
     time::Timestamp,
     wire::RouterHash,
 };
-use ghosts_crypto::modern::x25519::X25519Private;
-use ghosts_protocol::{
+use ghosts_i2p_crypto::modern::x25519::X25519Private;
+use ghosts_i2p_protocol::{
     identity::{KeyRole, PrivateKeys, PrivateKeysError},
     router_info::{self, BuildAddress, Options, RouterInfo},
 };

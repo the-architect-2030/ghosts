@@ -1,17 +1,17 @@
 #![cfg(target_os = "linux")]
-#[path = "../crates/ghosts-core/tests/support/storage_fixture.rs"]
+#[path = "../crates/ghosts-i2p-core/tests/support/storage_fixture.rs"]
 mod support;
-use ghosts::control::Control;
-use ghosts::live::{LiveNode, LiveSettings};
-use ghosts::reseed_tls::{crypto_provider, server_config_from_pem};
-use ghosts_core::{
+use ghosts_i2p::control::Control;
+use ghosts_i2p::live::{LiveNode, LiveSettings};
+use ghosts_i2p::reseed_tls::{crypto_provider, server_config_from_pem};
+use ghosts_i2p_core::{
     config::RouterConfig,
     encoding::{Limits, format_destination},
     storage::DataDir,
     time::{Clock, SystemClock},
     wire::DestinationHash,
 };
-use ghosts_netdb::reseed::pem_der_blocks;
+use ghosts_i2p_netdb::reseed::pem_der_blocks;
 use rustls::pki_types::{CertificateDer, ServerName};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use std::{
@@ -86,7 +86,7 @@ fn exercise_tls_control(kind: &str, cert: &str, ca: &str, key: &str) {
         network_id: 2,
         ..test_config()
     };
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), &format!("tlsctl-{kind}")).unwrap(),
         &config,
         SystemClock::default().wall().unwrap(),
@@ -210,7 +210,7 @@ fn configured_i2pcontrol_tls_listener_uses_config_password_and_certificate() {
     let probe = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = probe.local_addr().unwrap().port();
     drop(probe);
-    let config_path = tmp.path().join("ghosts.conf");
+    let config_path = tmp.path().join("ghosts-i2p.conf");
     fs::write(
         &config_path,
         format!(
@@ -221,7 +221,7 @@ fn configured_i2pcontrol_tls_listener_uses_config_password_and_certificate() {
     )
     .unwrap();
     let store = tmp.path().join("live");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ghosts"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ghosts-i2p"))
         .args([
             "--daemon-init-live",
             store.to_str().unwrap(),
@@ -266,7 +266,7 @@ fn configured_i2pcontrol_tls_listener_uses_config_password_and_certificate() {
     )
     .unwrap();
     assert!(bad.contains("Invalid password"), "{bad}");
-    let control_socket = runtime.join("ghosts/control.sock");
+    let control_socket = runtime.join("ghosts-i2p/control.sock");
     while !control_socket.exists() {
         if Instant::now() >= deadline {
             let _ = child.kill();
@@ -274,7 +274,7 @@ fn configured_i2pcontrol_tls_listener_uses_config_password_and_certificate() {
         }
         thread::sleep(Duration::from_millis(20));
     }
-    let stop = Command::new(env!("CARGO_BIN_EXE_ghosts"))
+    let stop = Command::new(env!("CARGO_BIN_EXE_ghosts-i2p"))
         .arg("--stop")
         .env("XDG_RUNTIME_DIR", &runtime)
         .output()

@@ -1,12 +1,12 @@
 //! Bounded floodfill NetDb state: stored metadata LeaseSets, forwarding and
 //! lookup rate budgets, and aggregate metrics.
 use super::*;
-use ghosts_core::{
+use ghosts_i2p_core::{
     time::Timestamp,
     wire::{Hash32, RouterHash},
 };
-use ghosts_netdb::dht::distance;
-use ghosts_protocol::{
+use ghosts_i2p_netdb::dht::distance;
+use ghosts_i2p_protocol::{
     i2np::StoreRecord,
     lease_set::{ENCRYPTED, META},
 };
@@ -273,7 +273,7 @@ impl LiveNode {
         raw: &[u8],
         wall: Timestamp,
     ) -> Result<(Hash32, LeaseAdmission), LiveError> {
-        let meta = ghosts_protocol::lease_set::MetaLeaseSet::parse(raw)?;
+        let meta = ghosts_i2p_protocol::lease_set::MetaLeaseSet::parse(raw)?;
         meta.verify(wall, Duration::from_secs(120))?;
         if meta.flags() & 6 != 0 {
             return Err(LiveError::Config);
@@ -417,7 +417,7 @@ impl LiveNode {
             excluded.insert(source);
         }
         let current_key =
-            ghosts_netdb::dht::routing_key(key, wall, false).map_err(|_| LiveError::Config)?;
+            ghosts_i2p_netdb::dht::routing_key(key, wall, false).map_err(|_| LiveError::Config)?;
         let mut targets = self.sorted_candidates(
             current_key,
             &excluded,
@@ -433,8 +433,8 @@ impl LiveNode {
             FLOODFILL_NEXT_DAY_LEASE_MINUTES
         };
         if minutes_before_midnight < threshold {
-            let next_key =
-                ghosts_netdb::dht::routing_key(key, wall, true).map_err(|_| LiveError::Config)?;
+            let next_key = ghosts_i2p_netdb::dht::routing_key(key, wall, true)
+                .map_err(|_| LiveError::Config)?;
             excluded.extend(targets.iter().copied());
             let next = self.sorted_candidates(
                 next_key,
@@ -508,7 +508,7 @@ impl LiveNode {
 
     pub(super) fn handle_database_store(
         &mut self,
-        store: ghosts_protocol::i2np::Store<'_>,
+        store: ghosts_i2p_protocol::i2np::Store<'_>,
         source: Option<RouterHash>,
         observed_ip: IpAddr,
         wall: Timestamp,
@@ -534,8 +534,8 @@ impl LiveNode {
                         raw,
                         updated: matches!(
                             change,
-                            ghosts_netdb::store::Change::Inserted
-                                | ghosts_netdb::store::Change::Updated
+                            ghosts_i2p_netdb::store::Change::Inserted
+                                | ghosts_i2p_netdb::store::Change::Updated
                         ),
                     })
                 }
@@ -543,7 +543,7 @@ impl LiveNode {
             StoreRecord::Leases(lease) => {
                 let raw = lease.raw_bytes().to_vec();
                 let change = self.engine.admit_lease_set(&raw, wall)?;
-                let updated = !matches!(change, ghosts_netdb::store::Change::Unchanged);
+                let updated = !matches!(change, ghosts_i2p_netdb::store::Change::Unchanged);
                 if updated {
                     self.remember_remote_leaseset(&raw, wall);
                 }

@@ -12,7 +12,7 @@ security. We need to state clearly:
 - what was tested offline/loopback;
 - what remains unverified, blocked or explicitly out of scope.
 
-## How Ghosts addresses it
+## How Ghosts-I2P addresses it
 
 ### Trust boundaries and input handling
 
@@ -114,7 +114,7 @@ tests never contact the public network.
 ## Failure modes and unverified scope
 
 - **Public-network interoperability and anonymity properties are not
-  validated.** Do not use Ghosts for anonymity-sensitive traffic.
+  validated.** Do not use Ghosts-I2P for anonymity-sensitive traffic.
 - Public reseed validation, real systemd/KDE sessions, cross-distro package
   installs, package signing/repository publication and independent security
   review remain external gates.

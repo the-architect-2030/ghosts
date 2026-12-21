@@ -14,11 +14,11 @@ Router configuration and private state are both safety-critical:
   trust boundaries and must require a restart.
 - Operators need diagnostics and a validated preview without leaking secrets.
 
-## How Ghosts solves it
+## How Ghosts-I2P solves it
 
 ### Fail-closed bounded configuration
 
-`RouterConfig` in `ghosts-core::config` parses INI-like sections and typed
+`RouterConfig` in `ghosts-i2p-core::config` parses INI-like sections and typed
 values with explicit bounds. The option inventory classifies every baseline key:
 
 - **177 supported keys** currently cover identity/network and public/bind host

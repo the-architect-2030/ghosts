@@ -1,4 +1,4 @@
-# NetDb and discovery inside Ghosts
+# NetDb and discovery inside Ghosts-I2P
 
 ## The problem
 
@@ -12,7 +12,7 @@ concrete, bounded operations:
 - bootstrap from signed SU3 archives without hanging or leaking SSRF targets;
 - enforce explicit trust/hidden policy without corrupting stored records.
 
-## How Ghosts solves it
+## How Ghosts-I2P solves it
 
 ### RouterEngine composition
 
@@ -94,7 +94,7 @@ local names and persists aliases only when `persist.addressbook` is enabled.
 
 ### Reseed pipeline
 
-`ghosts-netdb::reseed` is the offline policy engine: SU3 parser/signature
+`ghosts-i2p-netdb::reseed` is the offline policy engine: SU3 parser/signature
 verification, trusted signer CN/key store, bounded ZIP/RouterInfo ingestion,
 URL/SSRF checks, redirect and retry policy. `src/reseed_tls.rs` supplies the
 pure-Rust TLS 1.3/1.2 HTTP fetch path when `--reseed-url` is used. `--reseed FILE`

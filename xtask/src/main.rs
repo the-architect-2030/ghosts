@@ -1,4 +1,4 @@
-//! Rust packaging automation for Ghosts:
+//! Rust packaging automation for Ghosts-I2P:
 //! - `package-arch` — CachyOS/Arch `.pkg.tar.zst`
 //! - `package-deb`  — Debian/Ubuntu `.deb`
 //! - `package-rpm`  — Fedora/RHEL/openSUSE `.rpm`
@@ -22,10 +22,10 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-const PKGNAME: &str = "ghosts";
+const PKGNAME: &str = "ghosts-i2p";
 const PKGDESC: &str = "Pure-Rust I2P router daemon and Slint desktop client";
-const PACKAGER: &str = "Ghosts Developer <ghosts@localhost>";
-const PKG_DESCRIPTION: &str = "Ghosts is an experimental pure-Rust I2P router daemon with a separate\nSlint desktop client. The daemon owns identities, sockets, routing and\ntimers; the UI communicates only over a same-user Unix control socket.\nNo anonymity protection is active in this experimental build.";
+const PACKAGER: &str = "Ghosts-I2P Developer <ghosts-i2p@localhost>";
+const PKG_DESCRIPTION: &str = "Ghosts-I2P is an experimental pure-Rust I2P router daemon with a separate\nSlint desktop client. The daemon owns identities, sockets, routing and\ntimers; the UI communicates only over a same-user Unix control socket.\nNo anonymity protection is active in this experimental build.";
 const ARCH_DEPENDS: &[&str] = &[
     "glibc",
     "gcc-libs",
@@ -326,7 +326,7 @@ fn max_glibc_symbol(data: &[u8]) -> Option<String> {
 
 fn detect_glibc_requirement(bin_dir: &Path) -> Result<Option<String>, String> {
     let mut best: Option<(Vec<u32>, String)> = None;
-    for binary in [bin_dir.join("ghosts"), bin_dir.join("ghosts-ui")] {
+    for binary in [bin_dir.join("ghosts-i2p"), bin_dir.join("ghosts-i2p-ui")] {
         let bytes = fs::read(&binary).map_err(|error| error.to_string())?;
         if let Some(version) = max_glibc_symbol(&bytes)
             && let Some(parts) = version_parts(&version)
@@ -533,7 +533,7 @@ fn build_release(root: &Path, skip_build: bool, target: Option<&str>) -> Result<
         }
     }
     let bin_dir = binary_dir(root, target);
-    for binary in [bin_dir.join("ghosts"), bin_dir.join("ghosts-ui")] {
+    for binary in [bin_dir.join("ghosts-i2p"), bin_dir.join("ghosts-i2p-ui")] {
         if !binary.is_file() {
             return Err(format!("missing release binary {}", binary.display()));
         }
@@ -545,46 +545,54 @@ fn build_release(root: &Path, skip_build: bool, target: Option<&str>) -> Result<
 fn stage_payload(root: &Path, staging: &Path, bin_dir: &Path) -> Result<(), String> {
     reset_dir(staging)?;
     for (relative, source, mode) in [
-        ("usr/bin/ghosts", bin_dir.join("ghosts"), 0o755),
-        ("usr/bin/ghosts-ui", bin_dir.join("ghosts-ui"), 0o755),
+        ("usr/bin/ghosts-i2p", bin_dir.join("ghosts-i2p"), 0o755),
         (
-            "usr/share/applications/ghosts-ui.desktop",
-            root.join("contrib/ghosts-ui.desktop"),
+            "usr/bin/ghosts-i2p-ui",
+            bin_dir.join("ghosts-i2p-ui"),
+            0o755,
+        ),
+        (
+            "usr/share/applications/ghosts-i2p-ui.desktop",
+            root.join("contrib/ghosts-i2p-ui.desktop"),
             0o644,
         ),
         (
-            "usr/lib/systemd/user/ghosts.service",
-            root.join("contrib/ghosts-package.service"),
+            "usr/lib/systemd/user/ghosts-i2p.service",
+            root.join("contrib/ghosts-i2p-package.service"),
             0o644,
         ),
         (
-            "usr/share/icons/hicolor/scalable/apps/ghosts.svg",
+            "usr/share/icons/hicolor/scalable/apps/ghosts-i2p.svg",
             root.join("ui/tray-icon.svg"),
             0o644,
         ),
         (
-            "usr/share/icons/hicolor/128x128/apps/ghosts.png",
+            "usr/share/icons/hicolor/128x128/apps/ghosts-i2p.png",
             root.join("ui/tray-icon.png"),
             0o644,
         ),
         (
-            "usr/share/doc/ghosts/README.md",
+            "usr/share/doc/ghosts-i2p/README.md",
             root.join("README.md"),
             0o644,
         ),
         (
-            "usr/share/doc/ghosts/PACKAGING.md",
+            "usr/share/doc/ghosts-i2p/PACKAGING.md",
             root.join("docs/PACKAGING.md"),
             0o644,
         ),
-        ("usr/share/doc/ghosts/LICENSE", root.join("LICENSE"), 0o644),
         (
-            "usr/share/doc/ghosts/NOTICE.md",
+            "usr/share/doc/ghosts-i2p/LICENSE",
+            root.join("LICENSE"),
+            0o644,
+        ),
+        (
+            "usr/share/doc/ghosts-i2p/NOTICE.md",
             root.join("NOTICE.md"),
             0o644,
         ),
         (
-            "usr/share/doc/ghosts/THIRD_PARTY_LICENSES.md",
+            "usr/share/doc/ghosts-i2p/THIRD_PARTY_LICENSES.md",
             root.join("THIRD_PARTY_LICENSES.md"),
             0o644,
         ),
@@ -615,7 +623,7 @@ fn stage_payload(root: &Path, staging: &Path, bin_dir: &Path) -> Result<(), Stri
             .ok_or("invalid reseed certificate filename")?;
         write_file(
             &staging
-                .join("usr/share/ghosts/certificates/reseed")
+                .join("usr/share/ghosts-i2p/certificates/reseed")
                 .join(name),
             &fs::read(&cert).map_err(|error| error.to_string())?,
             0o644,
@@ -641,7 +649,7 @@ fn package_arch(
     fs::create_dir_all(&options.output_dir).map_err(|error| error.to_string())?;
     let package_dir = root.join("target/package");
     fs::create_dir_all(&package_dir).map_err(|error| error.to_string())?;
-    let staging = package_dir.join("ghosts-root-arch");
+    let staging = package_dir.join("ghosts-i2p-root-arch");
     stage_payload(root, &staging, &bin_dir)?;
 
     let mut size = 0u64;
@@ -657,7 +665,7 @@ fn package_arch(
     let build_date = build_epoch()?;
     let build_time = UNIX_EPOCH + Duration::from_secs(build_date);
     let mut pkginfo = String::new();
-    pkginfo.push_str("# Generated by Ghosts xtask\n");
+    pkginfo.push_str("# Generated by Ghosts-I2P xtask\n");
     pkginfo.push_str(&format!("pkgname = {PKGNAME}\n"));
     pkginfo.push_str(&format!("pkgbase = {PKGNAME}\n"));
     pkginfo.push_str("xdata = pkgtype=pkg\n");
@@ -703,7 +711,7 @@ fn package_arch(
         .map_err(|error| error.to_string())?;
     let mut package_paths = all_paths;
     package_paths.push(".MTREE".to_owned());
-    let tar_path = package_dir.join("ghosts.pkg.tar");
+    let tar_path = package_dir.join("ghosts-i2p.pkg.tar");
     let status = Command::new("bsdtar")
         .args([
             "--no-fflags",
@@ -805,7 +813,7 @@ fn package_deb(
     fs::create_dir_all(&options.output_dir).map_err(|error| error.to_string())?;
     let package_dir = root.join("target/package");
     fs::create_dir_all(&package_dir).map_err(|error| error.to_string())?;
-    let staging = package_dir.join("ghosts-root-deb");
+    let staging = package_dir.join("ghosts-i2p-root-deb");
     stage_payload(root, &staging, &bin_dir)?;
     let build_date = build_epoch()?;
     let build_time = UNIX_EPOCH + Duration::from_secs(build_date);
@@ -826,14 +834,14 @@ fn package_deb(
         md5sums.push_str(&format!("{hash}  {relative}\n"));
     }
     let installed_kib = installed_bytes.div_ceil(1024);
-    let control_dir = package_dir.join("ghosts-deb-control");
+    let control_dir = package_dir.join("ghosts-i2p-deb-control");
     reset_dir(&control_dir)?;
     let libc_dep = match detect_glibc_requirement(&bin_dir)? {
         Some(version) => format!("libc6 (>= {version})"),
         None => "libc6".to_owned(),
     };
     let control = format!(
-        "Package: {PKGNAME}\nVersion: {version}\nSection: net\nPriority: optional\nArchitecture: {arch}\nMaintainer: {PACKAGER}\nInstalled-Size: {installed_kib}\nDepends: {libc_dep}, {DEB_DEPENDS_AFTER_LIBC}\nDescription: {PKGDESC}\n Ghosts is an experimental pure-Rust I2P router with a separate Slint\n desktop client. The daemon owns identities, sockets, routing and timers;\n the UI communicates only over a same-user Unix control socket.\n .\n No anonymity protection is active in this experimental build.\n"
+        "Package: {PKGNAME}\nVersion: {version}\nSection: net\nPriority: optional\nArchitecture: {arch}\nMaintainer: {PACKAGER}\nInstalled-Size: {installed_kib}\nDepends: {libc_dep}, {DEB_DEPENDS_AFTER_LIBC}\nDescription: {PKGDESC}\n Ghosts-I2P is an experimental pure-Rust I2P router with a separate Slint\n desktop client. The daemon owns identities, sockets, routing and timers;\n the UI communicates only over a same-user Unix control socket.\n .\n No anonymity protection is active in this experimental build.\n"
     );
     write_file(&control_dir.join("control"), control.as_bytes(), 0o644)?;
     write_file(&control_dir.join("md5sums"), md5sums.as_bytes(), 0o644)?;
@@ -907,7 +915,7 @@ fn package_rpm(
     fs::create_dir_all(&options.output_dir).map_err(|error| error.to_string())?;
     let package_dir = root.join("target/package");
     fs::create_dir_all(&package_dir).map_err(|error| error.to_string())?;
-    let staging = package_dir.join("ghosts-root-rpm");
+    let staging = package_dir.join("ghosts-i2p-root-rpm");
     stage_payload(root, &staging, &bin_dir)?;
     let mut paths = Vec::new();
     collect_paths(&staging, Path::new("usr"), &mut paths)?;
@@ -921,7 +929,7 @@ fn package_rpm(
         .description(PKG_DESCRIPTION)
         .packager(PACKAGER)
         .group("Applications/Internet")
-        .build_host("ghosts.local")
+        .build_host("ghosts-i2p.local")
         .default_file_attrs(Some(0o644), Some("root".into()), Some("root".into()))
         .default_dir_attrs(Some(0o755), Some("root".into()), Some("root".into()));
     let bit_suffix = if info.is_64bit { "(64bit)" } else { "" };
@@ -933,7 +941,7 @@ fn package_rpm(
         builder = builder.requires(rpm::Dependency::greater_eq("glibc", glibc));
     }
     builder = builder
-        .with_dir_entry(rpm::FileOptions::dir("/usr/share/doc/ghosts"))
+        .with_dir_entry(rpm::FileOptions::dir("/usr/share/doc/ghosts-i2p"))
         .map_err(|error| format!("rpm directory entry failed: {error}"))?;
     let mut file_count = 0usize;
     for relative in &paths {
@@ -1015,7 +1023,7 @@ fn package_tar(
     fs::create_dir_all(&options.output_dir).map_err(|error| error.to_string())?;
     let package_dir = root.join("target/package");
     fs::create_dir_all(&package_dir).map_err(|error| error.to_string())?;
-    let bundle = package_dir.join("ghosts-tar");
+    let bundle = package_dir.join("ghosts-i2p-tar");
     reset_dir(&bundle)?;
     let libc_suffix = if info.musl { "-musl" } else { "" };
     let top_name = format!("{PKGNAME}-{raw}-linux-{arch}{libc_suffix}");
@@ -1025,7 +1033,7 @@ fn package_tar(
     fs::rename(top.join("usr/bin"), top.join("bin")).map_err(|error| error.to_string())?;
     fs::rename(top.join("usr/share"), top.join("share")).map_err(|error| error.to_string())?;
     // The packaged systemd unit is for distro `/usr` installs; the tarball uses
-    // `ghosts --install-user` to generate a unit pointing at the extracted path.
+    // `ghosts-i2p --install-user` to generate a unit pointing at the extracted path.
     let packaged_lib = top.join("usr/lib");
     if packaged_lib.exists() {
         fs::remove_dir_all(&packaged_lib).map_err(|error| error.to_string())?;
@@ -1230,7 +1238,7 @@ fn package_apk(
     fs::create_dir_all(&options.output_dir).map_err(|error| error.to_string())?;
     let package_dir = root.join("target/package");
     fs::create_dir_all(&package_dir).map_err(|error| error.to_string())?;
-    let staging = package_dir.join("ghosts-root-apk");
+    let staging = package_dir.join("ghosts-i2p-root-apk");
     let bin_dir = binary_dir(root, target);
     stage_payload(root, &staging, &bin_dir)?;
     let mut paths = Vec::new();
@@ -1298,7 +1306,7 @@ fn package_apk(
     let data_gz = apk_gzip(&staging, &data_tar)?;
     let datahash = sha256_hex(&data_gz);
     let pkginfo = format!(
-        "# Generated by Ghosts xtask\npkgname = {PKGNAME}\npkgver = {pkgver}\npkgdesc = {PKGDESC}\nurl = https://github.com/the-architect-2030/ghosts\nbuilddate = {build_date}\npackager = {PACKAGER}\nsize = {installed_size}\narch = {arch}\norigin = ghosts\nmaintainer = Ghosts Developer <ghosts@localhost>\nlicense = MIT\ndatahash = {datahash}\n"
+        "# Generated by Ghosts-I2P xtask\npkgname = {PKGNAME}\npkgver = {pkgver}\npkgdesc = {PKGDESC}\nurl = https://github.com/the-architect-2030/ghosts-i2p\nbuilddate = {build_date}\npackager = {PACKAGER}\nsize = {installed_size}\narch = {arch}\norigin = ghosts-i2p\nmaintainer = Ghosts-I2P Developer <ghosts-i2p@localhost>\nlicense = MIT\ndatahash = {datahash}\n"
     );
     let mut control_tar = Vec::new();
     apk_tar_member(

@@ -2,9 +2,9 @@
 
 ## Project status
 
-Ghosts is experimental and **claims no anonymity protection**. It has not been
+Ghosts-I2P is experimental and **claims no anonymity protection**. It has not been
 validated against Java I2P or public I2P peers, and independent production
-security/anonymity review is still an external gate. Do not use Ghosts for
+security/anonymity review is still an external gate. Do not use Ghosts-I2P for
 anonymity-sensitive traffic or with production identities you cannot afford to
 lose.
 

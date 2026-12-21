@@ -4,17 +4,17 @@ use crate::{
     engine::{Error as EngineError, RouterEngine},
     router::{Error as RouterError, Router},
 };
-use ghosts_core::{
+use ghosts_i2p_core::{
     config::RouterConfig,
     encoding::{Limits, base64_encode, base64_encoded_len},
     time::{Clock, Monotonic, SystemClock, Timestamp},
     wire::{MessageId, RouterHash},
 };
-use ghosts_protocol::{
+use ghosts_i2p_protocol::{
     i2np::{Error as I2npError, Format, Kind, Message},
     router_info::{BuildAddress, Options, RouterInfo, RouterInfoError, Transport, TransportKeys},
 };
-use ghosts_transport::{
+use ghosts_i2p_transport::{
     manager::{Error as ManagerError, Handle, Mode},
     ssu2::{
         blocks::{self, Block},
@@ -99,8 +99,8 @@ impl From<RouterInfoError> for Ssu2Error {
         Self::RouterInfo(e)
     }
 }
-impl From<ghosts_transport::ssu2::packet::Error> for Ssu2Error {
-    fn from(_: ghosts_transport::ssu2::packet::Error) -> Self {
+impl From<ghosts_i2p_transport::ssu2::packet::Error> for Ssu2Error {
+    fn from(_: ghosts_i2p_transport::ssu2::packet::Error) -> Self {
         Self::Packet
     }
 }
@@ -183,7 +183,7 @@ fn ensure_ssu2(
     let static_key = *router.encryption_key().public_key().as_bytes();
     let s = b64(&static_key)?;
     let intro: [u8; 32] =
-        ghosts_crypto::modern::rng::random_array().map_err(|_| Ssu2Error::Entropy)?;
+        ghosts_i2p_crypto::modern::rng::random_array().map_err(|_| Ssu2Error::Entropy)?;
     let i = b64(&intro)?;
     let host_text = host.to_string();
     let port_text = port.to_string();

@@ -1,4 +1,4 @@
-# Working on ghosts a small part every day
+# Working on ghosts-i2p a small part every day
 
 > Historical planning and daily-workflow notes. Current status, completed
 > batches and remaining work are tracked in [PROGRESS.md](PROGRESS.md) and
@@ -59,7 +59,7 @@ starting queue; update task subdivisions with actual effort rather than rushing.
 
 | ID | Module / concrete task | Acceptance evidence and boundary |
 | --- | --- | --- |
-| D01 | M01.1: create `ghosts-core`; checked byte cursor and truncation error | Empty/exact/overread/zero-length reads; failed-read position documented; standard library only. No endian/encoding work. |
+| D01 | M01.1: create `ghosts-i2p-core`; checked byte cursor and truncation error | Empty/exact/overread/zero-length reads; failed-read position documented; standard library only. No endian/encoding work. |
 | D02 | M01.1: cursor checkpoint/subslice and complete-consumption API | Nested bounded slice cannot read outside field; trailing bytes rejected when requested. No parsing framework. |
 | D03 | M01.2: unsigned big-endian u16/u32 reads | Fixed independent bytes, every truncation boundary, no advance on failed reads if that is D01's contract. |
 | D04 | M01.2: unsigned u64 and needed little-endian reads | High-bit/max values, byte-order distinction and conversion limits; no implicit host endian. |
@@ -84,7 +84,7 @@ starting queue; update task subdivisions with actual effort rather than rushing.
 | D23 | M04.2: minimal typed offline config and validation | Data directory, network ID and limits only; defaults and invalid range tests; no full configuration-language implementation yet. |
 | D24 | M04.2: CLI/config merge semantics for that subset | CLI-over-file tests, unknown option errors and secret-redaction policy. Adopt a parser only after review if truly needed. |
 | D25 | M04 checkpoint and unsupported-option diagnostics | Security-sensitive deferred options fail explicitly; list unimplemented file/tunnel/reload schema work. |
-| D26 | M05.1: ghosts data-root and safe relative paths | Root escape, absolute path, traversal and invalid component tests; temp fixtures only, no real user data. |
+| D26 | M05.1: ghosts-i2p data-root and safe relative paths | Root escape, absolute path, traversal and invalid component tests; temp fixtures only, no real user data. |
 | D27 | M05.1: minimal storage abstraction and isolated fixtures | Read/write corruption/missing-file cases; no production keys; define platform permission/locking limitations. |
 | D28 | M05.2: atomic replace prototype on the test platform | Interrupted-write/error behavior and documented durability guarantees; do not claim cross-platform correctness. |
 | D29 | Foundation integration checkpoint | CLI exercise of implemented offline APIs only; regression tests, no external I/O or ports; reconcile task/module/support status. |
@@ -123,8 +123,8 @@ protocol layers, narrow it to an interface/fixture or declare it blocked.
 
 ## Copyable request for a future day
 
-> Continue ghosts in the next two-module batch. Read ghosts/AGENTS.md,
-> ghosts/docs/PROGRESS.md, ghosts/docs/PURE_RUST.md and the selected modules.
+> Continue ghosts-i2p in the next two-module batch. Read ghosts-i2p/AGENTS.md,
+> ghosts-i2p/docs/PROGRESS.md, ghosts-i2p/docs/PURE_RUST.md and the selected modules.
 > Use Rust only; no native backends or live-network tests. Respect prerequisites,
 > add positive/negative/boundary tests, run formatting/tests/Clippy, and update
 > PROGRESS.md with evidence, incomplete/blocked work, the next batch and immediate task.

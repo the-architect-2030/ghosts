@@ -50,7 +50,7 @@ A transport supervisor enforces global and per-peer connection limits, bandwidth
 budgets, queue fairness and retry bounds. It presents established sessions to
 the router layer independently of whether the bytes arrived over TCP or UDP.
 
-## How Ghosts implements it
+## How Ghosts-I2P implements it
 
 - **M26 transport supervisor** owns bounded session admission, queues, fairness,
   expiry and no-fallback policy; `RouterEngine` composes it with transport

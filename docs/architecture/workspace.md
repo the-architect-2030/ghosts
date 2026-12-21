@@ -17,21 +17,21 @@ We need crate boundaries that:
 - map clearly to the tracked module IDs (49 modern-core modules plus the 16
   full-parity expansion modules M54–M69).
 
-## How Ghosts solves it
+## How Ghosts-I2P solves it
 
 ### Crate map
 
 | Path | Responsibilities | Main module IDs |
 | --- | --- | --- |
-| `crates/ghosts-core` | wire, encoding, time, config, storage, telemetry/limits, runtime, compression | M01–M08 |
-| `crates/ghosts-crypto` | symmetric/Noise, modern key agreement/signatures, blinding, legacy DSA/ECDSA/RSA/ElGamal/ECIES-P256, GOST/Streebog and ML-KEM | M09–M13, M63, M64, M67 |
-| `crates/ghosts-protocol` | identity/certificates, RouterInfo, LeaseSets, I2NP, garlic, ratchet/datagrams | M16–M19, M36–M40 |
-| `crates/ghosts-netdb` | Kademlia, store, requests/publication, profiles/selection, reseed | M21–M25 |
-| `crates/ghosts-transport` | NTCP2, SSU2 handshake/data, supervision, NAT/relay | M26–M30 |
-| `crates/ghosts-tunnel` | tunnel crypto/build/pools/gateway/endpoint/transit | M31–M35 |
-| `crates/ghosts-destination` | local destinations, streaming, datagrams, ratchet sessions | M37–M40 |
-| `crates/ghosts-client` | address book, SAM, HTTP/SOCKS, forwarders, I2CP, service registry, daemon client | M41–M48 |
-| `crates/ghosts-ui` | Slint dashboard/tray and headless model/benchmark | M50/M52 UI |
+| `crates/ghosts-i2p-core` | wire, encoding, time, config, storage, telemetry/limits, runtime, compression | M01–M08 |
+| `crates/ghosts-i2p-crypto` | symmetric/Noise, modern key agreement/signatures, blinding, legacy DSA/ECDSA/RSA/ElGamal/ECIES-P256, GOST/Streebog and ML-KEM | M09–M13, M63, M64, M67 |
+| `crates/ghosts-i2p-protocol` | identity/certificates, RouterInfo, LeaseSets, I2NP, garlic, ratchet/datagrams | M16–M19, M36–M40 |
+| `crates/ghosts-i2p-netdb` | Kademlia, store, requests/publication, profiles/selection, reseed | M21–M25 |
+| `crates/ghosts-i2p-transport` | NTCP2, SSU2 handshake/data, supervision, NAT/relay | M26–M30 |
+| `crates/ghosts-i2p-tunnel` | tunnel crypto/build/pools/gateway/endpoint/transit | M31–M35 |
+| `crates/ghosts-i2p-destination` | local destinations, streaming, datagrams, ratchet sessions | M37–M40 |
+| `crates/ghosts-i2p-client` | address book, SAM, HTTP/SOCKS, forwarders, I2CP, service registry, daemon client | M41–M48 |
+| `crates/ghosts-i2p-ui` | Slint dashboard/tray and headless model/benchmark | M50/M52 UI |
 | `src/` | root binary: CLI, live daemon, RouterEngine, control, install/NAT/reseed adapters | M50/M52/M53 integration |
 | `xtask` | native package generation for Arch/Debian/RPM/tar | release tooling |
 

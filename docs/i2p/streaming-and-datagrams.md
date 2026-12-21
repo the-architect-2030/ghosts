@@ -44,7 +44,7 @@ connection:
 
 UDP and SAM-UDP adapters map local datagram flows onto destination datagrams.
 
-## How Ghosts implements it
+## How Ghosts-I2P implements it
 
 - **M08 compression/HTTP/archive safety** provides dependency-free DEFLATE and
   gzip encoding/decoding with explicit output caps, plus bounded HTTP parsing
@@ -65,7 +65,7 @@ UDP and SAM-UDP adapters map local datagram flows onto destination datagrams.
   corrupted archive cannot expand without limit.
 - Stream state is bounded by session/queue/window capacities; a remote peer
   cannot open an unbounded number of connections.
-- The live streaming implementation is validated over loopback Ghosts sessions;
+- The live streaming implementation is validated over loopback Ghosts-I2P sessions;
   reference/network congestion calibration with Java I2P/i2pd remains an
   external integration gate.
 

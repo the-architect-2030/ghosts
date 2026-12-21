@@ -11,15 +11,15 @@ extra runtime privileges.
 The router must therefore function headlessly and the desktop client must be a
 **thin, disconnect-tolerant view/control process**.
 
-## How Ghosts solves it
+## How Ghosts-I2P solves it
 
 ### Separate process and bounded client
 
-`crates/ghosts-ui` is a Slint 1.19.1 application; it owns no router identity,
-network socket, tunnel or timer. `ghosts-client::daemon_client` implements a
+`crates/ghosts-i2p-ui` is a Slint 1.19.1 application; it owns no router identity,
+network socket, tunnel or timer. `ghosts-i2p-client::daemon_client` implements a
 bounded Unix-socket JSON-RPC client. The UI:
 
-- connects to `$XDG_RUNTIME_DIR/ghosts/control.sock` or `--socket PATH`,
+- connects to `$XDG_RUNTIME_DIR/ghosts-i2p/control.sock` or `--socket PATH`,
 - polls `StateSnapshot`/logs on a background thread and updates the UI thread,
 - shows an explicit disconnected state and retries with bounded exponential
   backoff instead of exiting or spawning a daemon,
@@ -84,7 +84,7 @@ Window visibility drives poll cadence: 200 ms while visible, 5 s while hidden
 to tray. Bounded list panes are selectable/read-only with copy support.
 GeoIP country attribution uses optional local CSV files only; no DNS/HTTP lookup
 is made. Refresh/sparkline model building is bounded so a stalled daemon cannot
-freeze the render thread. A headless benchmark (`ghosts-ui --benchmark
+freeze the render thread. A headless benchmark (`ghosts-i2p-ui --benchmark
 [ITERATIONS]`) measures model/snapshot/filter timings and RSS without a display.
 
 ## Failure modes and limits

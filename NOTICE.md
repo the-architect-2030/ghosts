@@ -1,12 +1,12 @@
 # Attribution and project boundaries
 
-`ghosts` is an independent Rust rewrite project, not an official PurpleI2P release
+`ghosts-i2p` is an independent Rust rewrite project, not an official PurpleI2P release
 or an endorsed replacement for i2pd. The i2pd checkout is a behavioral reference.
 
 Reference baseline: i2pd 2.61.0, commit
 `95ef8d1692f9c95b12757ba9851d955ec6689755`.
 
-Ghosts original work is licensed under the MIT License in `LICENSE`. Certain
+Ghosts-I2P original work is licensed under the MIT License in `LICENSE`. Certain
 source-derived or adapted upstream PurpleI2P/i2pd material retains its
 BSD-3-Clause terms; see `THIRD_PARTY_LICENSES.md`. Preserve applicable
 copyrights, license terms and attribution when adapting code, test vectors,
@@ -24,9 +24,9 @@ AddressBook URL defaults are copied from PurpleI2P/i2pd commit
 attribution.
 
 No existing C++ source files or build rules are replaced by this scaffold.
-No foreign-language wrapper or implementation will be included in ghosts.
+No foreign-language wrapper or implementation will be included in ghosts-i2p.
 
 ## Development assistance
 
-Ghosts was made with the help of **DeepSeek 4.1 Flash 1214**. See
+Ghosts-I2P was made with the help of **DeepSeek 4.1 Flash 1214**. See
 `CREDITS.md`.

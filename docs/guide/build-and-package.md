@@ -1,8 +1,8 @@
-# Building and packaging Ghosts
+# Building and packaging Ghosts-I2P
 
 ## The problem
 
-Ghosts is a Linux desktop/router project with two binaries, a headless daemon
+Ghosts-I2P is a Linux desktop/router project with two binaries, a headless daemon
 and a separate Slint client. Developers and release operators need a predictable
 way to:
 
@@ -29,34 +29,34 @@ way to:
   `--offline` builds. Ordinary workspace checks do not contact the network.
 - `mdbook` only if you want to build or preview this book.
 
-Run commands from the repository root (`~/Projects/i2pd/ghosts` in the example
+Run commands from the repository root (`~/Projects/i2pd/ghosts-i2p` in the example
 workspace):
 
 ```bash
-cd ~/Projects/i2pd/ghosts
+cd ~/Projects/i2pd/ghosts-i2p
 cargo fmt --all -- --check
 cargo build --locked --offline --release --workspace
 ```
 
 The release workspace build creates:
 
-- `target/release/ghosts` — daemon, CLI, control API and reseed/install tools.
-- `target/release/ghosts-ui` — separate Slint desktop client.
+- `target/release/ghosts-i2p` — daemon, CLI, control API and reseed/install tools.
+- `target/release/ghosts-i2p-ui` — separate Slint desktop client.
 
 A debug build is also available with:
 
 ```bash
 cargo build --locked --offline --workspace
-# binaries: target/debug/ghosts and target/debug/ghosts-ui
+# binaries: target/debug/ghosts-i2p and target/debug/ghosts-i2p-ui
 ```
 
 Quick smoke checks:
 
 ```bash
-./target/release/ghosts --version
-./target/release/ghosts --help
-./target/release/ghosts-ui --version
-./target/release/ghosts-ui --help
+./target/release/ghosts-i2p --version
+./target/release/ghosts-i2p --help
+./target/release/ghosts-i2p-ui --version
+./target/release/ghosts-i2p-ui --help
 ```
 
 > The examples use `--offline` for cached local builds. On a fresh clone where
@@ -67,8 +67,8 @@ For a local daemon test, use a private parent directory (never create the store
 directly in `/tmp`):
 
 ```bash
-install -d -m 700 /tmp/ghosts-dev
-cat > /tmp/ghosts-dev/offline.conf <<'EOF'
+install -d -m 700 /tmp/ghosts-i2p-dev
+cat > /tmp/ghosts-i2p-dev/offline.conf <<'EOF'
 reseed.urls=
 reseed.yggurls=
 http.enabled=false
@@ -80,12 +80,12 @@ upnp.enabled=false
 addressbook.defaulturl=
 addressbook.subscriptions=
 EOF
-./target/release/ghosts --daemon-init-live /tmp/ghosts-dev/live \
+./target/release/ghosts-i2p --daemon-init-live /tmp/ghosts-i2p-dev/live \
   --listen 127.0.0.1:14567 --advertise 8.8.8.8:4567 --dial-peers 0 \
-  --config /tmp/ghosts-dev/offline.conf
+  --config /tmp/ghosts-i2p-dev/offline.conf
 ```
 
-See [Running Ghosts](running.md) for the full local and public-network command
+See [Running Ghosts-I2P](running.md) for the full local and public-network command
 lines and `--status`/`--stop` usage.
 
 ## Verify before packaging
@@ -118,11 +118,11 @@ targets produce Alpine `.apk` and static generic tarballs. Or choose one format:
 
 | Format | Command | Typical output under `target/package/` | Install |
 | --- | --- | --- | --- |
-| Arch/CachyOS | `cargo run --locked --offline -p xtask -- package-arch` | `ghosts-<normver>-<rel>-<arch>.pkg.tar.zst` | `sudo pacman -U FILE` |
-| Debian/Ubuntu | `cargo run --locked --offline -p xtask -- package-deb` | `ghosts_<rawver>-<rel>_<debarch>.deb` | `sudo apt install ./FILE` |
-| Fedora/RHEL/openSUSE | `cargo run --locked --offline -p xtask -- package-rpm` | `ghosts-<normver>-<rel>.<rpmarch>.rpm` | `sudo dnf install ./FILE` or `sudo zypper install ./FILE` |
-| Alpine Linux (musl) | `cargo run --locked --offline -p xtask -- package-apk` | `ghosts-<apkver>.<apkarch>.apk` | `apk add --allow-untrusted ./FILE` |
-| Generic Linux | `cargo run --locked --offline -p xtask -- package-tar` | `ghosts-<rawver>-linux-<arch>[-musl].tar.gz` | extract and run `bin/ghosts --install-user` |
+| Arch/CachyOS | `cargo run --locked --offline -p xtask -- package-arch` | `ghosts-i2p-<normver>-<rel>-<arch>.pkg.tar.zst` | `sudo pacman -U FILE` |
+| Debian/Ubuntu | `cargo run --locked --offline -p xtask -- package-deb` | `ghosts_i2p_<rawver>-<rel>_<debarch>.deb` | `sudo apt install ./FILE` |
+| Fedora/RHEL/openSUSE | `cargo run --locked --offline -p xtask -- package-rpm` | `ghosts-i2p-<normver>-<rel>.<rpmarch>.rpm` | `sudo dnf install ./FILE` or `sudo zypper install ./FILE` |
+| Alpine Linux (musl) | `cargo run --locked --offline -p xtask -- package-apk` | `ghosts-i2p-<apkver>.<apkarch>.apk` | `apk add --allow-untrusted ./FILE` |
+| Generic Linux | `cargo run --locked --offline -p xtask -- package-tar` | `ghosts-i2p-<rawver>-linux-<arch>[-musl].tar.gz` | extract and run `bin/ghosts-i2p --install-user` |
 
 `package-all` performs one release build per selected target and then invokes
 all applicable packagers. Every packaging command accepts:
@@ -130,8 +130,8 @@ all applicable packagers. Every packaging command accepts:
 - `--target TRIPLE` — target a supported cross triple instead of the native
   host; repeatable with `package-all` (for example
   `--target aarch64-unknown-linux-gnu --target x86_64-unknown-linux-musl`).
-- `--skip-build` — reuse existing `target/[TRIPLE/]release/ghosts` and
-  `target/[TRIPLE/]release/ghosts-ui` instead of rebuilding.
+- `--skip-build` — reuse existing `target/[TRIPLE/]release/ghosts-i2p` and
+  `target/[TRIPLE/]release/ghosts-i2p-ui` instead of rebuilding.
 - `--pkgrel N` — package release number (default `1`).
 - `--out DIR` — output directory (default `target/package`).
 - `SOURCE_DATE_EPOCH=<unix-seconds>` — normalize timestamps for reproducible
@@ -175,17 +175,17 @@ complete target/format table and glibc portability notes.
 Packages install the daemon, Slint UI, systemd user unit, desktop launcher,
 icon and documentation:
 
-- `/usr/bin/ghosts`
-- `/usr/bin/ghosts-ui`
-- `/usr/lib/systemd/user/ghosts.service`
-- `/usr/share/applications/ghosts-ui.desktop`
-- `/usr/share/icons/hicolor/scalable/apps/ghosts.svg`
-- `/usr/share/icons/hicolor/128x128/apps/ghosts.png`
-- `/usr/share/ghosts/certificates/reseed/` (19 bundled i2pd SU3 signer certs)
-- `/usr/share/doc/ghosts/`
+- `/usr/bin/ghosts-i2p`
+- `/usr/bin/ghosts-i2p-ui`
+- `/usr/lib/systemd/user/ghosts-i2p.service`
+- `/usr/share/applications/ghosts-i2p-ui.desktop`
+- `/usr/share/icons/hicolor/scalable/apps/ghosts-i2p.svg`
+- `/usr/share/icons/hicolor/128x128/apps/ghosts-i2p.png`
+- `/usr/share/ghosts-i2p/certificates/reseed/` (19 bundled i2pd SU3 signer certs)
+- `/usr/share/doc/ghosts-i2p/`
 
-The packaged user service creates `~/.config/ghosts/ghosts.conf` and the private
-identity store under `~/.local/share/ghosts/router` on first start. Built-in
+The packaged user service creates `~/.config/ghosts-i2p/ghosts-i2p.conf` and the private
+identity store under `~/.local/share/ghosts-i2p/router` on first start. Built-in
 i2pd-aligned defaults provide HTTP/SOCKS proxies, web console, SAM, NTCP2/SSU2,
 reseed mirrors/certificates and UPnP discovery/mapping with automatic NAT-PMP
 fallback; a gateway maps TCP+UDP and auto-publishes the external IPv4 for
@@ -196,8 +196,8 @@ next restart; `--geoip` can be added through `systemctl --user edit`.
 After installing a package:
 
 ```bash
-systemctl --user enable --now ghosts.service
-ghosts-ui
+systemctl --user enable --now ghosts-i2p.service
+ghosts-i2p-ui
 ```
 
 The UI can be closed or restarted independently; the daemon owns identities,
@@ -208,7 +208,7 @@ sockets, routing and timers.
 Without building a package, the release binary can install user-level files:
 
 ```bash
-./target/release/ghosts --install-user \
+./target/release/ghosts-i2p --install-user \
   [--listen ADDR] [--advertise PUBLIC_IP:4567] [--geoip DIR] [--no-enable]
 ```
 
@@ -216,7 +216,7 @@ Endpoint options are written into a newly created config file rather than
 hard-coded into the systemd unit, so later config/UI edits remain authoritative
 (an advertise port different from the listen port keeps an explicit
 `--advertise` fallback). Use `--no-enable` to skip `systemctl --user enable --now
-ghosts.service`. Existing config and identity stores are kept on re-run.
+ghosts-i2p.service`. Existing config and identity stores are kept on re-run.
 
 ## Packaging limits and troubleshooting
 
@@ -224,7 +224,7 @@ ghosts.service`. Existing config and identity stores are kept on re-run.
   glibc and carry a detected `libc6 (>= X.Y)` / `glibc >= X.Y` requirement.
   Build with the oldest glibc you support for the widest compatibility;
   newer-glibc packages may refuse to install on older systems.
-- **Slint desktop dependencies:** `ghosts-ui` uses `fontconfig-dlopen` so it
+- **Slint desktop dependencies:** `ghosts-i2p-ui` uses `fontconfig-dlopen` so it
   does not hard-link libfontconfig; desktop runtime libraries are still
   declared for runtime loading and must be installed for the UI.
 - **Host tools:** Arch packaging needs `bsdtar`, `gzip` and `zstd`; Debian needs

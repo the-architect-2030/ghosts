@@ -2,9 +2,9 @@ use std::process::Command;
 
 #[test]
 fn default_invocation_is_honest_about_experimental_status() {
-    let output = Command::new(env!("CARGO_BIN_EXE_ghosts"))
+    let output = Command::new(env!("CARGO_BIN_EXE_ghosts-i2p"))
         .output()
-        .expect("run ghosts");
+        .expect("run ghosts-i2p");
 
     assert!(output.status.success());
     assert!(output.stderr.is_empty());
@@ -16,24 +16,24 @@ fn default_invocation_is_honest_about_experimental_status() {
 
 #[test]
 fn version_identifies_the_build() {
-    let output = Command::new(env!("CARGO_BIN_EXE_ghosts"))
+    let output = Command::new(env!("CARGO_BIN_EXE_ghosts-i2p"))
         .arg("--version")
         .output()
-        .expect("run ghosts");
+        .expect("run ghosts-i2p");
 
     assert!(output.status.success());
     assert_eq!(
         String::from_utf8(output.stdout).expect("UTF-8 output"),
-        format!("ghosts {}\n", env!("CARGO_PKG_VERSION"))
+        format!("ghosts-i2p {}\n", env!("CARGO_PKG_VERSION"))
     );
 }
 
 #[test]
 fn invalid_argument_is_an_error() {
-    let output = Command::new(env!("CARGO_BIN_EXE_ghosts"))
+    let output = Command::new(env!("CARGO_BIN_EXE_ghosts-i2p"))
         .arg("--start")
         .output()
-        .expect("run ghosts");
+        .expect("run ghosts-i2p");
 
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());
@@ -45,17 +45,17 @@ fn invalid_argument_is_an_error() {
 }
 
 #[cfg(target_os = "linux")]
-#[path = "../crates/ghosts-core/tests/support/storage_fixture.rs"]
+#[path = "../crates/ghosts-i2p-core/tests/support/storage_fixture.rs"]
 mod support;
 
 #[cfg(target_os = "linux")]
 #[test]
 fn explicit_identity_lifecycle_and_closed_failure_paths() {
-    use ghosts_core::storage::DataDir;
+    use ghosts_i2p_core::storage::DataDir;
     let tmp = support::Fixture::new();
     let path = tmp.path().join("test-store");
     let run = |flag: &str| {
-        Command::new(env!("CARGO_BIN_EXE_ghosts"))
+        Command::new(env!("CARGO_BIN_EXE_ghosts-i2p"))
             .arg(flag)
             .arg(&path)
             .output()
@@ -111,7 +111,7 @@ fn offline_paths_require_explicit_unambiguous_arguments() {
         vec!["--init-offline", "/example", "extra"],
     ] {
         assert_eq!(
-            Command::new(env!("CARGO_BIN_EXE_ghosts"))
+            Command::new(env!("CARGO_BIN_EXE_ghosts-i2p"))
                 .args(args)
                 .output()
                 .unwrap()
@@ -126,7 +126,7 @@ fn offline_paths_require_explicit_unambiguous_arguments() {
 fn main_config_uses_stdin_and_redacts_errors() {
     use std::{io::Write, process::Stdio};
     let run = |input: &[u8]| {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_ghosts"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ghosts-i2p"))
             .arg("--check-config")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -156,11 +156,11 @@ fn stop_command_requests_daemon_shutdown_over_local_socket() {
         io::{Read, Write},
         os::unix::net::UnixListener,
     };
-    let base = std::env::temp_dir().join(format!("ghosts-stop-cli-{}", std::process::id()));
+    let base = std::env::temp_dir().join(format!("ghosts-i2p-stop-cli-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
-    let ghosts_dir = base.join("ghosts");
-    std::fs::create_dir_all(&ghosts_dir).unwrap();
-    let socket_path = ghosts_dir.join("control.sock");
+    let ghosts_i2p_dir = base.join("ghosts-i2p");
+    std::fs::create_dir_all(&ghosts_i2p_dir).unwrap();
+    let socket_path = ghosts_i2p_dir.join("control.sock");
     let listener = UnixListener::bind(&socket_path).unwrap();
     let server = std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
@@ -171,7 +171,7 @@ fn stop_command_requests_daemon_shutdown_over_local_socket() {
             .unwrap();
         request
     });
-    let output = Command::new(env!("CARGO_BIN_EXE_ghosts"))
+    let output = Command::new(env!("CARGO_BIN_EXE_ghosts-i2p"))
         .arg("--stop")
         .env("XDG_RUNTIME_DIR", &base)
         .output()

@@ -4,10 +4,10 @@ use std::ffi::OsString;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-const STATUS: &str = "ghosts is an experimental pure-Rust I2P router.\nLive NTCP2 TCP and optional SSU2 UDP operation are available with --daemon-live,\nalong with NetDb, tunnel pools, destinations, streaming and local client listeners.\nNo anonymity protection is active. Use --help for commands.\n";
+const STATUS: &str = "ghosts-i2p is an experimental pure-Rust I2P router.\nLive NTCP2 TCP and optional SSU2 UDP operation are available with --daemon-live,\nalong with NetDb, tunnel pools, destinations, streaming and local client listeners.\nNo anonymity protection is active. Use --help for commands.\n";
 const RESTART_EXIT_CODE: u8 = 75;
-const HELP: &str = "ghosts — pure-Rust I2P router rewrite\n\nUsage: ghosts [--help | --version | --status | --stop | --restart]\n       ghosts --install-user [--listen ADDR] [--advertise ADDR] [--geoip DIR] [--no-enable]
-       ghosts --prepare-live DIR [--config FILE]\n       ghosts --check-config < FILE (validate main INI on stdin)\n       ghosts --init-offline DIR\n       ghosts --snapshot-offline DIR (redacted viewer JSON)\n       ghosts --check-offline DIR\n       ghosts --refresh-offline DIR\n       ghosts --daemon-offline DIR\n       ghosts --daemon-init-offline DIR\n       ghosts --daemon-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] [--certs DIR] [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n       ghosts --daemon-init-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] [--certs DIR] [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n\nWith no arguments, show status. Offline commands require Linux,\nan absolute path and the default network (2). Live commands run the mio router\nloop with a Unix control socket and nonblocking NTCP2 TCP / optional SSU2 UDP\nlisteners; --listen defaults to 0.0.0.0:4567 (or config port), and --advertise\nor host= publishes a public NTCP2 address (UPnP can discover one when enabled).\nBuilt-in i2pd-compatible reseed URLs and bundled SU3 signer certificates are\nused by default; --certs DIR overrides the trust directory for local SU3 files\nor HTTPS URLs. HTTPS chains use pure-Rust rustls with webpki roots. Stored peers\nare dialed (up to --dial-peers). No anonymity protection is active.\n";
+const HELP: &str = "ghosts-i2p — pure-Rust I2P router rewrite\n\nUsage: ghosts-i2p [--help | --version | --status | --stop | --restart]\n       ghosts-i2p --install-user [--listen ADDR] [--advertise ADDR] [--geoip DIR] [--no-enable]
+       ghosts-i2p --prepare-live DIR [--config FILE]\n       ghosts-i2p --check-config < FILE (validate main INI on stdin)\n       ghosts-i2p --init-offline DIR\n       ghosts-i2p --snapshot-offline DIR (redacted viewer JSON)\n       ghosts-i2p --check-offline DIR\n       ghosts-i2p --refresh-offline DIR\n       ghosts-i2p --daemon-offline DIR\n       ghosts-i2p --daemon-init-offline DIR\n       ghosts-i2p --daemon-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] [--certs DIR] [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n       ghosts-i2p --daemon-init-live DIR [--listen ADDR] [--advertise ADDR] [--config FILE]\n                               [--reseed FILE | --reseed-url URL] [--certs DIR] [--dial-peers N]\n                               [--nat-pmp GATEWAY_IPV4]\n                               [--socks ADDR] [--http ADDR] [--sam ADDR] [--sam-udp ADDR]\n                               [--i2cp ADDR] [--ssu2-listen ADDR] [--ssu2-advertise ADDR]\n                               [--clients-config FILE] [--hosts FILE] [--geoip DIR]\n                               [--udp-forwarder LISTEN,DESTINATION,PORT]...\n                               [--i2pcontrol-tls ADDR --i2pcontrol-cert FILE --i2pcontrol-key FILE]\n\nWith no arguments, show status. Offline commands require Linux,\nan absolute path and the default network (2). Live commands run the mio router\nloop with a Unix control socket and nonblocking NTCP2 TCP / optional SSU2 UDP\nlisteners; --listen defaults to 0.0.0.0:4567 (or config port), and --advertise\nor host= publishes a public NTCP2 address (UPnP can discover one when enabled).\nBuilt-in i2pd-compatible reseed URLs and bundled SU3 signer certificates are\nused by default; --certs DIR overrides the trust directory for local SU3 files\nor HTTPS URLs. HTTPS chains use pure-Rust rustls with webpki roots. Stored peers\nare dialed (up to --dial-peers). No anonymity protection is active.\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Action {
@@ -567,8 +567,8 @@ fn parse_command(mut args: impl Iterator<Item = OsString>) -> Result<Command, &'
 
 #[cfg(target_os = "linux")]
 fn offline(action: Action, path: &std::path::Path) -> Result<String, &'static str> {
-    use ghosts::router::{Error, Router};
-    use ghosts_core::{
+    use ghosts_i2p::router::{Error, Router};
+    use ghosts_i2p_core::{
         config::RouterConfig,
         storage::{DataDir, StorageError},
         time::{Clock, SystemClock},
@@ -720,7 +720,9 @@ fn process_limit_to_rlimit(value: u64) -> Result<u64, &'static str> {
     Ok(value)
 }
 
-fn apply_process_limits(config: &ghosts_core::config::RouterConfig) -> Result<(), &'static str> {
+fn apply_process_limits(
+    config: &ghosts_i2p_core::config::RouterConfig,
+) -> Result<(), &'static str> {
     use nix::sys::resource::{Resource, getrlimit, setrlimit};
     if config.limits_coresize != 0 {
         let requested = u64::from(config.limits_coresize)
@@ -765,8 +767,8 @@ fn apply_process_limits(config: &ghosts_core::config::RouterConfig) -> Result<()
 fn load_parsed_tunnel_configuration(
     file: Option<&std::path::Path>,
     dir: Option<&std::path::Path>,
-) -> Result<ghosts_core::config::ParsedTunnels, ghosts::live::LiveError> {
-    use ghosts::live::LiveError;
+) -> Result<ghosts_i2p_core::config::ParsedTunnels, ghosts_i2p::live::LiveError> {
+    use ghosts_i2p::live::LiveError;
     let mut combined = String::new();
     if let Some(path) = file {
         let metadata = std::fs::symlink_metadata(path).map_err(|_| LiveError::Config)?;
@@ -815,9 +817,9 @@ fn load_parsed_tunnel_configuration(
             combined.push('\n');
         }
     }
-    ghosts_core::config::parse_tunnels_config(
+    ghosts_i2p_core::config::parse_tunnels_config(
         &combined,
-        ghosts_core::config::ParseLimits::default(),
+        ghosts_i2p_core::config::ParseLimits::default(),
     )
     .map_err(|_| LiveError::Config)
 }
@@ -826,19 +828,19 @@ fn load_parsed_tunnel_configuration(
 fn load_tunnel_configuration(
     file: Option<&std::path::Path>,
     dir: Option<&std::path::Path>,
-) -> Result<Vec<ghosts_core::config::TunnelSpec>, ghosts::live::LiveError> {
+) -> Result<Vec<ghosts_i2p_core::config::TunnelSpec>, ghosts_i2p::live::LiveError> {
     let parsed = load_parsed_tunnel_configuration(file, dir)?;
     if !parsed.torrents.is_empty() {
-        return Err(ghosts::live::LiveError::Config);
+        return Err(ghosts_i2p::live::LiveError::Config);
     }
     Ok(parsed.tcp)
 }
 
 fn ensure_shared_service_destination(
-    node: &mut ghosts::live::LiveNode,
-    shared: &mut Option<ghosts_core::wire::Hash32>,
-    options: &ghosts_core::config::DestinationOptions,
-) -> Result<ghosts_core::wire::Hash32, ghosts::live::LiveError> {
+    node: &mut ghosts_i2p::live::LiveNode,
+    shared: &mut Option<ghosts_i2p_core::wire::Hash32>,
+    options: &ghosts_i2p_core::config::DestinationOptions,
+) -> Result<ghosts_i2p_core::wire::Hash32, ghosts_i2p::live::LiveError> {
     if let Some(destination) = *shared {
         return Ok(destination);
     }
@@ -849,12 +851,12 @@ fn ensure_shared_service_destination(
 }
 
 fn configured_service_destination(
-    node: &mut ghosts::live::LiveNode,
+    node: &mut ghosts_i2p::live::LiveNode,
     keys: &str,
-    options: &ghosts_core::config::DestinationOptions,
-    shared: &mut Option<ghosts_core::wire::Hash32>,
-    shared_options: &ghosts_core::config::DestinationOptions,
-) -> Result<ghosts_core::wire::Hash32, ghosts::live::LiveError> {
+    options: &ghosts_i2p_core::config::DestinationOptions,
+    shared: &mut Option<ghosts_i2p_core::wire::Hash32>,
+    shared_options: &ghosts_i2p_core::config::DestinationOptions,
+) -> Result<ghosts_i2p_core::wire::Hash32, ghosts_i2p::live::LiveError> {
     if keys == "shareddest" {
         return ensure_shared_service_destination(node, shared, shared_options);
     }
@@ -908,8 +910,8 @@ fn interface_address(name: &str, ipv6: bool) -> Option<std::net::IpAddr> {
 
 fn load_reseed_trust(
     certs: Option<&std::path::Path>,
-) -> Result<ghosts_netdb::reseed::TrustStore, ghosts_netdb::reseed::ReseedError> {
-    ghosts_netdb::reseed::TrustStore::load_directory_or_bundled(certs)
+) -> Result<ghosts_i2p_netdb::reseed::TrustStore, ghosts_i2p_netdb::reseed::ReseedError> {
+    ghosts_i2p_netdb::reseed::TrustStore::load_directory_or_bundled(certs)
 }
 
 fn reseed_mirror_su3_url(base: &str) -> String {
@@ -926,8 +928,8 @@ fn reseed_mirror_su3_url(base: &str) -> String {
     }
 }
 
-fn reseed_fetch_policy(follow_redirects: bool) -> ghosts_netdb::reseed::FetchPolicy {
-    let mut policy = ghosts_netdb::reseed::FetchPolicy::default();
+fn reseed_fetch_policy(follow_redirects: bool) -> ghosts_i2p_netdb::reseed::FetchPolicy {
+    let mut policy = ghosts_i2p_netdb::reseed::FetchPolicy::default();
     if follow_redirects {
         policy.max_redirects = 3;
         policy.allow_cross_host_redirects = true;
@@ -942,46 +944,52 @@ fn main() -> ExitCode {
     let command = match parse_command(std::env::args_os().skip(1)) {
         Ok(command) => command,
         Err(message) => {
-            let _ = writeln!(io::stderr().lock(), "ghosts: {message}");
+            let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {message}");
             return ExitCode::from(2);
         }
     };
 
     let output = match command {
         Command::Help => HELP.to_owned(),
-        Command::Version => format!("ghosts {}\n", env!("CARGO_PKG_VERSION")),
+        Command::Version => format!("ghosts-i2p {}\n", env!("CARGO_PKG_VERSION")),
         Command::Status => STATUS.to_owned(),
         Command::Stop => {
             #[cfg(target_os = "linux")]
             {
-                let result = ghosts_client::daemon_client::DaemonClient::default_socket()
+                let result = ghosts_i2p_client::daemon_client::DaemonClient::default_socket()
                     .and_then(|client| client.shutdown());
                 if result.is_err() {
-                    let _ = writeln!(io::stderr().lock(), "ghosts: cannot send shutdown request");
+                    let _ = writeln!(
+                        io::stderr().lock(),
+                        "ghosts-i2p: cannot send shutdown request"
+                    );
                     return ExitCode::FAILURE;
                 }
                 "Shutdown requested.\n".to_owned()
             }
             #[cfg(not(target_os = "linux"))]
             {
-                let _ = writeln!(io::stderr().lock(), "ghosts: unsupported platform");
+                let _ = writeln!(io::stderr().lock(), "ghosts-i2p: unsupported platform");
                 return ExitCode::FAILURE;
             }
         }
         Command::Restart => {
             #[cfg(target_os = "linux")]
             {
-                let result = ghosts_client::daemon_client::DaemonClient::default_socket()
+                let result = ghosts_i2p_client::daemon_client::DaemonClient::default_socket()
                     .and_then(|client| client.restart());
                 if result.is_err() {
-                    let _ = writeln!(io::stderr().lock(), "ghosts: cannot send restart request");
+                    let _ = writeln!(
+                        io::stderr().lock(),
+                        "ghosts-i2p: cannot send restart request"
+                    );
                     return ExitCode::FAILURE;
                 }
                 "Restart requested.\n".to_owned()
             }
             #[cfg(not(target_os = "linux"))]
             {
-                let _ = writeln!(io::stderr().lock(), "ghosts: unsupported platform");
+                let _ = writeln!(io::stderr().lock(), "ghosts-i2p: unsupported platform");
                 return ExitCode::FAILURE;
             }
         }
@@ -1010,29 +1018,29 @@ fn main() -> ExitCode {
                 if config_home.as_os_str().is_empty() || data_home.as_os_str().is_empty() {
                     let _ = writeln!(
                         io::stderr().lock(),
-                        "ghosts: HOME or XDG_CONFIG_HOME/XDG_DATA_HOME required"
+                        "ghosts-i2p: HOME or XDG_CONFIG_HOME/XDG_DATA_HOME required"
                     );
                     return ExitCode::FAILURE;
                 }
                 let daemon_binary = match std::env::current_exe() {
                     Ok(path) => path,
                     Err(_) => {
-                        let _ = writeln!(io::stderr().lock(), "ghosts: cannot locate binary");
+                        let _ = writeln!(io::stderr().lock(), "ghosts-i2p: cannot locate binary");
                         return ExitCode::FAILURE;
                     }
                 };
                 let ui_binary = daemon_binary
                     .parent()
                     .unwrap_or_else(|| std::path::Path::new("."))
-                    .join("ghosts-ui");
+                    .join("ghosts-i2p-ui");
                 if !ui_binary.is_file() {
                     let _ = writeln!(
                         io::stderr().lock(),
-                        "ghosts: ghosts-ui binary not found next to ghosts (build workspace first)"
+                        "ghosts-i2p: ghosts-i2p-ui binary not found next to ghosts-i2p (build workspace first)"
                     );
                     return ExitCode::FAILURE;
                 }
-                match ghosts::install::install_user(&ghosts::install::InstallOptions {
+                match ghosts_i2p::install::install_user(&ghosts_i2p::install::InstallOptions {
                     daemon_binary,
                     ui_binary,
                     config_home,
@@ -1044,7 +1052,7 @@ fn main() -> ExitCode {
                 }) {
                     Ok(report) => {
                         let mut out = String::new();
-                        out.push_str("Ghosts installed for current user.\n");
+                        out.push_str("Ghosts-I2P installed for current user.\n");
                         out.push_str(&format!("  config:    {}\n", report.config_path.display()));
                         out.push_str(&format!("  data:      {}\n", report.store_path.display()));
                         out.push_str(&format!("  service:   {}\n", report.unit_path.display()));
@@ -1069,12 +1077,12 @@ fn main() -> ExitCode {
                             out.push_str(&format!("  note: {warning}\n"));
                         }
                         out.push_str(
-                            "Open Ghosts UI from your application menu or autostart entry.\n",
+                            "Open Ghosts-I2P UI from your application menu or autostart entry.\n",
                         );
                         out
                     }
                     Err(error) => {
-                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                         return ExitCode::FAILURE;
                     }
                 }
@@ -1082,7 +1090,10 @@ fn main() -> ExitCode {
             #[cfg(not(target_os = "linux"))]
             {
                 let _ = (listen, advertise, geoip, enable);
-                let _ = writeln!(io::stderr().lock(), "ghosts: install-user requires Linux");
+                let _ = writeln!(
+                    io::stderr().lock(),
+                    "ghosts-i2p: install-user requires Linux"
+                );
                 return ExitCode::FAILURE;
             }
         }
@@ -1099,13 +1110,13 @@ fn main() -> ExitCode {
                                     .map(|home| std::path::PathBuf::from(home).join(".config"))
                             })
                             .unwrap_or_default();
-                        config_home.join("ghosts/ghosts.conf")
+                        config_home.join("ghosts-i2p/ghosts-i2p.conf")
                     }
                 };
-                match ghosts::install::prepare_live_store(&config_path, &path) {
+                match ghosts_i2p::install::prepare_live_store(&config_path, &path) {
                     Ok(report) => {
                         let mut out = String::new();
-                        out.push_str("Ghosts live store prepared.\n");
+                        out.push_str("Ghosts-I2P live store prepared.\n");
                         out.push_str(&format!(
                             "  config: {}{}\n",
                             report.config_path.display(),
@@ -1127,7 +1138,7 @@ fn main() -> ExitCode {
                         out
                     }
                     Err(error) => {
-                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                         return ExitCode::FAILURE;
                     }
                 }
@@ -1135,14 +1146,17 @@ fn main() -> ExitCode {
             #[cfg(not(target_os = "linux"))]
             {
                 let _ = (path, config);
-                let _ = writeln!(io::stderr().lock(), "ghosts: prepare-live requires Linux");
+                let _ = writeln!(
+                    io::stderr().lock(),
+                    "ghosts-i2p: prepare-live requires Linux"
+                );
                 return ExitCode::FAILURE;
             }
         }
         Command::CheckConfig => {
-            use ghosts_core::config::{ParseLimits, RouterConfig};
+            use ghosts_i2p_core::config::{ParseLimits, RouterConfig};
             if let Err(e) = RouterConfig::from_reader(io::stdin().lock(), ParseLimits::default()) {
-                let _ = writeln!(io::stderr().lock(), "ghosts: {e}");
+                let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {e}");
                 return ExitCode::FAILURE;
             }
             "Main configuration validated offline.\n".to_owned()
@@ -1150,20 +1164,21 @@ fn main() -> ExitCode {
         Command::Offline(Action::Daemon { init }, path) => {
             #[cfg(target_os = "linux")]
             {
-                use ghosts::daemon::{Daemon, bind_control_socket, remove_control_socket};
-                use ghosts_core::{config::RouterConfig, storage::DataDir};
+                use ghosts_i2p::daemon::{Daemon, bind_control_socket, remove_control_socket};
+                use ghosts_i2p_core::{config::RouterConfig, storage::DataDir};
                 let config = RouterConfig::default();
                 let parent = match path.parent() {
                     Some(parent) => parent,
                     None => {
-                        let _ = writeln!(io::stderr().lock(), "ghosts: missing parent directory");
+                        let _ =
+                            writeln!(io::stderr().lock(), "ghosts-i2p: missing parent directory");
                         return ExitCode::FAILURE;
                     }
                 };
                 let name = match path.file_name().and_then(|n| n.to_str()) {
                     Some(name) => name,
                     None => {
-                        let _ = writeln!(io::stderr().lock(), "ghosts: invalid directory name");
+                        let _ = writeln!(io::stderr().lock(), "ghosts-i2p: invalid directory name");
                         return ExitCode::FAILURE;
                     }
                 };
@@ -1172,17 +1187,17 @@ fn main() -> ExitCode {
                         parent,
                         name,
                         &config,
-                        std::env::var("GHOSTS_CONTROL_PASSWORD").ok().as_deref(),
+                        std::env::var("GHOSTS_I2P_CONTROL_PASSWORD").ok().as_deref(),
                     )
                 } else {
                     match DataDir::open(&path) {
                         Ok(dir) => Daemon::resume(
                             dir,
                             &config,
-                            std::env::var("GHOSTS_CONTROL_PASSWORD").ok().as_deref(),
+                            std::env::var("GHOSTS_I2P_CONTROL_PASSWORD").ok().as_deref(),
                         ),
                         Err(error) => {
-                            let _ = writeln!(io::stderr().lock(), "ghosts: daemon: {error:?}");
+                            let _ = writeln!(io::stderr().lock(), "ghosts-i2p: daemon: {error:?}");
                             return ExitCode::FAILURE;
                         }
                     }
@@ -1190,11 +1205,11 @@ fn main() -> ExitCode {
                 let daemon = match daemon {
                     Ok(daemon) => daemon,
                     Err(error) => {
-                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                         return ExitCode::FAILURE;
                     }
                 };
-                let socket_base = match std::env::var_os("GHOSTS_CONTROL_SOCKET")
+                let socket_base = match std::env::var_os("GHOSTS_I2P_CONTROL_SOCKET")
                     .map(std::path::PathBuf::from)
                     .or_else(|| std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from))
                 {
@@ -1202,7 +1217,7 @@ fn main() -> ExitCode {
                     None => {
                         let _ = writeln!(
                             io::stderr().lock(),
-                            "ghosts: XDG_RUNTIME_DIR or GHOSTS_CONTROL_SOCKET required"
+                            "ghosts-i2p: XDG_RUNTIME_DIR or GHOSTS_I2P_CONTROL_SOCKET required"
                         );
                         return ExitCode::FAILURE;
                     }
@@ -1210,7 +1225,7 @@ fn main() -> ExitCode {
                 let listener = match bind_control_socket(&socket_base) {
                     Ok(listener) => listener,
                     Err(error) => {
-                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                         return ExitCode::FAILURE;
                     }
                 };
@@ -1233,7 +1248,7 @@ fn main() -> ExitCode {
                         message
                     }
                     Err(error) => {
-                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                         return ExitCode::FAILURE;
                     }
                 }
@@ -1241,7 +1256,7 @@ fn main() -> ExitCode {
             #[cfg(not(target_os = "linux"))]
             {
                 let _ = (init, path);
-                let _ = writeln!(io::stderr().lock(), "ghosts: daemon requires Linux");
+                let _ = writeln!(io::stderr().lock(), "ghosts-i2p: daemon requires Linux");
                 return ExitCode::FAILURE;
             }
         }
@@ -1276,13 +1291,13 @@ fn main() -> ExitCode {
                     i2pcontrol_cert,
                     i2pcontrol_key,
                 } = *services;
-                use ghosts::{
+                use ghosts_i2p::{
                     control::Control,
                     daemon::{bind_control_socket, remove_control_socket},
                     live::{LiveNode, LiveSettings},
                     router::Router,
                 };
-                use ghosts_core::{
+                use ghosts_i2p_core::{
                     config::{ParseLimits, RouterConfig},
                     storage::DataDir,
                     time::{Clock, SystemClock},
@@ -1296,7 +1311,7 @@ fn main() -> ExitCode {
                             _ => {
                                 let _ = writeln!(
                                     io::stderr().lock(),
-                                    "ghosts: unusable live config file"
+                                    "ghosts-i2p: unusable live config file"
                                 );
                                 return ExitCode::FAILURE;
                             }
@@ -1307,7 +1322,7 @@ fn main() -> ExitCode {
                             Err(_) => {
                                 let _ = writeln!(
                                     io::stderr().lock(),
-                                    "ghosts: cannot read live config file"
+                                    "ghosts-i2p: cannot read live config file"
                                 );
                                 return ExitCode::FAILURE;
                             }
@@ -1315,7 +1330,7 @@ fn main() -> ExitCode {
                         match RouterConfig::load(&text, &[], ParseLimits::default()) {
                             Ok(config) => config,
                             Err(error) => {
-                                let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                                let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                                 return ExitCode::FAILURE;
                             }
                         }
@@ -1332,7 +1347,7 @@ fn main() -> ExitCode {
                         _ => {
                             let _ = writeln!(
                                 io::stderr().lock(),
-                                "ghosts: network interface has no IPv4 address"
+                                "ghosts-i2p: network interface has no IPv4 address"
                             );
                             return ExitCode::FAILURE;
                         }
@@ -1348,7 +1363,7 @@ fn main() -> ExitCode {
                         _ => {
                             let _ = writeln!(
                                 io::stderr().lock(),
-                                "ghosts: network interface has no IPv6 address"
+                                "ghosts-i2p: network interface has no IPv6 address"
                             );
                             return ExitCode::FAILURE;
                         }
@@ -1375,24 +1390,24 @@ fn main() -> ExitCode {
                 {
                     let _ = writeln!(
                         io::stderr().lock(),
-                        "ghosts: --advertise HOST:PORT or host= is required with --daemon-init-live"
+                        "ghosts-i2p: --advertise HOST:PORT or host= is required with --daemon-init-live"
                     );
                     return ExitCode::FAILURE;
                 }
                 if let Err(error) = apply_process_limits(&config) {
-                    let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                    let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                     return ExitCode::FAILURE;
                 }
                 if config.daemon
                     && let Err(error) = nix::unistd::daemon(false, false)
                 {
-                    let _ = writeln!(io::stderr().lock(), "ghosts: daemonize failed: {error}");
+                    let _ = writeln!(io::stderr().lock(), "ghosts-i2p: daemonize failed: {error}");
                     return ExitCode::FAILURE;
                 }
                 let now = match SystemClock::default().wall() {
                     Ok(now) => now,
                     Err(_) => {
-                        let _ = writeln!(io::stderr().lock(), "ghosts: wall clock unavailable");
+                        let _ = writeln!(io::stderr().lock(), "ghosts-i2p: wall clock unavailable");
                         return ExitCode::FAILURE;
                     }
                 };
@@ -1400,15 +1415,18 @@ fn main() -> ExitCode {
                     let parent = match path.parent() {
                         Some(parent) => parent,
                         None => {
-                            let _ =
-                                writeln!(io::stderr().lock(), "ghosts: missing parent directory");
+                            let _ = writeln!(
+                                io::stderr().lock(),
+                                "ghosts-i2p: missing parent directory"
+                            );
                             return ExitCode::FAILURE;
                         }
                     };
                     let name = match path.file_name().and_then(|n| n.to_str()) {
                         Some(name) => name,
                         None => {
-                            let _ = writeln!(io::stderr().lock(), "ghosts: invalid directory name");
+                            let _ =
+                                writeln!(io::stderr().lock(), "ghosts-i2p: invalid directory name");
                             return ExitCode::FAILURE;
                         }
                     };
@@ -1416,12 +1434,12 @@ fn main() -> ExitCode {
                         Ok(dir) => match Router::initialize(dir, &config, now) {
                             Ok(router) => router,
                             Err(error) => {
-                                let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                                let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                                 return ExitCode::FAILURE;
                             }
                         },
                         Err(error) => {
-                            let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                            let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                             return ExitCode::FAILURE;
                         }
                     }
@@ -1430,12 +1448,12 @@ fn main() -> ExitCode {
                         Ok(dir) => match Router::resume(dir, &config, now) {
                             Ok(router) => router,
                             Err(error) => {
-                                let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                                let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                                 return ExitCode::FAILURE;
                             }
                         },
                         Err(error) => {
-                            let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                            let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                             return ExitCode::FAILURE;
                         }
                     }
@@ -1488,7 +1506,7 @@ fn main() -> ExitCode {
                         .flatten()
                         .map(|address| std::net::SocketAddr::new(address.ip(), 0))
                 });
-                let mut control = match std::env::var("GHOSTS_CONTROL_PASSWORD").ok() {
+                let mut control = match std::env::var("GHOSTS_I2P_CONTROL_PASSWORD").ok() {
                     Some(password) => Control::new(password),
                     None if config.i2pcontrol_enabled => {
                         Control::new(config.i2pcontrol_password.clone())
@@ -1496,24 +1514,28 @@ fn main() -> ExitCode {
                     None => Control::local(),
                 };
                 let log_result = match config.log_destination {
-                    ghosts_core::config::LogDestination::Default => match config.log_file.clone() {
-                        Some(logfile) => control.set_log_file(&logfile, config.log_clftime),
-                        None => Ok(()),
-                    },
-                    ghosts_core::config::LogDestination::Stdout => {
+                    ghosts_i2p_core::config::LogDestination::Default => {
+                        match config.log_file.clone() {
+                            Some(logfile) => control.set_log_file(&logfile, config.log_clftime),
+                            None => Ok(()),
+                        }
+                    }
+                    ghosts_i2p_core::config::LogDestination::Stdout => {
                         control.set_log_stdout(config.log_clftime);
                         Ok(())
                     }
-                    ghosts_core::config::LogDestination::File => match config.log_file.clone() {
-                        Some(logfile) => control.set_log_file(&logfile, config.log_clftime),
-                        None => Err("log=file requires logfile"),
-                    },
-                    ghosts_core::config::LogDestination::Syslog => {
+                    ghosts_i2p_core::config::LogDestination::File => {
+                        match config.log_file.clone() {
+                            Some(logfile) => control.set_log_file(&logfile, config.log_clftime),
+                            None => Err("log=file requires logfile"),
+                        }
+                    }
+                    ghosts_i2p_core::config::LogDestination::Syslog => {
                         control.set_log_syslog(config.log_clftime)
                     }
                 };
                 if let Err(error) = log_result {
-                    let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                    let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                     return ExitCode::FAILURE;
                 }
                 let effective_certs = certs.clone().or_else(|| config.certs_dir.clone());
@@ -1522,7 +1544,7 @@ fn main() -> ExitCode {
                     match register_sigtstp_handlers() {
                         Ok(state) => Some(state),
                         Err(error) => {
-                            let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                            let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                             return ExitCode::FAILURE;
                         }
                     }
@@ -1561,7 +1583,7 @@ fn main() -> ExitCode {
                 let mut node = match LiveNode::new(router, &config, settings, Some(control)) {
                     Ok(node) => node,
                     Err(error) => {
-                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                         return ExitCode::FAILURE;
                     }
                 };
@@ -1570,7 +1592,7 @@ fn main() -> ExitCode {
                         Ok(pidfile) => Some(pidfile),
                         Err(error) => {
                             node.shutdown();
-                            let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                            let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                             return ExitCode::FAILURE;
                         }
                     }
@@ -1582,10 +1604,10 @@ fn main() -> ExitCode {
                         addr,
                         i2pcontrol_cert
                             .clone()
-                            .ok_or(ghosts::live::LiveError::Config),
+                            .ok_or(ghosts_i2p::live::LiveError::Config),
                         i2pcontrol_key
                             .clone()
-                            .ok_or(ghosts::live::LiveError::Config),
+                            .ok_or(ghosts_i2p::live::LiveError::Config),
                     )),
                     None if config.i2pcontrol_enabled => {
                         let resolve_control_path = |control_path: &std::path::Path| {
@@ -1607,17 +1629,17 @@ fn main() -> ExitCode {
                     None => None,
                 };
                 if let Some((addr, cert_path, key_path)) = control_tls {
-                    let loaded = (|| -> Result<(), ghosts::live::LiveError> {
+                    let loaded = (|| -> Result<(), ghosts_i2p::live::LiveError> {
                         let cert_path = cert_path?;
                         let key_path = key_path?;
                         let read_pem = |path: &std::path::Path| {
                             let metadata = std::fs::metadata(path)
-                                .map_err(|_| ghosts::live::LiveError::Config)?;
+                                .map_err(|_| ghosts_i2p::live::LiveError::Config)?;
                             if metadata.len() > 128 * 1024 {
-                                return Err(ghosts::live::LiveError::Oversized);
+                                return Err(ghosts_i2p::live::LiveError::Oversized);
                             }
                             std::fs::read_to_string(path)
-                                .map_err(|_| ghosts::live::LiveError::Config)
+                                .map_err(|_| ghosts_i2p::live::LiveError::Config)
                         };
                         let cert = read_pem(&cert_path)?;
                         let key = read_pem(&key_path)?;
@@ -1626,7 +1648,7 @@ fn main() -> ExitCode {
                     })();
                     if let Err(error) = loaded {
                         node.shutdown();
-                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                         return ExitCode::FAILURE;
                     }
                 }
@@ -1662,7 +1684,7 @@ fn main() -> ExitCode {
                     || sam_udp.is_some()
                     || i2cp.is_some()
                 {
-                    let enabled = (|| -> Result<(), ghosts::live::LiveError> {
+                    let enabled = (|| -> Result<(), ghosts_i2p::live::LiveError> {
                         let mut shared = None;
                         if let Some(addr) = socks {
                             let destination = if socks_from_config {
@@ -1732,26 +1754,26 @@ fn main() -> ExitCode {
                         if let Some(addr) = sam {
                             node.enable_sam(
                                 addr,
-                                destination.ok_or(ghosts::live::LiveError::Config)?,
+                                destination.ok_or(ghosts_i2p::live::LiveError::Config)?,
                             )?;
                         }
                         if let Some(addr) = sam_udp {
                             node.enable_sam_udp(
                                 addr,
-                                destination.ok_or(ghosts::live::LiveError::Config)?,
+                                destination.ok_or(ghosts_i2p::live::LiveError::Config)?,
                             )?;
                         }
                         if let Some(addr) = i2cp {
                             node.enable_i2cp(
                                 addr,
-                                destination.ok_or(ghosts::live::LiveError::Config)?,
+                                destination.ok_or(ghosts_i2p::live::LiveError::Config)?,
                             )?;
                         }
                         Ok(())
                     })();
                     if let Err(error) = enabled {
                         node.shutdown();
-                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                         return ExitCode::FAILURE;
                     }
                 }
@@ -1762,7 +1784,7 @@ fn main() -> ExitCode {
                     ))
                 {
                     node.shutdown();
-                    let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                    let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                     return ExitCode::FAILURE;
                 }
                 let hosts_path = hosts.or_else(|| {
@@ -1775,11 +1797,11 @@ fn main() -> ExitCode {
                     && let Err(error) = node.load_hosts_file(&hosts_path)
                 {
                     node.shutdown();
-                    let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                    let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                     return ExitCode::FAILURE;
                 }
                 let tunnel_file = clients_config.as_deref().or(config.tun_conf.as_deref());
-                let loaded = (|| -> Result<usize, ghosts::live::LiveError> {
+                let loaded = (|| -> Result<usize, ghosts_i2p::live::LiveError> {
                     let parsed = load_parsed_tunnel_configuration(
                         tunnel_file,
                         config.tunnels_dir.as_deref(),
@@ -1790,7 +1812,7 @@ fn main() -> ExitCode {
                 })();
                 if let Err(error) = loaded {
                     node.shutdown();
-                    let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                    let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                     return ExitCode::FAILURE;
                 }
                 for spec in udp_forwarders {
@@ -1798,7 +1820,7 @@ fn main() -> ExitCode {
                         node.enable_udp_forwarder_spec(spec.listen, &spec.destination, spec.port)
                     {
                         node.shutdown();
-                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                         return ExitCode::FAILURE;
                     }
                 }
@@ -1809,7 +1831,7 @@ fn main() -> ExitCode {
                         Err(error) => {
                             let _ = writeln!(
                                 io::stderr().lock(),
-                                "ghosts: UPnP unavailable ({error}); trying NAT-PMP/continuing without port mapping"
+                                "ghosts-i2p: UPnP unavailable ({error}); trying NAT-PMP/continuing without port mapping"
                             );
                         }
                     }
@@ -1818,18 +1840,18 @@ fn main() -> ExitCode {
                     if let Err(error) = node.enable_nat_pmp_udp(gateway, 3600) {
                         let _ = writeln!(
                             io::stderr().lock(),
-                            "ghosts: NAT-PMP unavailable ({error}); continuing without port mapping"
+                            "ghosts-i2p: NAT-PMP unavailable ({error}); continuing without port mapping"
                         );
                     }
                 } else if config.nat
                     && config.upnp_enabled
                     && !upnp_ready
-                    && let Some(gateway) = ghosts::nat::default_ipv4_gateway()
+                    && let Some(gateway) = ghosts_i2p::nat::default_ipv4_gateway()
                     && let Err(error) = node.enable_nat_pmp_udp(gateway, 3600)
                 {
                     let _ = writeln!(
                         io::stderr().lock(),
-                        "ghosts: automatic NAT-PMP unavailable ({error}); continuing without port mapping"
+                        "ghosts-i2p: automatic NAT-PMP unavailable ({error}); continuing without port mapping"
                     );
                 }
                 let should_reseed = node.router_count() < usize::from(config.reseed_threshold);
@@ -1839,24 +1861,24 @@ fn main() -> ExitCode {
                             Ok(trust) => trust,
                             Err(error) => {
                                 node.shutdown();
-                                let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                                let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                                 return ExitCode::FAILURE;
                             }
                         };
                         if let Err(error) = node.import_reseed_url(
                             &url,
                             &trust,
-                            &ghosts_netdb::reseed::ReseedLimits::default(),
+                            &ghosts_i2p_netdb::reseed::ReseedLimits::default(),
                             &reseed_policy,
                             config.reseed_proxy.as_deref(),
                         ) {
                             node.shutdown();
-                            let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                            let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                             return ExitCode::FAILURE;
                         }
                         if let Err(error) = node.connect_known_peers(dial_peers) {
                             node.shutdown();
-                            let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                            let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                             return ExitCode::FAILURE;
                         }
                     } else if let Some(reseed_path) = reseed {
@@ -1866,7 +1888,7 @@ fn main() -> ExitCode {
                                 node.shutdown();
                                 let _ = writeln!(
                                     io::stderr().lock(),
-                                    "ghosts: unusable reseed SU3 file"
+                                    "ghosts-i2p: unusable reseed SU3 file"
                                 );
                                 return ExitCode::FAILURE;
                             }
@@ -1878,7 +1900,7 @@ fn main() -> ExitCode {
                                 node.shutdown();
                                 let _ = writeln!(
                                     io::stderr().lock(),
-                                    "ghosts: cannot read reseed SU3 file"
+                                    "ghosts-i2p: cannot read reseed SU3 file"
                                 );
                                 return ExitCode::FAILURE;
                             }
@@ -1887,22 +1909,22 @@ fn main() -> ExitCode {
                             Ok(trust) => trust,
                             Err(error) => {
                                 node.shutdown();
-                                let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                                let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                                 return ExitCode::FAILURE;
                             }
                         };
                         if let Err(error) = node.import_su3(
                             &bytes,
                             &trust,
-                            &ghosts_netdb::reseed::ReseedLimits::default(),
+                            &ghosts_i2p_netdb::reseed::ReseedLimits::default(),
                         ) {
                             node.shutdown();
-                            let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                            let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                             return ExitCode::FAILURE;
                         }
                         if let Err(error) = node.connect_known_peers(dial_peers) {
                             node.shutdown();
-                            let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                            let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                             return ExitCode::FAILURE;
                         }
                     } else if let Some(reseed_source) = config.reseed_file.clone() {
@@ -1910,7 +1932,7 @@ fn main() -> ExitCode {
                             Ok(trust) => trust,
                             Err(error) => {
                                 node.shutdown();
-                                let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                                let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                                 return ExitCode::FAILURE;
                             }
                         };
@@ -1918,7 +1940,7 @@ fn main() -> ExitCode {
                             node.import_reseed_url(
                                 &reseed_source,
                                 &trust,
-                                &ghosts_netdb::reseed::ReseedLimits::default(),
+                                &ghosts_i2p_netdb::reseed::ReseedLimits::default(),
                                 &reseed_policy,
                                 config.reseed_proxy.as_deref(),
                             )
@@ -1930,7 +1952,7 @@ fn main() -> ExitCode {
                                     node.shutdown();
                                     let _ = writeln!(
                                         io::stderr().lock(),
-                                        "ghosts: unusable reseed SU3 file"
+                                        "ghosts-i2p: unusable reseed SU3 file"
                                     );
                                     return ExitCode::FAILURE;
                                 }
@@ -1941,14 +1963,14 @@ fn main() -> ExitCode {
                                     .import_su3(
                                         &bytes,
                                         &trust,
-                                        &ghosts_netdb::reseed::ReseedLimits::default(),
+                                        &ghosts_i2p_netdb::reseed::ReseedLimits::default(),
                                     )
                                     .map(|_| ()),
                                 Err(_) => {
                                     node.shutdown();
                                     let _ = writeln!(
                                         io::stderr().lock(),
-                                        "ghosts: cannot read reseed SU3 file"
+                                        "ghosts-i2p: cannot read reseed SU3 file"
                                     );
                                     return ExitCode::FAILURE;
                                 }
@@ -1956,36 +1978,39 @@ fn main() -> ExitCode {
                         };
                         if let Err(error) = imported {
                             node.shutdown();
-                            let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                            let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                             return ExitCode::FAILURE;
                         }
                         if let Err(error) = node.connect_known_peers(dial_peers) {
                             node.shutdown();
-                            let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                            let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                             return ExitCode::FAILURE;
                         }
                     } else if let Some(zip_path) = config.reseed_zipfile.clone() {
-                        let loaded = (|| -> Result<usize, ghosts::live::LiveError> {
+                        let loaded = (|| -> Result<usize, ghosts_i2p::live::LiveError> {
                             let metadata = std::fs::metadata(&zip_path)
-                                .map_err(|_| ghosts::live::LiveError::Config)?;
+                                .map_err(|_| ghosts_i2p::live::LiveError::Config)?;
                             if metadata.len() > 129 * 1024 * 1024 {
-                                return Err(ghosts::live::LiveError::Oversized);
+                                return Err(ghosts_i2p::live::LiveError::Oversized);
                             }
                             let bytes = std::fs::read(&zip_path)
-                                .map_err(|_| ghosts::live::LiveError::Config)?;
-                            node.import_zip(&bytes, &ghosts_netdb::reseed::ReseedLimits::default())
+                                .map_err(|_| ghosts_i2p::live::LiveError::Config)?;
+                            node.import_zip(
+                                &bytes,
+                                &ghosts_i2p_netdb::reseed::ReseedLimits::default(),
+                            )
                         })();
                         match loaded {
                             Ok(_) => {
                                 if let Err(error) = node.connect_known_peers(dial_peers) {
                                     node.shutdown();
-                                    let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                                    let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                                     return ExitCode::FAILURE;
                                 }
                             }
                             Err(error) => {
                                 node.shutdown();
-                                let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                                let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                                 return ExitCode::FAILURE;
                             }
                         }
@@ -1994,7 +2019,7 @@ fn main() -> ExitCode {
                             Ok(trust) => trust,
                             Err(error) => {
                                 node.shutdown();
-                                let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                                let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                                 return ExitCode::FAILURE;
                             }
                         };
@@ -2005,7 +2030,7 @@ fn main() -> ExitCode {
                                 .import_reseed_url(
                                     &target,
                                     &trust,
-                                    &ghosts_netdb::reseed::ReseedLimits::default(),
+                                    &ghosts_i2p_netdb::reseed::ReseedLimits::default(),
                                     &reseed_policy,
                                     config.reseed_proxy.as_deref(),
                                 )
@@ -2022,7 +2047,7 @@ fn main() -> ExitCode {
                                     .import_yggdrasil_reseed_url(
                                         &target,
                                         &trust,
-                                        &ghosts_netdb::reseed::ReseedLimits::default(),
+                                        &ghosts_i2p_netdb::reseed::ReseedLimits::default(),
                                         &reseed_policy,
                                     )
                                     .is_ok()
@@ -2035,13 +2060,13 @@ fn main() -> ExitCode {
                         if imported {
                             if let Err(error) = node.connect_known_peers(dial_peers) {
                                 node.shutdown();
-                                let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                                let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                                 return ExitCode::FAILURE;
                             }
                         } else {
                             let _ = writeln!(
                                 io::stderr().lock(),
-                                "ghosts: all configured reseed URLs failed; continuing with local database"
+                                "ghosts-i2p: all configured reseed URLs failed; continuing with local database"
                             );
                         }
                     } else if config.meshnets_yggdrasil && !config.reseed_ygg_urls.is_empty() {
@@ -2049,7 +2074,7 @@ fn main() -> ExitCode {
                             Ok(trust) => trust,
                             Err(error) => {
                                 node.shutdown();
-                                let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                                let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                                 return ExitCode::FAILURE;
                             }
                         };
@@ -2060,7 +2085,7 @@ fn main() -> ExitCode {
                                 .import_yggdrasil_reseed_url(
                                     &target,
                                     &trust,
-                                    &ghosts_netdb::reseed::ReseedLimits::default(),
+                                    &ghosts_i2p_netdb::reseed::ReseedLimits::default(),
                                     &reseed_policy,
                                 )
                                 .is_ok()
@@ -2072,13 +2097,13 @@ fn main() -> ExitCode {
                         if imported {
                             if let Err(error) = node.connect_known_peers(dial_peers) {
                                 node.shutdown();
-                                let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                                let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                                 return ExitCode::FAILURE;
                             }
                         } else {
                             let _ = writeln!(
                                 io::stderr().lock(),
-                                "ghosts: all configured Yggdrasil reseed URLs failed; continuing with local database"
+                                "ghosts-i2p: all configured Yggdrasil reseed URLs failed; continuing with local database"
                             );
                         }
                     } else if dial_peers > 0 {
@@ -2087,7 +2112,7 @@ fn main() -> ExitCode {
                 } else if dial_peers > 0 {
                     let _ = node.connect_known_peers(dial_peers);
                 }
-                let socket_base = match std::env::var_os("GHOSTS_CONTROL_SOCKET")
+                let socket_base = match std::env::var_os("GHOSTS_I2P_CONTROL_SOCKET")
                     .map(std::path::PathBuf::from)
                     .or_else(|| std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from))
                 {
@@ -2096,7 +2121,7 @@ fn main() -> ExitCode {
                         node.shutdown();
                         let _ = writeln!(
                             io::stderr().lock(),
-                            "ghosts: XDG_RUNTIME_DIR or GHOSTS_CONTROL_SOCKET required"
+                            "ghosts-i2p: XDG_RUNTIME_DIR or GHOSTS_I2P_CONTROL_SOCKET required"
                         );
                         return ExitCode::FAILURE;
                     }
@@ -2105,14 +2130,14 @@ fn main() -> ExitCode {
                     Ok(listener) => listener,
                     Err(error) => {
                         node.shutdown();
-                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                         return ExitCode::FAILURE;
                     }
                 };
                 if let Err(error) = node.attach_control_socket(listener) {
                     remove_control_socket(&socket_base);
                     node.shutdown();
-                    let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                    let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                     return ExitCode::FAILURE;
                 }
                 let result = node.serve_until_shutdown(Duration::from_secs(2));
@@ -2126,7 +2151,7 @@ fn main() -> ExitCode {
                     }
                     Ok(()) => "Live daemon stopped.\n".to_owned(),
                     Err(error) => {
-                        let _ = writeln!(io::stderr().lock(), "ghosts: {error}");
+                        let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {error}");
                         return ExitCode::FAILURE;
                     }
                 }
@@ -2136,14 +2161,17 @@ fn main() -> ExitCode {
                 let _ = (
                     init, path, listen, advertise, config, socks, http, sam, i2cp,
                 );
-                let _ = writeln!(io::stderr().lock(), "ghosts: live daemon requires Linux");
+                let _ = writeln!(
+                    io::stderr().lock(),
+                    "ghosts-i2p: live daemon requires Linux"
+                );
                 return ExitCode::FAILURE;
             }
         }
         Command::Offline(action, path) => match offline(action, &path) {
             Ok(message) => message,
             Err(message) => {
-                let _ = writeln!(io::stderr().lock(), "ghosts: {message}");
+                let _ = writeln!(io::stderr().lock(), "ghosts-i2p: {message}");
                 return ExitCode::FAILURE;
             }
         },
@@ -2172,7 +2200,7 @@ mod tests {
     fn pidfile_is_private_and_removed_on_drop() {
         use std::os::unix::fs::PermissionsExt;
         let path = std::env::temp_dir().join(format!(
-            "ghosts-pidfile-{}-{}",
+            "ghosts-i2p-pidfile-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -2195,7 +2223,7 @@ mod tests {
 
     #[test]
     fn configured_public_host_derivation_respects_nat_and_stan() {
-        use ghosts_core::config::{ParseLimits, RouterConfig};
+        use ghosts_i2p_core::config::{ParseLimits, RouterConfig};
         let config = RouterConfig::load(
             "host=8.8.8.8\naddress4=127.0.0.1\nnat=false\nstan=true",
             &[],
@@ -2231,7 +2259,7 @@ mod tests {
 
     #[test]
     fn process_limit_requests_respect_existing_hard_limits() {
-        use ghosts_core::config::{ParseLimits, RouterConfig};
+        use ghosts_i2p_core::config::{ParseLimits, RouterConfig};
         assert_eq!(bounded_process_limit(1024, 2048), Ok(1024));
         assert_eq!(bounded_process_limit(2048, 2048), Ok(2048));
         assert!(bounded_process_limit(2049, 2048).is_err());
@@ -2243,7 +2271,7 @@ mod tests {
     fn tunnel_config_file_and_directory_are_combined_deterministically() {
         use std::os::unix::fs::PermissionsExt;
         let base = std::env::temp_dir().join(format!(
-            "ghosts-tunnels-{}-{}",
+            "ghosts-i2p-tunnels-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -2292,7 +2320,7 @@ mod tests {
     #[test]
     fn torrent_tunnel_config_is_loaded_by_live_tunnel_loader() {
         let base = std::env::temp_dir().join(format!(
-            "ghosts-torrent-tunnel-{}-{}",
+            "ghosts-i2p-torrent-tunnel-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -2303,13 +2331,13 @@ mod tests {
         let file = base.join("tunnels.conf");
         std::fs::write(
             &file,
-            "[Torrents]\ntype=torrents\ntorrentsdir=/tmp/ghosts-torrents\nrpcport=7070\nrpcpath=torrents\n",
+            "[Torrents]\ntype=torrents\ntorrentsdir=/tmp/ghosts-i2p-torrents\nrpcport=7070\nrpcpath=torrents\n",
         )
         .unwrap();
         let parsed = load_parsed_tunnel_configuration(Some(&file), None).unwrap();
         assert!(parsed.tcp.is_empty());
         assert_eq!(parsed.torrents.len(), 1);
-        assert_eq!(parsed.torrents[0].torrents_dir, "/tmp/ghosts-torrents");
+        assert_eq!(parsed.torrents[0].torrents_dir, "/tmp/ghosts-i2p-torrents");
         assert_eq!(parsed.torrents[0].rpc_port, 7070);
         assert_eq!(parsed.torrents[0].rpc_path, "torrents");
         // Legacy TCP-only loader remains fail-closed for torrents sections.
@@ -2415,20 +2443,20 @@ mod tests {
         assert_eq!(
             parse(&[
                 "--prepare-live",
-                "/tmp/ghosts-store",
+                "/tmp/ghosts-i2p-store",
                 "--config",
-                "/tmp/ghosts.conf"
+                "/tmp/ghosts-i2p.conf"
             ])
             .unwrap(),
             Command::PrepareLive {
-                path: std::path::PathBuf::from("/tmp/ghosts-store"),
-                config: Some(std::path::PathBuf::from("/tmp/ghosts.conf")),
+                path: std::path::PathBuf::from("/tmp/ghosts-i2p-store"),
+                config: Some(std::path::PathBuf::from("/tmp/ghosts-i2p.conf")),
             }
         );
         assert_eq!(
-            parse(&["--prepare-live", "/tmp/ghosts-store"]).unwrap(),
+            parse(&["--prepare-live", "/tmp/ghosts-i2p-store"]).unwrap(),
             Command::PrepareLive {
-                path: std::path::PathBuf::from("/tmp/ghosts-store"),
+                path: std::path::PathBuf::from("/tmp/ghosts-i2p-store"),
                 config: None,
             }
         );
@@ -2452,20 +2480,20 @@ mod tests {
         assert_eq!(
             parse(&[
                 "--daemon-live",
-                "/tmp/ghosts-test",
+                "/tmp/ghosts-i2p-test",
                 "--listen",
                 "127.0.0.1:0",
                 "--advertise",
                 "8.8.8.8:4567",
                 "--config",
-                "/tmp/ghosts.conf"
+                "/tmp/ghosts-i2p.conf"
             ]),
             Ok(Command::Live {
                 init: false,
-                path: std::path::PathBuf::from("/tmp/ghosts-test"),
+                path: std::path::PathBuf::from("/tmp/ghosts-i2p-test"),
                 listen: Some("127.0.0.1:0".parse().unwrap()),
                 advertise: Some("8.8.8.8:4567".parse().unwrap()),
-                config: Some(std::path::PathBuf::from("/tmp/ghosts.conf")),
+                config: Some(std::path::PathBuf::from("/tmp/ghosts-i2p.conf")),
                 reseed: None,
                 certs: None,
                 dial_peers: 8,

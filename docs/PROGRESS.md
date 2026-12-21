@@ -1,4 +1,4 @@
-# ghosts progress ledger
+# ghosts-i2p progress ledger
 
 ## Current state
 
@@ -78,15 +78,15 @@
   HKDF-SHA-256, SipHash-2-4, raw AES-256 ECB/CBC, ChaCha20 and
   ChaCha20-Poly1305, a bounded AEAD nonce counter, the I2P Noise
   `SymmetricState` transcript with pinned initializers, OS entropy, X25519 and
-  Ed25519. Plus `ghosts-protocol`: the identity/certificate container
+  Ed25519. Plus `ghosts-i2p-protocol`: the identity/certificate container
   (387-byte standard identity, extended `KEY` certificates), exact identity
   hashing, the signing/crypto type and key/size tables, pure-Ed25519/RedDSA
-  verification, standard/encrypted/meta LeaseSets; `ghosts-crypto` legacy RSA
-  raw verifier and ElGamal; `ghosts-netdb` SU3 reseed with pure-Rust TLS 1.3
+  verification, standard/encrypted/meta LeaseSets; `ghosts-i2p-crypto` legacy RSA
+  raw verifier and ElGamal; `ghosts-i2p-netdb` SU3 reseed with pure-Rust TLS 1.3
   HTTPS transport (`rustls` custom provider, `rustls-webpki`, `webpki-roots`);
   root `nat` UPnP/NAT-PMP. Live NTCP2/SSU2 transport, NetDb, tunnels,
   destinations, ratchet delivery, streaming and local client listeners are
-  integrated in `ghosts::live`; a local loopback `/usr/bin/i2pd` reference test
+  integrated in `ghosts_i2p::live`; a local loopback `/usr/bin/i2pd` reference test
   checks NTCP2/SSU2 interop, PeerTest NoCharlie rejection and RelayRequest
   tag-not-found rejection when explicitly enabled. An authorized public-network
   live pilot reached public NTCP2 peers, stored 75-77 routers, built 3 outbound
@@ -117,9 +117,9 @@
   functions (two opt-in source audits and one subprocess helper used by a parent
   test). The source audits cover 193 main options and 34 destination parameters.
   Opt-in local reference tests (i2pd loopback and OpenSSL TLS 1.3/1.2 RSA/
-  Ed25519/ECDSA interop) return early unless `GHOSTS_RUN_REFERENCE_TESTS=1`.
+  Ed25519/ECDSA interop) return early unless `GHOSTS_I2P_RUN_REFERENCE_TESTS=1`.
   The opt-in public-network probe returns early unless
-  `GHOSTS_RUN_PUBLIC_TESTS=1` and requires an explicitly prepared preseeded
+  `GHOSTS_I2P_RUN_PUBLIC_TESTS=1` and requires an explicitly prepared preseeded
   store. Strict Clippy, formatting and release workspace builds pass; packages
   are not rebuilt by tests.
 - **Not implemented / deferred:** full public-network interoperability with
@@ -140,9 +140,9 @@
   RustCrypto, dalek and `getrandom`), the M25 pure-Rust TLS chain (`rustls`,
   `rustls-webpki`, `rustls-pki-types`, `untrusted`, `webpki-roots`), OS resource
   limits/daemon/interface lookup (`nix`: resource, process, net features), SIGTSTP/SIGCONT flags (`signal-hook`) and Slint UI, reviewed in
-  `docs/DEPENDENCIES.md`; the workspace has local `ghosts`, `ghosts-core`,
-  `ghosts-crypto`, `ghosts-protocol`, `ghosts-netdb`, `ghosts-transport`,
-  `ghosts-tunnel`, `ghosts-destination`, `ghosts-client` and `ghosts-ui`
+  `docs/DEPENDENCIES.md`; the workspace has local `ghosts-i2p`, `ghosts-i2p-core`,
+  `ghosts-i2p-crypto`, `ghosts-i2p-protocol`, `ghosts-i2p-netdb`, `ghosts-i2p-transport`,
+  `ghosts-i2p-tunnel`, `ghosts-i2p-destination`, `ghosts-i2p-client` and `ghosts-i2p-ui`
   packages. Project code forbids unsafe via workspace lints; dependencies use
   reviewed Rust `unsafe` only.
 - **Reference:** i2pd 2.61.0 at `95ef8d1692f9c95b12757ba9851d955ec6689755`;
@@ -155,8 +155,8 @@
 
 ## Desktop / daemon-UI architecture (user decision, 2026-12-16; expanded 2026-12-17)
 
-Documented in `docs/UI-ARCHITECTURE.md`: implement a headless `ghosts daemon`
-managed by `systemd --user` plus a separate `ghosts ui` Slint client started
+Documented in `docs/UI-ARCHITECTURE.md`: implement a headless `ghosts-i2p daemon`
+managed by `systemd --user` plus a separate `ghosts-i2p ui` Slint client started
 minimized from KDE Autostart with tray support, connected over a same-user Unix
 socket using the bounded M52 control engine. UI close/crash never stops the
 router; the daemon owns identity/runtime/NetDb/transports. Slint/tray/D-Bus
@@ -194,7 +194,7 @@ Peers disconnect/connect/reconnect actions are implemented too. Destructive UI
 actions now use a modal confirmation overlay; config snapshots/validation cover
 Port/IPv4/IPv6 with restart-required preview and atomic save for the next
 restart. A
-repeatable headless `ghosts-ui --benchmark` reports model/format/filter CPU and
+repeatable headless `ghosts-i2p-ui --benchmark` reports model/format/filter CPU and
 RSS metrics. Keyboard shortcuts (`Ctrl+1..7`, `Ctrl+R`, `Escape`), country
 summary bars, explicit GeoIP dataset status, Logs pause/resume, bounded Lookup
 and Reseed actions, scrollable selectable/copyable list panes with scrollbars,
@@ -260,7 +260,7 @@ environments/network authorization.
 
 ## Session record — 2026-10-16 — project creation and planning
 
-- **Task:** create separate ghosts project and source-grounded incremental plan.
+- **Task:** create separate ghosts-i2p project and source-grounded incremental plan.
 - **Delivered:** Rust scaffold, attribution/license, pure-Rust policy, source
   inventory, 49-module backlog, architecture/milestones/effort estimates, first
   30 daily tasks, persistent workflow and this ledger.
@@ -277,7 +277,7 @@ environments/network authorization.
   - Plan consistency check — passed: 49 sequential module IDs, summed base
     estimate 3,220–5,940 h, 30 sequential daily tasks, existing local Markdown
     link targets, and all 74 main C++ implementation filenames mapped.
-  - Git status — only new files under `ghosts/`; parent tracked files unchanged.
+  - Git status — only new files under `ghosts-i2p/`; parent tracked files unchanged.
 - **External network/reference-router tests:** not run; not needed for scaffold.
 - **Next:** D01 / M01.1 only, as specified above.
 
@@ -290,7 +290,7 @@ environments/network authorization.
   Their pointer-based helpers motivate a checked parsing boundary; this task is
   a Rust safety primitive, not a port of endian functions. All fixture byte
   arrays in the new tests are synthetic and contain no user/production data.
-- **Files/API:** new `crates/ghosts-core` workspace library; `wire::ByteCursor`
+- **Files/API:** new `crates/ghosts-i2p-core` workspace library; `wire::ByteCursor`
   provides `new`, `position`, `remaining`, `is_empty`, `read_u8`, `read_bytes`.
   `TruncatedInput` exposes offset/requested length/available length and implements
   standard error traits. Updated workspace membership, Cargo-generated lockfile
@@ -312,14 +312,14 @@ environments/network authorization.
   - `cargo test --offline --workspace --all-targets` — passed, 19 tests total.
   - `cargo clippy --offline --workspace --all-targets -- -D warnings` — passed.
   - `cargo test --offline --workspace --doc` — passed, 1 doctest.
-  - `cargo test --offline --release -p ghosts-core --all-targets` — passed,
+  - `cargo test --offline --release -p ghosts-i2p-core --all-targets` — passed,
     12 cursor tests under optimized arithmetic/build settings.
   - `cargo metadata --offline --locked --format-version 1` — passed; only the
     two local workspace packages, no dependencies/build-script targets/native
     links. Reviewed new Rust source: no unsafe/FFI/assembly, I/O or crypto.
   - `RUSTDOCFLAGS='-D warnings' cargo doc --offline --workspace --no-deps` —
     passed; API documentation builds without warnings.
-  - Git status — changes remain confined to `ghosts/`; parent tracked files
+  - Git status — changes remain confined to `ghosts-i2p/`; parent tracked files
     unchanged. No commit created.
 - **Remaining:** D02 and later M01 tasks; Rust 1.85 verification; all existing
   TLS/crypto/protocol/interoperability blockers remain open. Root binary does not
@@ -367,7 +367,7 @@ environments/network authorization.
     local packages, zero dependencies, native links or build-script targets.
   - `cargo run --offline -- --status` — passed; CLI still clearly states it is
     not a working router and provides no networking/crypto/anonymity protection.
-  - Git status — all work confined to `ghosts/`, parent tracked files unchanged;
+  - Git status — all work confined to `ghosts-i2p/`, parent tracked files unchanged;
     no commit created. Cargo.lock still contains only the two local packages.
 - **Dependencies/licensing:** unchanged, Rust standard library only. Existing
   BSD attribution retained. Reviewed source has no unsafe, foreign bindings,
@@ -392,7 +392,7 @@ environments/network authorization.
   incomplete invalid-character/padding/tail-bit checks. Its disabled invalid-
   character assertion is documented, not treated as required permissiveness.
 - **Delivered:** [Base64 contract](M02_BASE64.md), reusable Rust-only literal
-  fixtures in `crates/ghosts-core/tests/support/base64_vectors.rs` (20 valid,
+  fixtures in `crates/ghosts-i2p-core/tests/support/base64_vectors.rs` (20 valid,
   28 expected rejections, 16 size cases), and seven fixture-validation tests in
   `tests/base64_fixture_contract.rs`. Updated next-task and module status docs.
 - **Provenance:** retained BSD attribution for alphabet/empty/test/size
@@ -412,7 +412,7 @@ environments/network authorization.
   `cargo test --offline --workspace --doc` — passed, **5 doctests**;
   `cargo clippy --offline --workspace --all-targets -- -D warnings` — passed.
   `cargo test --offline --release --workspace --all-targets` — passed, the same
-  **60 tests**. Git status confirms all work remains under `ghosts/`; parent
+  **60 tests**. Git status confirms all work remains under `ghosts-i2p/`; parent
   tracked files are unchanged and no commit was created.
 - **Dependencies/security:** unchanged std-only workspace; no production source
   modified and no new unsafe/FFI/assembly/scripts. No external-network tests or
@@ -519,7 +519,7 @@ environments/network authorization.
     for **190** global option names and **34** destination parameter names.
   - `cargo metadata --offline --locked --format-version 1` — only two local
     packages, zero dependencies/native links/build scripts, Rust minimum **1.89**.
-  - Final Git status — only files under `ghosts/`; parent tracked source remains
+  - Final Git status — only files under `ghosts-i2p/`; parent tracked source remains
     unchanged. Cargo.lock still contains only the two local packages. No commit.
 - **Scope/security:** no new dependencies, unsafe/FFI/assembly or network tests;
   CLI remains scaffold-only. CRC32 is accidental-corruption detection, not crypto
@@ -575,7 +575,7 @@ environments/network authorization.
   - Explicit local source inventory audit — **2 passed**, 190 options/34 parameters.
   - `cargo metadata --offline --locked --format-version 1` — two local packages,
     zero dependencies/native links/build scripts; declared Rust minimum still 1.89.
-  - Final Git status — work confined to `ghosts/`, parent tracked source unchanged;
+  - Final Git status — work confined to `ghosts-i2p/`, parent tracked source unchanged;
     Cargo.lock still lists only the two local packages. No commit created.
 - **Dependencies:** unchanged std-only, two local packages, Rust minimum 1.89.
   No unsafe/FFI/assembly, socket/DNS tests, service installation, parent-source
@@ -637,7 +637,7 @@ environments/network authorization.
   - Explicit local source inventory audit — **2 passed**, 190 options/34 parameters.
   - `cargo metadata --offline --locked --format-version 1` — two local packages,
     zero dependencies/native links/build scripts; declared Rust minimum still 1.89.
-  - Final Git status — work confined to `ghosts/`, parent tracked source unchanged;
+  - Final Git status — work confined to `ghosts-i2p/`, parent tracked source unchanged;
     Cargo.lock still lists only the two local packages. No commit created.
 - **Dependencies:** unchanged std-only, two local packages, Rust minimum 1.89.
   Deliberately did **not** adopt `miniz_oxide`/`flate2`/`tokio`/`httparse`; DEFLATE
@@ -656,7 +656,7 @@ environments/network authorization.
 - **Preference:** two modules per continuation. This batch implements M09 and M10.
   M09 is implementation complete; M10 is **partial** (pure Ed25519 only, Ed25519ph
   missing) and is not counted complete.
-- **M09 outcome:** new `ghosts-crypto` crate, `symmetric` + `noise` modules. SHA-1/
+- **M09 outcome:** new `ghosts-i2p-crypto` crate, `symmetric` + `noise` modules. SHA-1/
   256/512, HMAC-SHA-256, HKDF-SHA-256, SipHash-2-4 (64/128-bit), raw AES-256 ECB/
   CBC with separate PKCS#7 helpers, ChaCha20 and ChaCha20-Poly1305, a monotonic
   bounded AEAD nonce, and the Noise `SymmetricState` transcript (MixHash/MixKey/
@@ -693,8 +693,8 @@ environments/network authorization.
   - `RUSTDOCFLAGS='-D warnings' cargo doc --offline --workspace --no-deps` — passed.
   - Explicit local source inventory audit — **2 passed**, 190 options/34 parameters.
   - `cargo metadata --offline --locked --format-version 1` — 57 packages / 3 local
-    (`ghosts`, `ghosts-core`, `ghosts-crypto`); declared Rust minimum still 1.89.
-  - Git status — work confined to `ghosts/`; parent tracked source unchanged. No
+    (`ghosts-i2p`, `ghosts-i2p-core`, `ghosts-i2p-crypto`); declared Rust minimum still 1.89.
+  - Git status — work confined to `ghosts-i2p/`; parent tracked source unchanged. No
     commit created.
 - **Scaffold honesty:** updated the `--status` text and CLI test to stop claiming
   "cryptography ... is not implemented"; it now says cryptography is limited to the
@@ -724,10 +724,10 @@ environments/network authorization.
   `Reactor`, performs bounded rounds (`run_once`) and stops once no tasks remain
   (`run_until_idle`), returning a finite `DriverReport`. Added `Executor::pending`.
   [Contracts and evidence](M07.md).
-- **M16 outcome:** new `ghosts-protocol` crate. `identity` parses/serializes/hashes
+- **M16 outcome:** new `ghosts-i2p-protocol` crate. `identity` parses/serializes/hashes
   the 387-byte standard identity and the extended `KEY` certificate exactly, with
   the signing/crypto type and key/signature length tables, `identity_buffer_len`,
-  Base64 round-trip via `ghosts-core`, and pure-Ed25519 verification. Unsupported
+  Base64 round-trip via `ghosts-i2p-core`, and pure-Ed25519 verification. Unsupported
   signing types return an explicit `UnsupportedSigningKeyType` (never a false
   result). [Contracts and remaining gates](M16.md).
 - **Provider review (M11):** swept the offline registry cache. `mio`/`polling`/
@@ -735,7 +735,7 @@ environments/network authorization.
   `ecdsa`, `p256`/`p384`/`p521`, `dsa` crate, so M11 and M12 ElGamal
   remain blocked. Recorded in `docs/DEPENDENCIES.md` → "Known
   provider gaps". Did not hand-roll RSA/ECDSA/DSA.
-- **Dependency change:** added `mio = 1.2` to `ghosts-core` with
+- **Dependency change:** added `mio = 1.2` to `ghosts-i2p-core` with
   `default-features=false, features=["net","os-poll"]` (no `log`, no async runtime).
   Reviewed in `docs/DEPENDENCIES.md`: no build script, no `links`, no asm; on Unix it
   uses the already-present `libc`. `cargo metadata` reports 61 packages (4 local) and
@@ -763,9 +763,9 @@ environments/network authorization.
   - `RUSTDOCFLAGS='-D warnings' cargo doc --offline --workspace --no-deps` — passed.
   - Explicit local source inventory audit — **2 passed**, 190 options/34 parameters.
   - `cargo metadata --offline --locked --format-version 1` — 61 packages / 4 local
-    (`ghosts`, `ghosts-core`, `ghosts-crypto`, `ghosts-protocol`); no `links`;
+    (`ghosts-i2p`, `ghosts-i2p-core`, `ghosts-i2p-crypto`, `ghosts-i2p-protocol`); no `links`;
     declared Rust minimum still 1.89.
-  - Git status — work confined to `ghosts/`; parent tracked source unchanged. No
+  - Git status — work confined to `ghosts-i2p/`; parent tracked source unchanged. No
     commit created.
 - **Limitations:** only `linux x86_64` built; other selectors and exact Rust 1.89 are
   untested. The reactor waiter table is intentionally outside M06 budgets. M16 does
@@ -780,7 +780,7 @@ environments/network authorization.
 - Passed: `cargo fmt --all -- --check`, `cargo test --offline --workspace --all-targets`
   (212 passed, 3 intentionally ignored), `cargo test --offline --workspace --doc`
   (6 passed), and `cargo clippy --offline --workspace --all-targets -- -D warnings`.
-- `GHOSTS_REFERENCE_ROOT="$PWD/.." cargo test --offline -p ghosts-core --test config_inventory -- --ignored --nocapture`
+- `GHOSTS_I2P_REFERENCE_ROOT="$PWD/.." cargo test --offline -p ghosts-i2p-core --test config_inventory -- --ignored --nocapture`
   passed both audits. Parent HEAD e485e138 differs from the pin, but both audited
   files match it (190 options, 34 destination parameters).
 - Workspace untracked in parent Git. No Slint integration. Effort unmeasured;
@@ -848,7 +848,7 @@ environments/network authorization.
 
 ## 2026-12-14 — M22 validated record cache / M23 request coordination
 
-- New ghosts-netdb::store and requests. Added M06 byte reservations and
+- New ghosts-i2p-netdb::store and requests. Added M06 byte reservations and
   replay barriers, M05 RouterInfo-only cache and clock-driven deduplicated
   attempts. See M22.md/M23.md for policy, evidence and unresolved gates.
   Next M24 profile events, then M23 publication acknowledgements.
@@ -926,7 +926,7 @@ environments/network authorization.
 
 ## 2026-12-14 — M31 cell crypto and M32 outbound short builds
 
-- New local ghosts-tunnel crate using existing approved dependencies. Synthetic 1–8 hop tests and NIST primitive composition. Clock regression test and unused-mut lint initially failed; added monotonic high-water check and reran.
+- New local ghosts-i2p-tunnel crate using existing approved dependencies. Synthetic 1–8 hop tests and NIST primitive composition. Clock regression test and unused-mut lint initially failed; added monotonic high-water check and reran.
 - cargo fmt --all -- --check and cargo clippy --offline --workspace --all-targets -- -D warnings passed.
   cargo test --offline --workspace --all-targets: 302 passed, three ignored;
   cargo test --offline --workspace --doc: six passed. No dependency changes.
@@ -982,11 +982,11 @@ environments/network authorization.
 ## 2026-12-14 — M19/M36 embedded I2NP frames and garlic plaintext
 
 - Added strict full-frame prefix parsing and shared expiry checks in M19.
-  New local ghosts-destination crate parses decrypted legacy bundles and modern
+  New local ghosts-i2p-destination crate parses decrypted legacy bundles and modern
   clove blocks. See M36.md. Both partial; no sessions, cryptographic unwrap,
   cross-bundle replay tracking, actual dispatch or live interoperability.
 - Five new tests cover field order, count bounds, truncation, duplicates,
-  corruption, expiry and certificates. cargo check --offline -p ghosts-destination,
+  corruption, expiry and certificates. cargo check --offline -p ghosts-i2p-destination,
   cargo fmt --all -- --check and cargo clippy --offline --workspace --all-targets
   -- -D warnings passed. cargo test --offline --workspace --all-targets:
   320 passed, 3 ignored; cargo test --offline --workspace --doc: 6 passed.
@@ -1010,7 +1010,7 @@ environments/network authorization.
 
 ## 2026-12-14 — M36/M37 session-bound receipt tracking
 
-- Added ghosts-destination::receipts::Tracker and Clove::local_status.
+- Added ghosts-i2p-destination::receipts::Tracker and Clove::local_status.
   Caller-authenticated session generation and receive position, distinct send
   positions and local DeliveryStatus tokens, explicit four-second expiry and
   no reuse. See M36.md/M37.md. Both partial: cryptographic authentication,
@@ -1214,7 +1214,7 @@ environments/network authorization.
   session adoption before clove delivery. Three tests cover reverse arrival,
   peer binding, established traffic, replay, forgery isolation, malformed
   inputs, generation conflict, capacity, rollback and exact timeout.
-- cargo check --offline -p ghosts-destination and cargo fmt --all -- --check
+- cargo check --offline -p ghosts-i2p-destination and cargo fmt --all -- --check
   passed. cargo test --offline --workspace --all-targets: 408 passed, three
   ignored, zero failed. cargo clippy --offline --workspace --all-targets
   -- -D warnings passed. cargo test --offline --workspace --doc: six passed.
@@ -1228,7 +1228,7 @@ environments/network authorization.
   Tested later-tag admission, window overflow, sibling retirement, loss,
   duplicate delivery, established traffic and retry limits. No fresh-tag
   re-encryption with reused nonce. Both partial; independent interop open.
-- cargo check --offline -p ghosts-destination and cargo fmt --all -- --check
+- cargo check --offline -p ghosts-i2p-destination and cargo fmt --all -- --check
   passed. cargo test --offline --workspace --all-targets: 411 passed, three
   ignored, zero failed. cargo clippy --offline --workspace --all-targets
   -- -D warnings passed. cargo test --offline --workspace --doc: six passed.
@@ -1261,8 +1261,8 @@ environments/network authorization.
 - cargo fmt --all -- --check passed. Cargo commands with --locked --offline:
   test --workspace --all-targets 417 passed, three ignored; test --workspace
   --doc six passed; clippy --workspace --all-targets -- -D warnings and
-  build --release --workspace passed. GHOSTS_REFERENCE_ROOT set to the
-  parent checkout: test -p ghosts-core --test config_inventory -- --ignored
+  build --release --workspace passed. GHOSTS_I2P_REFERENCE_ROOT set to the
+  parent checkout: test -p ghosts-i2p-core --test config_inventory -- --ignored
   --nocapture passed both audits (190 options, 34 parameters).
   Release CLI offline init/check/snapshot/refresh/recheck and refusal to
   reinitialize an existing store passed with a temporary identity.
@@ -1297,7 +1297,7 @@ environments/network authorization.
   retire 51 s before the wire end, fallback leases stay usable for 51 s after
   it, `record_expiry` is the signed LS2 expiry or the longest legacy lease end
   plus 51 s, and `verify` treats exact equality as still valid (`ts > expiry`).
-  Selection order matches `LeaseCmp` (tunnel ID, then gateway). ghosts-netdb
+  Selection order matches `LeaseCmp` (tunnel ID, then gateway). ghosts-i2p-netdb
   stops serving at `record_expiry - 51 s`, the `ManageLeaseSets` deadline, and
   rejects admission past it instead of accepting then evicting. Legacy LS1 still
   cannot enter the store because it has no publication timestamp; admission
@@ -1496,7 +1496,7 @@ environments/network authorization.
 
 ## 2026-12-16 — five client/control modules closed
 
-- Added `ghosts-client` crate (offline, Linux/modern scope) with:
+- Added `ghosts-i2p-client` crate (offline, Linux/modern scope) with:
   M41 address book (hosts/b32 resolution, subscription conflict policy,
   age-free M05 persistence), M42 manager (bounded service registry/lifecycle and
   root embedding facade), M44 HTTP proxy request policy (I2P-only targets,
@@ -1506,8 +1506,8 @@ environments/network authorization.
   with constant-time password check and OS-random expiring tokens, Echo,
   RouterInfo, password change and Shutdown with stable errors/limits.
 - Linux-only/test-based scope retained; no new external crates. Cargo.lock
-  updated offline for the local `ghosts-client` workspace member and existing
-  `ghosts-crypto` dependency.
+  updated offline for the local `ghosts-i2p-client` workspace member and existing
+  `ghosts-i2p-crypto` dependency.
 - cargo fmt --all -- --check passed. Cargo commands with --locked --offline:
   test --workspace --all-targets 456 passed, three ignored, zero failed;
   clippy --workspace --all-targets -- -D warnings passed; doctests six passed;
@@ -1515,7 +1515,7 @@ environments/network authorization.
 
 ## 2026-12-16 — M43 SAM engine
 
-- Added `ghosts-client::sam` bounded SAM v3 engine: split-line framing and
+- Added `ghosts-i2p-client::sam` bounded SAM v3 engine: split-line framing and
   line cap, version negotiation 3.0–3.3, session create/add/remove with STREAM
   style and destination validation, naming lookup via M41, modern DEST GENERATE,
   STREAM session checks, explicit unsupported/unknown replies.
@@ -1523,7 +1523,7 @@ environments/network authorization.
 
 ## 2026-12-16 — M40 datagrams closed
 
-- Added `ghosts-destination::datagram`: shared I2NP Data gzip envelope with
+- Added `ghosts-i2p-destination::datagram`: shared I2NP Data gzip envelope with
   length prefix, port/protocol header fields and bounded decompression; raw,
   repliable v1, datagram2 (recipient-bound signature) and datagram3
   (ratchet-authenticated sender hash) codecs with explicit authentication
@@ -1540,7 +1540,7 @@ environments/network authorization.
   password auth still works), explicit shutdown via `RouterManager`, and
   duplicate-instance protection through the existing M05 DataDir lock.
 - Added CLI `--daemon-offline DIR` / `--daemon-init-offline DIR` with
-  `GHOSTS_CONTROL_SOCKET` / `$XDG_RUNTIME_DIR/ghosts/control.sock`; documented
+  `GHOSTS_I2P_CONTROL_SOCKET` / `$XDG_RUNTIME_DIR/ghosts-i2p/control.sock`; documented
   systemd user unit template in `docs/UI-ARCHITECTURE.md`.
 - Tests: daemon lock/serve/control/shutdown/reopen and duplicate-init/missing
   store; workspace 462 passed, 3 ignored.
@@ -1549,7 +1549,7 @@ environments/network authorization.
 
 ## 2026-12-16 — M46/M47/M48 closed
 
-- Added `ghosts-client::tcp_tunnel` (bounded forwarder config, ACL/quota/idle
+- Added `ghosts-i2p-client::tcp_tunnel` (bounded forwarder config, ACL/quota/idle
   lifecycle), `udp_tunnel` (listener/flow table, reply routing, expiry and
   limits) and `i2cp` (bounded framing, signed session create/reconfigure,
   destroy, get/set date, send-message outbound queue/status, lookups/bandwidth
@@ -1562,9 +1562,9 @@ environments/network authorization.
 
 - M30: added `ssu2::reachability` bounded relay tags, tokens, peer-test
   correlation, reachability state and out-of-session policy with tests.
-- M38: added `ghosts-destination::manager` local LS2 publish/withdraw/idle/
+- M38: added `ghosts-i2p-destination::manager` local LS2 publish/withdraw/idle/
   resume and bounded remote verified LS2 cache with tests.
-- M39: added `ghosts-destination::streaming` packet codec and bounded
+- M39: added `ghosts-i2p-destination::streaming` packet codec and bounded
   connection state machine (handshake, window, reorder, duplicate, resend,
   close/reset) with tests.
 - Tests 469 passed, 3 ignored; fmt/Clippy/doctests/release rerun.
@@ -1572,12 +1572,12 @@ environments/network authorization.
 
 ## 2026-12-16 — M50 Linux daemon + Slint UI/tray complete
 
-- Implemented `ghosts-ui` crate with Slint 1.19.1: dashboard window, SystemTrayIcon
+- Implemented `ghosts-i2p-ui` crate with Slint 1.19.1: dashboard window, SystemTrayIcon
   component (`ui/dashboard.slint` + `ui/tray-icon.png`), `--minimized`,
   open/quit tray callbacks, background daemon polling via bounded Unix-socket
   `DaemonClient` with UI-thread updates and daemon-unavailable state.
-- Added `ghosts-client::daemon_client`, `contrib/ghosts.service` systemd user
-  unit and `contrib/ghosts-ui.desktop` KDE Autostart entry; daemon client tests.
+- Added `ghosts-i2p-client::daemon_client`, `contrib/ghosts-i2p.service` systemd user
+  unit and `contrib/ghosts-i2p-ui.desktop` KDE Autostart entry; daemon client tests.
 - Dependency update: Slint 1.19.1/slint-build added for Linux UI (cached offline
   packages; generated platform code carries macro-level allow unsafe; ghost-ui
   denies project-level unsafe). Full workspace tests/build/clippy release run.
@@ -1608,12 +1608,12 @@ environments/network authorization.
   client-auth decryption and builder, MetaLeaseSet2 inner parse/verify,
   DatabaseStore key binding/parsing for types 5/7, and an independent Python
   ELS2 fixture. MetaLeaseSet2 builder remains unexposed.
-- **M25:** added `ghosts-netdb::reseed`: SU3 header/signature parse and trust
+- **M25:** added `ghosts-i2p-netdb::reseed`: SU3 header/signature parse and trust
   store (PEM/DER/certificate directory), bounded ZIP/RouterInfo ingestion,
   HTTPS URL/SSRF policy, redirect/retry/fetch state machine with offline
   scripted transport. Online TLS is explicitly gated (`TlsProviderUnavailable`)
   because no approved pure-Rust TLS provider exists; never disabled.
-- **M53:** added `ghosts::nat` with bounded UPnP IGD SSDP/XML/SOAP codecs,
+- **M53:** added `ghosts_i2p::nat` with bounded UPnP IGD SSDP/XML/SOAP codecs,
   mapping renewal/cleanup lifecycle, pure-Rust private-gateway TCP transport,
   and NAT-PMP RFC 6886 codecs/client with epoch reset/renewal/cleanup. No
   miniupnpc/native binding; live controlled-gateway testing remains external.
@@ -1622,7 +1622,7 @@ environments/network authorization.
 
 ## 2026-12-16 — live Phase 1–2 runtime: mio loop + NTCP2 TCP loopback
 
-- Added `ghosts::live::LiveNode` (`src/live.rs`): mio poll loop around
+- Added `ghosts_i2p::live::LiveNode` (`src/live.rs`): mio poll loop around
   `RouterEngine`, nonblocking NTCP2 TCP listener/connector and nonblocking Unix
   control socket; handshake state machine with fragmented frame length probing,
   replay cache, timeouts, outbound transport queue sealing and inbound
@@ -1633,7 +1633,7 @@ environments/network authorization.
   RouterEngine encryption-key and descriptor/disconnect accessors.
 - Added CLI `--daemon-live` / `--daemon-init-live` with `--listen`,
   `--advertise`, `--config`; updated service template and help/status.
-- Tests: real TCP loopback handshake between two persisted Ghosts identities,
+- Tests: real TCP loopback handshake between two persisted Ghosts-I2P identities,
   verified bidirectional I2NP Data exchange, tampered RouterInfo rejection, and
   bounded Unix control RPC in the poll loop. Workspace 492 passed, 3 ignored.
 
@@ -1681,7 +1681,7 @@ environments/network authorization.
 
 ## 2026-12-16 — live outbound tunnel build relay and TunnelData transit
 
-- Added `ghosts-tunnel::build::relay_short_build` (ShortTunnelBuild local
+- Added `ghosts-i2p-tunnel::build::relay_short_build` (ShortTunnelBuild local
   slot decryption, transit/endpoint admission, response record encryption,
   Forward/Reply action) and endpoint support in `transit::Registry`
   (`admit_endpoint`, `Forwarded::{Transit,Endpoint}`); existing transit API
@@ -1700,7 +1700,7 @@ environments/network authorization.
 
 ## 2026-12-16 — inbound tunnel build, gateway packing and local endpoint
 
-- Added `ghosts-tunnel::build::Inbound::request`, `InboundPending::finish`,
+- Added `ghosts-i2p-tunnel::build::Inbound::request`, `InboundPending::finish`,
   `InboundEstablished::open_cell` and gateway-flag relay admission via
   `Registry::admit_relay`; `Registry::gateway_message` packs TunnelGateway
   inner messages into layered TunnelData cells at inbound gateways.
@@ -1928,7 +1928,7 @@ environments/network authorization.
   token/Retry/Created/Confirmed handshake/data decryption all pass locally with
   no public-network traffic.
 - Fixed generated RouterInfo properties to publish `router.version=0.9.71` so
-  i2pd accepts Ghosts descriptors, and fixed SSU2 Noise transcript ordering:
+  i2pd accepts Ghosts-I2P descriptors, and fixed SSU2 Noise transcript ordering:
   `MixHash` now hashes the 16-byte packet header concatenated with the first 16
   bytes of decrypted `headerX` (matching i2pd) before mixing the ephemeral key.
 - Added `src/reseed_tls.rs`: pure-Rust TLS 1.3 client over `rustls` 0.23.43 with
@@ -1982,15 +1982,15 @@ environments/network authorization.
   NetworkSetting bandwidth update applied to the transport supervisor, and
   RouterManager ShutdownGraceful alias. RuntimeStatus/UI now show service and
   forwarder status, SSU2/address-book state and an explicit shutdown control;
-  `cargo check -p ghosts-ui` compiles the Slint UI.
+  `cargo check -p ghosts-i2p-ui` compiles the Slint UI.
 - **SSU2 codecs (M28/M30):** added typed RelayRequest/RelayResponse/RelayIntro/
   PeerTest block codecs with layout/bounds tests; live third-party relay/
   PeerTest forwarding remains open.
 - **SAM UDP/master + stop CLI (M43/M50):** added `--sam-udp`/`enable_sam_udp`,
   `HOST`/`PORT` UDP-forwarding datagram/raw sessions and client-to-SAM UDP
   frames; `STYLE=MASTER` + destination-inheriting `SESSION ADD`; live A↔B UDP
-  forwarding test and offline master test pass. Added `ghosts --stop` and
-  `ExecStop` in `contrib/ghosts.service` with CLI socket test.
+  forwarding test and offline master test pass. Added `ghosts-i2p --stop` and
+  `ExecStop` in `contrib/ghosts-i2p.service` with CLI socket test.
 - **Verification:** `cargo fmt --all -- --check` passed; workspace all-targets
   tests (**537 passed, 3 ignored, 0 failed**); strict Clippy passed; workspace
   doctests (**6 passed**); locked offline release build passed; opt-in reference
@@ -2037,7 +2037,7 @@ environments/network authorization.
   byte counters (stream counters added to `LiveStream`).
 - Slint Commands tab displays the current bandwidth limit, provides a bounded
   KiB/s input with Apply action through the daemon client, and preserves the
-  shutdown control. `cargo check -p ghosts-ui` compiles the updated UI.
+  shutdown control. `cargo check -p ghosts-i2p-ui` compiles the updated UI.
 - Tests update: `daemon_client_parses_network_setting_update`, destination
   status handler assertions, and HTTPS control LocalDestinationInfo lookup with
   Ed25519/RSA certs; workspace **539 passed, 3 ignored, 0 failed**; strict
@@ -2085,7 +2085,7 @@ environments/network authorization.
   config reload classification allows SNTP changes without restart while
   directory/network/address-family/port/frompeers still require restart.
 - Added `RouterManager Restart`/`RestartGraceful`, `Control::restart_requested`,
-  `DaemonClient::restart` and `ghosts --restart`; live and offline daemon loops
+  `DaemonClient::restart` and `ghosts-i2p --restart`; live and offline daemon loops
   stop on restart, flush request handling, and exit status 75 so systemd
   `Restart=on-failure` relaunches. TLS control listener also observes control
   shutdown/restart flags.
@@ -2102,8 +2102,8 @@ environments/network authorization.
 ## 2026-12-17 — local deployment lifecycle validation
 
 - Added `tests/deployment.rs`: validates required fields/actions in
-  `contrib/ghosts.service` and `contrib/ghosts-ui.desktop`, and runs the real
-  `ghosts` binary through a clean `--daemon-init-live` -> `--restart` (exit 75
+  `contrib/ghosts-i2p.service` and `contrib/ghosts-i2p-ui.desktop`, and runs the real
+  `ghosts-i2p` binary through a clean `--daemon-init-live` -> `--restart` (exit 75
   with control cleanup) -> `--daemon-live` resume -> `--stop` (exit 0 with
   cleanup) lifecycle using a temporary `XDG_RUNTIME_DIR`/store.
 - Workspace tests now **550 passed, 3 ignored, 0 failed**; strict Clippy and fmt
@@ -2142,7 +2142,7 @@ environments/network authorization.
   capability; HolePunch embedded RelayResponse can complete Alice's introduced
   connection even if the in-session response arrives later.
 - Extended opt-in local `tests/reference_i2pd.rs` (isolated loopback i2pd 3.0.0):
-  Ghosts PeerTest msg1 receives i2pd msg4 code 2 (NoCharlieAvailable), and
+  Ghosts-I2P PeerTest msg1 receives i2pd msg4 code 2 (NoCharlieAvailable), and
   RelayRequest for unknown tag receives i2pd RelayResponse code 5
   (BobRelayTagNotFound). Reference test passed; local OpenSSL TLS 1.3 reference
   tests passed (RSA/Ed25519/ECDSA P-256/P-384/P-521).
@@ -2163,7 +2163,7 @@ environments/network authorization.
   data; settings shows config snapshot and reload/restart/shutdown/bandwidth
   actions. Worker thread handles IPC/formatting; UI thread only updates Slint
   properties; logs poll at 1 s and snapshots use revisioned 200 ms polling.
-- Added pure `crates/ghosts-ui/src/model.rs` with bounded history/sparkline path
+- Added pure `crates/ghosts-i2p-ui/src/model.rs` with bounded history/sparkline path
   generation, uptime/service/log/config formatting and two unit tests. Verified
   Slint compilation and headless screenshot rendering at 1080x760 request
   (820x660 minimum layout) with sample state.
@@ -2191,13 +2191,13 @@ environments/network authorization.
 
 ## 2026-12-17 — user-level installer for CachyOS/Arch desktop setup
 
-- Added `src/install.rs` and `ghosts --install-user [--listen ADDR]
+- Added `src/install.rs` and `ghosts-i2p --install-user [--listen ADDR]
   [--advertise ADDR] [--geoip DIR] [--no-enable]`: writes XDG config template
   (kept if existing), initializes the locked router store once, installs the
   user systemd unit with absolute binary/store/config paths and
   `Restart=on-failure`, desktop and autostart `.desktop` entries, and embedded
   hicolor icon; optionally runs `systemctl --user daemon-reload` and
-  `enable --now ghosts.service`.
+  `enable --now ghosts-i2p.service`.
 - Updated `docs/PACKAGING.md` with implemented install path and remaining
   Arch/CachyOS package work.
 - Tests: install-user XDG/idempotent-store/unit/desktop/icon/geoip validation;
@@ -2281,7 +2281,7 @@ environments/network authorization.
 
 ## 2026-12-17 — tunnel detail entries and rebuild action with Slint tunnel page
 
-- Extended ghosts-tunnel build/pool APIs with tunnel first-hop, hop count,
+- Extended ghosts-i2p-tunnel build/pool APIs with tunnel first-hop, hop count,
   start-time and active/pending status getters; `LiveNode` collects outbound
   active/building and inbound ready/building `TunnelDetail` entries into
   `StateSnapshot.TunnelEntries`.
@@ -2322,13 +2322,13 @@ environments/network authorization.
   `SOURCE_DATE_EPOCH`), writes a root-owned zstd `.pkg.tar.zst` with `bsdtar` +
   `zstd`, and includes the daemon, UI, user unit, launcher, icon and docs.
   Declared full runtime UI dependencies (X11/Wayland/GL/font).
-- Added idempotent `ghosts --prepare-live DIR [--config FILE]` and packaged
-  `contrib/ghosts-package.service` `ExecStartPre` so enabling the installed user
+- Added idempotent `ghosts-i2p --prepare-live DIR [--config FILE]` and packaged
+  `contrib/ghosts-i2p-package.service` `ExecStartPre` so enabling the installed user
   unit creates the 0600 config template and private identity store on first
   start. `LiveNode` now accepts a valid empty unpublished RouterInfo (`caps=U`,
   no addresses), fixing unpublished/local-UI startup for both packaged and
   `--install-user` installs.
-- Updated `ghosts --version`/status to current experimental-router wording and
+- Updated `ghosts-i2p --version`/status to current experimental-router wording and
   refreshed README/PACKAGING/UI-ARCHITECTURE/M50 docs.
 - Validation: workspace **577 passed, 3 ignored, 0 failed**, 6 doctests; strict
   Clippy, fmt, release build; reproducible package hash with fixed
@@ -2346,7 +2346,7 @@ environments/network authorization.
   StateSnapshot and LogsTail, builds a redacted router/config/services/
   destinations/peers/countries/tunnels/logs report in the pure UI model, and
   writes it privately (0700 dir, 0600 file, 1 MiB cap, collision suffix) under
-  `$XDG_STATE_HOME/ghosts` with path feedback in the page/footer.
+  `$XDG_STATE_HOME/ghosts-i2p` with path feedback in the page/footer.
 - Tests: diagnostics report sections/redaction, private bounded file writing,
   and end-to-end daemon-query export over a loopback Unix-socket fixture.
   Workspace **580 passed, 3 ignored, 0 failed**; 6 doctests; strict Clippy, fmt
@@ -2365,8 +2365,8 @@ environments/network authorization.
   gzip payload, root-owned files, deterministic build host/timestamp, soname
   Requires plus detected `glibc >= X.Y`; generated package self-validated by
   reopening metadata/payload and with `bsdtar -tf` listing.
-- Generic `ghosts-<ver>-linux-x86_64.tar.gz` with top-level `bin/`, `share/`,
-  README/LICENSE for use with `ghosts --install-user`.
+- Generic `ghosts-i2p-<ver>-linux-x86_64.tar.gz` with top-level `bin/`, `share/`,
+  README/LICENSE for use with `ghosts-i2p --install-user`.
 - Added `rpm` 0.20.0 (`default-features=false`, `gzip-compression`) and its
   cached pure-Rust transitive graph to `Cargo.lock`; recorded the xtask-only
   dependency review in `docs/DEPENDENCIES.md`.
@@ -2422,7 +2422,7 @@ environments/network authorization.
 
 ## 2026-12-17 — headless UI performance benchmark
 
-- Added `ghosts-ui --benchmark [ITERATIONS]` (default 2000) which runs without
+- Added `ghosts-i2p-ui --benchmark [ITERATIONS]` (default 2000) which runs without
   creating Slint windows and reports average `snapshot_apply_ms`,
   `full_view_format_ms`, `peers_filter_ms`, `logs_filter_ms`, `rss_kib` and a
   deterministic output checksum over a synthetic 64-peer/32-tunnel/64-log
@@ -2512,7 +2512,7 @@ environments/network authorization.
 - Tray menu now exposes Dashboard, Network & peers, Tunnels, Logs &
   diagnostics, Settings plus Open/Quit; selecting an entry shows the window and
   switches the public Dashboard `page` property.
-- `ghosts-ui --help/-h` and `--version/-V` document/version the UI CLI
+- `ghosts-i2p-ui --help/-h` and `--version/-V` document/version the UI CLI
   alongside `--minimized`, `--socket` and `--benchmark`.
 - Verified workspace **594 passed, 3 ignored, 0 failed**; 6 doctests; strict
   Clippy, fmt, release build and headless Slint check. Packages were not
@@ -2693,10 +2693,10 @@ environments/network authorization.
 - Docs/config only; workspace tests, strict Clippy, formatting and release
   build remain passing from the preceding code batch. Packages not rebuilt.
 
-## 2026-12-18 — problem-first I2P and Ghosts architecture chapters
+## 2026-12-18 — problem-first I2P and Ghosts-I2P architecture chapters
 
 - Rewrote the explanatory I2P and architecture chapters around a consistent
-  problem → I2P mechanism → Ghosts implementation → failure/limits structure
+  problem → I2P mechanism → Ghosts-I2P implementation → failure/limits structure
   so the book teaches I2P from scratch before mapping each subsystem to code.
 - Added dedicated architecture chapters for config/persistence, NetDb/lookup/
   reseed discovery, NTCP2/SSU2 live sessions, tunnels/transit, destinations/
@@ -2729,7 +2729,7 @@ environments/network authorization.
 
 ## 2026-12-18 — live encrypted tunneled lookup replies
 
-- Wired the existing `ghosts-destination::ratchet::oneway` lookup primitives
+- Wired the existing `ghosts-i2p-destination::ratchet::oneway` lookup primitives
   into the live daemon: `LiveNode` now owns a router `RouterReceiver` and a
   bounded one-way lookup reply `Registry`. `lookup_router_tunneled` seals each
   query with a fresh ECIES session key/tag inside a router-addressed Garlic
@@ -2840,7 +2840,7 @@ environments/network authorization.
   X25519 ECDHE. Client and server configs now accept TLS 1.3 and TLS 1.2;
   unsupported suites/curves still fail closed.
 - Added local loopback OpenSSL TLS 1.2 RSA/ChaCha20-Poly1305 interop coverage
-  (`GHOSTS_RUN_REFERENCE_TESTS=1`) and updated provider metadata tests. Public
+  (`GHOSTS_I2P_RUN_REFERENCE_TESTS=1`) and updated provider metadata tests. Public
   network reseed validation remains an external deployment gate.
 - M11/M12/M25/M53 are now complete within documented modern Linux scopes;
   legacy DSA/ECDSA, ECIES-P256, mesh/Yggdrasil selection remain explicitly out
@@ -2923,7 +2923,7 @@ environments/network authorization.
   `i2pcontrol.key` (50 supported / 124 deferred / 16 rejected). Live startup
   activates HTTPS I2PControl from config with relative cert/key paths resolved
   against the live data directory; CLI TLS flags retain precedence and
-  `GHOSTS_CONTROL_PASSWORD` overrides the password. Config serialization and
+  `GHOSTS_I2P_CONTROL_PASSWORD` overrides the password. Config serialization and
   restart classification include all six fields; password/Debug/error output
   remains redacted.
 - Separated same-user Unix control authentication from network I2PControl:
@@ -2969,7 +2969,7 @@ environments/network authorization.
 ## 2026-12-18 — local ZIP reseed configuration
 
 - Added supported `reseed.zipfile` (68 supported / 106 deferred / 16 rejected)
-  and `ghosts_netdb::reseed::ingest_zip`, refactored alongside SU3 ZIP-content
+  and `ghosts_i2p_netdb::reseed::ingest_zip`, refactored alongside SU3 ZIP-content
   validation. Live startup loads bounded local ZIP files when `reseed.file` is
   absent (upstream precedence), rejecting URL schemes and validating every
   self-signed RouterInfo for signature, network, age, entry and resource
@@ -3069,9 +3069,9 @@ environments/network authorization.
   builds. Verification unchanged: 616 tests passed, 3 ignored; 6 doctests;
   strict Clippy, fmt, release build and mdBook pass. Packages not rebuilt.
 
-## 2026-12-18 — MIT license for original Ghosts work
+## 2026-12-18 — MIT license for original Ghosts-I2P work
 
-- Changed original Ghosts code/documentation license to MIT (`LICENSE`, all
+- Changed original Ghosts-I2P code/documentation license to MIT (`LICENSE`, all
   workspace `Cargo.toml` license metadata and package metadata in `xtask`).
   Preserved upstream PurpleI2P BSD-3-Clause terms and attribution in
   `THIRD_PARTY_LICENSES.md` for source-derived option inventories, ported tests,
@@ -3083,7 +3083,7 @@ environments/network authorization.
 ## 2026-12-18 — AI development assistance credit
 
 - Added `CREDITS.md` and explicit README, NOTICE.md and book introduction
-  attribution that Ghosts was made with the help of **DeepSeek 4.1 Flash 1214**,
+  attribution that Ghosts-I2P was made with the help of **DeepSeek 4.1 Flash 1214**,
   alongside upstream BSD attribution and dependency credits. Documentation
   build refreshed; code and packages unchanged.
 
@@ -3116,7 +3116,7 @@ environments/network authorization.
 - Added supported `httpproxy.signaturetype`, `httpproxy.i2cp.leaseSetType`,
   `httpproxy.i2cp.leaseSetEncType`, `httpproxy.i2cp.leaseSetPrivKey` and the
   matching `socksproxy.*` keys (102 supported / 72 deferred / 16 rejected).
-  Values are validated against Ghosts' fixed Ed25519/LS2/ECIES local
+  Values are validated against Ghosts-I2P' fixed Ed25519/LS2/ECIES local
   destination model; unsupported signature types, LeaseSet types, PQ/hybrid
   encryption lists and nonempty private-key fields fail closed with
   `UnsupportedOption`. Config serialization/restart classification updated.
@@ -3413,7 +3413,7 @@ environments/network authorization.
 
 ## 2026-12-18 — Destination explicit/trusted peers and ordering keys
 
-- Added `ghosts_netdb::selection::PathPolicy` and
+- Added `ghosts_i2p_netdb::selection::PathPolicy` and
   `select_path_with_policy` supporting ordered explicit-peer route prefixes
   (bounded and shortening requested hops), trusted first-hop routers and
   SipHash-128 ordering-key group constraints for first/intermediate/last hops.
@@ -3462,7 +3462,7 @@ environments/network authorization.
   sent to both leases but received no NSR within the 30 s client window;
   local destination LeaseSet publication to floodfills, old DSA/SHA1 sites and
   public SSU2/Java I2P coverage remain open.
-- Removed temporary `GHOSTSDBG`/`GHOSTSSTREAM` instrumentation and debug test
+- Removed temporary `GHOSTS-I2PDBG`/`GHOSTS-I2PSTREAM` instrumentation and debug test
   hooks; no debug files or messages remain. Workspace tests: **642 passed,
   3 ignored**; **6 doctests**; strict Clippy, fmt, release build, `mdbook build
   .` and `git diff --check` pass. Packages were not rebuilt.
@@ -3494,7 +3494,7 @@ environments/network authorization.
   **645 passed, 3 ignored**; **6 doctests**; strict Clippy, fmt, release build,
   `mdbook build .` and `git diff --check` pass. No dependencies added; packages
   were not rebuilt.
-- Remaining: Ghosts does not yet act as a floodfill router (`floodfill=true`
+- Remaining: Ghosts-I2P does not yet act as a floodfill router (`floodfill=true`
   still fails closed pending DHT forwarding/storage policy), live public
   floodfill storage/lookup verification was not rerun after this change, and
   NS automatic retry, `stats.i2p` fresh-NS interoperability, old DSA sites and
@@ -3560,7 +3560,7 @@ environments/network authorization.
   NS cloves and ratchet replies use the destination pool while exploratory
   RouterInfo lookups stay on the router pool. Reply correlation, inbound build
   pending/completion and endpoint cell decryption route across pools.
-- Extended `ghosts-tunnel::pool::Pool` with configured variance and latency
+- Extended `ghosts-i2p-tunnel::pool::Pool` with configured variance and latency
   bounds, per-build hop sampling, build-RTT latency samples, latency-filtered
   selection/rotation and pending lookup; inbound established tunnels record
   build latency. Live inbound builds sample variance, filter leases/reply
@@ -3642,13 +3642,13 @@ environments/network authorization.
   fields with negative tests. Catalog remains 174 supported / 0 deferred / 16
   rejected.
 - Moved shared NIST P-256/P-384/P-521 ECDSA public-key verification into
-  `ghosts-crypto::ecdsa` (reused by TLS) and added P-256 deterministic RFC 6979
+  `ghosts-i2p-crypto::ecdsa` (reused by TLS) and added P-256 deterministic RFC 6979
   signing, raw/DER verification, SEC1/PKCS#8 key parsing/serialization and
   SPKI/SEC1 public-key validation. RFC 6979 P-256/SHA-256 known-answer vector
-  matches exactly; opt-in OpenSSL family interop test passed (Ghosts cert/key
-  parse in OpenSSL, OpenSSL verifies Ghosts claim signature, OpenSSL SEC1
-  key/cert parse in Ghosts).
-- Added `ghosts-netdb::family`: bounded `<certsdir>/family/*.crt` X.509
+  matches exactly; opt-in OpenSSL family interop test passed (Ghosts-I2P cert/key
+  parse in OpenSSL, OpenSSL verifies Ghosts-I2P claim signature, OpenSSL SEC1
+  key/cert parse in Ghosts-I2P).
+- Added `ghosts-i2p-netdb::family`: bounded `<certsdir>/family/*.crt` X.509
   loading (issuer CN `<family>.family...`, P-256 SPKI, 128 unique families),
   `<datadir>/family/<name>.key` SEC1/PKCS#8 signer loading, i2pd-compatible
   `family`/`family.sig` claim signing over lowercase family || identity hash
@@ -3759,7 +3759,7 @@ environments/network authorization.
   malformed/unknown streaming packet consumption and idle/establishment/closed
   stream expiry (60 s/300 s/60 s).
 - Added opt-in `tests/public_interop.rs` public probe (skip unless
-  `GHOSTS_RUN_PUBLIC_TESTS=1`): resumes a preseeded store, establishes public
+  `GHOSTS_I2P_RUN_PUBLIC_TESTS=1`): resumes a preseeded store, establishes public
   peers/tunnels, publishes local LeaseSet to closest floodfills, optionally
   verifies remote floodfill lookup, resolves `.b32`/hosts target such as
   `stats.i2p`, performs fresh ratchet NS/streaming HTTP 200 probe and optional
@@ -3780,7 +3780,7 @@ environments/network authorization.
 
 ## 2026-12-19 — M60 web console and i18n complete
 
-- Added `ghosts_core::i18n` bounded compile-time translation framework with six
+- Added `ghosts_i2p_core::i18n` bounded compile-time translation framework with six
   validated languages (`english`, `german`, `spanish`, `french`, `italian`,
   `russian`), HTML tags/native names, fixed key set, English fallback and a
   completeness unit test. `http.lang` now accepts those names and rejects
@@ -3810,7 +3810,7 @@ environments/network authorization.
 
 ## 2026-12-19 — M64 legacy encryption and ElGamal precomputation complete
 
-- Added `ghosts_crypto::ecies_p256` implementing pinned 514-byte I2P
+- Added `ghosts_i2p_crypto::ecies_p256` implementing pinned 514-byte I2P
   ECIES-P256/AES-256-CBC blocks: raw 32-byte private scalar / 64-byte raw
   public key and 256-byte padded legacy key files, deterministic fixed-vector
   fixture helper, OS-random encryption, decryption, key generation and
@@ -3845,7 +3845,7 @@ environments/network authorization.
 
 ## 2026-12-19 — M65 B33 offline keys and blinded naming complete
 
-- Added `ghosts_protocol::identity::B33OfflineKeys` and
+- Added `ghosts_i2p_protocol::identity::B33OfflineKeys` and
   `OfflineSigningMaterial`: pinned appended-record header/version/identity
   hash/count validation, bounded 1..=256 daily entry generation using daily
   blinded RedDSA keys from the destination master seed, structural/limits
@@ -3924,7 +3924,7 @@ environments/network authorization.
 
 ## 2026-12-19 — M62 BOB service complete
 
-- Added `ghosts_client::bob`: bounded `BOB 00.00.10` command engine and
+- Added `ghosts_i2p_client::bob`: bounded `BOB 00.00.10` command engine and
   `BobBackend` with all parent commands (`zap`, `quit`, `setnick`, `getnick`,
   `newkeys`, `setkeys`, `getkeys`, `getdest`, `outhost`, `outport`, `inhost`,
   `inport`, `quiet`, `option`, `start`, `stop`, `clear`, `lookup`,
@@ -3988,7 +3988,7 @@ environments/network authorization.
 
 ## 2026-12-20 — M61 torrent protocol core (partial)
 
-- Added `ghosts_client::torrent`: strict bounded bencode parser/encoder with
+- Added `ghosts_i2p_client::torrent`: strict bounded bencode parser/encoder with
   canonical integer/string, sorted-key/duplicate, depth/size limits; metainfo
   parser with exact SHA-1 info hash, single/multi-file offsets, path traversal
   rejection, padding detection, piece bounds and tracker list validation;
@@ -4015,7 +4015,7 @@ environments/network authorization.
 
 ## 2026-12-20 — M61 torrent magnet/metadata/resume/registry slice
 
-- Extended `ghosts_client::torrent` with exact `info` dictionary preservation
+- Extended `ghosts_i2p_client::torrent` with exact `info` dictionary preservation
   and minimal `.torrent` rebuild, magnet URI parse/build (hex/base32 btih,
   `dn`, deduplicated `tr`, traversal rejection), bounded BEP9 `ut_metadata`
   piece reassembly with info-hash verification, resume bitfield apply/start/
@@ -4029,14 +4029,14 @@ environments/network authorization.
 
 ## 2026-12-20 — M61 torrent JSON-RPC engine slice
 
-- Added `ghosts_client::torrent_rpc`: strict bounded JSON parser/serializer,
+- Added `ghosts_i2p_client::torrent_rpc`: strict bounded JSON parser/serializer,
   RFC 4648 standard base64 codec, and offline `TorrentRpcHandler` implementing
   Transmission-compatible `torrent-add/remove/get/stop/start/verify/
   reannounce/set`, `session-get/set/stats` and `dht-stats` with tag echo,
   object/table torrent-get formats, full field mapping, trackerAdd, pending
   magnet entries and parse/shape/bound rejection. Extended `TorrentRegistry`
   with pending magnet entries and promotion on metadata arrival.
-- Added `crates/ghosts-client/tests/torrent_rpc.rs` (3 tests) covering base64
+- Added `crates/ghosts-i2p-client/tests/torrent_rpc.rs` (3 tests) covering base64
   canonical/bounds rejection, full RPC lifecycle/field/session/stats/DHT flow,
   magnet pending entries and malformed/deep/oversized request handling.
 - Workspace tests: **711 passed, 3 ignored + 6 doctests**; strict Clippy, fmt,
@@ -4047,7 +4047,7 @@ environments/network authorization.
 
 ## 2026-12-20 — M61 torrents tunnel config schema slice
 
-- Added `ghosts_core::config::TorrentTunnelSpec`, `ParsedTunnels`,
+- Added `ghosts_i2p_core::config::TorrentTunnelSpec`, `ParsedTunnels`,
   `parse_tunnels_config` and `parse_torrent_tunnels`: offline `type=torrents`
   schema parsing for required `torrentsdir`, `keys` (transient default),
   Ed25519-only `signaturetype`, bounded deduplicated http/https/udp `trackers`,
@@ -4055,7 +4055,7 @@ environments/network authorization.
   and I2CP `DestinationOptions` with redacted Debug. Extended
   `ConfigurationSnapshot` with `torrent_tunnels`, cross-file names/keys/restart
   plan handling; preserved fail-closed `parse_tunnels` for mixed sections.
-- Added `crates/ghosts-core/tests/torrent_config.rs` (3 tests).
+- Added `crates/ghosts-i2p-core/tests/torrent_config.rs` (3 tests).
 - Workspace tests: **714 passed, 3 ignored + 6 doctests**; strict Clippy, fmt,
   release build, mdBook build and `git diff --check` pass. M61 remains partial;
   live torrent tunnel/service activation, I2P tracker/peer streams, DHT/PEX/
@@ -4064,7 +4064,7 @@ environments/network authorization.
 
 ## 2026-12-20 — M61 torrent HTTP RPC/web router slice
 
-- Added `ghosts_client::torrent_http`: multi-tunnel `TorrentHttpRouter` with
+- Added `ghosts_i2p_client::torrent_http`: multi-tunnel `TorrentHttpRouter` with
   `/[<rpcpath>/]rpc` (+ trailing slash) POST JSON-RPC routes, Basic-auth header
   checking/401 challenge, CORS/OPTIONS, content-type gating, 404/405 handling,
   transport-independent HTTP/1.1 response serialization with Content-Length,
@@ -4073,7 +4073,7 @@ environments/network authorization.
   disabled-web rejection, 404/413 responses and 4 MiB cap.
 - Fixed `rpcpath` config validation to i2pd's URL prefix semantics
   (`/<rpcpath>/rpc`, no leading slash), updated config tests.
-- Added `crates/ghosts-client/tests/torrent_http.rs` (2 tests) and updated
+- Added `crates/ghosts-i2p-client/tests/torrent_http.rs` (2 tests) and updated
   `torrent_config.rs`. Workspace tests: **716 passed, 3 ignored + 6 doctests**;
   strict Clippy, fmt, release build, mdBook build and `git diff --check` pass.
   M61 remains partial; live torrent tunnel activation, I2P tracker/peer
@@ -4082,13 +4082,13 @@ environments/network authorization.
 
 ## 2026-12-20 — M61 torrent disk persistence slice
 
-- Added `ghosts_client::torrent_storage`: bounded deterministic torrents
+- Added `ghosts_i2p_client::torrent_storage`: bounded deterministic torrents
   directory loader (`.torrent` then `.magnet`, 4096 entry/16 MiB/64 KiB limits,
   duplicate/invalid/skipped report), sparse `.part` reservation and resume
   apply/finalize/remove initialization, atomic partial resume save with
   empty/complete semantics, and validated minimalist `.torrent` / `<hex>.magnet`
   writes. Malformed/oversized resumes are ignored safely.
-- Added `crates/ghosts-client/tests/torrent_storage.rs` (3 tests) covering
+- Added `crates/ghosts-i2p-client/tests/torrent_storage.rs` (3 tests) covering
   directory loading/rejections/bounds, part/resume/finalization/existing-data
   initialization, and metadata/magnet/resume roundtrips.
 - Workspace tests: **719 passed, 3 ignored + 6 doctests**; strict Clippy, fmt,
@@ -4100,7 +4100,7 @@ environments/network authorization.
 ## 2026-12-20 — M61 torrent piece disk I/O and verification slice
 
 - Added `write_torrent_piece`, `read_torrent_piece` and `verify_torrent_files`
-  to `ghosts_client::torrent_storage`: single/multi-file piece mapping, padding
+  to `ghosts_i2p_client::torrent_storage`: single/multi-file piece mapping, padding
   zero handling, SHA-1 verification before disk writes, duplicate/wrong-size
   rejection, part finalization/resume cleanup on completion, disk bitfield
   rebuild/verification and corruption detection.
@@ -4132,9 +4132,9 @@ environments/network authorization.
 
 ## 2026-12-20 — M61 tracker and peer transfer networking slice
 
-- Added `ghosts_client::torrent_tracker` (HTTP announce request builder,
+- Added `ghosts_i2p_client::torrent_tracker` (HTTP announce request builder,
   incremental Content-Length/chunked/close response parser with bounds/error
-  handling) and `ghosts_client::torrent_peer` (`PeerTransfer` bounded handshake,
+  handling) and `ghosts_i2p_client::torrent_peer` (`PeerTransfer` bounded handshake,
   bitfield/choke/interested state, pipelined block requests, piece assembly and
   SHA-1 verification, upload request events and reject/retry behavior).
 - Extended live `src/live/torrent.rs` with bounded tracker tasks (address-book
@@ -4157,7 +4157,7 @@ environments/network authorization.
   selection, initial response messages, shared batch disk/serving processing,
   timeout/close cleanup); refactored outbound/inbound peer event handling into
   a shared batch handler.
-- Added `ghosts_client::torrent_extensions`: BEP10 extended handshake codec,
+- Added `ghosts_i2p_client::torrent_extensions`: BEP10 extended handshake codec,
   BEP9 ut_metadata request/data/reject/piece-reply codec with prefix parsing,
   i2p_pex peer list codec and i2p_dht port/rport codec with strict validation.
   Added `torrent_extensions.rs` (3 tests).
@@ -4169,7 +4169,7 @@ environments/network authorization.
 
 ## 2026-12-20 — M61 datagram tracker codec slice
 
-- Added `ghosts_client::torrent_datagram`: i2pd-compatible connect/announce
+- Added `ghosts_i2p_client::torrent_datagram`: i2pd-compatible connect/announce
   datagram request encoding and outer-action connect/announce/error response
   parsing (transaction IDs, lifetime, interval clamp, seeder/leecher counts,
   32-byte destination peers with zero-tail stop, error text and packet/peer
@@ -4182,7 +4182,7 @@ environments/network authorization.
 
 ## 2026-12-20 — M61 local torrent DHT state and KRPC codec slice
 
-- Added `ghosts_client::torrent_dht`: node-ID derivation/verification, 54-byte
+- Added `ghosts_i2p_client::torrent_dht`: node-ID derivation/verification, 54-byte
   node-info codec, bounded Kademlia routing table with splits/closest lookup/
   expiry, DHT torrent peer store with bencoded list codec, KRPC
   ping/find_node/get_peers/announce_peer request/response/error codecs, and
@@ -4223,7 +4223,7 @@ environments/network authorization.
 
 ## 2026-12-20 — M61 magnet metadata peer and live pending-magnet slice
 
-- Added `ghosts_client::torrent_magnet` metadata-only peer session: BEP10
+- Added `ghosts_i2p_client::torrent_magnet` metadata-only peer session: BEP10
   handshake/extended exchange, remote ut_metadata ID/size handling, sequential
   piece requests, progress/reject/complete events and verified `TorrentMeta`
   reassembly. Extended pending torrent entries with tracker peer retention and
@@ -4356,8 +4356,8 @@ environments/network authorization.
   truthfulness rules.
 - Documented the M63/M67 public APIs with plain-language summaries plus wire
   formats, error behavior, invariants and security/constant-time notes:
-  `ghosts-crypto::{dsa,ecdsa,legacy_signatures,gost,ml_kem}`,
-  `ghosts-protocol::identity` (including `legacy`, `private_keys`, `offline`)
+  `ghosts-i2p-crypto::{dsa,ecdsa,legacy_signatures,gost,ml_kem}`,
+  `ghosts-i2p-protocol::identity` (including `legacy`, `private_keys`, `offline`)
   and the NTCP2/SSU2/ratchet handshake public types and PQ-version helpers.
   Expanded crate-level rustdoc for all workspace crates and added runnable
   examples (8 new doctests, total 6 → 14). Targeted files now have no
@@ -4383,7 +4383,7 @@ environments/network authorization.
   RGBA friendly lavender ghost icon and added the vector source
   `ui/tray-icon.svg`. The same PNG feeds the Slint tray/window icon, the
   per-user installer's embedded icon and the packaged
-  `/usr/share/icons/hicolor/128x128/apps/ghosts.png` path; verified it remains
+  `/usr/share/icons/hicolor/128x128/apps/ghosts-i2p.png` path; verified it remains
   readable when scaled to 32×32.
 - Validation: `cargo fmt --all -- --check`; `cargo test --locked --offline
   --workspace --all-targets` (761 passed, 0 failed, 3 ignored); `cargo test
@@ -4397,8 +4397,8 @@ environments/network authorization.
 - Switched the Slint system tray/window icon to `@image-url("tray-icon.svg")`
   (Slint's SVG decoder is already enabled in the locked feature graph) and made
   package/installer desktop icons ship the scalable SVG at
-  `/usr/share/icons/hicolor/scalable/apps/ghosts.svg` (or user hicolor path).
-  Retained the 128×128 PNG at `hicolor/128x128/apps/ghosts.png` as a fallback
+  `/usr/share/icons/hicolor/scalable/apps/ghosts-i2p.svg` (or user hicolor path).
+  Retained the 128×128 PNG at `hicolor/128x128/apps/ghosts-i2p.png` as a fallback
   for raster-only icon loaders; `InstallReport` now reports both paths and
   deployment tests verify SVG/PNG contents.
 - Updated packaging, M50, UI architecture and build/package docs. Validation:
@@ -4408,7 +4408,7 @@ environments/network authorization.
 
 ## 2026-12-20 — M69 UI-04 persistence, transit and trust editor slice
 
-- Extended `ghosts_client::daemon_client::ConfigSnapshot` and added a typed
+- Extended `ghosts_i2p_client::daemon_client::ConfigSnapshot` and added a typed
   `ConfigUpdate` request model carrying the daemon's full configuration
   proposal schema. Extended `ConfigValidate`/`ConfigApply` requests with
   persistence, transit, trust/family and trusted-router fields, with
@@ -4539,7 +4539,7 @@ environments/network authorization.
   labels on every scrollable list pane, and an assertive/polite live region for
   command toast feedback. Tray menu covers all seven operational pages
   (Destinations and Client services added), clamps requested page indices and
-  adds a Hide window callback wired through `ghosts-ui`.
+  adds a Hide window callback wired through `ghosts-i2p-ui`.
 - Added pure model helpers for visibility/connection poll cadence and tray page
   clamping with unit tests, plus a static dashboard-markup accessibility/tray
   contract test. Updated UI architecture docs; no new dependencies.
@@ -4663,10 +4663,10 @@ environments/network authorization.
 ## 2026-12-20 — M69 UI-06 tray click and window geometry slice
 
 - Forwarded Slint `SystemTrayIcon` left-click activation through the exported
-  tray component to `ghosts-ui` so a click toggles the window: visible and
+  tray component to `ghosts-i2p-ui` so a click toggles the window: visible and
   non-minimized hides, hidden or minimized shows and unminimizes. Open/menu
   page actions also show/unminimize consistently.
-- Added persisted logical window geometry (`$XDG_STATE_HOME/ghosts/ui-window.conf`
+- Added persisted logical window geometry (`$XDG_STATE_HOME/ghosts-i2p/ui-window.conf`
   or `~/.local/state`, atomic 0600 file in a 0700 directory, max 1024-byte
   bounded parse, minimum 820×700, max 16384) and a 400 ms visible-geometry
   sampler that records normal sizes and maximized state while keeping the last
@@ -4866,7 +4866,7 @@ environments/network authorization.
 
 ## 2026-12-20 — M69 UI-07 country-map benchmark metric and UI-03 closure
 
-- Extended `ghosts-ui --benchmark` to measure the offline country-map model
+- Extended `ghosts-i2p-ui --benchmark` to measure the offline country-map model
   path as `country_map_ms` in addition to snapshot apply, full view formatting,
   peer/log filtering and process RSS, and covered the metric in the existing
   benchmark test. Recorded local headless baseline with `--benchmark 2000`:
@@ -4906,7 +4906,7 @@ environments/network authorization.
   `.su3` URLs intact) like i2pd, allows `--reseed`/`--reseed-url` without
   `--certs`, and logs a warning and continues with the local database if all
   configured URL attempts fail instead of exiting. Packaged payloads now stage
-  `/usr/share/ghosts/certificates/reseed/*.crt`, and `--install-user` writes the
+  `/usr/share/ghosts-i2p/certificates/reseed/*.crt`, and `--install-user` writes the
   same trust files under the per-user data directory. Updated config,
   deployment and live tests to disable URL reseed in offline subprocess cases.
 - Added bundled-trust and URL-suffix tests plus install-user certificate
@@ -4926,7 +4926,7 @@ environments/network authorization.
   properties, refreshing/republishing on address changes, and ignoring
   private/reserved addresses under `reservedrange=true`. Explicit advertised
   endpoints take precedence, and `nat=false` disables auto-publication.
-- Exported `ghosts_protocol::router_info::is_public_ip` for the shared public
+- Exported `ghosts_i2p_protocol::router_info::is_public_ip` for the shared public
   address policy. NAT-PMP now rediscovers its external address every 300 s in
   the poll loop; UPnP refresh changes also feed publication.
 - Updated live startup so UPnP discovery/mapping failure logs a warning and the
@@ -4965,7 +4965,7 @@ environments/network authorization.
   address/port, address-book enable, and SAM/BOB/I2CP enable/address/port
   fields. Added validation/restart-required/control tests, client parse/send
   assertions, UI diff expectations and live save/restart assertions.
-- Improved automatic NAT over i2pd/previous Ghosts behavior: UPnP and NAT-PMP
+- Improved automatic NAT over i2pd/previous Ghosts-I2P behavior: UPnP and NAT-PMP
   map both NTCP2 TCP and SSU2 UDP listener ports; `apply_nat_external_ip`
   publishes both NTCP2 and SSU2 RouterInfo addresses with persistent IV/intro
   keys and change republishing; a pure-Rust `/proc/net/route` parser discovers a
@@ -4998,7 +4998,7 @@ environments/network authorization.
   messages from “Linux x86_64” to “Linux”.
 - Enabled Slint `fontconfig-dlopen` via the already-locked `i-slint-common`
   feature graph, removing the direct native `libfontconfig` link so the UI
-  links portably across architectures; host `ldd` for `target/release/ghosts-ui`
+  links portably across architectures; host `ldd` for `target/release/ghosts-i2p-ui`
   and the x86_64 target binary now lists only `libgcc_s`, `libm` and `libc`.
   Package metadata still declares common desktop runtime libraries for runtime
   loading by Slint/winit.
@@ -5016,7 +5016,7 @@ environments/network authorization.
   sonames now carry `(64bit)` only for 64-bit targets; glibc detection scans
   the target binaries; tarball/APK names include the `-musl` suffix for musl.
 - Dependency/lockfile review: no new package or version; `Cargo.lock` adds only
-  direct edges `ghosts-core -> nix`, `ghosts-ui -> i-slint-common`, and
+  direct edges `ghosts-i2p-core -> nix`, `ghosts-i2p-ui -> i-slint-common`, and
   `xtask -> sha1`/`sha2` (already-locked RustCrypto crates used only for APK
   checksums). `nix` gained the existing `fs` feature on root/core; `sha2`/`sha1`
   assembly features and `aes_armv8` remain disabled. Updated `DEPENDENCIES.md`
@@ -5039,7 +5039,7 @@ environments/network authorization.
   metadata, 19 reseed certificates in every package, Debian libc requirements,
   APK `.PKGINFO` pkgver/arch and SHA-256 datahash, and RPM format/self-parse.
   Extracted apk-tools 3.0.13 installed the x86_64 APK with `--usermode
-  --allow-untrusted`; installed static-pie `ghosts`/`ghosts-ui` report
+  --allow-untrusted`; installed static-pie `ghosts-i2p`/`ghosts-i2p-ui` report
   `0.1.0-dev` and contain 19 certificates. Repeating fixed-epoch packaging for
   x86_64 glibc + musl produced identical SHA-256 hashes for all six outputs
   (including APK). Foreign-architecture binaries were not executed here;
@@ -5064,7 +5064,7 @@ environments/network authorization.
 - Added purpose/file comments and section comments across every Slint module,
   including component responsibilities, control/accessibility behavior,
   page/card sections, configuration field groups, settings card transitions,
-  and shell state/overlay behavior. Updated `crates/ghosts-ui/build.rs` to
+  and shell state/overlay behavior. Updated `crates/ghosts-i2p-ui/build.rs` to
   document the root compile, and expanded the UI unit test to read the complete
   `ui/` source tree, assert the modular file/import layout and comment presence,
   while preserving the combined accessibility/tray markup checks.
@@ -5096,13 +5096,41 @@ environments/network authorization.
   (8 NTCP2 peers, inbound/outbound tunnels, NetDb routers/LeaseSets), address
   book subscriptions loaded 77 hosts, HTTP/SOCKS proxy requests to reachable I2P
   sites (`i2pd.i2p`, `reg.i2p`, `isitup.i2p`) returned HTTP 200 with data, web
-  console routes returned 200 with `Host: localhost`, and `target/release/ghosts-ui`
+  console routes returned 200 with `Host: localhost`, and `target/release/ghosts-i2p-ui`
   remained running with clean logs.
 - Validation: `cargo fmt --all -- --check`; workspace all-targets tests
   (**779 passed, 3 ignored**); workspace doctests (**14 passed**); strict Clippy;
   release workspace build; `cargo doc --locked --offline --workspace --no-deps`;
   `mdbook build .`; `slint-viewer -p ui --check ui/dashboard.slint`; and
   `git diff --check` all pass.
+
+## 2026-12-21 — Rename project to ghosts-i2p
+
+- Renamed the package, workspace crates, binaries, source identifiers, public
+  paths, services, desktop entry, icons, docs, test fixtures and live defaults
+  to `ghosts-i2p`/`Ghosts-I2P`:
+  - root package and daemon binary `ghosts-i2p`; UI package/binary
+    `ghosts-i2p-ui`; workspace crates `ghosts-i2p-{core,crypto,protocol,netdb,transport,tunnel,destination,client,ui}`
+    with matching `ghosts_i2p_*` Rust identifiers.
+  - systemd user unit `ghosts-i2p.service`, package service
+    `ghosts-i2p-package.service`, desktop entry `ghosts-i2p-ui.desktop`,
+    icons and installed certificate/docs paths changed to `ghosts-i2p`.
+  - user config/data/state/runtime paths changed to `ghosts-i2p`, default
+    config file to `ghosts-i2p.conf`, and environment variables to
+    `GHOSTS_I2P_*`.
+- Updated the private storage format markers and control filenames:
+  `.ghosts-i2p-format` (`GHOSTS-I2P-DATA\0\x01`), `.ghosts-i2p-lock`, and
+  record magic `GHOSTS-I2P-DB` (12 bytes, header now 24 bytes) with matching
+  record codec tests and M05 documentation.
+- Regenerated changed test vectors/fixtures whose signed or compressed inputs
+  contained the old project name: RSA provider signatures, GOST/DSA/ECDSA/RSA
+  legacy vectors, RedDSA vector, gzip/deflate fixtures, SU3 signer PEM and SU3
+  archives, and protocol/storage tests.
+- Validation: `cargo fmt --all -- --check`; workspace all-targets tests
+  (**779 passed, 3 ignored**); workspace doctests (**14 passed**); strict Clippy;
+  release workspace build; `cargo doc --locked --offline --workspace --no-deps`;
+  `mdbook build .`; `slint-viewer -p ui --check ui/dashboard.slint`; and
+  `git diff --check`.
 
 ## Future session template
 

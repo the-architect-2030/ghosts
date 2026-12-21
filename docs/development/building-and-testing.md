@@ -11,7 +11,7 @@ ordinary tests must not depend on public network access or production keys.
 We need a repeatable workflow that keeps protocol logic deterministic, checks
 the same invariants across crates, and records actual evidence honestly.
 
-## How Ghosts solves it
+## How Ghosts-I2P solves it
 
 ### Offline verification commands
 
@@ -48,8 +48,8 @@ The current ledger records **761 passed, 3 ignored** workspace tests and
 Example isolated loopback reference commands:
 
 ```bash
-unshare -rn sh -c 'ip link set lo up; ip addr add 8.8.8.8/32 dev lo; GHOSTS_RUN_REFERENCE_TESTS=1 cargo test --locked --offline --test reference_i2pd'
-GHOSTS_RUN_REFERENCE_TESTS=1 cargo test --locked --offline --test reseed_tls
+unshare -rn sh -c 'ip link set lo up; ip addr add 8.8.8.8/32 dev lo; GHOSTS_I2P_RUN_REFERENCE_TESTS=1 cargo test --locked --offline --test reference_i2pd'
+GHOSTS_I2P_RUN_REFERENCE_TESTS=1 cargo test --locked --offline --test reseed_tls
 ```
 
 The opt-in public-network probe is separate and requires an explicitly prepared
@@ -57,9 +57,9 @@ preseeded live store plus public listen/advertise endpoints; it never runs from
 ordinary offline tests:
 
 ```bash
-GHOSTS_RUN_PUBLIC_TESTS=1 GHOSTS_PUBLIC_STORE=/abs/store \
-  GHOSTS_PUBLIC_LISTEN=0.0.0.0:4567 GHOSTS_PUBLIC_ADVERTISE=PUBLIC_IP:4567 \
-  GHOSTS_PUBLIC_TARGET=stats.i2p cargo test --test public_interop -- --nocapture
+GHOSTS_I2P_RUN_PUBLIC_TESTS=1 GHOSTS_I2P_PUBLIC_STORE=/abs/store \
+  GHOSTS_I2P_PUBLIC_LISTEN=0.0.0.0:4567 GHOSTS_I2P_PUBLIC_ADVERTISE=PUBLIC_IP:4567 \
+  GHOSTS_I2P_PUBLIC_TARGET=stats.i2p cargo test --test public_interop -- --nocapture
 ```
 
 ### Packaging and documentation
@@ -93,12 +93,12 @@ cargo test --locked --offline --workspace --doc
 ```
 
 Generated rustdoc HTML goes under `target/doc/` and is not committed. See
-[Reading the Ghosts code](reading-the-code.md) for documentation conventions
+[Reading the Ghosts-I2P code](reading-the-code.md) for documentation conventions
 and reading paths for beginners and experienced Rust developers.
 
 ### Batch discipline
 
-`AGENTS.md` defines the workflow: keep work in the standalone `ghosts`
+`AGENTS.md` defines the workflow: keep work in the standalone `ghosts-i2p`
 repository, make bounded changes, update `docs/PROGRESS.md` with observed
 commands/results, and commit each verified batch. Unsupported security options
 fail closed; do not add native fallbacks or skip tests to make progress look

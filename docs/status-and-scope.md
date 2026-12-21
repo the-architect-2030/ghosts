@@ -1,6 +1,6 @@
 # Status and scope
 
-Ghosts is a separate pure-Rust rewrite of i2pd behavior, aligned with the modern
+Ghosts-I2P is a separate pure-Rust rewrite of i2pd behavior, aligned with the modern
 I2P protocol rather than the historical compatibility surface. It does not link
 to, wrap or modify the parent C++ implementation, and it does not present
 scaffolding as completed protocol support.
@@ -26,7 +26,7 @@ interoperability testing.
 
 ## Configuration compatibility
 
-The main i2pd configuration catalog is tracked in [M04](M04.md). Ghosts does
+The main i2pd configuration catalog is tracked in [M04](M04.md). Ghosts-I2P does
 not accept unknown or retired/unsupported options silently:
 
 - **177 supported** options are parsed, validated and exposed where applicable.

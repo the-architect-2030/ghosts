@@ -1,4 +1,4 @@
-# ghosts: complete incremental rewrite plan
+# ghosts-i2p: complete incremental rewrite plan
 
 **Scope update 2026-12-17 (user decision):** Linux-only targets. Out-of-scope
 modules have been removed from the backlog and source references. Active modern
@@ -24,7 +24,7 @@ C++ classes, memory layouts, thread topology, or implementation accidents.
    No OpenSSL, Boost, zlib, miniupnpc, C/C++ wrappers, Go, or embedded
    interpreters. See [PURE_RUST.md](PURE_RUST.md) for the OS boundary and assembly.
 2. Existing i2pd stays intact and can remain the user's daily router. It is not
-   linked into ghosts. Incremental means a growing Rust implementation, not a
+   linked into ghosts-i2p. Incremental means a growing Rust implementation, not a
    mixed-language executable.
 3. Every supported wire feature has specification references, bounded parsing,
    independent vectors, negative tests, and interoperability evidence.
@@ -69,25 +69,25 @@ are explicitly classified, not automatically copied as working features.
 
 ## 3. Architecture
 
-The offline CLI and seven libraries through ghosts-destination exist.
+The offline CLI and seven libraries through ghosts-i2p-destination exist.
 The root executable still needs to integrate the router engines. See
 [PROGRESS](PROGRESS.md) for status and [PARITY-REVIEW](PARITY-REVIEW.md)
 for behavior gaps, including the integrated Slint desktop application.
 Create additional crates only as real code needs them. Planned layout:
 
 ```text
-ghosts/
-  Cargo.toml                 workspace; ghosts executable and daemon integration
+ghosts-i2p/
+  Cargo.toml                 workspace; ghosts-i2p executable and daemon integration
   src/                       CLI and lifecycle composition (M50)
   crates/
-    ghosts-core/             M01–M08: types, codecs, config, I/O policies, runtime
-    ghosts-crypto/           M09–M13: reviewed primitives and I2P-specific adapters
-    ghosts-protocol/         M16–M19: signed wire objects and I2NP codecs
-    ghosts-netdb/            M21–M25: DHT, persistence, lookups, profiles, bootstrap
-    ghosts-transport/        M26–M30: NTCP2, SSU2, transport selection
-    ghosts-tunnel/           M31–M35: builds, forwarding, pools, transit
-    ghosts-destination/      M36–M40: garlic, ratchets, destinations, streams, datagrams
-    ghosts-client/           M41–M48: names, services, SAM, proxies, forwarding, I2CP
+    ghosts-i2p-core/             M01–M08: types, codecs, config, I/O policies, runtime
+    ghosts-i2p-crypto/           M09–M13: reviewed primitives and I2P-specific adapters
+    ghosts-i2p-protocol/         M16–M19: signed wire objects and I2NP codecs
+    ghosts-i2p-netdb/            M21–M25: DHT, persistence, lookups, profiles, bootstrap
+    ghosts-i2p-transport/        M26–M30: NTCP2, SSU2, transport selection
+    ghosts-i2p-tunnel/           M31–M35: builds, forwarding, pools, transit
+    ghosts-i2p-destination/      M36–M40: garlic, ratchets, destinations, streams, datagrams
+    ghosts-i2p-client/           M41–M48: names, services, SAM, proxies, forwarding, I2CP
   xtask/                     later: Rust fixture tooling, audits, local interop runner
   tests/                     offline integration, opt-in loopback interoperability
   docs/                      plan, progress, decisions, security and support matrix
@@ -95,8 +95,8 @@ ghosts/
 
 M20 (router context), M50–M53 (operations) live in the root daemon library/binary
 or its internal modules. **Desktop architecture decision:** Linux daemon
-(`ghosts daemon`, systemd --user) plus separate Slint UI client
-(`ghosts ui --minimized`, KDE Autostart/tray) over a same-user Unix-socket
+(`ghosts-i2p daemon`, systemd --user) plus separate Slint UI client
+(`ghosts-i2p ui --minimized`, KDE Autostart/tray) over a same-user Unix-socket
 JSON-RPC control API; see [UI-ARCHITECTURE](UI-ARCHITECTURE.md). An embedding API is Rust-only (M42/M50), not a C ABI.
 Root daemon code composes crates; low-level crates must never depend on it.
 
@@ -261,7 +261,7 @@ are never treated as a supported default.
   renamed, deprecated/ignored with warning, or rejected. Preserve documented
   CLI-over-file precedence where implemented and test it explicitly. Do not
   silently accept an option for an unavailable security feature.
-- **Storage:** use a separate ghosts data directory and format version. Do not
+- **Storage:** use a separate ghosts-i2p data directory and format version. Do not
   reuse or mutate the running i2pd directory. Import a copy of selected identities
   only after format/permission validation; do not run two routers with the same
   identity simultaneously. Fresh keys are the default for laboratory tests.
@@ -271,7 +271,7 @@ are never treated as a supported default.
 - **Runtime coexistence:** use explicit non-conflicting ports and independent
   data directories for reference processes. No replacement of system services
   until the user opts in after the relevant release gate.
-- **Rollback:** stop ghosts, retain its data for diagnosis, restart the untouched
+- **Rollback:** stop ghosts-i2p, retain its data for diagnosis, restart the untouched
   i2pd instance. Restore imports from backup, never downgrade a changed directory
   in place. Document incompatibilities in every release.
 
@@ -296,7 +296,7 @@ are never treated as a supported default.
 5. **Differential/reference tests:** compare independently obtained fixtures and
    behavior against this i2pd revision. Use Java I2P as another oracle where
    feasible, as a separate external process only. Neither becomes a dependency
-   of ghosts or of offline tests. Never declare C++ behavior authoritative when
+   of ghosts-i2p or of offline tests. Never declare C++ behavior authoritative when
    it contradicts the protocol/security requirements; document the discrepancy.
 6. **Isolated interoperability:** opt-in loopback/test network, fresh identities,
    known peer set, restricted egress, reference i2pd and Java router versions

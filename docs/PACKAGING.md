@@ -1,6 +1,6 @@
 # Linux distribution packaging
 
-Ghosts packages the headless daemon, separate Slint desktop client, user systemd
+Ghosts-I2P packages the headless daemon, separate Slint desktop client, user systemd
 unit, desktop launcher, icon and docs. The package is intentionally thin: all
 router logic stays in the daemon, and the UI talks only to the local Unix
 socket. Packaging automation is a pure-Rust `xtask` (no shell scripts added), per
@@ -10,11 +10,11 @@ socket. Packaging automation is a pure-Rust `xtask` (no shell scripts added), pe
 
 | Format | Command | Output pattern | Target family | Install / remove |
 | --- | --- | --- | --- | --- |
-| Arch / CachyOS | `package-arch` | `ghosts-<normver>-<rel>-<arch>.pkg.tar.zst` | glibc | `sudo pacman -U FILE` / `sudo pacman -Rns ghosts` |
-| Debian / Ubuntu | `package-deb` | `ghosts_<rawver>-<rel>_<debarch>.deb` | glibc | `sudo apt install ./FILE` / `sudo apt remove ghosts` |
-| Fedora / RHEL / openSUSE | `package-rpm` | `ghosts-<normver>-<rel>.<rpmarch>.rpm` | glibc | `sudo dnf install ./FILE` (or `zypper install ./FILE`) / remove `ghosts` |
-| Alpine Linux | `package-apk` | `ghosts-<apkver>.<apkarch>.apk` | musl | `apk add --allow-untrusted ./FILE` / `apk del ghosts` |
-| Distribution-neutral Linux | `package-tar` | `ghosts-<rawver>-linux-<arch>[-musl].tar.gz` | glibc or musl | extract to a stable directory, run `bin/ghosts --install-user` |
+| Arch / CachyOS | `package-arch` | `ghosts-i2p-<normver>-<rel>-<arch>.pkg.tar.zst` | glibc | `sudo pacman -U FILE` / `sudo pacman -Rns ghosts-i2p` |
+| Debian / Ubuntu | `package-deb` | `ghosts_i2p_<rawver>-<rel>_<debarch>.deb` | glibc | `sudo apt install ./FILE` / `sudo apt remove ghosts-i2p` |
+| Fedora / RHEL / openSUSE | `package-rpm` | `ghosts-i2p-<normver>-<rel>.<rpmarch>.rpm` | glibc | `sudo dnf install ./FILE` (or `zypper install ./FILE`) / remove `ghosts-i2p` |
+| Alpine Linux | `package-apk` | `ghosts-i2p-<apkver>.<apkarch>.apk` | musl | `apk add --allow-untrusted ./FILE` / `apk del ghosts-i2p` |
+| Distribution-neutral Linux | `package-tar` | `ghosts-i2p-<rawver>-linux-<arch>[-musl].tar.gz` | glibc or musl | extract to a stable directory, run `bin/ghosts-i2p --install-user` |
 | All applicable formats | `package-all` | every format for each selected target | glibc and/or musl | as above |
 
 `package-all` builds the selected targets and writes all applicable formats:
@@ -47,17 +47,17 @@ Architecture names for package metadata follow each distribution's own naming
 Example workspace version `0.1.0-dev` with `--pkgrel 1` on x86_64 glibc:
 
 ```text
-target/package/ghosts-0.1.0_dev-1-x86_64.pkg.tar.zst
-target/package/ghosts_0.1.0-dev-1_amd64.deb
-target/package/ghosts-0.1.0_dev-1.x86_64.rpm
-target/package/ghosts-0.1.0-dev-linux-x86_64.tar.gz
+target/package/ghosts-i2p-0.1.0_dev-1-x86_64.pkg.tar.zst
+target/package/ghosts_i2p_0.1.0-dev-1_amd64.deb
+target/package/ghosts-i2p-0.1.0_dev-1.x86_64.rpm
+target/package/ghosts-i2p-0.1.0-dev-linux-x86_64.tar.gz
 ```
 
 The same version on x86_64 musl produces:
 
 ```text
-target/package/ghosts-0.1.0_pre-r1.x86_64.apk
-target/package/ghosts-0.1.0-dev-linux-x86_64-musl.tar.gz
+target/package/ghosts-i2p-0.1.0_pre-r1.x86_64.apk
+target/package/ghosts-i2p-0.1.0-dev-linux-x86_64-musl.tar.gz
 ```
 
 ## Build packages
@@ -70,7 +70,7 @@ Every command accepts:
 
 - `--target TRIPLE` — build/package a supported target triple instead of the
   native host; repeatable only with `package-all`.
-- `--skip-build` — package existing `target/[TRIPLE/]release/{ghosts,ghosts-ui}`
+- `--skip-build` — package existing `target/[TRIPLE/]release/{ghosts-i2p,ghosts-i2p-ui}`
   binaries without invoking Cargo.
 - `--pkgrel N` — package release number (default `1`).
 - `--out DIR` — output directory (default `target/package`).
@@ -140,7 +140,7 @@ systems rather than failing at symbol lookup time.
 
 ### Slint desktop-link portability
 
-`ghosts-ui` enables Slint's `fontconfig-dlopen` feature via the existing
+`ghosts-i2p-ui` enables Slint's `fontconfig-dlopen` feature via the existing
 `i-slint-common` dependency graph. On the host glibc build the UI links only
 `libgcc_s`, `libm` and `libc` directly; fontconfig, X11/Wayland and GL libraries
 are loaded at runtime by Slint/winit. Package metadata still declares the common
@@ -156,27 +156,27 @@ keys) before publishing.
 
 All native packages install the same payload under `/usr`:
 
-- `/usr/bin/ghosts` — daemon/CLI binary (live router, control API, reseed,
+- `/usr/bin/ghosts-i2p` — daemon/CLI binary (live router, control API, reseed,
   `--prepare-live`, `--install-user`).
-- `/usr/bin/ghosts-ui` — Slint desktop client (`--minimized`, tray aware).
-- `/usr/lib/systemd/user/ghosts.service`:
-  - `ExecStartPre=/usr/bin/ghosts --prepare-live %h/.local/share/ghosts/router --config %h/.config/ghosts/ghosts.conf`
+- `/usr/bin/ghosts-i2p-ui` — Slint desktop client (`--minimized`, tray aware).
+- `/usr/lib/systemd/user/ghosts-i2p.service`:
+  - `ExecStartPre=/usr/bin/ghosts-i2p --prepare-live %h/.local/share/ghosts-i2p/router --config %h/.config/ghosts-i2p/ghosts-i2p.conf`
     creates the commented 0600 config template (leaving i2pd-aligned built-in
     defaults active) and private identity store on first use;
-  - `ExecStart=/usr/bin/ghosts --daemon-live ... --config ...` runs the router;
-  - `ExecStop=/usr/bin/ghosts --stop` requests graceful shutdown;
+  - `ExecStart=/usr/bin/ghosts-i2p --daemon-live ... --config ...` runs the router;
+  - `ExecStop=/usr/bin/ghosts-i2p --stop` requests graceful shutdown;
   - `Restart=on-failure`, `RestartSec=2`.
-- `/usr/share/applications/ghosts-ui.desktop` — menu launcher (`Icon=ghosts`,
-  `Exec=ghosts-ui --minimized`).
-- `/usr/share/icons/hicolor/scalable/apps/ghosts.svg` — scalable vector ghost
+- `/usr/share/applications/ghosts-i2p-ui.desktop` — menu launcher (`Icon=ghosts-i2p`,
+  `Exec=ghosts-i2p-ui --minimized`).
+- `/usr/share/icons/hicolor/scalable/apps/ghosts-i2p.svg` — scalable vector ghost
   icon from `ui/tray-icon.svg`, used by the Slint tray/window icon and desktop
   icon theme.
-- `/usr/share/icons/hicolor/128x128/apps/ghosts.png` — 128×128 PNG fallback
+- `/usr/share/icons/hicolor/128x128/apps/ghosts-i2p.png` — 128×128 PNG fallback
   from `ui/tray-icon.png` for icon loaders that require a raster image.
-- `/usr/share/ghosts/certificates/reseed/` — 19 i2pd SU3 reseed signer
+- `/usr/share/ghosts-i2p/certificates/reseed/` — 19 i2pd SU3 reseed signer
   certificates bundled for parity with upstream packaging; daemon binaries
   also embed the same trust set for zero-path default bootstrap.
-- `/usr/share/doc/ghosts/` — `README.md`, `LICENSE`, `NOTICE.md`,
+- `/usr/share/doc/ghosts-i2p/` — `README.md`, `LICENSE`, `NOTICE.md`,
   `THIRD_PARTY_LICENSES.md`, this file.
 
 Debian metadata also includes `md5sums` for every payload file and `Installed-Size`;
@@ -191,7 +191,7 @@ compatible user-service tooling; `--install-user` and direct daemon invocation
 also work on musl systems.
 
 No GeoIP database is bundled or downloaded; operator-supplied MaxMind GeoLite2
-Country CSV files belong in `~/.local/share/ghosts/geoip/` (or any chosen
+Country CSV files belong in `~/.local/share/ghosts-i2p/geoip/` (or any chosen
 daemon-local directory passed with `--geoip`).
 
 ## Service and user files
@@ -200,36 +200,36 @@ After installing a system package, enable the user unit (not a system-wide
 root daemon):
 
 ```text
-systemctl --user enable --now ghosts.service
-ghosts-ui
+systemctl --user enable --now ghosts-i2p.service
+ghosts-i2p-ui
 ```
 
-- **First start:** `--prepare-live` creates `~/.config/ghosts/ghosts.conf`
-  (0600) and initializes `~/.local/share/ghosts/router`. No identity is created
+- **First start:** `--prepare-live` creates `~/.config/ghosts-i2p/ghosts-i2p.conf`
+  (0600) and initializes `~/.local/share/ghosts-i2p/router`. No identity is created
   at package-install time. Built-in defaults follow i2pd: HTTP/SOCKS proxies,
   web console, SAM, NTCP2/SSU2, NTP/address-book defaults, reseed mirrors and
   bundled SU3 signer certificates work automatically, so no manual
   `--certs`/`reseed.urls` setup is needed for bootstrap.
 - **Default mode:** UPnP discovery/mapping is enabled by default on Linux (a
-  Ghosts improvement over i2pd) with `nat=true`, mapping both TCP and UDP and
+  Ghosts-I2P improvement over i2pd) with `nat=true`, mapping both TCP and UDP and
   publishing a discovered public IPv4 for NTCP2 and SSU2 automatically; if UPnP
-  is unavailable Ghosts attempts NAT-PMP on the private default-route gateway.
+  is unavailable Ghosts-I2P attempts NAT-PMP on the private default-route gateway.
   No manual `--advertise` flag is needed. The router stays reachable by the
-  local UI over `$XDG_RUNTIME_DIR/ghosts/control.sock`, and the Settings UI
+  local UI over `$XDG_RUNTIME_DIR/ghosts-i2p/control.sock`, and the Settings UI
   edits network/NAT/transport/client-listener/web-console settings through the
   daemon config API.
 - **Without a gateway or for manual NAT/GeoIP:** if automatic mapping fails,
   startup logs a warning and continues unpublished/local rather than exiting.
-  Edit `~/.config/ghosts/ghosts.conf` or use the Settings UI (`host=`,
+  Edit `~/.config/ghosts-i2p/ghosts-i2p.conf` or use the Settings UI (`host=`,
   `nat`, `upnp.enabled`, transport/client-listener fields) and restart the user
-  unit; add `--geoip` through `systemctl --user edit ghosts.service` if needed,
-  then `systemctl --user daemon-reload && systemctl --user restart ghosts.service`.
+  unit; add `--geoip` through `systemctl --user edit ghosts-i2p.service` if needed,
+  then `systemctl --user daemon-reload && systemctl --user restart ghosts-i2p.service`.
 - **Updates** keep user config and identity. **Uninstall** removes packaged
   files only; user config, identity and optional GeoIP data are intentionally
   not owned by the package manager.
-- **Desktop autostart:** use KDE Startup settings for `ghosts-ui --minimized`
-  or copy `/usr/share/applications/ghosts-ui.desktop` to
-  `~/.config/autostart/ghosts-ui.desktop`.
+- **Desktop autostart:** use KDE Startup settings for `ghosts-i2p-ui --minimized`
+  or copy `/usr/share/applications/ghosts-i2p-ui.desktop` to
+  `~/.config/autostart/ghosts-i2p-ui.desktop`.
 
 ## Distribution-neutral tarball
 
@@ -237,12 +237,12 @@ Extract to a stable directory before installing the service, because the
 generated user unit points at the executable path:
 
 ```text
-tar -xzf ghosts-0.1.0-dev-linux-x86_64.tar.gz
+tar -xzf ghosts-i2p-0.1.0-dev-linux-x86_64.tar.gz
 mkdir -p ~/.local/opt
-mv ghosts-0.1.0-dev-linux-x86_64 ~/.local/opt/ghosts
-~/.local/opt/ghosts/bin/ghosts --install-user --no-enable
+mv ghosts-i2p-0.1.0-dev-linux-x86_64 ~/.local/opt/ghosts-i2p
+~/.local/opt/ghosts-i2p/bin/ghosts-i2p --install-user --no-enable
 systemctl --user daemon-reload
-systemctl --user enable --now ghosts.service
+systemctl --user enable --now ghosts-i2p.service
 ```
 
 The tarball layout is `bin/`, `share/` and top-level README/LICENSE/THIRD_PARTY_LICENSES.md; it works on
@@ -256,31 +256,31 @@ is available.
 
 ## Per-user installer (alternative to packages)
 
-`ghosts --install-user` remains supported for unpackaged/tarball use:
+`ghosts-i2p --install-user` remains supported for unpackaged/tarball use:
 
 ```text
-ghosts --install-user [--listen ADDR] [--advertise ADDR] [--geoip DIR] [--no-enable]
+ghosts-i2p --install-user [--listen ADDR] [--advertise ADDR] [--geoip DIR] [--no-enable]
 ```
 
 It writes per-user XDG files from the running binary and initializes the store
 if missing:
 
-- `~/.config/ghosts/ghosts.conf` (kept if present, 0600; first creation
+- `~/.config/ghosts-i2p/ghosts-i2p.conf` (kept if present, 0600; first creation
   includes supplied `--listen`/`--advertise` values as `address4`/`ipv4`/
   `ipv6`/`address6`, `port` and `host` keys),
-- `~/.local/share/ghosts/router` locked identity store (kept if present),
-- `~/.config/systemd/user/ghosts.service` with absolute ExecStart/ExecStop paths
+- `~/.local/share/ghosts-i2p/router` locked identity store (kept if present),
+- `~/.config/systemd/user/ghosts-i2p.service` with absolute ExecStart/ExecStop paths
   and `Restart=on-failure`; endpoint options live in the config file rather than
   being hard-coded as CLI overrides (a distinct advertise port keeps an explicit
   `--advertise` fallback),
-- `~/.local/share/applications/ghosts-ui.desktop` and
-  `~/.config/autostart/ghosts-ui.desktop`,
-- `~/.local/share/icons/hicolor/scalable/apps/ghosts.svg` (canonical vector UI
+- `~/.local/share/applications/ghosts-i2p-ui.desktop` and
+  `~/.config/autostart/ghosts-i2p-ui.desktop`,
+- `~/.local/share/icons/hicolor/scalable/apps/ghosts-i2p.svg` (canonical vector UI
   icon, embedded in the installer) and
-  `~/.local/share/icons/hicolor/128x128/apps/ghosts.png` (embedded 128×128
+  `~/.local/share/icons/hicolor/128x128/apps/ghosts-i2p.png` (embedded 128×128
   fallback),
 - optionally runs `systemctl --user daemon-reload` and
-  `enable --now ghosts.service` (use `--no-enable` to skip).
+  `enable --now ghosts-i2p.service` (use `--no-enable` to skip).
 
 Re-running keeps the existing config and identity store.
 
@@ -296,7 +296,7 @@ Re-running keeps the existing config and identity store.
 - Debian: `file` identifies a format-2.0 `.deb`; `ar t` shows `debian-binary`,
   `control.tar.gz`, `data.tar.xz`; control metadata and `libc6 (>= X.Y)`
   requirement inspected; extracted `md5sum -c` verified every payload file;
-  extracted binary reports `ghosts 0.1.0-dev`.
+  extracted binary reports `ghosts-i2p 0.1.0-dev`.
 - RPM: the `rpm` crate reopens the generated package and reads metadata plus the
   compressed payload during build; `file` identifies RPM and `bsdtar -tf` lists
   the expected files, modes and root ownership.
@@ -305,7 +305,7 @@ Re-running keeps the existing config and identity store.
 - APK: built with the in-process PAX/ustar writer and verified with extracted
   apk-tools 3.0.13 (`apk --usermode --root ... --initdb --allow-untrusted
   --no-network --force-non-repository add FILE`); the installed static-pie
-  `ghosts` and `ghosts-ui` report `ghosts 0.1.0-dev` / `ghosts-ui 0.1.0-dev`
+  `ghosts-i2p` and `ghosts-i2p-ui` report `ghosts-i2p 0.1.0-dev` / `ghosts-i2p-ui 0.1.0-dev`
   and all 19 reseed certificates are present. The APK verifier separately
   checked the embedded `.PKGINFO` pkgver/arch and SHA-256 `datahash` against the
   compressed data gzip member for x86_64, aarch64 and riscv64.

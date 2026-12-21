@@ -1,7 +1,7 @@
 #[cfg(target_os = "linux")]
 #[test]
 fn control_auth_echo_tokens_limits_and_shutdown() {
-    use ghosts::control::Control;
+    use ghosts_i2p::control::Control;
     let mut c = Control::new("secret");
     let req = br#"{"id":1,"method":"Echo","params":{"Echo":"hi"}}"#;
     assert!(
@@ -96,7 +96,7 @@ fn control_auth_echo_tokens_limits_and_shutdown() {
 #[cfg(target_os = "linux")]
 #[test]
 fn local_control_requests_bypass_configured_network_password() {
-    use ghosts::control::Control;
+    use ghosts_i2p::control::Control;
     let mut control = Control::new("control-secret");
     let echo = br#"{"id":1,"method":"Echo","params":{"Echo":"local"}}"#;
     assert!(
@@ -117,7 +117,7 @@ fn local_control_requests_bypass_configured_network_password() {
 #[cfg(target_os = "linux")]
 #[test]
 fn control_runtime_status_reports_live_metrics() {
-    use ghosts::control::{Control, RuntimeStats};
+    use ghosts_i2p::control::{Control, RuntimeStats};
     let mut control = Control::local();
     control.set_router_info("0.1.0-dev", "live", 77);
     control.set_runtime_stats(RuntimeStats {
@@ -193,7 +193,7 @@ fn control_runtime_status_reports_live_metrics() {
 #[cfg(target_os = "linux")]
 #[test]
 fn control_reference_method_matrix_and_live_bandwidth_update() {
-    use ghosts::control::{Control, RuntimeStats};
+    use ghosts_i2p::control::{Control, RuntimeStats};
     let mut control = Control::local();
     control.set_router_info("0.1.0-dev", "live", 12);
     control.set_runtime_stats(RuntimeStats {
@@ -249,16 +249,16 @@ fn control_reference_method_matrix_and_live_bandwidth_update() {
     ))
     .unwrap();
     assert!(dest.contains("destination not found"), "{dest}");
-    control.set_local_destinations(vec![ghosts::control::LocalDestinationStatus {
+    control.set_local_destinations(vec![ghosts_i2p::control::LocalDestinationStatus {
         address: "abcd.b32.i2p".into(),
         aliases: vec!["abcd.b32.i2p".into(), "site.i2p".into()],
         transient: false,
-        leasesets: vec![ghosts::control::LeaseSetStatus {
+        leasesets: vec![ghosts_i2p::control::LeaseSetStatus {
             address: "abcd.b32.i2p".into(),
             store_type: 3,
             enc_type: 4,
         }],
-        streams: vec![ghosts::control::StreamStatus {
+        streams: vec![ghosts_i2p::control::StreamStatus {
             id: 7,
             destination: "remote.b32.i2p".into(),
             sent: 10,
@@ -300,7 +300,7 @@ fn control_reference_method_matrix_and_live_bandwidth_update() {
 #[cfg(target_os = "linux")]
 #[test]
 fn control_config_snapshot_and_reload_request_are_bounded() {
-    use ghosts::control::{ConfigView, Control};
+    use ghosts_i2p::control::{ConfigView, Control};
     let mut control = Control::local();
     control.set_config_snapshot(ConfigView {
         bandwidth_kbps: 64,
@@ -491,7 +491,7 @@ fn control_config_snapshot_and_reload_request_are_bounded() {
 #[cfg(target_os = "linux")]
 #[test]
 fn control_log_threshold_suppresses_lower_levels() {
-    use ghosts::control::{ConfigView, Control};
+    use ghosts_i2p::control::{ConfigView, Control};
     let mut control = Control::local();
     control.set_config_snapshot(ConfigView {
         log_level: "warn".into(),
@@ -512,7 +512,7 @@ fn control_log_threshold_suppresses_lower_levels() {
 #[cfg(target_os = "linux")]
 #[test]
 fn control_state_snapshot_revision_sections_and_bounds() {
-    use ghosts::control::{
+    use ghosts_i2p::control::{
         ConfigView, Control, LocalDestinationStatus, MAX_LOG_ENTRIES, MAX_SNAPSHOT_PEERS,
         PeerStatus, RuntimeStats, ServiceStatus, TunnelStatus,
     };
@@ -643,7 +643,7 @@ fn control_state_snapshot_revision_sections_and_bounds() {
         version: "0.9.71".into(),
         addresses: 2,
     }]);
-    control.set_geoip_status(ghosts::control::GeoIpView {
+    control.set_geoip_status(ghosts_i2p::control::GeoIpView {
         configured: true,
         loaded: true,
         prefixes: 10,
@@ -760,7 +760,7 @@ fn control_state_snapshot_revision_sections_and_bounds() {
 #[cfg(target_os = "linux")]
 #[test]
 fn control_client_services_actions_validate_and_queue() {
-    use ghosts::control::{Control, ServiceAction};
+    use ghosts_i2p::control::{Control, ServiceAction};
     let mut control = Control::local();
     let list =
         String::from_utf8(control.handle(br#"{"id":1,"method":"ClientServices","params":{}}"#, 10))
@@ -917,7 +917,7 @@ fn control_client_services_actions_validate_and_queue() {
 #[cfg(target_os = "linux")]
 #[test]
 fn control_config_validate_and_apply_queue() {
-    use ghosts::control::{ConfigProposal, ConfigView, Control};
+    use ghosts_i2p::control::{ConfigProposal, ConfigView, Control};
     let mut control = Control::local();
     control.set_config_snapshot(ConfigView {
         bandwidth_kbps: 64,
@@ -1206,7 +1206,7 @@ fn control_config_validate_and_apply_queue() {
 #[cfg(target_os = "linux")]
 #[test]
 fn control_config_restart_required_fields_preview_and_queue_save() {
-    use ghosts::control::{ConfigView, Control};
+    use ghosts_i2p::control::{ConfigView, Control};
     let mut control = Control::local();
     control.set_config_snapshot(ConfigView {
         bandwidth_kbps: 64,
@@ -1446,7 +1446,7 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
         "{policy_bad_resume}"
     );
     let control_validate = String::from_utf8(control.handle(
-        br#"{"id":19,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"I2pControlEnabled":true,"I2pControlAddress":"127.0.0.9","I2pControlPort":7659,"I2pControlCert":"control.crt.pem","I2pControlKey":"control.key.pem","CertsDir":"/tmp/ghosts-certs"}}"#,
+        br#"{"id":19,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"I2pControlEnabled":true,"I2pControlAddress":"127.0.0.9","I2pControlPort":7659,"I2pControlCert":"control.crt.pem","I2pControlKey":"control.key.pem","CertsDir":"/tmp/ghosts-i2p-certs"}}"#,
         10,
     ))
     .unwrap();
@@ -1564,7 +1564,7 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
         "{bad_control_password}"
     );
     let apply = String::from_utf8(control.handle(
-        br#"{"id":3,"method":"ConfigApply","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Port":7654,"I2pControlEnabled":true,"I2pControlAddress":"127.0.0.9","I2pControlPort":7659,"I2pControlCert":"control.crt.pem","I2pControlKey":"control.key.pem","I2pControlPassword":"control-secret","CertsDir":"/tmp/ghosts-certs","HttpProxyEnabled":true,"HttpProxyAddress":"127.0.0.5","HttpProxyPort":4445,"HttpEnabled":true,"HttpAddress":"127.0.0.7","HttpPort":7071,"HttpAuth":true,"HttpPassword":"console-secret","HttpUser":"console-user","HttpStrictHeaders":false,"HttpHostname":"console.local","HttpWebroot":"/console","HttpLang":"german","HttpShowTotalTcsr":true,"HttpTheme":"dark"}}"#,
+        br#"{"id":3,"method":"ConfigApply","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Port":7654,"I2pControlEnabled":true,"I2pControlAddress":"127.0.0.9","I2pControlPort":7659,"I2pControlCert":"control.crt.pem","I2pControlKey":"control.key.pem","I2pControlPassword":"control-secret","CertsDir":"/tmp/ghosts-i2p-certs","HttpProxyEnabled":true,"HttpProxyAddress":"127.0.0.5","HttpProxyPort":4445,"HttpEnabled":true,"HttpAddress":"127.0.0.7","HttpPort":7071,"HttpAuth":true,"HttpPassword":"console-secret","HttpUser":"console-user","HttpStrictHeaders":false,"HttpHostname":"console.local","HttpWebroot":"/console","HttpLang":"german","HttpShowTotalTcsr":true,"HttpTheme":"dark"}}"#,
         10,
     ))
     .unwrap();
@@ -1580,7 +1580,7 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
     assert_eq!(proposal.i2pcontrol_port, 7659);
     assert_eq!(proposal.i2pcontrol_cert, "control.crt.pem");
     assert_eq!(proposal.i2pcontrol_key, "control.key.pem");
-    assert_eq!(proposal.certs_dir, "/tmp/ghosts-certs");
+    assert_eq!(proposal.certs_dir, "/tmp/ghosts-i2p-certs");
     assert!(proposal.httpproxy_enabled);
     assert_eq!(proposal.httpproxy_address, "127.0.0.5");
     assert_eq!(proposal.httpproxy_port, 4445);
@@ -1607,7 +1607,7 @@ fn control_config_restart_required_fields_preview_and_queue_save() {
 #[cfg(target_os = "linux")]
 #[test]
 fn control_config_validate_network_transport_and_listener_fields() {
-    use ghosts::control::{ConfigView, Control};
+    use ghosts_i2p::control::{ConfigView, Control};
     let mut control = Control::local();
     control.set_config_snapshot(ConfigView {
         bandwidth_kbps: 64,
@@ -1650,7 +1650,7 @@ fn control_config_validate_network_transport_and_listener_fields() {
         ..Default::default()
     });
     let validate = String::from_utf8(control.handle(
-        br#"{"id":1,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Nat":false,"UpnpEnabled":false,"UpnpName":"Ghosts Router","Host":"8.8.8.8","Ntcp2Enabled":true,"Ntcp2Published":true,"Ntcp2Port":14567,"Ssu2Enabled":false,"Ssu2Published":false,"Ssu2Port":14568,"AddressbookEnabled":false,"SamEnabled":true,"SamAddress":"127.0.0.2","SamPort":7657,"SamPortUdp":7658,"BobEnabled":true,"BobAddress":"127.0.0.3","BobPort":2828,"I2cpEnabled":true,"I2cpAddress":"127.0.0.4","I2cpPort":7655}}"#,
+        br#"{"id":1,"method":"ConfigValidate","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Nat":false,"UpnpEnabled":false,"UpnpName":"Ghosts-I2P Router","Host":"8.8.8.8","Ntcp2Enabled":true,"Ntcp2Published":true,"Ntcp2Port":14567,"Ssu2Enabled":false,"Ssu2Published":false,"Ssu2Port":14568,"AddressbookEnabled":false,"SamEnabled":true,"SamAddress":"127.0.0.2","SamPort":7657,"SamPortUdp":7658,"BobEnabled":true,"BobAddress":"127.0.0.3","BobPort":2828,"I2cpEnabled":true,"I2cpAddress":"127.0.0.4","I2cpPort":7655}}"#,
         10,
     ))
     .unwrap();
@@ -1705,7 +1705,7 @@ fn control_config_validate_network_transport_and_listener_fields() {
         assert!(response.contains(expected), "{response}");
     }
     let apply = String::from_utf8(control.handle(
-        br#"{"id":5,"method":"ConfigApply","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Nat":false,"UpnpEnabled":false,"UpnpName":"Ghosts Router","Host":"8.8.8.8","Ntcp2Enabled":true,"Ntcp2Published":true,"Ntcp2Port":14567,"Ssu2Enabled":false,"Ssu2Published":false,"Ssu2Port":14568,"AddressbookEnabled":false,"SamEnabled":true,"SamAddress":"127.0.0.2","SamPort":7657,"SamPortUdp":7658,"BobEnabled":true,"BobAddress":"127.0.0.3","BobPort":2828,"I2cpEnabled":true,"I2cpAddress":"127.0.0.4","I2cpPort":7655}}"#,
+        br#"{"id":5,"method":"ConfigApply","params":{"BandwidthKbps":64,"LogLevel":"warn","Share":100,"NtpEnabled":false,"NtpIntervalHours":72,"NtpServers":[],"Nat":false,"UpnpEnabled":false,"UpnpName":"Ghosts-I2P Router","Host":"8.8.8.8","Ntcp2Enabled":true,"Ntcp2Published":true,"Ntcp2Port":14567,"Ssu2Enabled":false,"Ssu2Published":false,"Ssu2Port":14568,"AddressbookEnabled":false,"SamEnabled":true,"SamAddress":"127.0.0.2","SamPort":7657,"SamPortUdp":7658,"BobEnabled":true,"BobAddress":"127.0.0.3","BobPort":2828,"I2cpEnabled":true,"I2cpAddress":"127.0.0.4","I2cpPort":7655}}"#,
         10,
     ))
     .unwrap();
@@ -1713,7 +1713,7 @@ fn control_config_validate_network_transport_and_listener_fields() {
     let proposal = control.take_config_proposal().unwrap();
     assert!(!proposal.nat);
     assert!(!proposal.upnp_enabled);
-    assert_eq!(proposal.upnp_name, "Ghosts Router");
+    assert_eq!(proposal.upnp_name, "Ghosts-I2P Router");
     assert_eq!(proposal.host, "8.8.8.8");
     assert_eq!(proposal.ntcp2_port, 14567);
     assert!(!proposal.ssu2_enabled && !proposal.ssu2_published);
@@ -1731,7 +1731,7 @@ fn control_config_validate_network_transport_and_listener_fields() {
 
 #[test]
 fn control_destination_actions_validate_and_queue() {
-    use ghosts::control::{Control, DestinationAction};
+    use ghosts_i2p::control::{Control, DestinationAction};
     let mut control = Control::local();
     let list =
         String::from_utf8(control.handle(br#"{"id":1,"method":"Destinations","params":{}}"#, 10))
@@ -1819,7 +1819,7 @@ fn control_destination_actions_validate_and_queue() {
 #[cfg(target_os = "linux")]
 #[test]
 fn control_client_services_lifecycle_actions_validate_and_queue() {
-    use ghosts::control::{Control, ServiceAction};
+    use ghosts_i2p::control::{Control, ServiceAction};
     let mut control = Control::local();
     let stop = String::from_utf8(control.handle(
         br#"{"id":1,"method":"ClientServices","params":{"Action":"stop","Kind":"socks","Name":"SOCKS"}}"#,
@@ -1876,7 +1876,7 @@ fn control_client_services_lifecycle_actions_validate_and_queue() {
 #[cfg(target_os = "linux")]
 #[test]
 fn control_tunnel_entries_and_rebuild_action() {
-    use ghosts::control::{Control, TunnelAction, TunnelDetail, TunnelStatus};
+    use ghosts_i2p::control::{Control, TunnelAction, TunnelDetail, TunnelStatus};
     let mut control = Control::local();
     control.set_tunnel_status(TunnelStatus {
         outbound: 1,
@@ -1923,7 +1923,7 @@ fn control_tunnel_entries_and_rebuild_action() {
 #[cfg(target_os = "linux")]
 #[test]
 fn control_peer_actions_validate_and_queue() {
-    use ghosts::control::{Control, PeerAction};
+    use ghosts_i2p::control::{Control, PeerAction};
     let mut control = Control::local();
     let router = "ab".repeat(32);
     let list = String::from_utf8(control.handle(
@@ -1976,7 +1976,7 @@ fn control_peer_actions_validate_and_queue() {
 #[cfg(target_os = "linux")]
 #[test]
 fn control_lookup_actions_validate_and_queue() {
-    use ghosts::control::{Control, LookupAction};
+    use ghosts_i2p::control::{Control, LookupAction};
     let mut control = Control::local();
     let key = "cd".repeat(32);
     let bad_kind = String::from_utf8(control.handle(
@@ -2022,7 +2022,7 @@ fn control_lookup_actions_validate_and_queue() {
 #[cfg(target_os = "linux")]
 #[test]
 fn control_reseed_actions_validate_and_queue() {
-    use ghosts::control::{Control, ReseedAction};
+    use ghosts_i2p::control::{Control, ReseedAction};
     let mut control = Control::local();
     let relative = String::from_utf8(control.handle(
         br#"{"id":1,"method":"Reseed","params":{"Path":"relative.su3"}}"#,
@@ -2061,11 +2061,11 @@ fn control_reseed_actions_validate_and_queue() {
 #[cfg(target_os = "linux")]
 #[test]
 fn control_logfile_writes_private_plain_and_clf_lines() {
-    use ghosts::control::Control;
+    use ghosts_i2p::control::Control;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     let base = std::env::temp_dir().join(format!(
-        "ghosts-log-control-{}-{}",
+        "ghosts-i2p-log-control-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -2094,7 +2094,7 @@ fn control_logfile_writes_private_plain_and_clf_lines() {
 #[cfg(target_os = "linux")]
 #[test]
 fn control_destination_and_service_info_details() {
-    use ghosts::control::{
+    use ghosts_i2p::control::{
         Control, LeaseSetStatus, LocalDestinationStatus, RuntimeStats, ServiceStatus, StreamStatus,
     };
     let mut control = Control::local();
@@ -2236,7 +2236,7 @@ fn control_destination_and_service_info_details() {
 #[cfg(target_os = "linux")]
 #[test]
 fn control_torrents_list_status_and_actions() {
-    use ghosts::control::{Control, TorrentAction, TorrentStatus};
+    use ghosts_i2p::control::{Control, TorrentAction, TorrentStatus};
     let mut control = Control::local();
     let list =
         String::from_utf8(control.handle(br#"{"id":1,"method":"Torrents","params":{}}"#, 10))
@@ -2377,7 +2377,7 @@ fn control_torrents_list_status_and_actions() {
 #[cfg(target_os = "linux")]
 #[test]
 fn control_tunnel_config_actions_validate_and_queue() {
-    use ghosts::control::{
+    use ghosts_i2p::control::{
         Control, TunnelConfigAction, TunnelConfigSectionStatus, TunnelConfigView,
     };
     let mut control = Control::local();
@@ -2516,10 +2516,10 @@ fn control_tunnel_config_actions_validate_and_queue() {
 #[cfg(target_os = "linux")]
 #[test]
 fn control_geoip_actions_validate_and_queue() {
-    use ghosts::control::{Control, GeoIpAction};
+    use ghosts_i2p::control::{Control, GeoIpAction};
     let mut control = Control::local();
     let load = String::from_utf8(control.handle(
-        br#"{"id":1,"method":"GeoIp","params":{"Action":"load","Path":"/tmp/ghosts-geoip"}}"#,
+        br#"{"id":1,"method":"GeoIp","params":{"Action":"load","Path":"/tmp/ghosts-i2p-geoip"}}"#,
         10,
     ))
     .unwrap();
@@ -2527,7 +2527,7 @@ fn control_geoip_actions_validate_and_queue() {
     assert_eq!(
         control.take_geoip_actions(),
         vec![GeoIpAction::Load {
-            path: "/tmp/ghosts-geoip".into()
+            path: "/tmp/ghosts-i2p-geoip".into()
         }]
     );
     let clear = String::from_utf8(control.handle(

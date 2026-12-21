@@ -1,6 +1,6 @@
 # Installation
 
-Ghosts targets Linux across x86_64, aarch64, riscv64, armv7, i686, powerpc64le,
+Ghosts-I2P targets Linux across x86_64, aarch64, riscv64, armv7, i686, powerpc64le,
 s390x and loong64 with Rust 1.89 or newer (edition 2024). It can be built and run
 directly from the workspace or installed per-user from the built binary.
 Arch, Debian, RPM, Alpine APK and generic tarball packages are generated on
@@ -20,15 +20,15 @@ cargo fmt --all -- --check
 cargo build --locked --offline --release --workspace
 ```
 
-The daemon binary is `target/release/ghosts`; the desktop client is
-`target/release/ghosts-ui` when the workspace is built in release mode.
+The daemon binary is `target/release/ghosts-i2p`; the desktop client is
+`target/release/ghosts-i2p-ui` when the workspace is built in release mode.
 
 ## Per-user XDG installation
 
 The release binary can install itself for the current user:
 
 ```bash
-./target/release/ghosts --install-user \
+./target/release/ghosts-i2p --install-user \
   [--listen ADDR] [--advertise PUBLIC_IP:4567] [--geoip DIR] [--no-enable]
 ```
 
@@ -80,8 +80,8 @@ and may need to be run explicitly before release.
 When a package or `--install-user` provides the unit:
 
 ```bash
-systemctl --user enable --now ghosts.service
-ghosts-ui
+systemctl --user enable --now ghosts-i2p.service
+ghosts-i2p-ui
 ```
 
 The user service runs the headless daemon; the Slint UI connects to its control

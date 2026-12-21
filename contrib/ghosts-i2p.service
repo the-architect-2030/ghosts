@@ -1,0 +1,14 @@
+[Unit]
+Description=Ghosts-I2P router daemon (live NTCP2 runtime)
+After=network.target
+
+[Service]
+# Run once before enabling: ghosts-i2p --daemon-init-live %h/.ghosts-i2p --listen 0.0.0.0:4567 --advertise PUBLIC_IP:4567
+ExecStart=%h/.local/bin/ghosts-i2p --daemon-live %h/.ghosts-i2p --listen 0.0.0.0:4567
+ExecStop=%h/.local/bin/ghosts-i2p --stop
+# `ghosts-i2p --restart` exits 75 so on-failure relaunches the daemon.
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

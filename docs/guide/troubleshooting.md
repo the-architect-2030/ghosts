@@ -2,38 +2,38 @@
 
 ## `storage error: InsecurePermissions`
 
-Ghosts requires the parent directory of a new store to be private: it must not
+Ghosts-I2P requires the parent directory of a new store to be private: it must not
 be group- or world-writable. `/tmp` has mode `1777`, so this fails by design:
 
 ```bash
-ghosts --daemon-init-live /tmp/ghosts-live ...
-# ghosts: storage error: InsecurePermissions
+ghosts-i2p --daemon-init-live /tmp/ghosts-i2p-live ...
+# ghosts-i2p: storage error: InsecurePermissions
 ```
 
 Use a private parent directory:
 
 ```bash
-install -d -m 700 /tmp/ghosts-dev
-./target/release/ghosts --daemon-init-live /tmp/ghosts-dev/live ...
+install -d -m 700 /tmp/ghosts-i2p-dev
+./target/release/ghosts-i2p --daemon-init-live /tmp/ghosts-i2p-dev/live ...
 ```
 
 The target `live` directory is created with mode `0700`; do not pre-create it
 yourself and do not loosen permissions with `chmod 777`. For permanent use,
 choose a directory under your home such as
-`~/.local/share/ghosts/router`.
+`~/.local/share/ghosts-i2p/router`.
 
 ## `directory is in use` or lock errors
 
 A store is locked for the lifetime of one daemon. Stop the running process
-(`ghosts --stop` or the systemd user unit) before starting another daemon on the
-same store. Do not delete `.ghosts-lock` while a process is running.
+(`ghosts-i2p --stop` or the systemd user unit) before starting another daemon on the
+same store. Do not delete `.ghosts-i2p-lock` while a process is running.
 
 ## UI shows disconnected state
 
-- Confirm the daemon is running: `ghosts --status`.
+- Confirm the daemon is running: `ghosts-i2p --status`.
 - Ensure `XDG_RUNTIME_DIR` matches between daemon and UI; the default socket is
-  `$XDG_RUNTIME_DIR/ghosts/control.sock`.
-- Pass `--socket PATH` to `ghosts-ui` if using a non-standard socket.
+  `$XDG_RUNTIME_DIR/ghosts-i2p/control.sock`.
+- Pass `--socket PATH` to `ghosts-i2p-ui` if using a non-standard socket.
 - Check the daemon log tail in the UI Logs page or `LogsTail` control method.
   The UI reconnects with bounded backoff; it does not start the daemon itself.
 
@@ -53,7 +53,7 @@ same store. Do not delete `.ghosts-lock` while a process is running.
 
 Retired or unsupported options fail closed rather than being ignored; all 193
 catalog names are classified (177 supported, 0 deferred, 16 rejected aliases).
-Run `ghosts --check-config < FILE` and compare against [M04](../M04.md). Check
+Run `ghosts-i2p --check-config < FILE` and compare against [M04](../M04.md). Check
 that changing restart-required fields is followed by a restart, and that
 fail-closed security/runtime settings are not requested: `reseed.verify=false`,
 `meshnets.yggdrasil=true`, empty trust lists,
@@ -78,7 +78,7 @@ addresses remain rejected.
 With `unix.handle_sigtstp=true`, `SIGTSTP` disconnects peer transports and logs
 `network suspended (SIGTSTP)`, while `SIGCONT` restores pools and auto-dials
 known peers. The control socket and local listeners stay bound. With the default
-`false`, Ghosts leaves normal OS signal behavior unchanged and does not trap
+`false`, Ghosts-I2P leaves normal OS signal behavior unchanged and does not trap
 `SIGTSTP`/`SIGCONT`.
 
 ## SOCKS outproxy connections fail
@@ -135,6 +135,6 @@ needed. musl/Alpine packages are self-contained static binaries (tar/APK) but
 still declare desktop runtime libraries for the Slint UI's runtime loading;
 unsigned local APKs require `apk add --allow-untrusted FILE`. If a UI package
 fails to start, check that the common desktop runtime libraries (fontconfig,
-X11/Wayland, GL) are present for your distribution and run `ghosts-ui --help`
-or `ghosts-ui --version` from a terminal. The UI benchmark mode
-(`ghosts-ui --benchmark`) works without a display for model-path checks.
+X11/Wayland, GL) are present for your distribution and run `ghosts-i2p-ui --help`
+or `ghosts-i2p-ui --version` from a terminal. The UI benchmark mode
+(`ghosts-i2p-ui --benchmark`) works without a display for model-path checks.

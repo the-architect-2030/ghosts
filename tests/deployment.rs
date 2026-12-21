@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-#[path = "../crates/ghosts-core/tests/support/storage_fixture.rs"]
+#[path = "../crates/ghosts-i2p-core/tests/support/storage_fixture.rs"]
 mod support;
 
 use std::{
@@ -45,13 +45,13 @@ fn wait_exit(child: &mut Child, timeout: Duration) -> std::process::ExitStatus {
 #[test]
 fn packaged_systemd_and_autostart_entries_keep_required_lifecycle_contract() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let unit = std::fs::read_to_string(root.join("contrib/ghosts.service")).unwrap();
+    let unit = std::fs::read_to_string(root.join("contrib/ghosts-i2p.service")).unwrap();
     for required in [
         "[Unit]",
-        "Description=Ghosts I2P router daemon",
+        "Description=Ghosts-I2P router daemon",
         "[Service]",
-        "ExecStart=%h/.local/bin/ghosts --daemon-live",
-        "ExecStop=%h/.local/bin/ghosts --stop",
+        "ExecStart=%h/.local/bin/ghosts-i2p --daemon-live",
+        "ExecStop=%h/.local/bin/ghosts-i2p --stop",
         "Restart=on-failure",
         "RestartSec=2",
         "[Install]",
@@ -60,14 +60,14 @@ fn packaged_systemd_and_autostart_entries_keep_required_lifecycle_contract() {
         assert!(unit.contains(required), "missing unit line: {required}");
     }
     let package_unit =
-        std::fs::read_to_string(root.join("contrib/ghosts-package.service")).unwrap();
+        std::fs::read_to_string(root.join("contrib/ghosts-i2p-package.service")).unwrap();
     for required in [
         "[Unit]",
-        "Description=Ghosts I2P router daemon",
+        "Description=Ghosts-I2P router daemon",
         "[Service]",
-        "ExecStartPre=/usr/bin/ghosts --prepare-live %h/.local/share/ghosts/router --config %h/.config/ghosts/ghosts.conf",
-        "ExecStart=/usr/bin/ghosts --daemon-live %h/.local/share/ghosts/router --config %h/.config/ghosts/ghosts.conf",
-        "ExecStop=/usr/bin/ghosts --stop",
+        "ExecStartPre=/usr/bin/ghosts-i2p --prepare-live %h/.local/share/ghosts-i2p/router --config %h/.config/ghosts-i2p/ghosts-i2p.conf",
+        "ExecStart=/usr/bin/ghosts-i2p --daemon-live %h/.local/share/ghosts-i2p/router --config %h/.config/ghosts-i2p/ghosts-i2p.conf",
+        "ExecStop=/usr/bin/ghosts-i2p --stop",
         "Restart=on-failure",
         "RestartSec=2",
         "[Install]",
@@ -78,12 +78,12 @@ fn packaged_systemd_and_autostart_entries_keep_required_lifecycle_contract() {
             "missing package unit line: {required}"
         );
     }
-    let desktop = std::fs::read_to_string(root.join("contrib/ghosts-ui.desktop")).unwrap();
+    let desktop = std::fs::read_to_string(root.join("contrib/ghosts-i2p-ui.desktop")).unwrap();
     for required in [
         "Type=Application",
-        "Name=Ghosts UI",
-        "Exec=ghosts-ui --minimized",
-        "Icon=ghosts",
+        "Name=Ghosts-I2P UI",
+        "Exec=ghosts-i2p-ui --minimized",
+        "Icon=ghosts-i2p",
         "Terminal=false",
         "Categories=Network;",
         "X-GNOME-Autostart-enabled=true",
@@ -102,9 +102,9 @@ fn cli_live_daemon_restart_and_stop_lifecycle_round_trips() {
     std::fs::create_dir_all(&runtime).unwrap();
     let store = tmp.path().join("live");
     let config = write_offline_reseed_config(&tmp, "offline-reseed.conf");
-    let socket = runtime.join("ghosts/control.sock");
+    let socket = runtime.join("ghosts-i2p/control.sock");
     let store_s = store.to_str().unwrap();
-    let mut first = Command::new(env!("CARGO_BIN_EXE_ghosts"))
+    let mut first = Command::new(env!("CARGO_BIN_EXE_ghosts-i2p"))
         .args([
             "--daemon-init-live",
             store_s,
@@ -123,7 +123,7 @@ fn cli_live_daemon_restart_and_stop_lifecycle_round_trips() {
         .spawn()
         .unwrap();
     wait_for(&socket, &mut first);
-    let restart = Command::new(env!("CARGO_BIN_EXE_ghosts"))
+    let restart = Command::new(env!("CARGO_BIN_EXE_ghosts-i2p"))
         .arg("--restart")
         .env("XDG_RUNTIME_DIR", &runtime)
         .output()
@@ -134,7 +134,7 @@ fn cli_live_daemon_restart_and_stop_lifecycle_round_trips() {
     assert_eq!(status.code(), Some(75));
     assert!(!socket.exists());
 
-    let mut second = Command::new(env!("CARGO_BIN_EXE_ghosts"))
+    let mut second = Command::new(env!("CARGO_BIN_EXE_ghosts-i2p"))
         .args([
             "--daemon-live",
             store_s,
@@ -153,7 +153,7 @@ fn cli_live_daemon_restart_and_stop_lifecycle_round_trips() {
         .spawn()
         .unwrap();
     wait_for(&socket, &mut second);
-    let stop = Command::new(env!("CARGO_BIN_EXE_ghosts"))
+    let stop = Command::new(env!("CARGO_BIN_EXE_ghosts-i2p"))
         .arg("--stop")
         .env("XDG_RUNTIME_DIR", &runtime)
         .output()
@@ -167,7 +167,7 @@ fn cli_live_daemon_restart_and_stop_lifecycle_round_trips() {
 
 #[test]
 fn install_user_writes_xdg_assets_and_initializes_store_idempotently() {
-    use ghosts::install::{Error, InstallOptions, install_user};
+    use ghosts_i2p::install::{Error, InstallOptions, install_user};
     let tmp = support::Fixture::new();
     let config_home = tmp.path().join("config");
     let data_home = tmp.path().join("data");
@@ -176,8 +176,8 @@ fn install_user_writes_xdg_assets_and_initializes_store_idempotently() {
     let geoip = tmp.path().join("geoip");
     std::fs::create_dir_all(&geoip).unwrap();
     let options = InstallOptions {
-        daemon_binary: std::path::PathBuf::from("/opt/ghosts/bin/ghosts"),
-        ui_binary: std::path::PathBuf::from("/opt/ghosts/bin/ghosts-ui"),
+        daemon_binary: std::path::PathBuf::from("/opt/ghosts-i2p/bin/ghosts-i2p"),
+        ui_binary: std::path::PathBuf::from("/opt/ghosts-i2p/bin/ghosts-i2p-ui"),
         config_home: config_home.clone(),
         data_home: data_home.clone(),
         listen: "127.0.0.1:14567".parse().unwrap(),
@@ -189,12 +189,15 @@ fn install_user_writes_xdg_assets_and_initializes_store_idempotently() {
     assert!(report.initialized);
     assert!(!report.enabled);
     assert!(report.warnings.is_empty());
-    assert_eq!(report.config_path, config_home.join("ghosts/ghosts.conf"));
-    assert_eq!(report.store_path, data_home.join("ghosts/router"));
+    assert_eq!(
+        report.config_path,
+        config_home.join("ghosts-i2p/ghosts-i2p.conf")
+    );
+    assert_eq!(report.store_path, data_home.join("ghosts-i2p/router"));
     assert!(report.store_path.join("router-state").is_file());
     assert!(
         data_home
-            .join("ghosts/certificates/reseed/acetone_at_mail.i2p.crt")
+            .join("ghosts-i2p/certificates/reseed/acetone_at_mail.i2p.crt")
             .is_file()
     );
     let template = std::fs::read_to_string(&report.config_path).unwrap();
@@ -203,10 +206,10 @@ fn install_user_writes_xdg_assets_and_initializes_store_idempotently() {
     assert!(template.contains("address4=127.0.0.1\n"));
     assert!(template.contains("port=14567\n"));
     assert!(template.contains("host=8.8.8.8\n"));
-    let parsed = ghosts_core::config::RouterConfig::load(
+    let parsed = ghosts_i2p_core::config::RouterConfig::load(
         &template,
         &[],
-        ghosts_core::config::ParseLimits::default(),
+        ghosts_i2p_core::config::ParseLimits::default(),
     )
     .unwrap();
     assert_eq!(parsed.address4, Some(std::net::Ipv4Addr::new(127, 0, 0, 1)));
@@ -216,26 +219,26 @@ fn install_user_writes_xdg_assets_and_initializes_store_idempotently() {
         Some(std::net::IpAddr::V4(std::net::Ipv4Addr::new(8, 8, 8, 8)))
     );
     let unit = std::fs::read_to_string(&report.unit_path).unwrap();
-    assert!(unit.contains("ExecStart=/opt/ghosts/bin/ghosts --daemon-live"));
+    assert!(unit.contains("ExecStart=/opt/ghosts-i2p/bin/ghosts-i2p --daemon-live"));
     assert!(unit.contains(&format!("--config {}", report.config_path.display())));
     assert!(!unit.contains("--listen"));
     assert!(!unit.contains("--advertise"));
     assert!(unit.contains(&format!("--geoip {}", geoip.display())));
-    assert!(unit.contains("ExecStop=/opt/ghosts/bin/ghosts --stop"));
+    assert!(unit.contains("ExecStop=/opt/ghosts-i2p/bin/ghosts-i2p --stop"));
     assert!(unit.contains("Restart=on-failure"));
     let desktop = std::fs::read_to_string(&report.autostart_path).unwrap();
-    assert!(desktop.contains("Exec=/opt/ghosts/bin/ghosts-ui --minimized"));
+    assert!(desktop.contains("Exec=/opt/ghosts-i2p/bin/ghosts-i2p-ui --minimized"));
     assert_eq!(
         desktop,
         std::fs::read_to_string(&report.desktop_path).unwrap()
     );
     assert_eq!(
         report.icon_path,
-        data_home.join("icons/hicolor/scalable/apps/ghosts.svg")
+        data_home.join("icons/hicolor/scalable/apps/ghosts-i2p.svg")
     );
     assert_eq!(
         report.icon_png_path,
-        data_home.join("icons/hicolor/128x128/apps/ghosts.png")
+        data_home.join("icons/hicolor/128x128/apps/ghosts-i2p.png")
     );
     let svg = std::fs::read_to_string(&report.icon_path).unwrap();
     assert!(svg.starts_with("<svg") && svg.contains("</svg>"));
@@ -269,10 +272,10 @@ fn install_user_writes_xdg_assets_and_initializes_store_idempotently() {
 
 #[test]
 fn prepare_live_store_initializes_config_and_identity_idempotently() {
-    use ghosts::install::{Error, prepare_live_store};
+    use ghosts_i2p::install::{Error, prepare_live_store};
     let tmp = support::Fixture::new();
-    let config = tmp.path().join("config/ghosts/ghosts.conf");
-    let store = tmp.path().join("data/ghosts/router");
+    let config = tmp.path().join("config/ghosts-i2p/ghosts-i2p.conf");
+    let store = tmp.path().join("data/ghosts-i2p/router");
     let first = prepare_live_store(&config, &store).unwrap();
     assert!(first.config_created);
     assert!(first.store_initialized);
@@ -304,10 +307,10 @@ fn prepared_store_starts_and_stops_packaged_live_daemon() {
     let tmp = support::Fixture::new();
     let runtime = tmp.path().join("runtime");
     std::fs::create_dir_all(&runtime).unwrap();
-    let config = tmp.path().join("config/ghosts/ghosts.conf");
-    let store = tmp.path().join("data/ghosts/router");
-    let socket = runtime.join("ghosts/control.sock");
-    let prepared = Command::new(env!("CARGO_BIN_EXE_ghosts"))
+    let config = tmp.path().join("config/ghosts-i2p/ghosts-i2p.conf");
+    let store = tmp.path().join("data/ghosts-i2p/router");
+    let socket = runtime.join("ghosts-i2p/control.sock");
+    let prepared = Command::new(env!("CARGO_BIN_EXE_ghosts-i2p"))
         .args([
             "--prepare-live",
             store.to_str().unwrap(),
@@ -319,7 +322,7 @@ fn prepared_store_starts_and_stops_packaged_live_daemon() {
     assert!(prepared.status.success(), "{prepared:?}");
     assert!(String::from_utf8_lossy(&prepared.stdout).contains("prepared"));
     std::fs::write(&config, "reseed.urls=\nreseed.yggurls=\nhttp.enabled=false\nhttpproxy.enabled=false\nsocksproxy.enabled=false\nsam.enabled=false\nssu2.enabled=false\nupnp.enabled=false\naddressbook.defaulturl=\naddressbook.subscriptions=\n").unwrap();
-    let mut daemon = Command::new(env!("CARGO_BIN_EXE_ghosts"))
+    let mut daemon = Command::new(env!("CARGO_BIN_EXE_ghosts-i2p"))
         .args([
             "--daemon-live",
             store.to_str().unwrap(),
@@ -336,7 +339,7 @@ fn prepared_store_starts_and_stops_packaged_live_daemon() {
         .spawn()
         .unwrap();
     wait_for(&socket, &mut daemon);
-    let stop = Command::new(env!("CARGO_BIN_EXE_ghosts"))
+    let stop = Command::new(env!("CARGO_BIN_EXE_ghosts-i2p"))
         .arg("--stop")
         .env("XDG_RUNTIME_DIR", &runtime)
         .output()
@@ -351,7 +354,7 @@ fn prepared_store_starts_and_stops_packaged_live_daemon() {
 }
 
 fn prepare_again(store: &Path, config: &Path) -> String {
-    let output = Command::new(env!("CARGO_BIN_EXE_ghosts"))
+    let output = Command::new(env!("CARGO_BIN_EXE_ghosts-i2p"))
         .args([
             "--prepare-live",
             store.to_str().unwrap(),

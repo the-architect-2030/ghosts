@@ -50,7 +50,7 @@ export component DashboardPage inherits Rectangle {
         background: @linear-gradient(105deg, #24203c, #30274c 62%, #3b2d61);
         border-color: #52447d; border-width: 1px; border-radius: 18px; clip: true;
         Text { x: 24px; y: 18px; text: root.live ? "LIVE ROUTER" : (root.loaded ? "VERIFIED OFFLINE IDENTITY" : "NO IDENTITY LOADED"); color: Theme.accent; font-size: 11px; font-weight: 700; letter-spacing: 1.3px; }
-        Text { x: 24px; y: 40px; text: root.live ? "Ghosts is routing locally" : (root.loaded ? "Snapshot verified" : "Router offline"); color: Theme.text; font-size: 27px; font-weight: 800; }
+        Text { x: 24px; y: 40px; text: root.live ? "Ghosts-I2P is routing locally" : (root.loaded ? "Snapshot verified" : "Router offline"); color: Theme.text; font-size: 27px; font-weight: 800; }
         Text { x: 24px; y: 80px; width: parent.width - 210px; text: root.live ? "Thin desktop client connected over the same-user Unix socket. All networking, keys and timers stay inside the daemon." : (root.loaded ? "The saved keys match the signed router descriptor. This view is read-only." : "Start the daemon or load a saved identity snapshot to inspect router state."); color: #d8d2ee; font-size: 13px; wrap: word-wrap; }
         for r in [58, 78, 98]: Rectangle {
             x: parent.width - 108px - r * 1px; y: 64px - r * 1px;

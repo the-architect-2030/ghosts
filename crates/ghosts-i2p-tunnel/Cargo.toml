@@ -1,0 +1,18 @@
+[package]
+name = "ghosts-i2p-tunnel"
+version = "0.1.0-dev"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+description = "Offline tunnel configuration and build records for ghosts-i2p"
+publish = false
+
+[dependencies]
+ghosts-i2p-netdb = { path = "../ghosts-i2p-netdb" }
+ghosts-i2p-crypto = { path = "../ghosts-i2p-crypto" }
+ghosts-i2p-core = { path = "../ghosts-i2p-core" }
+ghosts-i2p-protocol = { path = "../ghosts-i2p-protocol" }
+zeroize = "1"
+
+[lints]
+workspace = true

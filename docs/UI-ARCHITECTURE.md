@@ -1,6 +1,6 @@
-# Ghosts Linux desktop architecture (daemon + Slint UI)
+# Ghosts-I2P Linux desktop architecture (daemon + Slint UI)
 
-**Decision (2026-12-16, user request):** implement Ghosts as a **headless Linux
+**Decision (2026-12-16, user request):** implement Ghosts-I2P as a **headless Linux
 daemon plus a separate Slint UI client**, not as a single GUI-owned router.
 This is a root integration/product deliverable (M50 + Rust embedding), not one
 of the upstream web-console module. The Slint dashboard must remain a
@@ -9,26 +9,26 @@ thin client; router state, keys, networking and timers stay in the daemon.
 ## Process layout
 
 ```text
-ghosts daemon   headless router process (systemd --user service)
+ghosts-i2p daemon   headless router process (systemd --user service)
   - M20 router identity/context, M07 runtime/reactor, core subsystems
   - owns config, keys, NetDb, transports, tunnels, client services
   - local Unix-socket JSON-RPC control server (M52 engine)
   - no GUI dependency and no windowing/event-loop coupling
 
-ghosts-ui      Slint desktop application
+ghosts-i2p-ui      Slint desktop application
   - dashboard/settings/tray; connects to the daemon
   - reconnect/retry loop; closing window hides to tray
   - never owns router keys or networking state
 ```
 
 Both can be subcommands of one Rust workspace/binary:
-`ghosts daemon`, `ghosts ui`, `ghosts ui --minimized`. Shared logic lives in
+`ghosts-i2p daemon`, `ghosts-i2p ui`, `ghosts-i2p ui --minimized`. Shared logic lives in
 libraries; low-level crates must not depend on Slint or the root daemon.
 
 ## Local control API
 
-- Unix domain socket: `$XDG_RUNTIME_DIR/ghosts/control.sock` (fallback
-  `/run/user/<uid>/ghosts/control.sock`), created with directory `0700` and
+- Unix domain socket: `$XDG_RUNTIME_DIR/ghosts-i2p/control.sock` (fallback
+  `/run/user/<uid>/ghosts-i2p/control.sock`), created with directory `0700` and
   socket `0600`; same-user only by default, no TCP listener.
 - Line-delimited/HTTP-free JSON-RPC reusing the bounded M52 `control` engine:
   `Authenticate` (or same-UID trust plus optional password), `Echo`, `RouterInfo`,
@@ -41,11 +41,11 @@ libraries; low-level crates must not depend on Slint or the root daemon.
 
 ## KDE autostart / lifecycle
 
-1. **Daemon:** `systemd --user` service (`ghosts.service`), enabled with
-   `systemctl --user enable --now ghosts.service`, restart-on-failure,
+1. **Daemon:** `systemd --user` service (`ghosts-i2p.service`), enabled with
+   `systemctl --user enable --now ghosts-i2p.service`, restart-on-failure,
    graceful stop. It starts at login independent of the UI.
-2. **UI:** add `ghosts-ui --minimized` to KDE **System Settings → Startup and
-   Shutdown → Autostart** (or `~/.config/autostart/ghosts-ui.desktop`).
+2. **UI:** add `ghosts-i2p-ui --minimized` to KDE **System Settings → Startup and
+   Shutdown → Autostart** (or `~/.config/autostart/ghosts-i2p-ui.desktop`).
 3. **Tray:** UI starts hidden/minimized with a status tray icon; clicking opens
    the Slint window, closing hides again. KDE tray integration uses a Rust
    StatusNotifier/D-Bus helper (for example a `ksni`-style crate) subject to the
@@ -107,14 +107,14 @@ avoid redundant event-loop updates. A `next_reconnect_backoff` model test covers
 the bounded schedule. **UI-07 packaging progress (2026-12-17):** Rust `xtask` now builds a real Arch
 `.pkg.tar.zst` package (root-owned metadata/MTREE, reproducible timestamps,
 reproducible hashes) containing the daemon, UI, user unit, launcher, icon and
-docs. The packaged unit uses a new idempotent `ghosts --prepare-live` pre-start
+docs. The packaged unit uses a new idempotent `ghosts-i2p --prepare-live` pre-start
 step to create the user config/identity, and the daemon now accepts a valid
 empty unpublished RouterInfo so packaged and `--install-user` routers start in
 local/UI mode without `--advertise`. Package install/uninstall, unit verify,
 desktop validation and reproducibility were exercised locally. Packaging was
 then extended to Debian/Ubuntu `.deb`, Fedora/RHEL/openSUSE `.rpm` and a generic
 Linux `.tar.gz` via `package-all`. **UI-07 benchmark progress (2026-12-17):** added headless
-`ghosts-ui --benchmark [ITERATIONS]` (default 2000) reporting average
+`ghosts-i2p-ui --benchmark [ITERATIONS]` (default 2000) reporting average
 `snapshot_apply_ms`, `full_view_format_ms`, `peers_filter_ms`,
 `logs_filter_ms`, and `rss_kib` over a deterministic synthetic snapshot
 (64 peers, 32 tunnels, 4 destinations, 4 services, 64 log entries). A model
@@ -162,7 +162,7 @@ clipboard dependency was added.
 **UI-06 tray/CLI progress (2026-12-17):** tray menu now includes direct
 Dashboard, Network & peers, Tunnels, Logs & diagnostics and Settings entries in
 addition to Open/Quit; selecting a page shows the window and sets the public
-`page` property. `ghosts-ui --help` and `--version` document available launch
+`page` property. `ghosts-i2p-ui --help` and `--version` document available launch
 options.
 
 **UI-06 logs pause progress (2026-12-17):** Logs page adds Pause/Resume
@@ -190,7 +190,7 @@ now exposes a labelled `text-input` accessibility role with its current value
 and placeholder hint, focused fields get an accent border, and the Logs page
 adds **Save diagnostics**. The daemon-backed export writes a bounded redacted
 report (router/config/services/destinations/peers/countries/tunnels/logs) to
-`$XDG_STATE_HOME/ghosts/diagnostics-<unix>-<pid>.txt` (or
+`$XDG_STATE_HOME/ghosts-i2p/diagnostics-<unix>-<pid>.txt` (or
 `~/.local/state/...`) with 0700 directory and 0600 file permissions; no private
 key material enters the report. Unit tests cover report sections/redaction,
 private file creation/collision/1 MiB bound, and the end-to-end daemon query
@@ -295,8 +295,8 @@ pure model tests cover unchanged and live+restart diffs.
 **UI-06 icon refresh (2026-12-20):** the friendly lavender ghost icon has
 `ui/tray-icon.svg` as its vector source. Slint uses that SVG directly for the
 tray/window icon, and packages/per-user installs place it at
-`hicolor/scalable/apps/ghosts.svg`; a 128×128 transparent RGBA PNG fallback
-(`ui/tray-icon.png`) is also installed under `hicolor/128x128/apps/ghosts.png`
+`hicolor/scalable/apps/ghosts-i2p.svg`; a 128×128 transparent RGBA PNG fallback
+(`ui/tray-icon.png`) is also installed under `hicolor/128x128/apps/ghosts-i2p.png`
 for raster-only icon loaders. It stays legible when scaled to tray sizes.
 
 **UI-04 persistence/transit/trust editor progress (2026-12-20):** the Slint
@@ -450,7 +450,7 @@ now forwards its built-in left-click activation to the dashboard and toggles
 the window: a visible, non-minimized window hides; a hidden or minimized window
 is shown and unminimized. The window defaults to maximized on first launch,
 persists its logical normal size and maximized state under
-`$XDG_STATE_HOME/ghosts/ui-window.conf` (versioned format v2; 0600, 0700 parent;
+`$XDG_STATE_HOME/ghosts-i2p/ui-window.conf` (versioned format v2; 0600, 0700 parent;
 fallback `~/.local/state`), restores a saved maximized/normal geometry on
 startup, and samples visible changes with bounded dimension clamping (minimum
 820×700) and persists synchronously before hiding/closing/quitting. Showing the
@@ -555,7 +555,7 @@ handling, markup bindings and a 1080×760 Network screenshot with markers.
 UI-05 is complete within software scope (bounded single-text lists avoid row
 virtualization while caps stay bounded).
 
-**UI-07 benchmark coverage progress (2026-12-20):** `ghosts-ui --benchmark`
+**UI-07 benchmark coverage progress (2026-12-20):** `ghosts-i2p-ui --benchmark`
 now also measures the offline country-map model path as `country_map_ms`
 alongside snapshot apply, full view formatting, peer/log filters and RSS.
 Recorded local headless baseline (`--benchmark 2000`): snapshot apply 0.0115 ms,
@@ -733,11 +733,11 @@ explicitly.
 
 ```ini
 [Unit]
-Description=Ghosts I2P router daemon
+Description=Ghosts-I2P router daemon
 After=network.target
 
 [Service]
-ExecStart=%h/.local/bin/ghosts --daemon-offline %h/.ghosts
+ExecStart=%h/.local/bin/ghosts-i2p --daemon-offline %h/.ghosts-i2p
 Restart=on-failure
 RestartSec=2
 
@@ -746,7 +746,7 @@ WantedBy=default.target
 ```
 
 The daemon holds the M05 store lock (duplicate instance rejected), serves the
-`0600` control socket under `$XDG_RUNTIME_DIR/ghosts/control.sock`, and stops on
+`0600` control socket under `$XDG_RUNTIME_DIR/ghosts-i2p/control.sock`, and stops on
 an authenticated/local `RouterManager` Shutdown request. KDE Autostart should
-launch only the Slint UI (`ghosts-ui --minimized`), which retries connecting if
+launch only the Slint UI (`ghosts-i2p-ui --minimized`), which retries connecting if
 the daemon is not ready yet.

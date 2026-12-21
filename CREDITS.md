@@ -1,6 +1,6 @@
 # Credits
 
-Ghosts was made with the help of **DeepSeek 4.1 Flash 1214**, an AI coding
+Ghosts-I2P was made with the help of **DeepSeek 4.1 Flash 1214**, an AI coding
 model used during design, implementation, testing and documentation work.
 
 Additional attribution:

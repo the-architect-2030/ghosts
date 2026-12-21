@@ -1,10 +1,10 @@
 //! Pure-Rust TLS 1.3/1.2 reseed transport using rustls with a local CryptoProvider
 //! composed from RustCrypto/dalek primitives (no ring/aws-lc/native library).
-use ghosts_core::{
+use ghosts_i2p_core::{
     compression::gunzip,
     http::{BodyFraming, HttpLimits, Response as HttpResponseParser, merge_chunked},
 };
-use ghosts_netdb::reseed::{
+use ghosts_i2p_netdb::reseed::{
     FetchPolicy, HttpResponse, MAX_RESEED_CONTENT, ReseedError, ReseedTransport, fetch_https_su3,
     fetch_yggdrasil_su3, pem_der_blocks,
 };
@@ -259,7 +259,7 @@ static NO_PRIVATE_KEYS: NoPrivateKeys = NoPrivateKeys;
 
 // --- X25519 key exchange ---------------------------------------------------
 struct X25519Exchange {
-    private: ghosts_crypto::modern::x25519::X25519Private,
+    private: ghosts_i2p_crypto::modern::x25519::X25519Private,
     public: [u8; 32],
 }
 impl std::fmt::Debug for X25519Exchange {
@@ -271,7 +271,7 @@ impl std::fmt::Debug for X25519Exchange {
 struct X25519Group;
 impl SupportedKxGroup for X25519Group {
     fn start(&self) -> Result<Box<dyn ActiveKeyExchange>, RustlsError> {
-        let private = ghosts_crypto::modern::x25519::X25519Private::generate()
+        let private = ghosts_i2p_crypto::modern::x25519::X25519Private::generate()
             .map_err(|_| GetRandomFailed)?;
         let public = *private.public_key().as_bytes();
         Ok(Box::new(X25519Exchange { private, public }))
@@ -287,7 +287,7 @@ impl ActiveKeyExchange for X25519Exchange {
         }
         let mut bytes = [0u8; 32];
         bytes.copy_from_slice(peer_pub_key);
-        let peer = ghosts_crypto::modern::x25519::X25519Public::from_bytes(bytes);
+        let peer = ghosts_i2p_crypto::modern::x25519::X25519Public::from_bytes(bytes);
         let secret = self
             .private
             .diffie_hellman(&peer)
@@ -761,7 +761,7 @@ const RSA_PKCS1_SHA512_ABSENT: &[u8; 13] = &[
 // --- ECDSA P-256/P-384/P-521 public-key verification ------------------------
 #[derive(Clone, Copy, Debug)]
 struct EcdsaAlg {
-    curve: ghosts_crypto::ecdsa::Curve,
+    curve: ghosts_i2p_crypto::ecdsa::Curve,
     public_alg_id: AlgorithmIdentifier,
     signature_alg_id: AlgorithmIdentifier,
 }
@@ -772,7 +772,7 @@ impl SignatureVerificationAlgorithm for EcdsaAlg {
         message: &[u8],
         signature: &[u8],
     ) -> Result<(), InvalidSignature> {
-        ghosts_crypto::ecdsa::verify_der(self.curve, public_key, message, signature)
+        ghosts_i2p_crypto::ecdsa::verify_der(self.curve, public_key, message, signature)
             .map_err(|_| InvalidSignature)
     }
     fn public_key_alg_id(&self) -> AlgorithmIdentifier {
@@ -783,17 +783,17 @@ impl SignatureVerificationAlgorithm for EcdsaAlg {
     }
 }
 static ECDSA_P256_SHA256_ALG: EcdsaAlg = EcdsaAlg {
-    curve: ghosts_crypto::ecdsa::Curve::P256,
+    curve: ghosts_i2p_crypto::ecdsa::Curve::P256,
     public_alg_id: alg_id::ECDSA_P256,
     signature_alg_id: alg_id::ECDSA_SHA256,
 };
 static ECDSA_P384_SHA384_ALG: EcdsaAlg = EcdsaAlg {
-    curve: ghosts_crypto::ecdsa::Curve::P384,
+    curve: ghosts_i2p_crypto::ecdsa::Curve::P384,
     public_alg_id: alg_id::ECDSA_P384,
     signature_alg_id: alg_id::ECDSA_SHA384,
 };
 static ECDSA_P521_SHA512_ALG: EcdsaAlg = EcdsaAlg {
-    curve: ghosts_crypto::ecdsa::Curve::P521,
+    curve: ghosts_i2p_crypto::ecdsa::Curve::P521,
     public_alg_id: alg_id::ECDSA_P521,
     signature_alg_id: alg_id::ECDSA_SHA512,
 };
@@ -809,7 +809,7 @@ impl SignatureVerificationAlgorithm for Ed25519Alg {
     ) -> Result<(), InvalidSignature> {
         let public_key: [u8; 32] = public_key.try_into().map_err(|_| InvalidSignature)?;
         let signature: [u8; 64] = signature.try_into().map_err(|_| InvalidSignature)?;
-        let key = ghosts_crypto::modern::ed25519::Ed25519Public::from_bytes(&public_key)
+        let key = ghosts_i2p_crypto::modern::ed25519::Ed25519Public::from_bytes(&public_key)
             .map_err(|_| InvalidSignature)?;
         if key.verify_strict(message, &signature) {
             Ok(())
@@ -946,7 +946,7 @@ fn parse_reseed_proxy(input: &str) -> Result<ReseedProxy, ReseedError> {
     {
         return Err(ReseedError::Url);
     }
-    let mut url = ghosts_core::http::Url::default();
+    let mut url = ghosts_i2p_core::http::Url::default();
     if !url.parse(input)
         || url.host.is_empty()
         || url.host.len() > 253
@@ -1246,7 +1246,7 @@ impl TlsReseedTransport {
             format!("{host}:{port}")
         };
         let request = format!(
-            "GET {path} HTTP/1.1\r\nHost: {host_header}\r\nUser-Agent: ghosts\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
+            "GET {path} HTTP/1.1\r\nHost: {host_header}\r\nUser-Agent: ghosts-i2p\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
         );
         tls.write_all(request.as_bytes())
             .map_err(|_| ReseedError::Transport)?;
@@ -1370,7 +1370,7 @@ impl ReseedTransport for YggdrasilReseedTransport {
         let ip = host
             .parse::<Ipv6Addr>()
             .ok()
-            .filter(|ip| ghosts_core::config::is_yggdrasil_ipv6(*ip))
+            .filter(|ip| ghosts_i2p_core::config::is_yggdrasil_ipv6(*ip))
             .ok_or(ReseedError::Url)?;
         if port == 0
             || path.is_empty()
@@ -1391,7 +1391,7 @@ impl ReseedTransport for YggdrasilReseedTransport {
             format!("[{ip}]:{port}")
         };
         let request = format!(
-            "GET {path} HTTP/1.1\r\nHost: {host_header}\r\nUser-Agent: ghosts\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
+            "GET {path} HTTP/1.1\r\nHost: {host_header}\r\nUser-Agent: ghosts-i2p\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
         );
         stream
             .write_all(request.as_bytes())
@@ -1595,7 +1595,7 @@ impl Signer for ServerSigner {
     fn sign(&self, message: &[u8]) -> Result<Vec<u8>, RustlsError> {
         match (&self.key, self.scheme) {
             (ServerKeyKind::Ed25519(seed), SignatureScheme::ED25519) => {
-                let keys = ghosts_crypto::modern::ed25519::Ed25519Private::from_seed(seed);
+                let keys = ghosts_i2p_crypto::modern::ed25519::Ed25519Private::from_seed(seed);
                 Ok(keys.sign(message).to_vec())
             }
             (
@@ -1742,8 +1742,8 @@ mod tests {
         );
     }
 
-    const RSA_PUBLIC_KEY: &str = "3082010a0282010100a4cfa35c7fa6cd6408625c447e2053de107973b6bb93df06c77a642cb827bc1904da885bec12c6e405a13c04c12f4ec9f0e49397888117f77c834fc28c1f624d69a78856d20dfb6290f0d128d38860503b741a1e543c26efa4ac5affe46773acdc46139986cbac02fe9e9d2c8fd5021070fa7755e724f53cf43724364ddfcec486893a7151e2c1a50399c534a316776d6874b64f59bfd6284567f66b86fbe0fd028493a1b8f54fe42769122384a438a9e218e9c7ec219f75cfedb191c5ffed052c1f47c8f9ae6b3362f13d6d013a70d8adcf01c4fac0200a16e31733fa8e3cd23f05a079e5c8e2461bae6412e84527a9ed7a77edf0b591ec770f0ad7de22c8c50203010001";
-    const RSA_MESSAGE: &[u8] = b"ghosts tls provider known answer";
+    const RSA_PUBLIC_KEY: &str = "3082010a0282010100c73f43eac2bc8ebe0ed91b783b7f462e9734bbf14537524aeebaf01d7a2e3594c9bee51bae4b9f32b14a2b548d6962a55d3ab24a4172c9a7d095a41d9473493ee79301724b4f528d19629862f42ef64cd6231180ace5aa941b35598c0ab792cb034ce304ec5667e401a5fdbdf5badb60e374a84d1889fe44c70de29ec1fb95c024b5fa6d112a8625ef1103598d73abf7750ebc3f8b73ea7cc4c850aec980972dc6fefaa409ed774cd5757eb561522fe17e2dab19e5fa471167ebfd0ce5f60379586aa9011ef83dcb585f503008552a56ae9a80193b09efdcbe2609c14ffc6385e84c8a71646aa6d2e46ca2a2be8d75c3344fb4b45c9de534b90aabc238770dfb0203010001";
+    const RSA_MESSAGE: &[u8] = b"ghosts-i2p tls provider known answer";
 
     #[test]
     fn rsa_provider_verifies_pkcs1_and_pss_vectors() {
@@ -1751,23 +1751,23 @@ mod tests {
         let cases: &[(&RsaSignatureAlg, &str)] = &[
             (
                 &RSA_PKCS1_SHA256_ALG,
-                "149e22d56a82c0f572970e42b67a88a08deccb6967bbb888e11108f012d9c396b92d2651625344f6f30232f040fa398d074e84c4b4a5ebeb7ea959a9fd147f2be200b77dc73388724d10bc0eb819d0d9be5699e227707e5bf7a5ddc9338a34d0d73257af14c4501566c6c8cbe6fed784c5c32626d8c947e64bd75e1eb42739bec7859de0dab6a150eee1acd43339b7cde74f01bf31c55da4bd702b6ffa71ff84bbf1ff410f6e72d8b29c862766a5a347983dcfa8e0d9d6161a76cbf554a65995953819f51d7d2c0541dd74ab189a9bf748a251c12218c5c92d3b155684fb10477937fe0cc50394fae3977abb80311c49120c0106f70ad404ce2629e30329fbdc",
+                "5f8fc79e51c3a21c08c56347217aa40468b3e93cdaa6b74f7426eefe842b83f3d7461be689e7a71a3aa078646c5f21eb3b4d188ed050f1ab8771e5ae65588a7ccbe803abed0d3154dfc10c14cb3e71ea33bbfe5178b05190659b6a4fd96fdbd1357de5c2883a56ac859005d3a8b2bf50c32da0bb00021521b1d4ccf493eb53325da88457ecdd56b1b03247f949ed0bb58416cc666f754a8ec8fde9b781bf7e9af30d673d10e09c0ff04425c8747dade60246fc6eeecd767cba6e74aeecfdc62ccbab96072847c5a63d2fd78c9c67dfee5477f52fed3bcc06b13689c81074a92dcfb26ec60b32630061b8065d4f68462c1d3540930a4c95df2fdbcf89b2349f86",
             ),
             (
                 &RSA_PKCS1_SHA384_ALG,
-                "62686cc5a3bc3971b10a6deb014e73f7d50d14959dc858761072e53443c7244d4df737a5f4f8fc04bdb4c9988dd79a5771241d0f303ab0d2d8d087594f9dc22ab0df0a83b0a11cb8e653fda952af825b435d82e1269c1c001ff55ec09fa7a6c3d2148dbc3a4cd525787a8208d8eac188ba89ed32af79f3bf3073b0bc20a51d64ac802d92f0a600c30d65572d2468b050e341574a3cddfbb76d9cd7a39dd3675739537b4311c64de377c9ebc85b2bb8428dd11d3b2281a0ad65b7a54db732eeda6d716896af390260c3adbcf8c178b09da98bebb31f6590adfb0e0642f293ff9744e1ed70b9aa7dd9b2fe564fbf0654461bca94714514b3261b649a8a043abc60",
+                "52946c038eac1bf89365ad8b31895f4a8a80f89918ea1aabeda6f55140660a483f8ed5a14434095a42b0aeabcc85faf083c31d3918a443d347216ce495c6ad491e1d77a25119e498f8c34abbcdb665fafa6682c2550bf9a6a85f8c4c03e182651199289a36f3ab77de84ea94af687e728a652cafd57cb50c3bd3b229d6bf8584cc3c051cb383735d655df871399aff70d11b5501777188dd43038d0e3eb6bd76d5ff72121b5d92848a98d91d36da790611e79073e5df13af76c6da9487676ebb30533eab43d4cd3188e2b13937d6aef6fbbe74f729beb63ce7c801ccfb8c667f4fa664b95a6cdbb5dc9848631fa744e9e22afec30dc4e12d474b0218b42695f7",
             ),
             (
                 &RSA_PKCS1_SHA512_ALG,
-                "77bd43f1ca49f09b2b0154b16a32629294ddc9652713a79376a9531614ead8a4b192e42ea56be9c11e019aa4692e9c948e008a9b8e184af8d2cb827f7345d2ecb1ba43d3b089cd75e17fa827afc173398b1e6d48e46e08d3b5bc29884bab49e4f5054fb726582a2b5df61c8ac3a9a841858799368074eeeb5112300877ccb348265ad5616a1749acf5096e702079120ed7cc169126d09b4bc638822d8c5b7e8382d6cd319b32c78ec7cd4a4d52b872c82337991eef0193c83f9834b0105b8ede74723029e7bcd5ace1aac7fce28ebca303f540a2646ddc6bb9c1cfc8d505efa99d2bc02e794cee7eb23281d32e6769a13964045c4f6e1b5ee59b1ac040c883f9",
+                "85d358efc9a72b8cd9be1031305b27aa9c2722760bfaf47cf652da4d56ea9852dfb959ca75949b2a072d3b821132505f971e1549f1c0e74a93d16f40ea2f6b4b0cbcaaf0dc99a397d4c34e30d02eb3f9d18d9f2948ddfc574ffc3c43aab7b6fa050f8f394928b8117a25e7157526dcdd6aa79402ffacabf6e237d9118fa375395bfbc87e69b1b1d8806bf57d3e55879ce8f59761b7a45e87b880477707775c19a2f798fcb1680e414b78db0cc813f436de099ff5c509cde119f5151bb64e53d29c2a061a484c5c5b155f2181d87f33903e6bf59497e48820d1e5d53cc1f7b5969eb0de2a15bcedb495a160ffa9b4aee186f49dfa5ab7ee14ca7e6cc6500176cf",
             ),
             (
                 &RSA_PSS_SHA256_ALG,
-                "9560104ee00825115c27c4ea505dd8cb7b1b3300cbfd58504aefd53b3c64ba4800ba57c9fcef77e6a0316feea71880f83f3657f5a539703d3200bcc3561629279b832f7e541dc94835d4825e5c7c0df497c7d0e14a5dc46b5c34f87b8e0042c106942249e512057309c0249376289e130b5c3a0299fc4fbc9a35039c248e084a9cf665837845fb37faddf00b3be51fb67a9a05974efcc00c6d65efd3c18a0dcfd42a0d89b0cb44a45c0f7dabdf5630bded7cfbf8194ed2f6fdaf00c5ca6629a7b5cf5dff0c22763b07f09daaee1be7fd00958507b5b3ec5293f13364596eba95dbc410f37bd34fb8588f09da6a7fdecffd8ff7fc0b8cf19ad7f248401d9f069f",
+                "2a299d7775cf2199627dd6b8a28866aeb505411f69e303dc2f8010748dcb497ed0ef6bb661abeedfacf16cbcd0cbd87ba30144866e7af78cd0b1aa0e6c6d191ec05c7f5793ea96029683b27ab78a24a3b1b78c59750467420e7c7f91909e4dd2f6048d552b65f085187c43e1793513bdb760f0a284e080316963d6cb2de96205da0a50902ed69474bd72bb90f7b5ff87719136ece6840c3843d74ccf6fecef85915ade6300a6f8fa9237a851af0a32f9dfde09a37f4598d6b2593162ce35261f8d32f43bc230f82a6ce590ef019277ab4c119612af3eb74b3ab81fed2687f15889757821f1d45051aa63de4f98986d157633ddf245f161602907398fb27139a3",
             ),
             (
                 &RSA_PSS_SHA256_ALG,
-                "73bdfe3647cbc39908b44f04d7e3d14000ec02a3e6c563491cf4f02c800fad5b2ba7434fdb6797be0b438e54420204c9231b8ef501ce2798e4ab0f45804ec286ad75b83fca8f853c2dfc9a15760f69c69e772930da531aafdacc6c92ae95f6bc76072a6583d8e52a78b8827a71cf0b587f5c8e5c446533c620d270157f4ed300b70eb2a6d97c060a66c3aaa59081ac50f0564e1b8cbf0249303fc99e411cc0ccd2dc7f89f99daba8a287143b0ff6dbe385f00f87a246eecbbdf27276db5210bb23deb11f1bab913e27c4742abeea5860e67b396bf26b69dea105232a193d2f9c6dea89b84ad29f1fadb016f7ea2350d974f2e4c84671e3bd9b929c5d52e22fc1",
+                "b3402ee9fb18a1bde90ce9481cf9060c1160d0bbfc9a7eeb2e711fc643041e20319d84578d1e5d8bfb7458a5e5560644f5522f2c2f778b42189ed7002452d6cbb61655b7b38df7a8900522a027f03f661b5f7d6edd7b4ec9b0095ab060ec99c9969a092205a4f2b3963883c6f52230ef4b0fa1945d7cb0824bc4a8df101301950edb890cca43f75ecd53c226b3f2551c510ecdc6f326082ed903f7a27e0171a7d9509b1933c58a3bab66ca76dec45676b0b46f8e07360e2ef0bef8285c41207a28fdc2937bfc6718b6a2a3481c8589ba84dec217d4277ec447194195235467d10afab6849105a2e413ab7b5a20eed8f192b32acca2552f91fa4415f752a63bcd",
             ),
         ];
         for (alg, signature_hex) in cases {

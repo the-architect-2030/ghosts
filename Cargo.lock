@@ -1725,19 +1725,19 @@ dependencies = [
 ]
 
 [[package]]
-name = "ghosts"
+name = "ghosts-i2p"
 version = "0.1.0-dev"
 dependencies = [
  "chacha20poly1305",
  "getrandom 0.2.17",
- "ghosts-client",
- "ghosts-core",
- "ghosts-crypto",
- "ghosts-destination",
- "ghosts-netdb",
- "ghosts-protocol",
- "ghosts-transport",
- "ghosts-tunnel",
+ "ghosts-i2p-client",
+ "ghosts-i2p-core",
+ "ghosts-i2p-crypto",
+ "ghosts-i2p-destination",
+ "ghosts-i2p-netdb",
+ "ghosts-i2p-protocol",
+ "ghosts-i2p-transport",
+ "ghosts-i2p-tunnel",
  "hmac",
  "mio",
  "nix",
@@ -1750,16 +1750,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "ghosts-client"
+name = "ghosts-i2p-client"
 version = "0.1.0-dev"
 dependencies = [
- "ghosts-core",
- "ghosts-crypto",
- "ghosts-protocol",
+ "ghosts-i2p-core",
+ "ghosts-i2p-crypto",
+ "ghosts-i2p-protocol",
 ]
 
 [[package]]
-name = "ghosts-core"
+name = "ghosts-i2p-core"
 version = "0.1.0-dev"
 dependencies = [
  "mio",
@@ -1768,7 +1768,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "ghosts-crypto"
+name = "ghosts-i2p-crypto"
 version = "0.1.0-dev"
 dependencies = [
  "aes",
@@ -1793,59 +1793,59 @@ dependencies = [
 ]
 
 [[package]]
-name = "ghosts-destination"
+name = "ghosts-i2p-destination"
 version = "0.1.0-dev"
 dependencies = [
- "ghosts-core",
- "ghosts-crypto",
- "ghosts-protocol",
+ "ghosts-i2p-core",
+ "ghosts-i2p-crypto",
+ "ghosts-i2p-protocol",
  "zeroize",
 ]
 
 [[package]]
-name = "ghosts-netdb"
+name = "ghosts-i2p-netdb"
 version = "0.1.0-dev"
 dependencies = [
- "ghosts-core",
- "ghosts-crypto",
- "ghosts-protocol",
+ "ghosts-i2p-core",
+ "ghosts-i2p-crypto",
+ "ghosts-i2p-protocol",
 ]
 
 [[package]]
-name = "ghosts-protocol"
+name = "ghosts-i2p-protocol"
 version = "0.1.0-dev"
 dependencies = [
- "ghosts-core",
- "ghosts-crypto",
+ "ghosts-i2p-core",
+ "ghosts-i2p-crypto",
  "zeroize",
 ]
 
 [[package]]
-name = "ghosts-transport"
+name = "ghosts-i2p-transport"
 version = "0.1.0-dev"
 dependencies = [
- "ghosts-core",
- "ghosts-crypto",
- "ghosts-protocol",
+ "ghosts-i2p-core",
+ "ghosts-i2p-crypto",
+ "ghosts-i2p-protocol",
  "zeroize",
 ]
 
 [[package]]
-name = "ghosts-tunnel"
+name = "ghosts-i2p-tunnel"
 version = "0.1.0-dev"
 dependencies = [
- "ghosts-core",
- "ghosts-crypto",
- "ghosts-netdb",
- "ghosts-protocol",
+ "ghosts-i2p-core",
+ "ghosts-i2p-crypto",
+ "ghosts-i2p-netdb",
+ "ghosts-i2p-protocol",
  "zeroize",
 ]
 
 [[package]]
-name = "ghosts-ui"
+name = "ghosts-i2p-ui"
 version = "0.1.0-dev"
 dependencies = [
- "ghosts-client",
+ "ghosts-i2p-client",
  "i-slint-common",
  "slint",
  "slint-build",

@@ -19,7 +19,7 @@ Pinned i2pd 2.61.0 commit `95ef8d1692f9c95b12757ba9851d955ec6689755`:
 | `tests/test-base-64.cpp:14–42` | Empty/test/size examples; short padding rejection; disabled invalid-character assertion documenting the baseline defect. |
 
 Alphabet and baseline compatibility examples are attributed to The PurpleI2P
-Project, copyright 2013–2026, BSD-3-Clause (retained in `ghosts/THIRD_PARTY_LICENSES.md`). No C++
+Project, copyright 2013–2026, BSD-3-Clause (retained in `ghosts-i2p/THIRD_PARTY_LICENSES.md`). No C++
 code is copied or compiled. Other fixtures are hand-derived synthetic examples.
 No current external specification content or runtime reference execution is
 claimed; this is a pinned-source contract. The reference's comment about a
@@ -70,9 +70,9 @@ arithmetic. Multi-fault fixtures specify rejection, not error-priority ordering.
 ## Fixtures and independent derivation
 
 Reusable literals:
-`crates/ghosts-core/tests/support/base64_vectors.rs`.
+`crates/ghosts-i2p-core/tests/support/base64_vectors.rs`.
 Fixture-only tests:
-`crates/ghosts-core/tests/base64_fixture_contract.rs`.
+`crates/ghosts-i2p-core/tests/base64_fixture_contract.rs`.
 
 - **20 valid vectors:** empty; 1/2/3-byte and multi-block ASCII; upstream's
   `test` → `dGVzdA==`; zero/high bytes; `-`/`~` substitution cases; all 64 sextets.

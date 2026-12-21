@@ -1,12 +1,12 @@
 //! Bounded I2PControl JSON-RPC offline engine (Linux HTTP loopback scope).
 //! Supports Authenticate, Echo, RouterInfo, I2PControl password change and
 //! RouterManager Shutdown with OS-random expiring tokens; unknown methods fail.
-use ghosts_core::{
+use ghosts_i2p_core::{
     encoding::{Limits, base64_decode},
     family,
     time::Timestamp,
 };
-use ghosts_crypto::modern::rng::random_array;
+use ghosts_i2p_crypto::modern::rng::random_array;
 use std::{
     collections::{BTreeMap, VecDeque},
     fs::{File, OpenOptions, Permissions},
@@ -686,7 +686,7 @@ fn syslog_line(time: u64, level: &str, source: &str, message: &str) -> String {
         _ => 6,
     };
     format!(
-        "<{}>ghosts[{}]: {} {} {}",
+        "<{}>ghosts-i2p[{}]: {} {} {}",
         (1 << 3) + severity,
         std::process::id(),
         log_timestamp(time, false),

@@ -4,7 +4,7 @@ use crate::{
     control::{Control, MAX_REQUEST},
     router::{Error as RouterError, Router},
 };
-use ghosts_core::{
+use ghosts_i2p_core::{
     config::RouterConfig,
     storage::{DataDir, StorageError},
     time::{Clock, SystemClock},
@@ -91,7 +91,7 @@ impl Daemon {
         };
         Ok(Self { router, control })
     }
-    pub fn identity(&self) -> ghosts_core::wire::RouterHash {
+    pub fn identity(&self) -> ghosts_i2p_core::wire::RouterHash {
         self.router.identity()
     }
     pub fn descriptor(&self) -> Result<&[u8], RouterError> {
@@ -176,10 +176,10 @@ impl Daemon {
     }
 }
 
-/// Create `$XDG_RUNTIME_DIR/ghosts` (0700) and bind `control.sock` (0600).
+/// Create `$XDG_RUNTIME_DIR/ghosts-i2p` (0700) and bind `control.sock` (0600).
 /// Refuses to replace an existing socket path.
 pub fn bind_control_socket(base: &Path) -> Result<UnixListener, Error> {
-    let dir = base.join("ghosts");
+    let dir = base.join("ghosts-i2p");
     if !dir.exists() {
         let mut builder = fs::DirBuilder::new();
         builder.mode(0o700);
@@ -196,7 +196,7 @@ pub fn bind_control_socket(base: &Path) -> Result<UnixListener, Error> {
 /// Remove the control socket path only if it is a Unix socket we own after
 /// listener shutdown.
 pub fn remove_control_socket(base: &Path) {
-    let dir = base.join("ghosts");
+    let dir = base.join("ghosts-i2p");
     let _ = fs::remove_file(dir.join("control.sock"));
     let _ = fs::remove_dir(&dir);
 }

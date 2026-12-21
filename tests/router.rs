@@ -1,13 +1,13 @@
 #![cfg(target_os = "linux")]
-#[path = "../crates/ghosts-core/tests/support/storage_fixture.rs"]
+#[path = "../crates/ghosts-i2p-core/tests/support/storage_fixture.rs"]
 mod support;
-use ghosts::router::{Error, Router};
-use ghosts_core::{
+use ghosts_i2p::router::{Error, Router};
+use ghosts_i2p_core::{
     config::RouterConfig,
     storage::{DataDir, RecordKey, StorageError},
     time::Timestamp,
 };
-use ghosts_protocol::router_info::RouterInfo;
+use ghosts_i2p_protocol::router_info::RouterInfo;
 use std::time::Duration;
 use support::Fixture;
 use zeroize::Zeroizing;
@@ -114,8 +114,8 @@ fn valid_storage_checksum_does_not_authorize_mixed_snapshots() {
 
 #[test]
 fn reservedrange_false_allows_private_loopback_router_addresses() {
-    use ghosts_core::encoding::{Limits, base64_encode};
-    use ghosts_protocol::router_info::{BuildAddress, Options};
+    use ghosts_i2p_core::encoding::{Limits, base64_encode};
+    use ghosts_i2p_protocol::router_info::{BuildAddress, Options};
     let b64 = |bytes: &[u8]| {
         let mut out = [0u8; 44];
         let n = base64_encode(
@@ -175,9 +175,9 @@ fn reservedrange_false_allows_private_loopback_router_addresses() {
 
 #[test]
 fn address_updates_resign_persist_and_resume() {
-    use ghosts_core::config::RouterConfig;
-    use ghosts_core::encoding::{Limits, base64_encode};
-    use ghosts_protocol::router_info::{BuildAddress, Options};
+    use ghosts_i2p_core::config::RouterConfig;
+    use ghosts_i2p_core::encoding::{Limits, base64_encode};
+    use ghosts_i2p_protocol::router_info::{BuildAddress, Options};
     let b64 = |bytes: &[u8]| {
         let mut out = [0u8; 44];
         let n = base64_encode(

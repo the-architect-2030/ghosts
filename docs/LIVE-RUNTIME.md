@@ -1,6 +1,6 @@
 # Live runtime (Phase 1–2 milestone)
 
-`ghosts::live::LiveNode` is the first live socket runtime around `RouterEngine`:
+`ghosts_i2p::live::LiveNode` is the first live socket runtime around `RouterEngine`:
 
 - `mio` event loop with nonblocking NTCP2 TCP listener/connector and optional
   Unix control listener on the same poll loop.
@@ -20,10 +20,10 @@
 ## CLI
 
 ```bash
-ghosts --daemon-init-live /abs/store \
+ghosts-i2p --daemon-init-live /abs/store \
   --listen 0.0.0.0:4567 --advertise PUBLIC_IP:4567 \
   [--ssu2-listen 0.0.0.0:4568 --ssu2-advertise PUBLIC_IP:4568] [--config main.conf]
-ghosts --daemon-live /abs/store --listen 0.0.0.0:4567 \
+ghosts-i2p --daemon-live /abs/store --listen 0.0.0.0:4567 \
   [--reseed signed.su3 | --reseed-url https://reseed.example/i2pseeds.su3] \
   [--certs /path/to/reseed-certs] [--dial-peers 8] \
   [--socks 127.0.0.1:4447] [--http 127.0.0.1:4444] \
@@ -47,7 +47,7 @@ optionally writes and cleans up the live daemon PID file.
 
 ## Evidence
 
-`tests/live.rs` runs two distinct persisted Ghosts identities through a real
+`tests/live.rs` runs two distinct persisted Ghosts-I2P identities through a real
 TCP loopback connection, completes the full NTCP2 XK handshake, exchanges a
 verified I2NP Data message in both directions, rejects a tampered RouterInfo,
 and serves bounded Unix control requests inside the poll loop.
@@ -98,7 +98,7 @@ and serves bounded Unix control requests inside the poll loop.
 
 ## Outbound tunnel build and data path
 
-- Added `ghosts-tunnel::build::relay_short_build`: decrypts the local
+- Added `ghosts-i2p-tunnel::build::relay_short_build`: decrypts the local
   ShortTunnelBuild slot with the router X25519 key, parses next/receive/reply
   fields, admits transit/endpoint state into `transit::Registry`, re-encrypts
   all response records and returns `Forward` or `Reply` actions.
@@ -114,7 +114,7 @@ and serves bounded Unix control requests inside the poll loop.
   (`Delivery::Router` sends over NTCP2; `Delivery::Local` surfaces locally).
 - Pending internal messages are deferred for a bounded 10 s while the next hop
   connection is being established.
-- Added inbound tunnel build: `ghosts-tunnel::build::Inbound::request` creates
+- Added inbound tunnel build: `ghosts-i2p-tunnel::build::Inbound::request` creates
   gateway-flagged ShortTunnelBuild records with local endpoint next target;
   `InboundPending::finish` consumes the forwarded ShortTunnelBuild response;
   `InboundEstablished::open_cell` decrypts all hop layers in reverse.
@@ -250,7 +250,7 @@ and serves bounded Unix control requests inside the poll loop.
 
 ## Live SSU2 UDP loopback adapter
 
-- Added `ghosts::ssu2_live::Ssu2Node` on `mio` UDP sockets with a published
+- Added `ghosts_i2p::ssu2_live::Ssu2Node` on `mio` UDP sockets with a published
   SSU2 RouterInfo address (static X25519 key, random intro key, public host/port).
 - Full token/Retry handshake flow: first request token zero triggers Retry,
   initiator resends with token, responder Created, initiator Confirmed and
@@ -512,7 +512,7 @@ and serves bounded Unix control requests inside the poll loop.
   while ordinary same-second refresh is not future-dated. The opt-in
   `tests/public_interop.rs` harness exercises public peer/tunnel setup, local
   LeaseSet floodfill publication, optional remote floodfill verification and a
-  fresh ratchet/streaming HTTP probe (`GHOSTS_RUN_PUBLIC_TESTS=1`).
+  fresh ratchet/streaming HTTP probe (`GHOSTS_I2P_RUN_PUBLIC_TESTS=1`).
 
 ## Live streaming over encrypted destination sessions
 
@@ -641,9 +641,9 @@ and serves bounded Unix control requests inside the poll loop.
   and rate-limit counters to RuntimeStatus and RouterInfo.
 - `LiveNode::poll_once` publishes these updated metrics to the attached control
   socket each tick.
-- `ghosts_client::daemon_client::DaemonClient::runtime_status()` parses the
+- `ghosts_i2p_client::daemon_client::DaemonClient::runtime_status()` parses the
   response with the same bounded Unix-socket client rules.
-- The Slint dashboard (`ui/dashboard.slint`, `ghosts-ui`) now displays live
+- The Slint dashboard (`ui/dashboard.slint`, `ghosts-i2p-ui`) now displays live
   daemon state, peers, tunnel counts, NetDb routers and uptime; offline snapshots
   retain their read-only display fields and disconnected states stay explicit.
 
@@ -651,7 +651,7 @@ and serves bounded Unix control requests inside the poll loop.
 
 - `tests/reference_i2pd.rs` is an opt-in local reference test against installed
   `/usr/bin/i2pd` (v3.0.0) inside an isolated network namespace with `8.8.8.8/32`
-  assigned to loopback (`GHOSTS_RUN_REFERENCE_TESTS=1`); no public network is
+  assigned to loopback (`GHOSTS_I2P_RUN_REFERENCE_TESTS=1`); no public network is
   used. It validates i2pd RouterInfo parsing, NTCP2 XK handshake plus data
   decryption, and SSU2 token/Retry/Created/Confirmed handshake plus data
   decryption. i2pd config disables reseed URLs and client services and sets
@@ -690,7 +690,7 @@ and serves bounded Unix control requests inside the poll loop.
   interoperability remain unvalidated.
   Local destination LeaseSets now publish to closest stored floodfills via
   outbound tunnels and refresh periodically, with loopback coverage; live
-  remote floodfill storage/lookup verification remains open. Ghosts now
+  remote floodfill storage/lookup verification remains open. Ghosts-I2P now
   implements the floodfill router service (M54, `floodfill=true`) with loopback
   store/serve/forward/hint coverage; public remote-floodfill calibration remains
   external. Offline tests still never contact the public network. M56 encrypted LeaseSet authorization,
@@ -792,8 +792,8 @@ and serves bounded Unix control requests inside the poll loop.
 - NTP servers enabled through `nettime.enabled` and at least three
   `nettime.ntpservers` now run the M03 SNTP supervisor inside the live poll
   loop and adjust protocol wall timestamps within bounded consensus.
-- `ghosts --stop` sends an authenticated/local `RouterManager Shutdown` request
-  to the default daemon socket; `contrib/ghosts.service` uses it as `ExecStop`.
+- `ghosts-i2p --stop` sends an authenticated/local `RouterManager Shutdown` request
+  to the default daemon socket; `contrib/ghosts-i2p.service` uses it as `ExecStop`.
 - Control RuntimeStatus now reports client-service/forwarder/SSU2/address-book
   metrics and the Slint Commands tab shows them with a shutdown control.
 - HTTPS I2PControl listener: `--i2pcontrol-tls ADDR --i2pcontrol-cert FILE
@@ -815,7 +815,7 @@ and serves bounded Unix control requests inside the poll loop.
   supervisor (disabling resets the protocol offset), and transit share
   disables/enables the live transit registry. Restart-required changes are
   rejected atomically. `RouterManager Restart`/`DaemonClient::restart` and
-  `ghosts --restart` request a managed restart (daemon exits 75 for systemd
+  `ghosts-i2p --restart` request a managed restart (daemon exits 75 for systemd
   `Restart=on-failure`). Slint wiring for config editing remains UI-04.
 - UI-01 control core: monotonic `StateSnapshot` revisions with bounded router/
   stats/config/destination/peer/service/tunnel/log sections, `Since` unchanged

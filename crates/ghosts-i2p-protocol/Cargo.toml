@@ -1,0 +1,16 @@
+[package]
+name = "ghosts-i2p-protocol"
+version = "0.1.0-dev"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+description = "I2P identity and protocol wire objects for the ghosts-i2p router rewrite"
+publish = false
+
+[dependencies]
+ghosts-i2p-core = { path = "../ghosts-i2p-core" }
+ghosts-i2p-crypto = { path = "../ghosts-i2p-crypto" }
+zeroize = "1"
+
+[lints]
+workspace = true

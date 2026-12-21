@@ -15,7 +15,7 @@
 - [Streaming and datagrams](i2p/streaming-and-datagrams.md)
 - [Client interfaces](i2p/client-interfaces.md)
 
-# Ghosts architecture
+# Ghosts-I2P architecture
 
 - [Architecture overview](architecture/overview.md)
 - [Workspace and crates](architecture/workspace.md)
@@ -35,7 +35,7 @@
 - [Installation](guide/installation.md)
 - [Building and packaging](guide/build-and-package.md)
 - [Configuration](guide/configuration.md)
-- [Running Ghosts](guide/running.md)
+- [Running Ghosts-I2P](guide/running.md)
 - [Client services](guide/client-services.md)
 - [Packaging](guide/packaging.md)
 - [Troubleshooting](guide/troubleshooting.md)
@@ -43,7 +43,7 @@
 # Development and security
 
 - [Security model and limitations](development/security-model.md)
-- [Reading the Ghosts code](development/reading-the-code.md)
+- [Reading the Ghosts-I2P code](development/reading-the-code.md)
 - [Building and testing](development/building-and-testing.md)
 - [Pure-Rust implementation policy](PURE_RUST.md)
 - [Dependencies](DEPENDENCIES.md)

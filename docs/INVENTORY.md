@@ -56,7 +56,7 @@ Companion `.h`/`.hpp` files are included in the same responsibility.
 | `ECIESX25519AEADRatchetSession.cpp` | M37 ratchets |
 | `Ed25519.cpp` | M10 modern signatures, M13 special curve/blinding operations |
 | `Elligator.cpp` | M13 Elligator |
-| `Family.cpp` | M24/M55 family trust/selection metadata; implemented via `ghosts-netdb::family` and live policy |
+| `Family.cpp` | M24/M55 family trust/selection metadata; implemented via `ghosts-i2p-netdb::family` and live policy |
 | `FS.cpp` | M05 storage |
 | `Garlic.cpp` | M36 garlic/legacy sessions, M37 modern session integration |
 | `Gzip.cpp` | M08 compression |
@@ -133,10 +133,10 @@ binding.
 
 Windows `resource.h`, `winres.h`, `.rc`/`.rc2` and icon assets require
 adaptation or a documented equivalent; they do not authorize adding C++ to
-ghosts. The Rust release process and target checks replace the role of
+ghosts-i2p. The Rust release process and target checks replace the role of
 CMake/Make/platform build files, not their source language or exact build
 command interface. The active user interface is the separate Slint desktop
-client (`ghosts-ui`).
+client (`ghosts-i2p-ui`).
 
 ## Existing tests to port as evidence, not as the whole test plan
 
@@ -168,7 +168,7 @@ from complete API/ABI parity and is part of the scoped-parity definition.
 - `contrib/i2pd.conf`, `tunnels.conf`, `tunnels.d/` and `subscriptions.txt`:
   M04/M41/M46/M47 compatibility inventory.
 - `.github/`, `build/`, `Makefile*`, `filelist.mk`: reference feature/target/build
-  behavior; ghosts uses Cargo and future Rust tooling, not the C++ build.
+  behavior; ghosts-i2p uses Cargo and future Rust tooling, not the C++ build.
 - `debian/`, `contrib/debian/`, `rpm/`, `docker/`, service/AppArmor materials and
   platform installers: M50 release/deployment equivalents as needed. Existing
   scripts are not copied; distribution store accounts/infrastructure are outside

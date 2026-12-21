@@ -1,16 +1,16 @@
 #![cfg(target_os = "linux")]
-#[path = "../crates/ghosts-core/tests/support/storage_fixture.rs"]
+#[path = "../crates/ghosts-i2p-core/tests/support/storage_fixture.rs"]
 mod support;
-use ghosts::{engine::RouterEngine, router::Router};
-use ghosts_core::{
+use ghosts_i2p::{engine::RouterEngine, router::Router};
+use ghosts_i2p_core::{
     config::RouterConfig,
     storage::DataDir,
     time::{Monotonic, Timestamp},
     wire::MessageId,
 };
-use ghosts_netdb::store::{Change, Key};
-use ghosts_protocol::i2np::{Format, Kind, Message};
-use ghosts_transport::manager::Mode;
+use ghosts_i2p_netdb::store::{Change, Key};
+use ghosts_i2p_protocol::i2np::{Format, Kind, Message};
+use ghosts_i2p_transport::manager::Mode;
 use support::Fixture;
 
 #[test]
@@ -33,7 +33,7 @@ fn two_router_composition_identity_netdb_lookup_and_transport() {
             .unwrap(),
         Change::Inserted
     ));
-    let key = Key::Router(ghosts_core::wire::Hash32::from_bytes(*b_id.as_bytes()));
+    let key = Key::Router(ghosts_i2p_core::wire::Hash32::from_bytes(*b_id.as_bytes()));
     let ticket = a.start_lookup(key, mono).unwrap();
     assert_eq!(a.get_router(b_id, wall).unwrap(), Some(b_desc.clone()));
     assert!(a.complete_lookup(ticket, wall, mono).unwrap());

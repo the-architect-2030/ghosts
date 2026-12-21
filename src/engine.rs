@@ -2,25 +2,25 @@
 //! DHT/profile indexes and transport supervisor in one owned object.
 //! Socket adapters compose around this engine; no implicit networking.
 use crate::router::{Error as RouterError, Router};
-use ghosts_core::storage::{DataDir, RecordKey, StorageError};
-use ghosts_core::{
+use ghosts_i2p_core::storage::{DataDir, RecordKey, StorageError};
+use ghosts_i2p_core::{
     config::RouterConfig,
     limits::{Budget, Quota},
     time::{Monotonic, Timestamp},
     wire::{Hash32, RouterHash},
 };
-use ghosts_crypto::modern::x25519::X25519Private;
-use ghosts_netdb::{
+use ghosts_i2p_crypto::modern::x25519::X25519Private;
+use ghosts_i2p_netdb::{
     dht::Table as DhtTable,
     profiles::{Event, Profiles},
     requests::{Requests, Ticket},
     store::{Change, Error as StoreError, Key, Store},
 };
-use ghosts_protocol::{
+use ghosts_i2p_protocol::{
     lease_set::{LeaseSet, STANDARD},
     router_info::{BuildAddress, Options},
 };
-use ghosts_transport::manager::{Error as ManagerError, Handle, Manager, Mode, Policy};
+use ghosts_i2p_transport::manager::{Error as ManagerError, Handle, Manager, Mode, Policy};
 use std::{net::IpAddr, time::Duration};
 
 pub const NETDB_CAPACITY: usize = 4096;
@@ -32,7 +32,7 @@ pub enum Error {
     Router(RouterError),
     Store(StoreError),
     Transport(ManagerError),
-    Profiles(ghosts_netdb::profiles::Error),
+    Profiles(ghosts_i2p_netdb::profiles::Error),
     Record,
     Policy,
 }
@@ -51,13 +51,13 @@ impl From<ManagerError> for Error {
         Self::Transport(e)
     }
 }
-impl From<ghosts_netdb::profiles::Error> for Error {
-    fn from(e: ghosts_netdb::profiles::Error) -> Self {
+impl From<ghosts_i2p_netdb::profiles::Error> for Error {
+    fn from(e: ghosts_i2p_netdb::profiles::Error) -> Self {
         Self::Profiles(e)
     }
 }
-impl From<ghosts_protocol::router_info::RouterInfoError> for Error {
-    fn from(_: ghosts_protocol::router_info::RouterInfoError) -> Self {
+impl From<ghosts_i2p_protocol::router_info::RouterInfoError> for Error {
+    fn from(_: ghosts_i2p_protocol::router_info::RouterInfoError) -> Self {
         Self::Record
     }
 }
@@ -102,8 +102,10 @@ impl RouterEngine {
         let profiles = Profiles::new(PROFILE_CAPACITY)?;
         let dht = DhtTable::new(id, 32, 8, Duration::from_secs(3600)).map_err(|_| Error::Policy)?;
         let global = match config.bandwidth {
-            ghosts_core::config::Bandwidth::Limited(kbps) => u64::from(kbps).saturating_mul(1024),
-            ghosts_core::config::Bandwidth::Unlimited => 8 * 1024 * 1024,
+            ghosts_i2p_core::config::Bandwidth::Limited(kbps) => {
+                u64::from(kbps).saturating_mul(1024)
+            }
+            ghosts_i2p_core::config::Bandwidth::Unlimited => 8 * 1024 * 1024,
         }
         .clamp(1024, 64 * 1024 * 1024);
         let policy = Policy {
@@ -173,7 +175,7 @@ impl RouterEngine {
         wall: Timestamp,
         mono: Monotonic,
     ) -> Result<Change, Error> {
-        let info = ghosts_protocol::router_info::RouterInfo::parse(bytes)?;
+        let info = ghosts_i2p_protocol::router_info::RouterInfo::parse(bytes)?;
         let hash = RouterHash::from_bytes(*info.identity().ident_hash().as_bytes());
         let change = self.store.admit(
             Key::Router(Hash32::from_bytes(*hash.as_bytes())),
@@ -230,7 +232,7 @@ impl RouterEngine {
                 self.profiles = profiles;
                 Ok(())
             }
-            Err(ghosts_netdb::profiles::Error::Storage(StorageError::Io(
+            Err(ghosts_i2p_netdb::profiles::Error::Storage(StorageError::Io(
                 std::io::ErrorKind::NotFound,
             ))) => Ok(()),
             Err(error) => Err(Error::Profiles(error)),
@@ -382,7 +384,7 @@ impl RouterEngine {
     pub fn enqueue(
         &mut self,
         handle: Handle,
-        message: &ghosts_protocol::i2np::Message<'_>,
+        message: &ghosts_i2p_protocol::i2np::Message<'_>,
         wall: Timestamp,
     ) -> Result<(), Error> {
         Ok(self.transport.enqueue(handle, message, wall)?)
@@ -391,7 +393,7 @@ impl RouterEngine {
         &mut self,
         mono: Monotonic,
         wall: Timestamp,
-    ) -> Result<Option<(Handle, ghosts_transport::manager::Frame)>, Error> {
+    ) -> Result<Option<(Handle, ghosts_i2p_transport::manager::Frame)>, Error> {
         if mono < self.mono {
             return Err(Error::Transport(ManagerError::Clock));
         }

@@ -1,4 +1,4 @@
-# Architecture overview: how Ghosts is put together
+# Architecture overview: how Ghosts-I2P is put together
 
 ## The problem
 
@@ -10,7 +10,7 @@ breaks the network. If protocol code touches sockets and wall clocks directly,
 it becomes hard to test offline and easy to introduce race conditions or
 unbounded resource use.
 
-Ghosts therefore separates three concerns:
+Ghosts-I2P therefore separates three concerns:
 
 1. **Protocol and state-machine crates** that are deterministic and testable
    with injected clocks/transports.
@@ -18,13 +18,13 @@ Ghosts therefore separates three concerns:
 3. **A thin desktop client** that only observes and controls the daemon through
    a bounded local IPC protocol.
 
-## How Ghosts solves it
+## How Ghosts-I2P solves it
 
 ### Process split
 
 ```text
 +-----------------------------+        Unix socket JSON-RPC       +----------------------+
-| ghosts daemon               | <--------------------------------> | ghosts-ui (Slint)    |
+| ghosts-i2p daemon               | <--------------------------------> | ghosts-i2p-ui (Slint)    |
 | - identity + NetDb          |                                    | - dashboard/pages    |
 | - NTCP2/SSU2 sockets        |                                    | - config/editor      |
 | - tunnel pools + transit    |                                    | - logs/services      |
@@ -42,21 +42,21 @@ UI process ending.
 
 ### Layered composition
 
-The root `ghosts` binary and `src/live.rs` wrap `RouterEngine`, which composes
+The root `ghosts-i2p` binary and `src/live.rs` wrap `RouterEngine`, which composes
 the library crates:
 
 | Layer | Responsibility |
 | --- | --- |
-| `ghosts-core` | checked wire primitives, encodings, clocks, config, private storage, budgets/telemetry, runtime kernel, compression |
-| `ghosts-crypto` | reviewed Rust crypto adapters, Noise transcripts, modern keys/signatures, blinding, and pure-Rust legacy/GOST/ML-KEM implementations |
-| `ghosts-protocol` | identities/certificates, RouterInfo, LeaseSet formats, I2NP, garlic, destination/ratchet and datagram envelopes |
-| `ghosts-netdb` | validated store, Kademlia routing, lookup/publication state machines, profiles/selection, reseed/SU3/HTTPS policy |
-| `ghosts-transport` | NTCP2/SSU2 handshakes/data, ACK/window/fragmentation, relay/peer-test messages, supervisor |
-| `ghosts-tunnel` | tunnel crypto, short build protocol, pools, gateway/endpoint, transit registry |
-| `ghosts-destination` | local destinations, streaming, datagrams, destination/garlic sessions |
-| `ghosts-client` | address book, SAM, proxies, TCP/UDP forwarders, I2CP, service registry, daemon client |
-| root `ghosts` | CLI, live event loop, control API, RouterEngine, NAT/UPnP, TLS reseed adapter, install helpers |
-| `ghosts-ui` | Slint dashboard/tray application and headless benchmark model |
+| `ghosts-i2p-core` | checked wire primitives, encodings, clocks, config, private storage, budgets/telemetry, runtime kernel, compression |
+| `ghosts-i2p-crypto` | reviewed Rust crypto adapters, Noise transcripts, modern keys/signatures, blinding, and pure-Rust legacy/GOST/ML-KEM implementations |
+| `ghosts-i2p-protocol` | identities/certificates, RouterInfo, LeaseSet formats, I2NP, garlic, destination/ratchet and datagram envelopes |
+| `ghosts-i2p-netdb` | validated store, Kademlia routing, lookup/publication state machines, profiles/selection, reseed/SU3/HTTPS policy |
+| `ghosts-i2p-transport` | NTCP2/SSU2 handshakes/data, ACK/window/fragmentation, relay/peer-test messages, supervisor |
+| `ghosts-i2p-tunnel` | tunnel crypto, short build protocol, pools, gateway/endpoint, transit registry |
+| `ghosts-i2p-destination` | local destinations, streaming, datagrams, destination/garlic sessions |
+| `ghosts-i2p-client` | address book, SAM, proxies, TCP/UDP forwarders, I2CP, service registry, daemon client |
+| root `ghosts-i2p` | CLI, live event loop, control API, RouterEngine, NAT/UPnP, TLS reseed adapter, install helpers |
+| `ghosts-i2p-ui` | Slint dashboard/tray application and headless benchmark model |
 | `xtask` | Arch/Debian/RPM/tarball package generation |
 
 ### Startup sequence

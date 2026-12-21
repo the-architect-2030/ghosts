@@ -1,7 +1,7 @@
 //! Live local client-service listeners: SOCKS4a/5, HTTP proxy and SAM v3
 //! wired onto the encrypted destination streaming transport.
 use super::*;
-use ghosts_client::{
+use ghosts_i2p_client::{
     address_book::decode_destination,
     bob::{BobSession, MAX_LINE as BOB_MAX_LINE},
     http_proxy::{self, parse_proxy_request_with_policy},
@@ -15,18 +15,18 @@ use ghosts_client::{
     tcp_tunnel::{ForwardConfig, Target as TcpTunnelTarget},
     udp_tunnel::Listener as UdpListener,
 };
-use ghosts_core::{
+use ghosts_i2p_core::{
     config::{AccessPolicy, TunnelSpec},
     encoding::{Limits, base64_decode},
     http::HttpLimits,
     wire::DestinationHash,
 };
-use ghosts_destination::datagram::{
+use ghosts_i2p_destination::datagram::{
     DataMessage, MAX_DATAGRAM_SIZE, PROTOCOL_DATAGRAM, PROTOCOL_DATAGRAM2, PROTOCOL_DATAGRAM3,
     PROTOCOL_RAW, decode_datagram1, decode_datagram2, decode_datagram3, encode_data_message,
     encode_datagram1, encode_datagram2, encode_datagram3,
 };
-use ghosts_protocol::identity::IdentityEx;
+use ghosts_i2p_protocol::identity::IdentityEx;
 use std::time::Duration;
 
 const MAX_CLIENT_CONNECTIONS: usize = 256;
@@ -842,7 +842,7 @@ impl LiveNode {
         max_connections: usize,
         allowed_peers: Option<Vec<DestinationHash>>,
     ) -> Result<SocketAddr, LiveError> {
-        if !(1..=ghosts_client::tcp_tunnel::MAX_PER_FORWARD).contains(&max_connections) {
+        if !(1..=ghosts_i2p_client::tcp_tunnel::MAX_PER_FORWARD).contains(&max_connections) {
             return Err(LiveError::Config);
         }
         if !self.local_destinations.contains_key(&local_destination) {
@@ -920,7 +920,7 @@ impl LiveNode {
         max_connections: usize,
         allowed_peers: Option<Vec<DestinationHash>>,
     ) -> Result<SocketAddr, LiveError> {
-        if !(1..=ghosts_client::tcp_tunnel::MAX_PER_FORWARD).contains(&max_connections) {
+        if !(1..=ghosts_i2p_client::tcp_tunnel::MAX_PER_FORWARD).contains(&max_connections) {
             return Err(LiveError::Config);
         }
         if !self.local_destinations.contains_key(&local_destination) {
@@ -1639,8 +1639,8 @@ impl LiveNode {
                 configured
             } else {
                 match self.config.bandwidth {
-                    ghosts_core::config::Bandwidth::Limited(kbps) => kbps,
-                    ghosts_core::config::Bandwidth::Unlimited => 0,
+                    ghosts_i2p_core::config::Bandwidth::Limited(kbps) => kbps,
+                    ghosts_i2p_core::config::Bandwidth::Unlimited => 0,
                 }
             }
         };
@@ -2034,7 +2034,7 @@ impl LiveNode {
                     }
                 };
                 if self.config.httpproxy_addresshelper && request.i2p && !request.connect {
-                    let mut target_url = ghosts_core::http::Url::default();
+                    let mut target_url = ghosts_i2p_core::http::Url::default();
                     if target_url.parse(&request.target) {
                         let params = target_url.parse_query();
                         if let Some(helper) = params.get("i2paddresshelper") {
@@ -2092,7 +2092,7 @@ impl LiveNode {
                         conn.mode = ClientMode::Closing;
                         return Ok(());
                     };
-                    let mut url = ghosts_core::http::Url::default();
+                    let mut url = ghosts_i2p_core::http::Url::default();
                     if !url.parse(outproxy) {
                         conn.queue(&http_proxy::error_response(502, "invalid outproxy"))?;
                         conn.close_after_write = true;

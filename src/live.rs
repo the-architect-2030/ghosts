@@ -27,13 +27,13 @@ use crate::{
 };
 pub use floodfill::FloodfillMetrics;
 use floodfill::FloodfillState;
-use ghosts_client::{
+use ghosts_i2p_client::{
     address_book::{AddressBook, MAX_SUBSCRIPTION_BYTES, decode_destination},
     bob::{BobBackend, StartRequest, TunnelStatus as BobTunnelStatus, TunnelType},
     tcp_tunnel::{ForwardConfig, Target as TcpTunnelTarget, TcpForwarder},
     udp_tunnel::UdpForwarder,
 };
-use ghosts_core::{
+use ghosts_i2p_core::{
     compression::gunzip,
     config::{DestinationOptions, ParseLimits, RouterConfig, parse_tunnels_config},
     encoding::{Limits, base64_decode, base64_encode, base64_encoded_len, format_destination},
@@ -48,11 +48,11 @@ use ghosts_core::{
     },
     wire::{ByteCursor, DestinationHash, Hash32, MessageId, RouterHash, TunnelId},
 };
-use ghosts_crypto::{
+use ghosts_i2p_crypto::{
     blinding::{BlindedPublicKey, date_string},
     modern::x25519::{X25519Private, X25519Public},
 };
-use ghosts_destination::{
+use ghosts_i2p_destination::{
     datagram::{
         MAX_DATAGRAM_SIZE, PROTOCOL_DATAGRAM, PROTOCOL_DATAGRAM2, PROTOCOL_DATAGRAM3, PROTOCOL_RAW,
         PROTOCOL_STREAMING, decode_data_message, encode_data_message,
@@ -79,7 +79,7 @@ use ghosts_destination::{
         MTU as STREAM_MTU, Packet as StreamPacket, State as StreamState,
     },
 };
-use ghosts_netdb::{
+use ghosts_i2p_netdb::{
     family::{FamilyCertificates, FamilyError, FamilySigner},
     publication::{Error as PublicationError, Publication},
     requests::{Attempt, Step, Ticket},
@@ -87,7 +87,7 @@ use ghosts_netdb::{
     selection::{Candidate, PathPolicy, select_path_with_policy},
     store::{Change, Key},
 };
-use ghosts_protocol::{
+use ghosts_i2p_protocol::{
     i2np::{
         Error as I2npError, Format, Kind, Lookup, LookupKind, MAX_PAYLOAD, Message, Payload,
         ReplyEncryption, SearchReply, StoreReply, database_store, delivery_status, tunnel_gateway,
@@ -99,14 +99,14 @@ use ghosts_protocol::{
     },
     router_info::{BuildAddress, Options, RouterInfo, RouterInfoError, Transport, is_public_ip},
 };
-use ghosts_transport::{
+use ghosts_i2p_transport::{
     manager::{Error as ManagerError, Handle, Mode},
     ntcp2::{
         Error as Ntcp2Error, Initiator, Received, ReplayCache, Responder, Session, Time,
         responder_request_len_with_reserved_policy_and_version,
     },
 };
-use ghosts_tunnel::{
+use ghosts_i2p_tunnel::{
     Error as TunnelError,
     build::{InboundEstablished, InboundPending, RelayAction, relay_short_build},
     config::{Hop, Inbound, Target},
@@ -208,9 +208,9 @@ pub enum LiveError {
     HiddenRouter,
     Encrypted,
     Stream(StreamError),
-    Datagram(ghosts_destination::datagram::Error),
-    I2cp(ghosts_client::i2cp::Error),
-    Ssu2(ghosts_transport::ssu2::packet::Error),
+    Datagram(ghosts_i2p_destination::datagram::Error),
+    I2cp(ghosts_i2p_client::i2cp::Error),
+    Ssu2(ghosts_i2p_transport::ssu2::packet::Error),
     Entropy,
     Config,
     Address,
@@ -271,18 +271,18 @@ impl From<PublicationError> for LiveError {
         Self::Publication(error)
     }
 }
-impl From<ghosts_transport::ssu2::packet::Error> for LiveError {
-    fn from(error: ghosts_transport::ssu2::packet::Error) -> Self {
+impl From<ghosts_i2p_transport::ssu2::packet::Error> for LiveError {
+    fn from(error: ghosts_i2p_transport::ssu2::packet::Error) -> Self {
         Self::Ssu2(error)
     }
 }
-impl From<ghosts_client::i2cp::Error> for LiveError {
-    fn from(error: ghosts_client::i2cp::Error) -> Self {
+impl From<ghosts_i2p_client::i2cp::Error> for LiveError {
+    fn from(error: ghosts_i2p_client::i2cp::Error) -> Self {
         Self::I2cp(error)
     }
 }
-impl From<ghosts_destination::datagram::Error> for LiveError {
-    fn from(error: ghosts_destination::datagram::Error) -> Self {
+impl From<ghosts_i2p_destination::datagram::Error> for LiveError {
+    fn from(error: ghosts_i2p_destination::datagram::Error) -> Self {
         Self::Datagram(error)
     }
 }
@@ -472,16 +472,16 @@ fn config_view(config: &RouterConfig, path_configured: bool) -> Result<ConfigVie
     }
     Ok(ConfigView {
         bandwidth_kbps: match config.bandwidth {
-            ghosts_core::config::Bandwidth::Limited(kbps) => u64::from(kbps),
-            ghosts_core::config::Bandwidth::Unlimited => 8192,
+            ghosts_i2p_core::config::Bandwidth::Limited(kbps) => u64::from(kbps),
+            ghosts_i2p_core::config::Bandwidth::Unlimited => 8192,
         },
         log_level: match config.log_level {
-            ghosts_core::config::LogLevel::Debug => "debug",
-            ghosts_core::config::LogLevel::Info => "info",
-            ghosts_core::config::LogLevel::Warn => "warn",
-            ghosts_core::config::LogLevel::Error => "error",
-            ghosts_core::config::LogLevel::Critical => "critical",
-            ghosts_core::config::LogLevel::None => "none",
+            ghosts_i2p_core::config::LogLevel::Debug => "debug",
+            ghosts_i2p_core::config::LogLevel::Info => "info",
+            ghosts_i2p_core::config::LogLevel::Warn => "warn",
+            ghosts_i2p_core::config::LogLevel::Error => "error",
+            ghosts_i2p_core::config::LogLevel::Critical => "critical",
+            ghosts_i2p_core::config::LogLevel::None => "none",
         }
         .to_owned(),
         share: config.share,
@@ -594,8 +594,8 @@ fn config_view(config: &RouterConfig, path_configured: bool) -> Result<ConfigVie
 
 fn bandwidth_kbps(config: &RouterConfig) -> u64 {
     match config.bandwidth {
-        ghosts_core::config::Bandwidth::Limited(kbps) => u64::from(kbps),
-        ghosts_core::config::Bandwidth::Unlimited => 8192,
+        ghosts_i2p_core::config::Bandwidth::Limited(kbps) => u64::from(kbps),
+        ghosts_i2p_core::config::Bandwidth::Unlimited => 8192,
     }
 }
 
@@ -685,7 +685,7 @@ fn zombie_cleanup_allowed(threshold_micros: u32, success_micros: Option<u32>) ->
 
 fn format_config_file(config: &RouterConfig) -> Option<String> {
     let mut out = String::new();
-    out.push_str("# Ghosts main configuration (managed by daemon ConfigApply)\n");
+    out.push_str("# Ghosts-I2P main configuration (managed by daemon ConfigApply)\n");
     out.push_str(&format!("datadir={}\n", config.data_dir.to_str()?));
     if let Some(path) = &config.conf {
         out.push_str(&format!("conf={}\n", path.to_str()?));
@@ -767,12 +767,12 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     out.push_str(&format!(
         "loglevel={}\n",
         match config.log_level {
-            ghosts_core::config::LogLevel::Debug => "debug",
-            ghosts_core::config::LogLevel::Info => "info",
-            ghosts_core::config::LogLevel::Warn => "warn",
-            ghosts_core::config::LogLevel::Error => "error",
-            ghosts_core::config::LogLevel::Critical => "critical",
-            ghosts_core::config::LogLevel::None => "none",
+            ghosts_i2p_core::config::LogLevel::Debug => "debug",
+            ghosts_i2p_core::config::LogLevel::Info => "info",
+            ghosts_i2p_core::config::LogLevel::Warn => "warn",
+            ghosts_i2p_core::config::LogLevel::Error => "error",
+            ghosts_i2p_core::config::LogLevel::Critical => "critical",
+            ghosts_i2p_core::config::LogLevel::None => "none",
         }
     ));
     if let Some(path) = &config.log_file {
@@ -780,10 +780,10 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     }
     out.push_str(&format!("logclftime={}\n", config.log_clftime));
     match config.log_destination {
-        ghosts_core::config::LogDestination::Default => {}
-        ghosts_core::config::LogDestination::Stdout => out.push_str("log=stdout\n"),
-        ghosts_core::config::LogDestination::File => out.push_str("log=file\n"),
-        ghosts_core::config::LogDestination::Syslog => out.push_str("log=syslog\n"),
+        ghosts_i2p_core::config::LogDestination::Default => {}
+        ghosts_i2p_core::config::LogDestination::Stdout => out.push_str("log=stdout\n"),
+        ghosts_i2p_core::config::LogDestination::File => out.push_str("log=file\n"),
+        ghosts_i2p_core::config::LogDestination::Syslog => out.push_str("log=syslog\n"),
     }
     if let Some(path) = &config.pid_file {
         out.push_str(&format!("pidfile={}\n", path.to_str()?));
@@ -1034,7 +1034,7 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
     out.push_str(&format!("limits.openfiles={}\n", config.limits_openfiles));
     out.push_str(&format!(
         "limits.zombies={}\n",
-        ghosts_core::config::format_percent_micros(config.limits_zombies_micros)
+        ghosts_i2p_core::config::format_percent_micros(config.limits_zombies_micros)
     ));
     out.push_str(&format!(
         "exploratory.outbound.length={}\n",
@@ -1115,7 +1115,7 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
         "nettime.ntpsyncinterval={}\n",
         config.ntp_interval_hours
     ));
-    RouterConfig::load(&out, &[], ghosts_core::config::ParseLimits::default())
+    RouterConfig::load(&out, &[], ghosts_i2p_core::config::ParseLimits::default())
         .ok()
         .filter(|parsed| {
             parsed.data_dir == config.data_dir
@@ -1273,7 +1273,7 @@ fn format_config_file(config: &RouterConfig) -> Option<String> {
 }
 
 fn tunnel_section_statuses(
-    parsed: &ghosts_core::config::ParsedTunnels,
+    parsed: &ghosts_i2p_core::config::ParsedTunnels,
 ) -> Vec<TunnelConfigSectionStatus> {
     let key_label = |keys: &str| {
         if keys == "shareddest" || keys.starts_with("transient") {
@@ -1288,8 +1288,8 @@ fn tunnel_section_statuses(
         let options = &spec.destination_options;
         let summary = if spec.server {
             let acl = match &spec.access {
-                ghosts_core::config::AccessPolicy::Unrestricted => "open".to_owned(),
-                ghosts_core::config::AccessPolicy::AllowList(peers) => {
+                ghosts_i2p_core::config::AccessPolicy::Unrestricted => "open".to_owned(),
+                ghosts_i2p_core::config::AccessPolicy::AllowList(peers) => {
                     format!("allowlist:{}", peers.len())
                 }
             };
@@ -1344,7 +1344,7 @@ fn tunnel_section_statuses(
 }
 
 fn tunnel_config_view_from_parsed(
-    parsed: &ghosts_core::config::ParsedTunnels,
+    parsed: &ghosts_i2p_core::config::ParsedTunnels,
     configured: bool,
 ) -> TunnelConfigView {
     TunnelConfigView {
@@ -1521,7 +1521,7 @@ fn router_has_valid_ntcp2_address(
     let info = RouterInfo::parse(descriptor)?;
     let expected = encode_b64(&static_key)?;
     for address in info.addresses() {
-        if address.transport != ghosts_protocol::router_info::Transport::Ntcp2 {
+        if address.transport != ghosts_i2p_protocol::router_info::Transport::Ntcp2 {
             continue;
         }
         if address.options.get("s").copied() != Some(expected.as_str()) {
@@ -1575,7 +1575,7 @@ fn local_yggdrasil_address() -> Option<std::net::Ipv6Addr> {
         .filter_map(|entry| {
             let address = entry.address?;
             let v6 = address.as_sockaddr_in6()?.ip();
-            ghosts_core::config::is_yggdrasil_ipv6(v6).then_some(v6)
+            ghosts_i2p_core::config::is_yggdrasil_ipv6(v6).then_some(v6)
         })
         .next()
 }
@@ -1629,8 +1629,8 @@ fn ensure_selected_addresses(
         Some(_) => Some(match find_key(false) {
             Some(key) => key,
             None => {
-                let iv: [u8; 16] =
-                    ghosts_crypto::modern::rng::random_array().map_err(|_| LiveError::Address)?;
+                let iv: [u8; 16] = ghosts_i2p_crypto::modern::rng::random_array()
+                    .map_err(|_| LiveError::Address)?;
                 encode_b64(&iv)?
             }
         }),
@@ -1644,16 +1644,16 @@ fn ensure_selected_addresses(
         Some(_) => Some(match find_key(true) {
             Some(key) => key,
             None => {
-                let intro: [u8; 32] =
-                    ghosts_crypto::modern::rng::random_array().map_err(|_| LiveError::Address)?;
+                let intro: [u8; 32] = ghosts_i2p_crypto::modern::rng::random_array()
+                    .map_err(|_| LiveError::Address)?;
                 encode_b64(&intro)?
             }
         }),
         None if ssu2_stub_caps.is_some() => Some(match find_key(true) {
             Some(key) => key,
             None => {
-                let intro: [u8; 32] =
-                    ghosts_crypto::modern::rng::random_array().map_err(|_| LiveError::Address)?;
+                let intro: [u8; 32] = ghosts_i2p_crypto::modern::rng::random_array()
+                    .map_err(|_| LiveError::Address)?;
                 encode_b64(&intro)?
             }
         }),
@@ -1771,7 +1771,7 @@ pub fn ensure_ntcp2_address(
     let port_text = port.to_string();
     let check_reserved = router.check_reserved();
     let existing_iv = info.addresses().iter().find_map(|address| {
-        if address.transport != ghosts_protocol::router_info::Transport::Ntcp2 {
+        if address.transport != ghosts_i2p_protocol::router_info::Transport::Ntcp2 {
             return None;
         }
         if address.options.get("host").copied() != Some(host_text.as_str())
@@ -1789,7 +1789,7 @@ pub fn ensure_ntcp2_address(
         Some(iv) => iv,
         None => {
             let iv: [u8; 16] =
-                ghosts_crypto::modern::rng::random_array().map_err(|_| LiveError::Address)?;
+                ghosts_i2p_crypto::modern::rng::random_array().map_err(|_| LiveError::Address)?;
             encode_b64(&iv)?
         }
     };
@@ -2031,7 +2031,7 @@ fn sample_variance_hops(
     }
     let width = upper.saturating_sub(lower) + 1;
     let offset = usize::from(
-        ghosts_crypto::modern::rng::random_array::<1>().map_err(|_| LiveError::Entropy)?[0],
+        ghosts_i2p_crypto::modern::rng::random_array::<1>().map_err(|_| LiveError::Entropy)?[0],
     ) % width;
     Ok(lower + offset)
 }
@@ -2701,7 +2701,7 @@ impl LiveNode {
         };
         let mesh_extra = if settings
             .advertised
-            .is_some_and(|advertised| ghosts_core::config::is_yggdrasil_ip(advertised.ip()))
+            .is_some_and(|advertised| ghosts_i2p_core::config::is_yggdrasil_ip(advertised.ip()))
         {
             None
         } else {
@@ -2887,8 +2887,8 @@ impl LiveNode {
         } else if config_state.persist_addressbook {
             match AddressBook::restore(engine.data_dir()) {
                 Ok(book) => book,
-                Err(ghosts_client::address_book::Error::Storage(
-                    ghosts_core::storage::StorageError::Io(std::io::ErrorKind::NotFound),
+                Err(ghosts_i2p_client::address_book::Error::Storage(
+                    ghosts_i2p_core::storage::StorageError::Io(std::io::ErrorKind::NotFound),
                 )) => AddressBook::new(),
                 Err(_) => return Err(LiveError::Config),
             }
@@ -3365,7 +3365,7 @@ impl LiveNode {
     fn random_message_id() -> Result<MessageId, LiveError> {
         for _ in 0..8 {
             let bytes: [u8; 4] =
-                ghosts_crypto::modern::rng::random_array().map_err(|_| LiveError::Entropy)?;
+                ghosts_i2p_crypto::modern::rng::random_array().map_err(|_| LiveError::Entropy)?;
             let value = u32::from_be_bytes(bytes);
             if value != 0 {
                 return Ok(MessageId::new(value));
@@ -4622,12 +4622,14 @@ impl LiveNode {
             let (name, listen, local_destination, target, acl, max_connections, allowed_peers) =
                 if let Some(config) = config {
                     let target = match &config.target {
-                        ghosts_client::tcp_tunnel::Target::Destination { hash, port } => {
+                        ghosts_i2p_client::tcp_tunnel::Target::Destination { hash, port } => {
                             let b32 = b32_destination(Hash32::from_bytes(*hash.as_bytes()))
                                 .unwrap_or_default();
                             format!("{b32}:{port}")
                         }
-                        ghosts_client::tcp_tunnel::Target::Local(address) => address.to_string(),
+                        ghosts_i2p_client::tcp_tunnel::Target::Local(address) => {
+                            address.to_string()
+                        }
                     };
                     let acl = match &config.allowed_peers {
                         None => "open".to_owned(),
@@ -4889,7 +4891,7 @@ impl LiveNode {
                 format!("{}:{}", job.host, job.port)
             };
             let request = format!(
-                "GET {} HTTP/1.1\r\nHost: {host_header}\r\nUser-Agent: ghosts\r\nAccept-Encoding: gzip\r\nX-Accept-Encoding: x-i2p-gzip, gzip\r\nConnection: close\r\n\r\n",
+                "GET {} HTTP/1.1\r\nHost: {host_header}\r\nUser-Agent: ghosts-i2p\r\nAccept-Encoding: gzip\r\nX-Accept-Encoding: x-i2p-gzip, gzip\r\nConnection: close\r\n\r\n",
                 job.path
             );
             self.stream_write(stream_id, request.as_bytes())?;
@@ -5067,7 +5069,7 @@ impl LiveNode {
     pub fn peer_profile_status(
         &mut self,
         peer: RouterHash,
-    ) -> Result<ghosts_netdb::profiles::Status, LiveError> {
+    ) -> Result<ghosts_i2p_netdb::profiles::Status, LiveError> {
         let mono = self.mono()?;
         self.engine
             .profiles
@@ -5209,7 +5211,7 @@ impl LiveNode {
         let leases: Vec<Lease> = self
             .inbound_leases_for(destination)
             .into_iter()
-            .take(usize::from(ghosts_protocol::lease_set::MAX_LEASES))
+            .take(usize::from(ghosts_i2p_protocol::lease_set::MAX_LEASES))
             .map(|(gateway, tunnel)| Lease {
                 gateway,
                 tunnel,
@@ -5396,7 +5398,8 @@ impl LiveNode {
     fn allocate_stream_id(&mut self) -> Result<u32, LiveError> {
         for _ in 0..64 {
             let id = u32::from_be_bytes(
-                ghosts_crypto::modern::rng::random_array::<4>().map_err(|_| LiveError::Entropy)?,
+                ghosts_i2p_crypto::modern::rng::random_array::<4>()
+                    .map_err(|_| LiveError::Entropy)?,
             );
             if id != 0 && !self.streams.contains_key(&id) {
                 return Ok(id);
@@ -7226,7 +7229,7 @@ impl LiveNode {
                                 .engine
                                 .requests
                                 .router_query(attempt, gateway, tunnel, mono),
-                            None => Err(ghosts_netdb::requests::Error::InvalidRoute),
+                            None => Err(ghosts_i2p_netdb::requests::Error::InvalidRoute),
                         };
                         match query {
                             Ok(query) => {
@@ -7407,7 +7410,7 @@ impl LiveNode {
     fn random_tunnel_id() -> Result<TunnelId, LiveError> {
         for _ in 0..8 {
             let bytes: [u8; 4] =
-                ghosts_crypto::modern::rng::random_array().map_err(|_| LiveError::Entropy)?;
+                ghosts_i2p_crypto::modern::rng::random_array().map_err(|_| LiveError::Entropy)?;
             let value = u32::from_be_bytes(bytes);
             if value != 0 {
                 return Ok(TunnelId::new(value));
@@ -7880,7 +7883,7 @@ impl LiveNode {
     fn prepare_outbound_cells(
         &mut self,
         destination: Option<Hash32>,
-        cells: Vec<ghosts_tunnel::data::Packed>,
+        cells: Vec<ghosts_i2p_tunnel::data::Packed>,
         mono: Monotonic,
     ) -> Result<Vec<(RouterHash, [u8; 1028])>, LiveError> {
         let prepared = match destination {
@@ -7999,7 +8002,7 @@ impl LiveNode {
         url: &str,
         trust: &TrustStore,
         limits: &ReseedLimits,
-        policy: &ghosts_netdb::reseed::FetchPolicy,
+        policy: &ghosts_i2p_netdb::reseed::FetchPolicy,
         proxy: Option<&str>,
     ) -> Result<usize, LiveError> {
         let bytes = crate::reseed_tls::fetch_https_su3_verified(url, policy, proxy)?;
@@ -8013,7 +8016,7 @@ impl LiveNode {
         url: &str,
         trust: &TrustStore,
         limits: &ReseedLimits,
-        policy: &ghosts_netdb::reseed::FetchPolicy,
+        policy: &ghosts_i2p_netdb::reseed::FetchPolicy,
     ) -> Result<usize, LiveError> {
         let bytes = crate::reseed_tls::fetch_yggdrasil_su3_verified(url, policy)?;
         self.import_su3(&bytes, trust, limits)
@@ -8370,7 +8373,7 @@ impl LiveNode {
             let i_b64 = match existing_iv {
                 Some(key) => key,
                 None => {
-                    let iv: [u8; 16] = ghosts_crypto::modern::rng::random_array()
+                    let iv: [u8; 16] = ghosts_i2p_crypto::modern::rng::random_array()
                         .map_err(|_| LiveError::Address)?;
                     encode_b64(&iv)?
                 }
@@ -8426,7 +8429,7 @@ impl LiveNode {
             let i_b64 = match existing_intro {
                 Some(key) => key,
                 None => {
-                    let intro: [u8; 32] = ghosts_crypto::modern::rng::random_array()
+                    let intro: [u8; 32] = ghosts_i2p_crypto::modern::rng::random_array()
                         .map_err(|_| LiveError::Address)?;
                     encode_b64(&intro)?
                 }
@@ -9526,10 +9529,10 @@ impl LiveNode {
                 }
                 self.tcp_forwarder.remove(id);
                 let (destination, target_port, local_target) = match config.target {
-                    ghosts_client::tcp_tunnel::Target::Destination { hash, port } => {
+                    ghosts_i2p_client::tcp_tunnel::Target::Destination { hash, port } => {
                         (Some(Hash32::from_bytes(*hash.as_bytes())), port, None)
                     }
-                    ghosts_client::tcp_tunnel::Target::Local(addr) => (None, 0, Some(addr)),
+                    ghosts_i2p_client::tcp_tunnel::Target::Local(addr) => (None, 0, Some(addr)),
                 };
                 let allowed_peers = config.allowed_peers.unwrap_or_default();
                 let acl = acl_summary(&allowed_peers);
@@ -9768,7 +9771,7 @@ impl LiveNode {
         }
         let text =
             std::fs::read_to_string(&path).map_err(|_| "cannot read config file".to_owned())?;
-        let next = RouterConfig::load(&text, &[], ghosts_core::config::ParseLimits::default())
+        let next = RouterConfig::load(&text, &[], ghosts_i2p_core::config::ParseLimits::default())
             .map_err(|_| "invalid configuration".to_owned())?;
         self.apply_next_config(next)
     }
@@ -9838,18 +9841,18 @@ impl LiveNode {
     fn config_proposal_to_config(&self, proposal: ConfigProposal) -> Result<RouterConfig, String> {
         let mut next = self.config.clone();
         next.log_level = match proposal.log_level.as_str() {
-            "debug" => ghosts_core::config::LogLevel::Debug,
-            "info" => ghosts_core::config::LogLevel::Info,
-            "warn" => ghosts_core::config::LogLevel::Warn,
-            "error" => ghosts_core::config::LogLevel::Error,
-            "critical" => ghosts_core::config::LogLevel::Critical,
-            "none" => ghosts_core::config::LogLevel::None,
+            "debug" => ghosts_i2p_core::config::LogLevel::Debug,
+            "info" => ghosts_i2p_core::config::LogLevel::Info,
+            "warn" => ghosts_i2p_core::config::LogLevel::Warn,
+            "error" => ghosts_i2p_core::config::LogLevel::Error,
+            "critical" => ghosts_i2p_core::config::LogLevel::Critical,
+            "none" => ghosts_i2p_core::config::LogLevel::None,
             _ => return Err("invalid log level".to_owned()),
         };
         if !(1..=1_000_000).contains(&proposal.bandwidth_kbps) {
             return Err("invalid bandwidth limit".to_owned());
         }
-        next.bandwidth = ghosts_core::config::Bandwidth::Limited(
+        next.bandwidth = ghosts_i2p_core::config::Bandwidth::Limited(
             proposal.bandwidth_kbps.min(u64::from(u32::MAX)) as u32,
         );
         if proposal.share > 100 {
@@ -11439,7 +11442,7 @@ impl LiveNode {
             && self.engine.set_bandwidth_limit(kbps, mono).is_ok()
         {
             self.config.bandwidth =
-                ghosts_core::config::Bandwidth::Limited(kbps.min(u64::from(u32::MAX)) as u32);
+                ghosts_i2p_core::config::Bandwidth::Limited(kbps.min(u64::from(u32::MAX)) as u32);
             let now = self.wall().map(|wall| wall.seconds()).unwrap_or(0);
             if let Some(control) = self.control.as_mut() {
                 control.push_log(
@@ -12249,13 +12252,13 @@ mod config_format_tests {
         format_config_file, refill_stream_budget, select_closest_floodfills,
         should_replace_ntcp2_connection, subscription_response_body, zombie_cleanup_allowed,
     };
-    use ghosts_core::config::{ParseLimits, RouterConfig};
+    use ghosts_i2p_core::config::{ParseLimits, RouterConfig};
     use std::time::Duration;
 
     #[test]
     fn remote_lease_expiry_filters_stale_targets() {
         use super::RemoteLeaseInfo;
-        use ghosts_core::{
+        use ghosts_i2p_core::{
             time::Timestamp,
             wire::{RouterHash, TunnelId},
         };
@@ -12284,7 +12287,7 @@ mod config_format_tests {
 
     #[test]
     fn floodfill_selection_orders_xor_distance_and_filters_caps() {
-        use ghosts_core::wire::{Hash32, RouterHash};
+        use ghosts_i2p_core::wire::{Hash32, RouterHash};
         let target = Hash32::from_bytes([0; 32]);
         let near = RouterHash::from_bytes([1; 32]);
         let far = RouterHash::from_bytes([0xff; 32]);
@@ -12302,7 +12305,7 @@ mod config_format_tests {
 
     #[test]
     fn duplicate_ntcp2_connection_preference_is_complementary() {
-        use ghosts_core::wire::RouterHash;
+        use ghosts_i2p_core::wire::RouterHash;
         let low = RouterHash::from_bytes([1; 32]);
         let high = RouterHash::from_bytes([2; 32]);
         // The lower router hash keeps outbound and the higher keeps inbound,
@@ -12319,15 +12322,15 @@ mod config_format_tests {
     #[test]
     fn config_serialization_preserves_reseed_settings() {
         let config = RouterConfig::load(
-            "certsdir=/tmp/ghosts-certs\nconf=/tmp/ghosts-main.conf\nfamily=\nservice=true\nreservedrange=false\ninsomnia=true\nclose=minimize\nopenbsd.pledge_file=/tmp/pledge\nopenbsd.unveil_file=/tmp/unveil\nopenbsd.unveil_enabled=false\nopenbsd.pledge_enabled=false\nunix.handle_sigtstp=true\nfloodfill=false\nhost=8.8.8.8\naddress4=127.0.0.1\nifname=eth0\nifname4=eth0\nifname6=eth1\nnat=false\nstan=true\ndaemon=false\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nreseed.yggurls=http://[324:71e:281a:9ed3::ace]:7070/,http://[301:65b9:c7cd:9a36::1]:18801/\nlogfile=/tmp/ghosts.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts.pid\nlimits.coresize=1024\nlimits.openfiles=4096\nlimits.zombies=12.5\nupnp.enabled=true\nupnp.name=Ghosts UPnP\naddressbook.enabled=false\naddressbook.defaulturl=http://default.i2p/hosts.txt\naddressbook.subscriptions=http://sub1.i2p/hosts.txt,http://sub2.i2p/hosts.txt\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nhttpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\nhttp.enabled=true\nhttp.address=127.0.0.7\nhttp.port=7071\nhttp.auth=true\nhttp.user=console-user\nhttp.pass=console-password\nhttp.strictheaders=true\nhttp.hostname=console.local\nhttp.webroot=/console\nhttp.lang=english\nhttp.showTotalTCSR=true\nhttp.theme=dark\nhttpproxy.signaturetype=7\nhttpproxy.i2cp.leaseSetType=3\nhttpproxy.i2cp.leaseSetEncType=4,0\nhttpproxy.i2cp.leaseSetPrivKey=\nsocksproxy.signaturetype=7\nsocksproxy.i2cp.leaseSetType=3\nsocksproxy.i2cp.leaseSetEncType=4,0\nsocksproxy.i2cp.leaseSetPrivKey=\nhttpproxy.keys=transient-proxy\nhttpproxy.outproxy=http://outproxy.i2p:4444\nsocksproxy.keys=transient-proxy\nsocksproxy.outproxy.enabled=true\nsocksproxy.outproxy=127.0.0.10\nsocksproxy.outproxyport=9055\nhttpproxy.addresshelper=true\nhttpproxy.senduseragent=false\nhttpproxy.inbound.length=3\nhttpproxy.outbound.length=4\nhttpproxy.inbound.quantity=6\nhttpproxy.outbound.quantity=7\nhttpproxy.inbound.lengthVariance=1\nhttpproxy.outbound.lengthVariance=-1\nhttpproxy.latency.min=10\nhttpproxy.latency.max=500\nhttpproxy.i2p.streaming.maxOutboundSpeed=1000000\nhttpproxy.i2p.streaming.maxInboundSpeed=2000000\nhttpproxy.i2p.streaming.profile=2\nhttpproxy.i2p.streaming.maxWindowSize=256\nhttpproxy.i2cp.closeIdleTime=12345\nhttpproxy.i2cp.newDestOnResume=true\nsocksproxy.inbound.length=2\nsocksproxy.outbound.length=5\nsocksproxy.inbound.quantity=4\nsocksproxy.outbound.quantity=5\nsocksproxy.inbound.lengthVariance=0\nsocksproxy.outbound.lengthVariance=1\nsocksproxy.latency.min=0\nsocksproxy.latency.max=1000\nsocksproxy.i2p.streaming.maxOutboundSpeed=3000000\nsocksproxy.i2p.streaming.maxInboundSpeed=4000000\nsocksproxy.i2p.streaming.profile=1\nsocksproxy.i2p.streaming.maxWindowSize=128\nsocksproxy.i2cp.closeIdleTime=99\nsocksproxy.i2cp.newDestOnResume=false\nshareddest.inbound.length=2\nshareddest.outbound.length=3\nshareddest.inbound.quantity=4\nshareddest.outbound.quantity=5\nshareddest.i2cp.leaseSetType=3\nshareddest.i2cp.leaseSetEncType=4\nshareddest.i2p.streaming.profile=2\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nntcp2.proxy=socks5://127.0.0.9:1080\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2\nssu2.proxy=socks5://127.0.0.9:1080\nprecomputation.elgamal=false\ntrust.family=\nmeshnets.yggdrasil=false\nmeshnets.yggaddress=324::1",
+            "certsdir=/tmp/ghosts-i2p-certs\nconf=/tmp/ghosts-i2p-main.conf\nfamily=\nservice=true\nreservedrange=false\ninsomnia=true\nclose=minimize\nopenbsd.pledge_file=/tmp/pledge\nopenbsd.unveil_file=/tmp/unveil\nopenbsd.unveil_enabled=false\nopenbsd.pledge_enabled=false\nunix.handle_sigtstp=true\nfloodfill=false\nhost=8.8.8.8\naddress4=127.0.0.1\nifname=eth0\nifname4=eth0\nifname6=eth1\nnat=false\nstan=true\ndaemon=false\ntunconf=/tmp/tunnels.conf\ntunnelsdir=/tmp/tunnels.d\nreseed.file=https://reseed.example/i2pseeds.su3\nreseed.zipfile=/tmp/reseed.zip\nreseed.proxy=http://127.0.0.1:8080\nreseed.threshold=17\nreseed.followredirect=true\nreseed.urls=https://a.example/x.su3,https://b.example/y.su3\nreseed.yggurls=http://[324:71e:281a:9ed3::ace]:7070/,http://[301:65b9:c7cd:9a36::1]:18801/\nlogfile=/tmp/ghosts-i2p.log\nlogclftime=true\nlog=file\npidfile=/tmp/ghosts-i2p.pid\nlimits.coresize=1024\nlimits.openfiles=4096\nlimits.zombies=12.5\nupnp.enabled=true\nupnp.name=Ghosts-I2P UPnP\naddressbook.enabled=false\naddressbook.defaulturl=http://default.i2p/hosts.txt\naddressbook.subscriptions=http://sub1.i2p/hosts.txt,http://sub2.i2p/hosts.txt\naddressbook.hostsfile=/tmp/hosts.txt\nsam.enabled=false\nsam.address=127.0.0.2\nsam.port=7657\nsam.portudp=7658\ni2cp.enabled=true\ni2cp.address=127.0.0.3\ni2cp.port=7655\nsam.singlethread=true\ni2cp.singlethread=true\ni2cp.inboundlimit=128\ni2cp.outboundlimit=256\ni2pcontrol.enabled=true\ni2pcontrol.address=127.0.0.4\ni2pcontrol.port=7651\ni2pcontrol.password=test-control-password\ni2pcontrol.cert=/tmp/control.crt.pem\ni2pcontrol.key=/tmp/control.key.pem\nhttpproxy.enabled=true\nhttpproxy.address=127.0.0.5\nhttpproxy.port=4445\nsocksproxy.enabled=true\nsocksproxy.address=127.0.0.6\nsocksproxy.port=4448\nhttp.enabled=true\nhttp.address=127.0.0.7\nhttp.port=7071\nhttp.auth=true\nhttp.user=console-user\nhttp.pass=console-password\nhttp.strictheaders=true\nhttp.hostname=console.local\nhttp.webroot=/console\nhttp.lang=english\nhttp.showTotalTCSR=true\nhttp.theme=dark\nhttpproxy.signaturetype=7\nhttpproxy.i2cp.leaseSetType=3\nhttpproxy.i2cp.leaseSetEncType=4,0\nhttpproxy.i2cp.leaseSetPrivKey=\nsocksproxy.signaturetype=7\nsocksproxy.i2cp.leaseSetType=3\nsocksproxy.i2cp.leaseSetEncType=4,0\nsocksproxy.i2cp.leaseSetPrivKey=\nhttpproxy.keys=transient-proxy\nhttpproxy.outproxy=http://outproxy.i2p:4444\nsocksproxy.keys=transient-proxy\nsocksproxy.outproxy.enabled=true\nsocksproxy.outproxy=127.0.0.10\nsocksproxy.outproxyport=9055\nhttpproxy.addresshelper=true\nhttpproxy.senduseragent=false\nhttpproxy.inbound.length=3\nhttpproxy.outbound.length=4\nhttpproxy.inbound.quantity=6\nhttpproxy.outbound.quantity=7\nhttpproxy.inbound.lengthVariance=1\nhttpproxy.outbound.lengthVariance=-1\nhttpproxy.latency.min=10\nhttpproxy.latency.max=500\nhttpproxy.i2p.streaming.maxOutboundSpeed=1000000\nhttpproxy.i2p.streaming.maxInboundSpeed=2000000\nhttpproxy.i2p.streaming.profile=2\nhttpproxy.i2p.streaming.maxWindowSize=256\nhttpproxy.i2cp.closeIdleTime=12345\nhttpproxy.i2cp.newDestOnResume=true\nsocksproxy.inbound.length=2\nsocksproxy.outbound.length=5\nsocksproxy.inbound.quantity=4\nsocksproxy.outbound.quantity=5\nsocksproxy.inbound.lengthVariance=0\nsocksproxy.outbound.lengthVariance=1\nsocksproxy.latency.min=0\nsocksproxy.latency.max=1000\nsocksproxy.i2p.streaming.maxOutboundSpeed=3000000\nsocksproxy.i2p.streaming.maxInboundSpeed=4000000\nsocksproxy.i2p.streaming.profile=1\nsocksproxy.i2p.streaming.maxWindowSize=128\nsocksproxy.i2cp.closeIdleTime=99\nsocksproxy.i2cp.newDestOnResume=false\nshareddest.inbound.length=2\nshareddest.outbound.length=3\nshareddest.inbound.quantity=4\nshareddest.outbound.quantity=5\nshareddest.i2cp.leaseSetType=3\nshareddest.i2cp.leaseSetEncType=4\nshareddest.i2p.streaming.profile=2\nntcp2.enabled=false\nntcp2.published=false\nntcp2.port=14567\nntcp2.addressv6=2001:db8::1\nntcp2.version=2\nntcp2.proxy=socks5://127.0.0.9:1080\nssu2.enabled=true\nssu2.published=false\nssu2.port=14568\nssu2.mtu4=1400\nssu2.mtu6=1420\nssu2.firewalled4=true\nssu2.firewalled6=true\nssu2.version=2\nssu2.proxy=socks5://127.0.0.9:1080\nprecomputation.elgamal=false\ntrust.family=\nmeshnets.yggdrasil=false\nmeshnets.yggaddress=324::1",
             &[],
             ParseLimits::default(),
         )
         .unwrap();
         let text = format_config_file(&config).unwrap();
-        assert!(text.contains("certsdir=/tmp/ghosts-certs\n"));
+        assert!(text.contains("certsdir=/tmp/ghosts-i2p-certs\n"));
         assert!(text.contains(
-            "conf=/tmp/ghosts-main.conf\nfamily=\nservice=true\nreservedrange=false\ninsomnia=true\nclose=minimize\nopenbsd.pledge_file=/tmp/pledge\nopenbsd.unveil_file=/tmp/unveil\nopenbsd.unveil_enabled=false\nopenbsd.pledge_enabled=false\nunix.handle_sigtstp=true\nfloodfill=false\n"
+            "conf=/tmp/ghosts-i2p-main.conf\nfamily=\nservice=true\nreservedrange=false\ninsomnia=true\nclose=minimize\nopenbsd.pledge_file=/tmp/pledge\nopenbsd.unveil_file=/tmp/unveil\nopenbsd.unveil_enabled=false\nopenbsd.pledge_enabled=false\nunix.handle_sigtstp=true\nfloodfill=false\n"
         ));
         assert!(text.contains("host=8.8.8.8\n"));
         assert!(text.contains("address4=127.0.0.1\n"));
@@ -12346,15 +12349,15 @@ mod config_format_tests {
         assert!(text.contains(
             "reseed.yggurls=http://[324:71e:281a:9ed3::ace]:7070/,http://[301:65b9:c7cd:9a36::1]:18801/\n"
         ));
-        assert!(text.contains("logfile=/tmp/ghosts.log\n"));
+        assert!(text.contains("logfile=/tmp/ghosts-i2p.log\n"));
         assert!(text.contains("logclftime=true\n"));
         assert!(text.contains("log=file\n"));
-        assert!(text.contains("pidfile=/tmp/ghosts.pid\n"));
+        assert!(text.contains("pidfile=/tmp/ghosts-i2p.pid\n"));
         assert!(text.contains("limits.coresize=1024\n"));
         assert!(text.contains("limits.openfiles=4096\n"));
         assert!(text.contains("limits.zombies=12.5\n"));
         assert!(text.contains("upnp.enabled=true\n"));
-        assert!(text.contains("upnp.name=Ghosts UPnP\n"));
+        assert!(text.contains("upnp.name=Ghosts-I2P UPnP\n"));
         assert!(text.contains("addressbook.enabled=false\n"));
         assert!(text.contains("addressbook.defaulturl=http://default.i2p/hosts.txt\n"));
         assert!(text.contains(
@@ -12612,7 +12615,7 @@ mod config_format_tests {
             Some(b"hello".to_vec())
         );
 
-        let compressed = ghosts_core::compression::gzip_stored(b"compressed hosts");
+        let compressed = ghosts_i2p_core::compression::gzip_stored(b"compressed hosts");
         let mut gzipped = format!(
             "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\n\r\n",
             compressed.len()

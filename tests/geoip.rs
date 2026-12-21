@@ -1,7 +1,7 @@
 #[cfg(target_os = "linux")]
-#[path = "../crates/ghosts-core/tests/support/storage_fixture.rs"]
+#[path = "../crates/ghosts-i2p-core/tests/support/storage_fixture.rs"]
 mod support;
-use ghosts::geoip::{Error, GeoIpDb};
+use ghosts_i2p::geoip::{Error, GeoIpDb};
 use std::net::IpAddr;
 use support::Fixture;
 

@@ -1,4 +1,4 @@
-use ghosts::nat::{
+use ghosts_i2p::nat::{
     NatError, PortProtocol,
     natpmp::{
         ExternalAddress, NatPmpClient, NatPmpResponse, NatPmpTransport, OPCODE_EXTERNAL_ADDRESS,
@@ -266,7 +266,7 @@ fn upnp_mapping_lifecycle_external_change_renewal_and_cleanup() {
         internal_client: Ipv4Addr::new(192, 168, 1, 20),
         internal_port: 6000,
         protocol: PortProtocol::Tcp,
-        description: "ghosts".into(),
+        description: "ghosts-i2p".into(),
         lease_secs: 600,
     };
     manager

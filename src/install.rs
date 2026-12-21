@@ -2,7 +2,7 @@
 //! locked router store if needed, installs a user systemd unit, desktop entry,
 //! autostart entry and icon, then optionally enables the user service.
 use crate::router::Router;
-use ghosts_core::{
+use ghosts_i2p_core::{
     config::{ParseLimits, RouterConfig},
     storage::DataDir,
     time::{Clock, SystemClock},
@@ -15,7 +15,7 @@ use std::{
     process::Command,
 };
 
-const CONFIG_TEMPLATE: &str = "# Ghosts main configuration (i2pd-compatible keys; see docs/M04.md)\n# Built-in defaults follow i2pd where applicable: HTTP/SOCKS proxies, web console,\n# SAM, NTCP2/SSU2, UPnP mapping/external-address discovery, i2pd reseed mirrors and\n# bundled SU3 signer certificates. No manual NAT or reseed setup is required.\n# Uncomment and edit supported options below as needed:\n# loglevel=info\n# bandwidth=O\n# port=4567\n# host=\n# nat=true\n# upnp.enabled=false\n# http.enabled=true\n# http.port=7070\n# httpproxy.enabled=true\n# socksproxy.enabled=true\n# sam.enabled=true\n# ssu2.enabled=true\n# reseed.urls=\n";
+const CONFIG_TEMPLATE: &str = "# Ghosts-I2P main configuration (i2pd-compatible keys; see docs/M04.md)\n# Built-in defaults follow i2pd where applicable: HTTP/SOCKS proxies, web console,\n# SAM, NTCP2/SSU2, UPnP mapping/external-address discovery, i2pd reseed mirrors and\n# bundled SU3 signer certificates. No manual NAT or reseed setup is required.\n# Uncomment and edit supported options below as needed:\n# loglevel=info\n# bandwidth=O\n# port=4567\n# host=\n# nat=true\n# upnp.enabled=false\n# http.enabled=true\n# http.port=7070\n# httpproxy.enabled=true\n# socksproxy.enabled=true\n# sam.enabled=true\n# ssu2.enabled=true\n# reseed.urls=\n";
 fn install_config_text(listen: SocketAddr, advertise: Option<SocketAddr>) -> String {
     let mut text = CONFIG_TEMPLATE.to_owned();
     match listen.ip() {
@@ -206,16 +206,16 @@ pub fn install_user(options: &InstallOptions) -> Result<InstallReport, Error> {
             return Err(Error::InvalidPath);
         }
     }
-    let config_dir = options.config_home.join("ghosts");
-    let data_dir = options.data_home.join("ghosts");
+    let config_dir = options.config_home.join("ghosts-i2p");
+    let data_dir = options.data_home.join("ghosts-i2p");
     ensure_private_dir(&config_dir)?;
     ensure_private_dir(&data_dir)?;
     let cert_dir = data_dir.join("certificates/reseed");
     ensure_dir(&cert_dir)?;
-    for (name, pem) in ghosts_netdb::reseed::BUNDLED_RESEED_CERTIFICATES {
+    for (name, pem) in ghosts_i2p_netdb::reseed::BUNDLED_RESEED_CERTIFICATES {
         fs::write(cert_dir.join(name), pem).map_err(|error| Error::Io(error.kind()))?;
     }
-    let config_path = config_dir.join("ghosts.conf");
+    let config_path = config_dir.join("ghosts-i2p.conf");
     let store_path = data_dir.join("router");
     let advertise_needs_cli = options.advertise.is_some_and(|advertise| {
         advertise.port() != 0 && advertise.port() != options.listen.port()
@@ -264,12 +264,12 @@ pub fn install_user(options: &InstallOptions) -> Result<InstallReport, Error> {
         .data_home
         .join("icons/hicolor")
         .join(ICON_SCALABLE_SIZE)
-        .join("apps/ghosts.svg");
+        .join("apps/ghosts-i2p.svg");
     let icon_png_path = options
         .data_home
         .join("icons/hicolor")
         .join(ICON_PNG_SIZE)
-        .join("apps/ghosts.png");
+        .join("apps/ghosts-i2p.png");
     for dir in [&export_dir, &autostart_dir, &applications_dir] {
         ensure_dir(dir)?;
     }
@@ -293,19 +293,19 @@ pub fn install_user(options: &InstallOptions) -> Result<InstallReport, Error> {
     if let Some(geoip) = &geoip {
         exec.push_str(&format!(" --geoip {}", quote_exec(geoip)?));
     }
-    let unit_path = export_dir.join("ghosts.service");
+    let unit_path = export_dir.join("ghosts-i2p.service");
     let unit = format!(
-        "[Unit]\nDescription=Ghosts I2P router daemon\nAfter=network.target\n\n[Service]\nType=simple\nExecStart={exec}\nExecStop={} --stop\nRestart=on-failure\nRestartSec=2\n\n[Install]\nWantedBy=default.target\n",
+        "[Unit]\nDescription=Ghosts-I2P router daemon\nAfter=network.target\n\n[Service]\nType=simple\nExecStart={exec}\nExecStop={} --stop\nRestart=on-failure\nRestartSec=2\n\n[Install]\nWantedBy=default.target\n",
         quote_exec(&daemon)?
     );
     fs::write(&unit_path, unit).map_err(|error| Error::Io(error.kind()))?;
 
     let desktop = format!(
-        "[Desktop Entry]\nType=Application\nName=Ghosts UI\nComment=Slint desktop client for the Ghosts daemon\nExec={} --minimized\nIcon=ghosts\nTerminal=false\nCategories=Network;\nStartupNotify=true\nX-GNOME-Autostart-enabled=true\n",
+        "[Desktop Entry]\nType=Application\nName=Ghosts-I2P UI\nComment=Slint desktop client for the Ghosts-I2P daemon\nExec={} --minimized\nIcon=ghosts-i2p\nTerminal=false\nCategories=Network;\nStartupNotify=true\nX-GNOME-Autostart-enabled=true\n",
         quote_exec(&ui)?
     );
-    let desktop_path = applications_dir.join("ghosts-ui.desktop");
-    let autostart_path = autostart_dir.join("ghosts-ui.desktop");
+    let desktop_path = applications_dir.join("ghosts-i2p-ui.desktop");
+    let autostart_path = autostart_dir.join("ghosts-i2p-ui.desktop");
     fs::write(&desktop_path, &desktop).map_err(|error| Error::Io(error.kind()))?;
     fs::write(&autostart_path, &desktop).map_err(|error| Error::Io(error.kind()))?;
 
@@ -324,14 +324,14 @@ pub fn install_user(options: &InstallOptions) -> Result<InstallReport, Error> {
             .is_ok_and(|status| status.success());
         let started = reload
             && Command::new("systemctl")
-                .args(["--user", "enable", "--now", "ghosts.service"])
+                .args(["--user", "enable", "--now", "ghosts-i2p.service"])
                 .status()
                 .is_ok_and(|status| status.success());
         if started {
             enabled = true;
         } else {
             warnings.push(
-                "Could not enable ghosts.service automatically; run: systemctl --user daemon-reload && systemctl --user enable --now ghosts.service"
+                "Could not enable ghosts-i2p.service automatically; run: systemctl --user daemon-reload && systemctl --user enable --now ghosts-i2p.service"
                     .to_owned(),
             );
         }

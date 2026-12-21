@@ -1,6 +1,6 @@
-# Contributing to Ghosts
+# Contributing to Ghosts-I2P
 
-Thanks for helping improve Ghosts! This is an experimental pure-Rust I2P router
+Thanks for helping improve Ghosts-I2P! This is an experimental pure-Rust I2P router
 for Linux across multiple architectures. Please read the project boundaries
 before opening a pull request.
 
@@ -15,9 +15,9 @@ before opening a pull request.
   Windows/macOS/Haiku/BSD targets.
 - **Offline by default.** Ordinary tests must not contact the public network or
   use real identities/secrets. Reference tests are loopback-only and gated by
-  `GHOSTS_RUN_REFERENCE_TESTS=1`.
-- **Do not submit Ghosts work upstream to i2pd.** See [NOTICE.md](NOTICE.md).
-- Original Ghosts work is MIT-licensed; upstream-derived material retains its
+  `GHOSTS_I2P_RUN_REFERENCE_TESTS=1`.
+- **Do not submit Ghosts-I2P work upstream to i2pd.** See [NOTICE.md](NOTICE.md).
+- Original Ghosts-I2P work is MIT-licensed; upstream-derived material retains its
   BSD-3-Clause attribution in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 - Keep changes in bounded, tested batches. Update [docs/PROGRESS.md](docs/PROGRESS.md)
   and any affected documentation when behavior or support status changes.
@@ -47,8 +47,8 @@ cross linkers (maintainers usually do this separately before a release).
 Optional local reference tests (never public network):
 
 ```bash
-unshare -rn sh -c 'ip link set lo up; ip addr add 8.8.8.8/32 dev lo; GHOSTS_RUN_REFERENCE_TESTS=1 cargo test --locked --test reference_i2pd'
-GHOSTS_RUN_REFERENCE_TESTS=1 cargo test --locked --test reseed_tls
+unshare -rn sh -c 'ip link set lo up; ip addr add 8.8.8.8/32 dev lo; GHOSTS_I2P_RUN_REFERENCE_TESTS=1 cargo test --locked --test reference_i2pd'
+GHOSTS_I2P_RUN_REFERENCE_TESTS=1 cargo test --locked --test reseed_tls
 ```
 
 ## Where to start

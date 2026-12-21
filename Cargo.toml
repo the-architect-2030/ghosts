@@ -1,5 +1,5 @@
 [package]
-name = "ghosts"
+name = "ghosts-i2p"
 version = "0.1.0-dev"
 edition = "2024"
 rust-version = "1.89"
@@ -8,14 +8,14 @@ description = "Pure-Rust I2P router and Slint desktop client for Linux"
 publish = false
 
 [dependencies]
-ghosts-core = { path = "crates/ghosts-core" }
-ghosts-protocol = { path = "crates/ghosts-protocol" }
-ghosts-client = { path = "crates/ghosts-client" }
-ghosts-crypto = { path = "crates/ghosts-crypto" }
-ghosts-transport = { path = "crates/ghosts-transport" }
-ghosts-netdb = { path = "crates/ghosts-netdb" }
-ghosts-destination = { path = "crates/ghosts-destination" }
-ghosts-tunnel = { path = "crates/ghosts-tunnel" }
+ghosts-i2p-core = { path = "crates/ghosts-i2p-core" }
+ghosts-i2p-protocol = { path = "crates/ghosts-i2p-protocol" }
+ghosts-i2p-client = { path = "crates/ghosts-i2p-client" }
+ghosts-i2p-crypto = { path = "crates/ghosts-i2p-crypto" }
+ghosts-i2p-transport = { path = "crates/ghosts-i2p-transport" }
+ghosts-i2p-netdb = { path = "crates/ghosts-i2p-netdb" }
+ghosts-i2p-destination = { path = "crates/ghosts-i2p-destination" }
+ghosts-i2p-tunnel = { path = "crates/ghosts-i2p-tunnel" }
 zeroize = "1"
 rustls = { version = "0.23.40", default-features = false, features = ["std", "custom-provider", "tls12"] }
 webpki-roots = "1.0.7"
@@ -31,15 +31,15 @@ signal-hook = { version = "0.3.18", default-features = false }
 [workspace]
 members = [
     ".",
-    "crates/ghosts-core",
-    "crates/ghosts-crypto",
-    "crates/ghosts-protocol",
-    "crates/ghosts-netdb",
-    "crates/ghosts-transport",
-    "crates/ghosts-tunnel",
-    "crates/ghosts-destination",
-    "crates/ghosts-client",
-    "crates/ghosts-ui",
+    "crates/ghosts-i2p-core",
+    "crates/ghosts-i2p-crypto",
+    "crates/ghosts-i2p-protocol",
+    "crates/ghosts-i2p-netdb",
+    "crates/ghosts-i2p-transport",
+    "crates/ghosts-i2p-tunnel",
+    "crates/ghosts-i2p-destination",
+    "crates/ghosts-i2p-client",
+    "crates/ghosts-i2p-ui",
     "xtask",
 ]
 resolver = "3"

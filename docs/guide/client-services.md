@@ -39,7 +39,7 @@ rotating destination identity and migrating service/forwarder bindings.
 ## CLI examples
 
 ```bash
-./target/release/ghosts --daemon-live /abs/store \
+./target/release/ghosts-i2p --daemon-live /abs/store \
   --listen 0.0.0.0:4567 --advertise PUBLIC_IP:4567 \
   --socks 127.0.0.1:4447 \
   --http 127.0.0.1:4444 \
@@ -68,7 +68,7 @@ compatibility policy. CLI `--clients-config` overrides `tunconf`, while
 `--hosts FILE` supplies local `.i2p` hostname mappings. The address book also
 persists learned aliases inside the private router store when
 `persist.addressbook=true`. Resolution succeeds only for explicitly known
-local entries; Ghosts does not perform external DNS lookups or silently query
+local entries; Ghosts-I2P does not perform external DNS lookups or silently query
 public name services. Direct `.b33.i2p` blinded names resolve through M65
 encrypted-LeaseSet lookup/decryption and live SOCKS/HTTP/SAM resolution.
 

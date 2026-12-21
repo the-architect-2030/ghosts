@@ -2,7 +2,7 @@
 
 This book keeps the existing project documents as the source of truth for
 module contracts, evidence and open gates, while adding explanatory chapters
-that start with the problem and then show the I2P/Ghosts solution. The
+that start with the problem and then show the I2P/Ghosts-I2P solution. The
 explanatory architecture chapters cover the daemon composition, event loop,
 config/persistence, NetDb, transports, tunnels, destinations/streaming, local
 client services, NAT/reseed and UI/control boundaries.
@@ -22,7 +22,7 @@ client services, NAT/reseed and UI/control boundaries.
 - [Implementation plan](PLAN.md): module roadmap, milestones and effort model.
 - [Module catalog](MODULES.md): all 49 module IDs with status, source mapping,
   targets, slices and exit criteria.
-- [Reading the Ghosts code](development/reading-the-code.md): crate map,
+- [Reading the Ghosts-I2P code](development/reading-the-code.md): crate map,
   protocol glossary, API-documentation conventions, tracing a message and
   previewing rustdoc/Markdown docs.
 - [Building and packaging guide](guide/build-and-package.md): build commands,

@@ -59,7 +59,7 @@ and state on behalf of strangers, the router enforces:
 - credit/rate accounting for tunnel payloads,
 - a way to drain transit tunnels when the operator disables participation.
 
-## How Ghosts implements it
+## How Ghosts-I2P implements it
 
 - **M31 tunnel crypto** implements AES layers, outbound/inbound route shapes and
   externally generated multi-layer cell vectors.
@@ -100,7 +100,7 @@ and state on behalf of strangers, the router enforces:
 - Tunnels are rotated/expired; a router without enough usable peers does not
   manufacture invalid paths and simply waits/retries within bounds.
 - Interoperability of garlic/tunnel traffic with Java I2P/i2pd remains an
-  external network gate; loopback Ghosts paths are tested end to end.
+  external network gate; loopback Ghosts-I2P paths are tested end to end.
 
 See [M31](../M31.md), [M32](../M32.md), [M33](../M33.md), [M34](../M34.md)
 and [M35](../M35.md). Next: [Destinations and LeaseSets](destinations-and-leasesets.md).

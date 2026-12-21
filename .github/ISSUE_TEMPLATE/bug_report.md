@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report an ordinary (non-security) bug in Ghosts
+about: Report an ordinary (non-security) bug in Ghosts-I2P
 title: ""
 labels: bug
 assignees: ""
@@ -17,7 +17,7 @@ paths, keys and credentials.
 
 ## Environment
 
-- Ghosts version/commit:
+- Ghosts-I2P version/commit:
 - Distribution and kernel:
 - Rust version:
 - Configuration/CLI involved (redacted):

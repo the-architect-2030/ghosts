@@ -17,7 +17,7 @@ These mechanisms must be bounded and fail-safe: malicious SSRF URLs, forged
 archives, decompression bombs, rogue gateways or unbounded NAT retries must not
 compromise the host or block the poll loop.
 
-## How Ghosts solves it
+## How Ghosts-I2P solves it
 
 ### NAT-PMP and UPnP IGD (M53)
 
@@ -38,7 +38,7 @@ compromise the host or block the poll loop.
 
 ### Signed reseed and TLS 1.3/1.2 (M25)
 
-`ghosts-netdb::reseed` and `src/reseed_tls.rs` solve bootstrap:
+`ghosts-i2p-netdb::reseed` and `src/reseed_tls.rs` solve bootstrap:
 
 - Parse `.su3` with bounded ZIP/RouterInfo extraction and traversal-safe names.
 - Verify the mandatory RSA-raw SHA-512 signature against trusted signer CN/key

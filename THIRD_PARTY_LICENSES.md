@@ -1,21 +1,21 @@
 # Third-party licenses and attribution
 
-Ghosts original code and documentation are licensed under the MIT License in
+Ghosts-I2P original code and documentation are licensed under the MIT License in
 [LICENSE](LICENSE). That MIT license does not replace the terms of material
 adapted from upstream PurpleI2P/i2pd sources, tests, fixtures, option
 inventories or documentation: those portions retain the upstream BSD-3-Clause
 terms and attribution below.
 
 This applies in particular to source-derived configuration inventories
-(`crates/ghosts-core/src/config/catalog.txt`,
-`crates/ghosts-core/src/config/destination-options.txt`), bundled SU3 reseed
+(`crates/ghosts-i2p-core/src/config/catalog.txt`,
+`crates/ghosts-i2p-core/src/config/destination-options.txt`), bundled SU3 reseed
 signer certificates (`contrib/certificates/reseed/`) and built-in reseed
 mirror/NTP/AddressBook defaults from i2pd commit
 `5cfd8d67ccc10b28e2455fa5601c0f72ec31f4e0`, ported/reference
-tests and fixtures (for example `crates/ghosts-core/tests/http.rs`,
-`crates/ghosts-core/tests/config_extended.rs`,
-`crates/ghosts-core/tests/support/base64_vectors.rs`,
-`crates/ghosts-crypto/tests/elligator.rs` and referenced documentation
+tests and fixtures (for example `crates/ghosts-i2p-core/tests/http.rs`,
+`crates/ghosts-i2p-core/tests/config_extended.rs`,
+`crates/ghosts-i2p-core/tests/support/base64_vectors.rs`,
+`crates/ghosts-i2p-crypto/tests/elligator.rs` and referenced documentation
 attributions). Preserve applicable copyrights, license terms and attribution
 when reusing or modifying those materials.
 

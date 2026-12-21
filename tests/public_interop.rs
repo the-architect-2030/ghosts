@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 //! Opt-in authorized public-network interoperability probe.
 //!
-//! Never contacts the public network unless `GHOSTS_RUN_PUBLIC_TESTS=1`.
+//! Never contacts the public network unless `GHOSTS_I2P_RUN_PUBLIC_TESTS=1`.
 //! It resumes an existing preseeded live store and probes:
 //! - public peer/tunnel establishment (NTCP2 and optional SSU2),
 //! - local LeaseSet publication to closest floodfills and optional remote
@@ -10,25 +10,25 @@
 //!   such as `stats.i2p` (pass its `.b32.i2p` name or a hosts file entry).
 //!
 //! Required environment:
-//! - `GHOSTS_PUBLIC_STORE=/abs/path/to/preseeded-live-store`
-//! - `GHOSTS_PUBLIC_LISTEN=0.0.0.0:4567`
-//! - `GHOSTS_PUBLIC_ADVERTISE=PUBLIC_IP:4567`
+//! - `GHOSTS_I2P_PUBLIC_STORE=/abs/path/to/preseeded-live-store`
+//! - `GHOSTS_I2P_PUBLIC_LISTEN=0.0.0.0:4567`
+//! - `GHOSTS_I2P_PUBLIC_ADVERTISE=PUBLIC_IP:4567`
 //!
 //! Optional:
-//! - `GHOSTS_PUBLIC_SSU2_LISTEN`, `GHOSTS_PUBLIC_SSU2_ADVERTISE`
-//! - `GHOSTS_PUBLIC_HOSTS=/abs/hosts.txt` (trusted `name=base64` entries)
-//! - `GHOSTS_PUBLIC_TARGET=stats.i2p` (default) or a `.b32.i2p` name
-//! - `GHOSTS_PUBLIC_HTTP_HOST` (defaults to target), `GHOSTS_PUBLIC_HTTP_PATH=/`
-//! - `GHOSTS_PUBLIC_TIMEOUT_SECS=180`, `GHOSTS_PUBLIC_MIN_PEERS=4`
-//! - `GHOSTS_PUBLIC_REQUIRE_SSU2=1`
-//! - `GHOSTS_PUBLIC_VERIFY_FLOODFILL=1`
-use ghosts::live::{LiveNode, LiveSettings};
-use ghosts_core::{
+//! - `GHOSTS_I2P_PUBLIC_SSU2_LISTEN`, `GHOSTS_I2P_PUBLIC_SSU2_ADVERTISE`
+//! - `GHOSTS_I2P_PUBLIC_HOSTS=/abs/hosts.txt` (trusted `name=base64` entries)
+//! - `GHOSTS_I2P_PUBLIC_TARGET=stats.i2p` (default) or a `.b32.i2p` name
+//! - `GHOSTS_I2P_PUBLIC_HTTP_HOST` (defaults to target), `GHOSTS_I2P_PUBLIC_HTTP_PATH=/`
+//! - `GHOSTS_I2P_PUBLIC_TIMEOUT_SECS=180`, `GHOSTS_I2P_PUBLIC_MIN_PEERS=4`
+//! - `GHOSTS_I2P_PUBLIC_REQUIRE_SSU2=1`
+//! - `GHOSTS_I2P_PUBLIC_VERIFY_FLOODFILL=1`
+use ghosts_i2p::live::{LiveNode, LiveSettings};
+use ghosts_i2p_core::{
     config::RouterConfig,
     storage::DataDir,
     time::{Clock, SystemClock},
 };
-use ghosts_destination::streaming::State as StreamState;
+use ghosts_i2p_destination::streaming::State as StreamState;
 use std::{
     net::SocketAddr,
     path::Path,
@@ -49,20 +49,20 @@ fn optional_duration(name: &str, default: Duration) -> Duration {
 
 #[test]
 fn public_network_destination_streaming_and_ssu2_probe() {
-    if std::env::var_os("GHOSTS_RUN_PUBLIC_TESTS").is_none() {
+    if std::env::var_os("GHOSTS_I2P_RUN_PUBLIC_TESTS").is_none() {
         return;
     }
-    let store = required_env("GHOSTS_PUBLIC_STORE");
-    let listen: SocketAddr = required_env("GHOSTS_PUBLIC_LISTEN").parse().unwrap();
-    let advertised: SocketAddr = required_env("GHOSTS_PUBLIC_ADVERTISE").parse().unwrap();
-    let ssu2_listen = std::env::var("GHOSTS_PUBLIC_SSU2_LISTEN")
+    let store = required_env("GHOSTS_I2P_PUBLIC_STORE");
+    let listen: SocketAddr = required_env("GHOSTS_I2P_PUBLIC_LISTEN").parse().unwrap();
+    let advertised: SocketAddr = required_env("GHOSTS_I2P_PUBLIC_ADVERTISE").parse().unwrap();
+    let ssu2_listen = std::env::var("GHOSTS_I2P_PUBLIC_SSU2_LISTEN")
         .ok()
         .map(|value| value.parse::<SocketAddr>().unwrap());
-    let ssu2_advertised = std::env::var("GHOSTS_PUBLIC_SSU2_ADVERTISE")
+    let ssu2_advertised = std::env::var("GHOSTS_I2P_PUBLIC_SSU2_ADVERTISE")
         .ok()
         .map(|value| value.parse::<SocketAddr>().unwrap());
-    let timeout = optional_duration("GHOSTS_PUBLIC_TIMEOUT_SECS", Duration::from_secs(180));
-    let min_peers = std::env::var("GHOSTS_PUBLIC_MIN_PEERS")
+    let timeout = optional_duration("GHOSTS_I2P_PUBLIC_TIMEOUT_SECS", Duration::from_secs(180));
+    let min_peers = std::env::var("GHOSTS_I2P_PUBLIC_MIN_PEERS")
         .ok()
         .and_then(|value| value.parse::<usize>().ok())
         .unwrap_or(4);
@@ -70,7 +70,7 @@ fn public_network_destination_streaming_and_ssu2_probe() {
         network_id: 2,
         ..RouterConfig::default()
     };
-    let router = ghosts::router::Router::resume(
+    let router = ghosts_i2p::router::Router::resume(
         DataDir::open(Path::new(&store)).unwrap(),
         &config,
         SystemClock::default().wall().unwrap(),
@@ -95,7 +95,7 @@ fn public_network_destination_streaming_and_ssu2_probe() {
         None,
     )
     .unwrap();
-    if let Ok(hosts) = std::env::var("GHOSTS_PUBLIC_HOSTS") {
+    if let Ok(hosts) = std::env::var("GHOSTS_I2P_PUBLIC_HOSTS") {
         node.load_hosts_file(Path::new(&hosts)).unwrap();
     }
     let deadline = Instant::now() + timeout;
@@ -110,7 +110,10 @@ fn public_network_destination_streaming_and_ssu2_probe() {
         let ssu2_peers = node.ssu2_established_peers().len();
         if peers >= min_peers && node.tunnel_active() > 0 && node.inbound_tunnel_count() > 0 {
             assert!(
-                std::env::var("GHOSTS_PUBLIC_REQUIRE_SSU2").ok().as_deref() != Some("1")
+                std::env::var("GHOSTS_I2P_PUBLIC_REQUIRE_SSU2")
+                    .ok()
+                    .as_deref()
+                    != Some("1")
                     || ssu2_peers > 0,
                 "SSU2 peer required but none established"
             );
@@ -128,7 +131,7 @@ fn public_network_destination_streaming_and_ssu2_probe() {
     let sent = node.publish_local_leaseset(local, &[]).unwrap();
     assert!(sent > 0, "local LeaseSet did not reach a floodfill");
 
-    if std::env::var("GHOSTS_PUBLIC_VERIFY_FLOODFILL")
+    if std::env::var("GHOSTS_I2P_PUBLIC_VERIFY_FLOODFILL")
         .ok()
         .as_deref()
         == Some("1")
@@ -151,14 +154,14 @@ fn public_network_destination_streaming_and_ssu2_probe() {
     }
 
     let target_name =
-        std::env::var("GHOSTS_PUBLIC_TARGET").unwrap_or_else(|_| "stats.i2p".to_owned());
+        std::env::var("GHOSTS_I2P_PUBLIC_TARGET").unwrap_or_else(|_| "stats.i2p".to_owned());
     let destination = node
         .address_book_mut()
         .resolve(&target_name)
         .ok()
         .flatten()
         .unwrap_or_else(|| panic!("target {target_name} has no b32/hosts resolution"));
-    let target = ghosts_core::wire::Hash32::from_bytes(*destination.as_bytes());
+    let target = ghosts_i2p_core::wire::Hash32::from_bytes(*destination.as_bytes());
     let mut next_lookup = Instant::now();
     loop {
         node.poll_once(Duration::from_millis(20)).unwrap();
@@ -187,10 +190,10 @@ fn public_network_destination_streaming_and_ssu2_probe() {
         );
     }
     let http_host =
-        std::env::var("GHOSTS_PUBLIC_HTTP_HOST").unwrap_or_else(|_| target_name.clone());
-    let path = std::env::var("GHOSTS_PUBLIC_HTTP_PATH").unwrap_or_else(|_| "/".to_owned());
+        std::env::var("GHOSTS_I2P_PUBLIC_HTTP_HOST").unwrap_or_else(|_| target_name.clone());
+    let path = std::env::var("GHOSTS_I2P_PUBLIC_HTTP_PATH").unwrap_or_else(|_| "/".to_owned());
     let request = format!(
-        "GET {path} HTTP/1.1\r\nHost: {http_host}\r\nUser-Agent: ghosts-public-probe\r\nConnection: close\r\n\r\n"
+        "GET {path} HTTP/1.1\r\nHost: {http_host}\r\nUser-Agent: ghosts-i2p-public-probe\r\nConnection: close\r\n\r\n"
     );
     node.stream_write(stream, request.as_bytes()).unwrap();
     let mut response = Vec::new();

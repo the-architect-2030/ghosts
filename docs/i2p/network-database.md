@@ -53,7 +53,7 @@ by HTTPS servers. Each archive contains RouterInfo records and is signed by a
 trusted reseed signer. Certificate trust and archive verification must succeed;
 an unsigned or bad archive is useless.
 
-## How Ghosts implements it
+## How Ghosts-I2P implements it
 
 - **M21 Kademlia** implements XOR distance, bounded buckets/prefixes, migration,
   expiry and closest-peer queries.

@@ -1,8 +1,8 @@
-# Destinations, garlic and streaming inside Ghosts
+# Destinations, garlic and streaming inside Ghosts-I2P
 
 ## The problem
 
-Above tunnels, Ghosts must turn destination identities into usable application
+Above tunnels, Ghosts-I2P must turn destination identities into usable application
 endpoints:
 
 - create local destinations and persist their private keys safely;
@@ -18,7 +18,7 @@ session encryption/delivery, and per-application stream/datagram state—without
 mixing private keys into network/default logs or leaking state across
 destinations.
 
-## How Ghosts solves it
+## How Ghosts-I2P solves it
 
 ### Local destination state
 
@@ -67,7 +67,7 @@ rejected/dropped without touching unrelated destinations.
 
 ### Streaming and datagrams
 
-`ghosts-destination` contains streaming packet/window/reassembly state and
+`ghosts-i2p-destination` contains streaming packet/window/reassembly state and
 datagram codecs. The live runtime owns stream state per destination, handles
 SYN/SYN-ACK/ACK establish, data/ACK relaying and close/reset, and wakes local
 client listeners when bytes are ready. Datagram/Data envelopes carry bounded

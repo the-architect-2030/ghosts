@@ -3,7 +3,7 @@
 //! machine; no miniupnpc). Only private/link-local gateway addresses are
 //! accepted and LOCATION must point at the SSDP responder (SSRF guard).
 use super::{NatError, PortProtocol, is_private_gateway_ip, validate_port};
-use ghosts_core::http::{HttpLimits, Response, Url};
+use ghosts_i2p_core::http::{HttpLimits, Response, Url};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, UdpSocket};
@@ -978,7 +978,7 @@ impl TcpUpnpTransport {
                 Response::parse(&buffer, &HttpLimits::default())
             {
                 match response.framing().map_err(|_| NatError::Malformed)? {
-                    ghosts_core::http::BodyFraming::Length(len) => {
+                    ghosts_i2p_core::http::BodyFraming::Length(len) => {
                         let total = header_len + len as usize;
                         if len as usize > max_bytes {
                             return Err(NatError::Bounded);
@@ -990,17 +990,17 @@ impl TcpUpnpTransport {
                             });
                         }
                     }
-                    ghosts_core::http::BodyFraming::None => {
+                    ghosts_i2p_core::http::BodyFraming::None => {
                         return Ok(HttpReply {
                             status: response.code,
                             body: Vec::new(),
                         });
                     }
-                    ghosts_core::http::BodyFraming::Chunked => {
+                    ghosts_i2p_core::http::BodyFraming::Chunked => {
                         if buffer.len() > max_bytes * 2 {
                             return Err(NatError::Bounded);
                         }
-                        if let Ok(body) = ghosts_core::http::merge_chunked(
+                        if let Ok(body) = ghosts_i2p_core::http::merge_chunked(
                             &buffer[header_len..],
                             &HttpLimits::default(),
                         ) {

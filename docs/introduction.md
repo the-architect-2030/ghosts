@@ -1,6 +1,6 @@
-# Ghosts I2P Router
+# Ghosts-I2P Router
 
-Ghosts is an independent, pure-Rust rewrite of an I2P router for Linux. It
+Ghosts-I2P is an independent, pure-Rust rewrite of an I2P router for Linux. It
 consists of a long-running headless daemon and a separate Slint desktop client.
 The daemon owns the router identity, network sockets, routing state, tunnels,
 destinations, client listeners and timers; closing or crashing the desktop
@@ -14,16 +14,16 @@ what is implemented and what remains an external integration gate.
 ## How this book is organized
 
 Every chapter follows a **problem → solution** structure. First it explains the
-problem I2P or Ghosts is trying to solve; then it explains the I2P mechanism and
-how Ghosts implements it, followed by failure modes and limits. The book starts
+problem I2P or Ghosts-I2P is trying to solve; then it explains the I2P mechanism and
+how Ghosts-I2P implements it, followed by failure modes and limits. The book starts
 from scratch and assumes only basic familiarity with networking and
 cryptography.
 
 - [How I2P works](i2p/overview.md) explains why an overlay network is needed and
-  then the protocol concepts Ghosts implements: identities, NetDb, NTCP2, SSU2,
+  then the protocol concepts Ghosts-I2P implements: identities, NetDb, NTCP2, SSU2,
   tunnels, garlic messages, destinations, LeaseSets, streaming, datagrams and
   client interfaces.
-- [Ghosts architecture](architecture/overview.md) explains how the crates,
+- [Ghosts-I2P architecture](architecture/overview.md) explains how the crates,
   daemon, event loop, storage, transports, tunnels, destinations, client
   services, control socket and Slint client solve the engineering problems.
 - [User guide](guide/installation.md) covers build/install, configuration,
@@ -33,7 +33,7 @@ cryptography.
   tarball packages.
 - [Development and security](development/security-model.md) records the
   pure-Rust boundary, testing workflow, limitations and threat assumptions.
-  [Reading the Ghosts code](development/reading-the-code.md) is a guided tour
+  [Reading the Ghosts-I2P code](development/reading-the-code.md) is a guided tour
   for both new Rust programmers and experienced developers: crate map,
   protocol glossary, API-doc conventions, tracing a message end to end and
   building/previewing rustdoc.
@@ -87,7 +87,7 @@ names, installation commands, reproducible builds and limitations.
 
 ## Credits
 
-Ghosts was made with the help of **DeepSeek 4.1 Flash 1214**, alongside
+Ghosts-I2P was made with the help of **DeepSeek 4.1 Flash 1214**, alongside
 upstream PurpleI2P/i2pd attribution and reviewed Rust dependencies. See the
 repository `CREDITS.md` and `NOTICE.md` files for details.
 

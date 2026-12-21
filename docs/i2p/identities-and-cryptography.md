@@ -53,7 +53,7 @@ hybrid identities are implemented under M67. Legacy identities are
 compatibility paths only, use non-constant-time big-integer arithmetic, and are
 never selected for new identities.
 
-## How Ghosts implements it
+## How Ghosts-I2P implements it
 
 - **M01/M02 wire and text formats** use checked cursors, explicit endianness,
   fixed-width hash/ID types and bounded I2P Base64/Base32 encoding. This prevents
@@ -83,7 +83,7 @@ never selected for new identities.
   not be group- or world-writable, the store directory is mode `0700`, and
   records are mode `0600` with atomic replacement and locks.
 
-Ghosts never accepts a native TLS, `ring`, AWS-LC or assembly fallback. The
+Ghosts-I2P never accepts a native TLS, `ring`, AWS-LC or assembly fallback. The
 policy is recorded in [PURE_RUST.md](../PURE_RUST.md).
 
 ## Failure modes and limits

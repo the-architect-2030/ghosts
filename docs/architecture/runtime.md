@@ -17,7 +17,7 @@ and shutdown problems. Doing unbounded work per event could let a hostile peer
 starve everything else. We need one ownership model for router state, bounded
 per-event work, deterministic timers and clean shutdown.
 
-## How Ghosts solves it
+## How Ghosts-I2P solves it
 
 ### Single-threaded `mio` poll loop
 

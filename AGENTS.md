@@ -1,4 +1,4 @@
-# ghosts working instructions
+# ghosts-i2p working instructions
 
 ## Scope
 
@@ -19,11 +19,11 @@
   reference-derived offline evidence pass; specialist/human review is not a
   blocker per user instruction.
 - **Desktop architecture (implemented later):** headless Linux daemon
-  (`ghosts daemon`, systemd --user) + separate Slint UI client
-  (`ghosts ui --minimized`, KDE Autostart/tray) using bounded Unix-socket
+  (`ghosts-i2p daemon`, systemd --user) + separate Slint UI client
+  (`ghosts-i2p ui --minimized`, KDE Autostart/tray) using bounded Unix-socket
   JSON-RPC. UI close/crash must never stop the router. See
   `docs/UI-ARCHITECTURE.md` and `docs/M50.md`.
-- Work only within `ghosts/` unless the user explicitly requests otherwise.
+- Work only within `ghosts-i2p/` unless the user explicitly requests otherwise.
 - This is a separate pure-Rust rewrite. Do not change or link the parent C++
   implementation. Do not submit generated work to upstream i2pd.
 - Read `docs/PROGRESS.md`, the selected module in `docs/MODULES.md`,
@@ -32,7 +32,7 @@
 
 ## Git workflow
 
-- Use the standalone Git repository inside `ghosts/` for all Ghosts work; do not add `ghosts/` to the parent i2pd repository.
+- Use the standalone Git repository inside `ghosts-i2p/` for all Ghosts-I2P work; do not add `ghosts-i2p/` to the parent i2pd repository.
 - Commit each completed implementation batch with a clear message after its checks pass, and keep the working tree clean between batches.
 
 ## Implementation batches
@@ -76,7 +76,7 @@ multi-batch work session rather than stopping after one batch:
    evidence.
 6. Preserve user constraints: do not rebuild package artifacts, do not add
    subagents unless explicitly requested, do not use native/unsafe fallbacks,
-   and keep all work in the standalone `ghosts` repository.
+   and keep all work in the standalone `ghosts-i2p` repository.
 
 A recurring automation may resume a stopped session, but usage limits and
 permission prompts can still interrupt it; never promise infinite unattended
@@ -84,7 +84,7 @@ execution.
 
 ## Before handing back
 
-From `ghosts/`:
+From `ghosts-i2p/`:
 
 ```text
 cargo fmt --all -- --check

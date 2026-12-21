@@ -34,7 +34,7 @@ I2P's client layer standardizes several local interfaces:
 An **address book** maps `.i2p` names to destination hashes locally and can
 persist learned aliases.
 
-## How Ghosts implements it
+## How Ghosts-I2P implements it
 
 - **M41 address book** resolves local hosts/literals, bounded subscriptions and
   Linux persistence; M65 adds direct `.b33.i2p` decoding and live blinded-name

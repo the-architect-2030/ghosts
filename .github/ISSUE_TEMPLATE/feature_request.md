@@ -14,7 +14,7 @@ is missing? Link the relevant entry in `docs/FULL-PARITY.md`, `docs/M04.md`, or
 
 ## Proposed behavior
 
-What should Ghosts do? Note any security, dependency-review or pure-Rust policy
+What should Ghosts-I2P do? Note any security, dependency-review or pure-Rust policy
 constraints.
 
 ## Alternatives and scope

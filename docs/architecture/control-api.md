@@ -9,12 +9,12 @@ keys or leave a listener half-changed. The daemon also needs to distinguish
 reloadable settings from restart-required ones, and to shut down or restart
 cleanly while holding a private store lock.
 
-## How Ghosts solves it
+## How Ghosts-I2P solves it
 
 ### Bounded Unix-socket JSON-RPC
 
 The daemon serves line-delimited JSON requests on a user runtime socket
-(`$XDG_RUNTIME_DIR/ghosts/control.sock` by default). The bounded protocol
+(`$XDG_RUNTIME_DIR/ghosts-i2p/control.sock` by default). The bounded protocol
 engine in `src/control.rs` limits request size/nesting/arrays/strings and
 parses into typed values before dispatch.
 

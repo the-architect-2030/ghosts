@@ -69,7 +69,7 @@ jobs:
       - name: Upload documentation artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ghosts-book
+          name: ghosts-i2p-book
           path: book
           if-no-files-found: error
           retention-days: 7

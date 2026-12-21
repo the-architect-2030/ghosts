@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Ghosts-I2P UI
+Comment=Slint desktop client for the Ghosts-I2P daemon
+Exec=ghosts-i2p-ui --minimized
+Icon=ghosts-i2p
+Terminal=false
+Categories=Network;
+StartupNotify=true
+X-GNOME-Autostart-enabled=true

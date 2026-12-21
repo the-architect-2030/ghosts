@@ -44,7 +44,7 @@ Selected direct dependencies (exact versions resolved in `Cargo.lock`):
 | `x25519-dalek` | 2.0.1 | BSD-3-Clause | X25519 agreement (M10) | `static_secrets` (defaults on) |
 | `ed25519-dalek` | 2.2.0 | BSD-3-Clause | Ed25519/Ed25519ph sign/verify (M10) | default (`fast`,`std`,`zeroize`) plus `digest` for RFC 8032 prehashed signatures; `sha2`/`digest` already in the reviewed graph |
 
-`ghosts-destination` plaintext and key buffers, `ghosts-tunnel` key material, `ghosts-transport` frame buffers, `ghosts-protocol`, the root router context and Linux core storage use the same locked `zeroize` 1.9.1 with
+`ghosts-i2p-destination` plaintext and key buffers, `ghosts-i2p-tunnel` key material, `ghosts-i2p-transport` frame buffers, `ghosts-i2p-protocol`, the root router context and Linux core storage use the same locked `zeroize` 1.9.1 with
 unchanged features for M16 export, M20 snapshots and M05 temporary record buffers. No new backend or package.
 
 Deliberately **not** enabled: `mio/log` and `mio/os-ext` (the reactor needs only
@@ -57,8 +57,8 @@ full-round cipher is acceptable.
 
 ## Transitive graph (linux x86_64, normal + build edges)
 
-`cargo tree --offline -p ghosts-crypto -e normal,build` compiles **43 dependency
-crates** (44 nodes including `ghosts-crypto`); `ghosts-core` adds **`mio`**
+`cargo tree --offline -p ghosts-i2p-crypto -e normal,build` compiles **43 dependency
+crates** (44 nodes including `ghosts-i2p-crypto`); `ghosts-i2p-core` adds **`mio`**
 plus already-present **`libc`** and **`zeroize`**. `Cargo.lock` records **57 external
 packages / 65 total** because it also resolves optional-but-unenabled packages
 (for example `const-oid` and a second `syn`); those are **not** in the build graph
@@ -174,7 +174,7 @@ therefore *blocked*, not silently substituted with handwritten crypto:
 | Need | Module | Status |
 | --- | --- | --- |
 | RSA (PKCS#1 v1.5) verification, e.g. the `rsa`/`bsa` family | M11 SU3 verifier subset | **blocked**: no reviewed crate cached; `num-bigint` is arithmetic only, and hand-rolling RSA is forbidden by `PURE_RUST.md` |
-| DSA-SHA1 and ECDSA P-256/P-384/P-521 (`ecdsa`, `p256`/`p384`/`p521`, `elliptic-curve`) | M11 legacy-signature module | **blocked** as an external crate: not cached. Project-authored public-key-only ECDSA verification is shared by TLS (`src/reseed_tls.rs`) and M55 family certificates (`ghosts-crypto::ecdsa`); M55 also adds deterministic P-256 local family-claim signing over `num-bigint`, documented as a residual-risk local signing path (no constant-time claim, no new dependency) |
+| DSA-SHA1 and ECDSA P-256/P-384/P-521 (`ecdsa`, `p256`/`p384`/`p521`, `elliptic-curve`) | M11 legacy-signature module | **blocked** as an external crate: not cached. Project-authored public-key-only ECDSA verification is shared by TLS (`src/reseed_tls.rs`) and M55 family certificates (`ghosts-i2p-crypto::ecdsa`); M55 also adds deterministic P-256 local family-claim signing over `num-bigint`, documented as a residual-risk local signing path (no constant-time claim, no new dependency) |
 | Ed25519ph | M10 | **blocked**: not provided by `ed25519-dalek` |
 | ElGamal / big-integer secret exponentiation | M12 / M64 | Implemented as an explicit legacy compatibility path using existing `num-bigint`; **not constant-time** and BigUint intermediates are not zeroized — documented residual risk, no new dependency or constant-time claim |
 
@@ -185,7 +185,7 @@ independent vectors, tamper tests and documented residual risk (see the M63 and
 M67 sections in this record); Ed25519ph was also completed under M10. No
 current scoped algorithm remains provider-blocked.
 
-M36 adds ghosts-destination, using local ghosts-core, ghosts-protocol, ghosts-crypto and the existing reviewed zeroize 1.9.1 with default features. No external package or feature changes.
+M36 adds ghosts-i2p-destination, using local ghosts-i2p-core, ghosts-i2p-protocol, ghosts-i2p-crypto and the existing reviewed zeroize 1.9.1 with default features. No external package or feature changes.
 
 ## M13 / M37 offline mapping review — 2026-12-15
 
@@ -256,7 +256,7 @@ loop.
 
 ## Linux Slint UI dependency (2026-12-16)
 
-`ghosts-ui` adopts `slint` 1.19.1 and build-only `slint-build` 1.19.1 from the
+`ghosts-i2p-ui` adopts `slint` 1.19.1 and build-only `slint-build` 1.19.1 from the
 local Cargo cache for the Linux desktop client and SystemTrayIcon support. This
 is a UI-only dependency; core/protocol crates do not depend on Slint. The UI
 crate denies `unsafe_code`; Slint's generated platform/vtable code contains its
@@ -266,14 +266,14 @@ or test time.
 
 ## Legacy interop arithmetic adoption (2026-12-16)
 
-- `num-bigint` 0.4.8 (MIT OR Apache-2.0) added to `ghosts-crypto` from the
+- `num-bigint` 0.4.8 (MIT OR Apache-2.0) added to `ghosts-i2p-crypto` from the
   local offline cache for SU3 RSA-raw verification and ElGamal modular
   arithmetic. No `links`, native code, build script or foreign backend. RSA
   verification uses public values; ElGamal decryption/k generation and M64
   ECIES-P256 scalar multiplication use secret exponents/scalars through generic
   big integers, so constant-time side-channel behavior is not claimed and
   remains a residual risk for production legacy traffic.
-- `curve25519-dalek` 4.1.3 is now a direct dependency of `ghosts-crypto` (it was
+- `curve25519-dalek` 4.1.3 is now a direct dependency of `ghosts-i2p-crypto` (it was
   already transitively present via `x25519-dalek`, same license/features) for
   RedDSA and blinding group operations.
 - At that step no TLS provider had yet been added; see the pure-Rust TLS/X.509
@@ -284,7 +284,7 @@ or test time.
 ## Pure-Rust TLS/X.509 reseed provider (2026-12-17)
 
 User-authorized adoption after dependency/backend review for online HTTPS
-reseed (`ghosts::reseed_tls`). The provider is self-reviewed under the project's
+reseed (`ghosts_i2p::reseed_tls`). The provider is self-reviewed under the project's
 test-based acceptance policy; independent specialist review is not required by
 the user decision, and public-network reseed validation remains open.
 
@@ -341,7 +341,7 @@ introduced by those direct edges.
 - Default tests include RFC 8032 Ed25519 verification and OpenSSL-generated RSA
   PKCS#1 (SHA-256/384/512) and RSA-PSS (salt length 0/32) known-answer vectors,
   plus provider metadata assertions. Opt-in local loopback tests
-  (`GHOSTS_RUN_REFERENCE_TESTS=1`) run OpenSSL TLS 1.3 servers with RSA,
+  (`GHOSTS_I2P_RUN_REFERENCE_TESTS=1`) run OpenSSL TLS 1.3 servers with RSA,
   Ed25519 and ECDSA P-256/P-384/P-521 certificate chains, verify HTTP response
   retrieval, and assert an untrusted root fails closed. No public network is used.
 - Supported: TLS 1.3 and TLS 1.2 (TLS 1.2 uses RFC 7905
@@ -363,11 +363,11 @@ introduced by those direct edges.
 M55 reuses the already-recorded `num-bigint` 0.4.8, `sha2` 0.10.9 and `hmac`
 0.12.1 dependencies (no manifest/lockfile or feature change). The ECDSA
 P-256/P-384/P-521 public-key verification previously embedded in
-`src/reseed_tls.rs` moved into `ghosts-crypto::ecdsa`; `src/reseed_tls.rs`
+`src/reseed_tls.rs` moved into `ghosts-i2p-crypto::ecdsa`; `src/reseed_tls.rs`
 continues to use it for TLS certificate chains and known-answer/OpenSSL interop
 tests pass. M55 adds project-authored deterministic RFC 6979 P-256/SHA-256
 signing for local router-family membership claims and P-256 SPKI/certificate
-parsing in `ghosts-netdb::family`. Like the local TLS RSA signing path, this
+parsing in `ghosts-i2p-netdb::family`. Like the local TLS RSA signing path, this
 uses generic big-integer secret arithmetic without a constant-time claim and is
 limited to local operator family keys (not remote-triggered identity signing);
 independent specialist review remains a documented residual risk. Legacy
@@ -390,11 +390,11 @@ external organization approval, using tests and documented residual risk.
 
 M67 adds one direct production dependency edge and no new package: `sha3`
 0.10.9 (MIT OR Apache-2.0), already locked via the `xtask` `rpm` stack, is now
-listed by `ghosts-crypto` with default features for SHA3-256/512 and
+listed by `ghosts-i2p-crypto` with default features for SHA3-256/512 and
 SHAKE128/256. Local source review of `sha3-0.10.9`: `#![forbid(unsafe_code)]`,
 no `build.rs`, no `links`, no native archive, no `asm!`, no FFI and no
 subprocesses; it sits purely in Rust. `Cargo.lock` only adds the
-`ghosts-crypto -> sha3` edge; the package set/graph is otherwise unchanged.
+`ghosts-i2p-crypto -> sha3` edge; the package set/graph is otherwise unchanged.
 Per the user's test-based acceptance direction, no external organization
 approval was required.
 
@@ -437,14 +437,14 @@ This change adds no new package or version to `Cargo.lock`; it adds only direct
 edges between already-locked crates and enables one existing feature:
 
 - `nix` 0.31.4 (MIT, already reviewed above) gains the `fs` feature on the root
-  crate and `ghosts-core` so Linux storage, pidfile and control-log opens use
+  crate and `ghosts-i2p-core` so Linux storage, pidfile and control-log opens use
   `nix::fcntl::OFlag::bits()` instead of hard-coded x86_64 `O_*` constants.
   `nix` uses reviewed Rust `libc` syscall bindings at the OS boundary and still
   has no `links` key, native archive, or foreign crypto/compression backend.
-- `ghosts-ui` directly depends on already-locked `i-slint-common = "=1.19.1"`
+- `ghosts-i2p-ui` directly depends on already-locked `i-slint-common = "=1.19.1"`
   with `default-features = false, features = ["fontconfig-dlopen"]`. This
   unifies Slint/fontique's fontconfig feature onto dynamic loading so
-  `ghosts-ui` does not hard-link `libfontconfig` across architectures. It adds
+  `ghosts-i2p-ui` does not hard-link `libfontconfig` across architectures. It adds
   no package version; host `ldd` now shows only `libgcc_s`, `libm` and `libc`
   for the UI binary. Desktop runtime libraries remain declared in package
   metadata because Slint/winit load display/font modules at runtime.
@@ -453,8 +453,8 @@ edges between already-locked crates and enables one existing feature:
   These are the same reviewed RustCrypto packages used by production crates
   (no `asm` feature enabled), used only by the packaging tool; no native
   library or shell script is added.
-- `Cargo.lock` changes are limited to the `ghosts-core -> nix`,
-  `ghosts-ui -> i-slint-common`, and `xtask -> sha1`/`sha2` edges. Workspace
+- `Cargo.lock` changes are limited to the `ghosts-i2p-core -> nix`,
+  `ghosts-i2p-ui -> i-slint-common`, and `xtask -> sha1`/`sha2` edges. Workspace
   application code remains `unsafe_code = "forbid"`; the daemon/UI dependency
   graph adds no `links` crate, `cc`, bindgen, native TLS, `ring` or `aws-lc`.
 - Target-specific backend check for the packaged Linux architectures:

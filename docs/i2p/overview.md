@@ -27,7 +27,7 @@ signed reachability records rather than a central server.
 
 The network is built in layers, each solving one problem:
 
-| Problem | I2P mechanism | Ghosts chapter |
+| Problem | I2P mechanism | Ghosts-I2P chapter |
 | --- | --- | --- |
 | Proving identity without a fixed location | Signed identities and RouterInfo/LeaseSets | [Identities and cryptography](identities-and-cryptography.md) |
 | Finding peers without a central directory | NetDb distributed hash table and reseed | [Network database](network-database.md) |
@@ -43,7 +43,7 @@ A simplified delivery path looks like this:
 Local application
       |
       v
-Ghosts client adapter (SAM / SOCKS / HTTP / I2CP / forwarder)
+Ghosts-I2P client adapter (SAM / SOCKS / HTTP / I2CP / forwarder)
       |
       v
 Destination session (ratchet / garlic)
@@ -58,9 +58,9 @@ learns only the next hop and tunnel ID, and forwards the remaining encrypted
 cell. The destination's LeaseSet tells senders which inbound tunnel gateways can
 currently deliver messages to it.
 
-## What Ghosts is
+## What Ghosts-I2P is
 
-Ghosts is an independent, pure-Rust implementation of this model for Linux. It
+Ghosts-I2P is an independent, pure-Rust implementation of this model for Linux. It
 is split into:
 
 - a headless daemon that owns identities, sockets, routing, tunnels, client
@@ -71,14 +71,14 @@ is split into:
   destinations and client adapters.
 
 This book first explains I2P concepts from the ground up, then explains how
-Ghosts implements each part using the same problem → solution structure.
+Ghosts-I2P implements each part using the same problem → solution structure.
 
 ## What I2P does not solve by itself
 
 I2P is a routing and transport design, not a guarantee that every application is
 anonymous. Application payloads, timing patterns, browser fingerprinting,
 malicious destinations, traffic confirmation and endpoint compromise can still
-leak information. Ghosts is experimental: public-network interoperability and
+leak information. Ghosts-I2P is experimental: public-network interoperability and
 anonymity properties have not been independently validated. Do not rely on it
 for anonymity-sensitive use.
 

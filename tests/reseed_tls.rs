@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
-use ghosts::reseed_tls::{TlsReseedTransport, server_config_from_pem};
-use ghosts_netdb::reseed::{ReseedTransport, pem_certificate_der};
+use ghosts_i2p::reseed_tls::{TlsReseedTransport, server_config_from_pem};
+use ghosts_i2p_netdb::reseed::{ReseedTransport, pem_certificate_der};
 use rustls::pki_types::CertificateDer;
 use rustls::{RootCertStore, ServerConnection, StreamOwned};
 use std::io::{Read, Write};
@@ -57,7 +57,7 @@ fn write_ca_and_leaf(dir: &Path, key_kind: &str) -> (std::path::PathBuf, std::pa
                 "-days",
                 "2",
                 "-subj",
-                "/CN=Ghosts-Ref-CA",
+                "/CN=Ghosts-I2P-Ref-CA",
             ]);
             run(&[
                 "req",
@@ -91,7 +91,7 @@ fn write_ca_and_leaf(dir: &Path, key_kind: &str) -> (std::path::PathBuf, std::pa
                 "-days",
                 "2",
                 "-subj",
-                "/CN=Ghosts-Ref-CA",
+                "/CN=Ghosts-I2P-Ref-CA",
             ]);
             run(&[
                 "genpkey",
@@ -138,7 +138,7 @@ fn write_ca_and_leaf(dir: &Path, key_kind: &str) -> (std::path::PathBuf, std::pa
                 "-days",
                 "2",
                 "-subj",
-                "/CN=Ghosts-Ref-CA",
+                "/CN=Ghosts-I2P-Ref-CA",
                 &md_flag,
             ]);
             run(&[
@@ -393,7 +393,7 @@ fn transport_for(ca_crt: &Path) -> TlsReseedTransport {
 
 fn assert_https_interop(key_kind: &str, tls12: bool) {
     let dir = std::env::current_dir().unwrap().join(format!(
-        "target/ghosts-tls-ref-{key_kind}-{}",
+        "target/ghosts-i2p-tls-ref-{key_kind}-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);
@@ -416,7 +416,7 @@ fn assert_https_interop(key_kind: &str, tls12: bool) {
 
 #[test]
 fn tls_reseed_transport_local_openssl_rsa_interop() {
-    if std::env::var_os("GHOSTS_RUN_REFERENCE_TESTS").is_none() {
+    if std::env::var_os("GHOSTS_I2P_RUN_REFERENCE_TESTS").is_none() {
         return;
     }
     assert_https_interop("rsa", false);
@@ -424,7 +424,7 @@ fn tls_reseed_transport_local_openssl_rsa_interop() {
 
 #[test]
 fn tls_reseed_transport_local_openssl_ed25519_interop() {
-    if std::env::var_os("GHOSTS_RUN_REFERENCE_TESTS").is_none() {
+    if std::env::var_os("GHOSTS_I2P_RUN_REFERENCE_TESTS").is_none() {
         return;
     }
     assert_https_interop("ed25519", false);
@@ -432,7 +432,7 @@ fn tls_reseed_transport_local_openssl_ed25519_interop() {
 
 #[test]
 fn tls_reseed_transport_local_openssl_ecdsa_p256_interop() {
-    if std::env::var_os("GHOSTS_RUN_REFERENCE_TESTS").is_none() {
+    if std::env::var_os("GHOSTS_I2P_RUN_REFERENCE_TESTS").is_none() {
         return;
     }
     assert_https_interop("ecdsa-p256", false);
@@ -440,7 +440,7 @@ fn tls_reseed_transport_local_openssl_ecdsa_p256_interop() {
 
 #[test]
 fn tls_reseed_transport_local_openssl_ecdsa_p384_interop() {
-    if std::env::var_os("GHOSTS_RUN_REFERENCE_TESTS").is_none() {
+    if std::env::var_os("GHOSTS_I2P_RUN_REFERENCE_TESTS").is_none() {
         return;
     }
     assert_https_interop("ecdsa-p384", false);
@@ -448,7 +448,7 @@ fn tls_reseed_transport_local_openssl_ecdsa_p384_interop() {
 
 #[test]
 fn tls_reseed_transport_local_openssl_ecdsa_p521_interop() {
-    if std::env::var_os("GHOSTS_RUN_REFERENCE_TESTS").is_none() {
+    if std::env::var_os("GHOSTS_I2P_RUN_REFERENCE_TESTS").is_none() {
         return;
     }
     assert_https_interop("ecdsa-p521", false);
@@ -456,7 +456,7 @@ fn tls_reseed_transport_local_openssl_ecdsa_p521_interop() {
 
 #[test]
 fn tls_reseed_transport_local_openssl_tls12_rsa_interop() {
-    if std::env::var_os("GHOSTS_RUN_REFERENCE_TESTS").is_none() {
+    if std::env::var_os("GHOSTS_I2P_RUN_REFERENCE_TESTS").is_none() {
         return;
     }
     assert_https_interop("rsa", true);
@@ -464,8 +464,8 @@ fn tls_reseed_transport_local_openssl_tls12_rsa_interop() {
 
 #[test]
 fn yggdrasil_reseed_transport_rejects_non_mesh_and_invalid_urls() {
-    use ghosts::reseed_tls::YggdrasilReseedTransport;
-    use ghosts_netdb::reseed::{FetchPolicy, ReseedError, ReseedTransport};
+    use ghosts_i2p::reseed_tls::YggdrasilReseedTransport;
+    use ghosts_i2p_netdb::reseed::{FetchPolicy, ReseedError, ReseedTransport};
     let mut transport = YggdrasilReseedTransport;
     assert_eq!(
         transport
@@ -478,7 +478,7 @@ fn yggdrasil_reseed_transport_rejects_non_mesh_and_invalid_urls() {
         ReseedError::Url
     );
     assert_eq!(
-        ghosts::reseed_tls::fetch_yggdrasil_su3_verified(
+        ghosts_i2p::reseed_tls::fetch_yggdrasil_su3_verified(
             "http://[2001:db8::1]/",
             &FetchPolicy::default()
         )

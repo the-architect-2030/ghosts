@@ -1,6 +1,6 @@
 # Feature and module checklist
 
-This page is the single at-a-glance checklist for what Ghosts has implemented
+This page is the single at-a-glance checklist for what Ghosts-I2P has implemented
 and what remains. It complements the detailed evidence in the
 [progress ledger](PROGRESS.md), [M04](M04.md), [live runtime notes](LIVE-RUNTIME.md)
 and [full-parity roadmap](FULL-PARITY.md).
@@ -180,8 +180,8 @@ remain complete within their documented scopes.
 - [x] Control actions for config validate/apply/reload, peer actions, lookups, reseed, destinations, tunnels, services, logs and lifecycle.
 - [x] Private store persistence for identity, RouterInfo cache, profiles, address book, local destinations and config/state records.
 - [x] Atomic updates, file locks, restrictive permissions, corruption detection and recovery/failure tests.
-- [x] Slint desktop client (`ghosts-ui`) with seven operational pages, tray, reconnect/backoff, service/destination/config/log controls and headless benchmark.
-- [x] User-level installer, systemd/autostart templates and `ghosts --daemon-live`/`--daemon-init-live`/install/stop/restart/status commands.
+- [x] Slint desktop client (`ghosts-i2p-ui`) with seven operational pages, tray, reconnect/backoff, service/destination/config/log controls and headless benchmark.
+- [x] User-level installer, systemd/autostart templates and `ghosts-i2p --daemon-live`/`--daemon-init-live`/install/stop/restart/status commands.
 - [x] Pure-Rust policy: project code forbids `unsafe`, no C/C++/FFI, no native TLS/`ring`/AWS-LC/assembly fallbacks.
 
 ### Packaging and repository readiness
@@ -275,7 +275,7 @@ unverified without explicit environments/approval:
   are built and structurally validated for the documented architectures).
 - [ ] Package signing, repository publication and release distribution.
 - [ ] Power-loss durability testing and independent security review.
-- [ ] Production anonymity assessment; Ghosts claims no anonymity protection.
+- [ ] Production anonymity assessment; Ghosts-I2P claims no anonymity protection.
 - [ ] Package rebuild/signing/publication is intentionally user-run and is not
   performed by the assistant or ordinary tests.
 

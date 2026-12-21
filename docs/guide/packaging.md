@@ -1,6 +1,6 @@
 # Packaging
 
-Ghosts packages the daemon, Slint UI, user service files, desktop launcher,
+Ghosts-I2P packages the daemon, Slint UI, user service files, desktop launcher,
 icon and documentation using the Rust `xtask` crate. Package generation is
 separate from the ordinary workspace build, and release artifacts should be
 built deliberately by the operator.
@@ -43,8 +43,8 @@ x86_64, aarch64 and riscv64 for musl/APK. The Arch package is installed with
 
 Packages provide the systemd user service template, desktop autostart entry,
 launcher and icon. On first start the packaged user service creates
-`~/.config/ghosts/ghosts.conf` and the private store under
-`~/.local/share/ghosts/router`. Built-in i2pd-aligned defaults enable
+`~/.config/ghosts-i2p/ghosts-i2p.conf` and the private store under
+`~/.local/share/ghosts-i2p/router`. Built-in i2pd-aligned defaults enable
 HTTP/SOCKS proxies, web console, SAM, NTCP2/SSU2, reseed mirrors/certificates,
 UPnP discovery/mapping and automatic NAT-PMP fallback; a UPnP-capable gateway
 maps TCP+UDP and auto-publishes the external IPv4 for NTCP2/SSU2, while

@@ -5,7 +5,7 @@
 // owns daemon state.
 export component Tray inherits SystemTrayIcon {
     icon: @image-url("tray-icon.svg");
-    tooltip: "Ghosts";
+    tooltip: "Ghosts-I2P";
     callback open();
     callback show-page(int);
     callback hide-window();
@@ -14,7 +14,7 @@ export component Tray inherits SystemTrayIcon {
     clicked => { root.toggle-window(); }
     // Tray context menu: open/hide, direct page jumps, and explicit quit.
     Menu {
-        MenuItem { title: "Open Ghosts"; activated => { root.open(); } }
+        MenuItem { title: "Open Ghosts-I2P"; activated => { root.open(); } }
         MenuItem { title: "Hide window"; activated => { root.hide-window(); } }
         MenuItem { title: "Dashboard"; activated => { root.show-page(0); } }
         MenuItem { title: "Network & peers"; activated => { root.show-page(1); } }

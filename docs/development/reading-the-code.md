@@ -1,8 +1,8 @@
-# Reading the Ghosts code
+# Reading the Ghosts-I2P code
 
 ## The problem
 
-Ghosts is a large Rust workspace that speaks many I2P protocols at once. A new
+Ghosts-I2P is a large Rust workspace that speaks many I2P protocols at once. A new
 reader has to learn unfamiliar terms (identity, destination, LeaseSet, NetDb,
 tunnel, garlic, ratchet), move between a dozen crates, and notice security rules
 such as bounded parsing and fail-closed configuration. At the same time,
@@ -14,13 +14,13 @@ through material written only for the other. This chapter explains how to
 navigate the source and rustdoc, what each type of documentation is for, and
 how to keep explanations accurate as the code changes.
 
-## How to read Ghosts
+## How to read Ghosts-I2P
 
 ### Pick a reading path
 
 **New to I2P or Rust:** start with [How I2P works](../i2p/overview.md), then
 [Architecture overview](../architecture/overview.md). Read the crate-level
-`lib.rs` docs for `ghosts-core`, `ghosts-crypto` and `ghosts-protocol`, and use
+`lib.rs` docs for `ghosts-i2p-core`, `ghosts-i2p-crypto` and `ghosts-i2p-protocol`, and use
 the glossary below when a protocol term appears. When opening a module, read
 its `//!` block first, then the doc comment on the main public type or function,
 then the tests at the bottom of the file.
@@ -43,31 +43,31 @@ Protocol crates depend downward on shared foundations, while the root daemon
 composes them and the UI stays in a separate process:
 
 ```text
-ghosts-ui (separate process) --Unix-socket JSON-RPC--> ghosts daemon
+ghosts-i2p-ui (separate process) --Unix-socket JSON-RPC--> ghosts-i2p daemon
                                                          |
    +-----------------------------------------------------+
-   |  ghosts-netdb / ghosts-tunnel / ghosts-destination   |
-   |  ghosts-transport / ghosts-client                    |
+   |  ghosts-i2p-netdb / ghosts-i2p-tunnel / ghosts-i2p-destination   |
+   |  ghosts-i2p-transport / ghosts-i2p-client                    |
    |            |                                         |
-   |            +--> ghosts-protocol --> ghosts-crypto ---+
+   |            +--> ghosts-i2p-protocol --> ghosts-i2p-crypto ---+
    |                                          |            |
-   +------------------------------------------+--> ghosts-core
+   +------------------------------------------+--> ghosts-i2p-core
                                                          |
 xtask (packaging tooling, not a runtime dependency)     checks/builds outputs
 ```
 
 | Crate | Start reading here | What it owns |
 | --- | --- | --- |
-| `ghosts-core` | `src/lib.rs`, `wire`, `time`, `config`, `storage` | Safe byte parsing, clocks, configuration schema, private storage, budgets, cooperative runtime and compression/HTTP/ZIP helpers |
-| `ghosts-crypto` | `src/lib.rs`, `symmetric`, `noise`, `modern` | Hashing/ciphers, Noise transcripts, X25519/Ed25519/RedDSA, and documented pure-Rust legacy/GOST/ML-KEM implementations |
-| `ghosts-protocol` | `src/lib.rs`, `identity`, `router_info`, `lease_set`, `i2np` | Serialized I2P objects, certificate/key-type tables, signing/verification and framing |
-| `ghosts-netdb` | `src/lib.rs`, `store`, `dht`, `reseed` | Validated record store, Kademlia routing/lookup, profiles, trust selection and bootstrap policy |
-| `ghosts-transport` | `src/lib.rs`, `ntcp2/handshake.rs`, `ssu2/handshake.rs` | NTCP2 and SSU2 handshakes, data-phase state, NAT/relay messages and supervision |
-| `ghosts-tunnel` | `src/lib.rs`, `crypto`, `build`, `pool`, `transit` | Layered tunnel encryption, build protocol, pools, gateway/endpoint and transit forwarding |
-| `ghosts-destination` | `src/lib.rs`, `ratchet`, `garlic`, `streaming`, `datagram` | Destination sessions, garlic cloves, reliable streams and datagrams |
-| `ghosts-client` | `src/lib.rs`, `manager`, `sam.rs`, `http_proxy.rs` | Local client services: proxies, SAM/I2CP, forwarders, BOB, torrents and daemon IPC client |
-| root `ghosts` | `src/lib.rs`, `engine.rs`, `live.rs`, `control.rs` | CLI, daemon lifecycle, live event loop, control socket and OS adapters |
-| `ghosts-ui` | `src/lib.rs`, `ui/`, `model.rs` | Separate Slint desktop client and headless benchmark model |
+| `ghosts-i2p-core` | `src/lib.rs`, `wire`, `time`, `config`, `storage` | Safe byte parsing, clocks, configuration schema, private storage, budgets, cooperative runtime and compression/HTTP/ZIP helpers |
+| `ghosts-i2p-crypto` | `src/lib.rs`, `symmetric`, `noise`, `modern` | Hashing/ciphers, Noise transcripts, X25519/Ed25519/RedDSA, and documented pure-Rust legacy/GOST/ML-KEM implementations |
+| `ghosts-i2p-protocol` | `src/lib.rs`, `identity`, `router_info`, `lease_set`, `i2np` | Serialized I2P objects, certificate/key-type tables, signing/verification and framing |
+| `ghosts-i2p-netdb` | `src/lib.rs`, `store`, `dht`, `reseed` | Validated record store, Kademlia routing/lookup, profiles, trust selection and bootstrap policy |
+| `ghosts-i2p-transport` | `src/lib.rs`, `ntcp2/handshake.rs`, `ssu2/handshake.rs` | NTCP2 and SSU2 handshakes, data-phase state, NAT/relay messages and supervision |
+| `ghosts-i2p-tunnel` | `src/lib.rs`, `crypto`, `build`, `pool`, `transit` | Layered tunnel encryption, build protocol, pools, gateway/endpoint and transit forwarding |
+| `ghosts-i2p-destination` | `src/lib.rs`, `ratchet`, `garlic`, `streaming`, `datagram` | Destination sessions, garlic cloves, reliable streams and datagrams |
+| `ghosts-i2p-client` | `src/lib.rs`, `manager`, `sam.rs`, `http_proxy.rs` | Local client services: proxies, SAM/I2CP, forwarders, BOB, torrents and daemon IPC client |
+| root `ghosts-i2p` | `src/lib.rs`, `engine.rs`, `live.rs`, `control.rs` | CLI, daemon lifecycle, live event loop, control socket and OS adapters |
+| `ghosts-i2p-ui` | `src/lib.rs`, `ui/`, `model.rs` | Separate Slint desktop client and headless benchmark model |
 | `xtask` | `src/main.rs` | Native package generation for Arch/Debian/RPM/tarball |
 
 ### Trace one path end to end
@@ -75,20 +75,20 @@ xtask (packaging tooling, not a runtime dependency)     checks/builds outputs
 A useful way to learn the codebase is to follow a single message instead of
 reading every file alphabetically:
 
-1. **Inbound transport bytes:** start in `ghosts-transport/src/ntcp2` or `ssu2`
-   (handshake/frame parsing), then `ghosts-protocol/src/i2np` (message decode),
+1. **Inbound transport bytes:** start in `ghosts-i2p-transport/src/ntcp2` or `ssu2`
+   (handshake/frame parsing), then `ghosts-i2p-protocol/src/i2np` (message decode),
    then `src/live.rs` (routing decision: store, lookup answer, tunnel forward or
    destination delivery).
 2. **Outbound application traffic:** start in a local service such as
-   `ghosts-client/src/socks_proxy.rs`, follow the destination stream in
-   `ghosts-destination/src/streaming.rs`, then the ratchet/garlic layers in
-   `ghosts-destination/src/ratchet` and `garlic.rs`, then an outbound tunnel in
-   `ghosts-tunnel`.
-3. **Configuration change:** start at `ghosts-core/src/config`, see how the key
+   `ghosts-i2p-client/src/socks_proxy.rs`, follow the destination stream in
+   `ghosts-i2p-destination/src/streaming.rs`, then the ratchet/garlic layers in
+   `ghosts-i2p-destination/src/ratchet` and `garlic.rs`, then an outbound tunnel in
+   `ghosts-i2p-tunnel`.
+3. **Configuration change:** start at `ghosts-i2p-core/src/config`, see how the key
    is validated and whether it is live-reloadable, then follow the typed value
    through `src/control.rs` and `src/live.rs`.
-4. **UI action:** start at the Slint callback in `ghosts-ui`, follow the bounded
-   JSON-RPC request through `ghosts-client/src/daemon_client.rs`, then
+4. **UI action:** start at the Slint callback in `ghosts-i2p-ui`, follow the bounded
+   JSON-RPC request through `ghosts-i2p-client/src/daemon_client.rs`, then
    `src/control.rs` to the runtime action and the next revisioned snapshot.
 
 ### Terms you will meet
@@ -167,7 +167,7 @@ From the repository root:
 # Build rustdoc for every workspace crate (no external crate docs)
 cargo doc --locked --offline --workspace --no-deps
 
-# Open the generated documentation (workspace root starts at target/doc/ghosts)
+# Open the generated documentation (workspace root starts at target/doc/ghosts-i2p)
 cargo doc --locked --offline --workspace --no-deps --open
 
 # Compile and run the documentation examples only

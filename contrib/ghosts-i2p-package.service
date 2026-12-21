@@ -1,0 +1,15 @@
+[Unit]
+Description=Ghosts-I2P router daemon
+After=network.target
+
+[Service]
+Type=simple
+# First enable/start creates the per-user config template and router identity.
+ExecStartPre=/usr/bin/ghosts-i2p --prepare-live %h/.local/share/ghosts-i2p/router --config %h/.config/ghosts-i2p/ghosts-i2p.conf
+ExecStart=/usr/bin/ghosts-i2p --daemon-live %h/.local/share/ghosts-i2p/router --config %h/.config/ghosts-i2p/ghosts-i2p.conf
+ExecStop=/usr/bin/ghosts-i2p --stop
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

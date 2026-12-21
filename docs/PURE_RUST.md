@@ -2,7 +2,7 @@
 
 ## Meaning of the requirement
 
-All ghosts application logic, protocol code, cryptographic/compression/TLS
+All ghosts-i2p application logic, protocol code, cryptographic/compression/TLS
 implementations, tooling, and test harness code must be Rust. Rust crates are
 allowed; **a Rust wrapper over another language is not a Rust implementation**.
 Dependencies and their transitive dependencies must satisfy this requirement.
@@ -71,7 +71,7 @@ TLS, OpenSSL, or reqwest defaults must not slip in through HTTP clients either.
 
 The user authorized adopting a reviewed pure-Rust TLS provider for online
 HTTPS reseed after dependency/backend review. Online reseed now uses
-`ghosts::reseed_tls::TlsReseedTransport`, a thin pure-Rust TLS 1.3/1.2 client
+`ghosts_i2p::reseed_tls::TlsReseedTransport`, a thin pure-Rust TLS 1.3/1.2 client
 built on `rustls` 0.23.43 with a project-local `CryptoProvider`. Default rustls
 features (including `aws_lc_rs`, `ring`, `logging` and `prefer-post-quantum`)
 are disabled; only `std`, the empty `custom-provider` marker and `tls12` (for
@@ -84,7 +84,7 @@ compiled; the lockfile's optional `ring` reference from rustls-webpki's weak
 
 The custom provider composes reviewed workspace primitives:
 
-- X25519 ephemeral key exchange via `ghosts-crypto::modern::x25519`
+- X25519 ephemeral key exchange via `ghosts-i2p-crypto::modern::x25519`
   (`x25519-dalek`), rejecting low-order shared secrets.
 - `TLS_CHACHA20_POLY1305_SHA256` via `chacha20poly1305` and SHA-256/HMAC/HKDF
   via `sha2`/`hmac`, with rustls TLS 1.3 key schedule/record framing and
@@ -117,7 +117,7 @@ project-authored code, not externally reviewed primitives; RSA signing uses
 generic big-integer secret exponentiation without a constant-time claim, and
 independent specialist review is not required by the user's test-based
 acceptance policy but remains a documented residual risk. M55 shares the
-P-256/P-384/P-521 verification arithmetic through `ghosts-crypto::ecdsa` and
+P-256/P-384/P-521 verification arithmetic through `ghosts-i2p-crypto::ecdsa` and
 adds deterministic P-256 local family-claim signing over the same locked
 `num-bigint`/`sha2`/`hmac` dependencies (RFC 6979 vectors and opt-in OpenSSL
 family-certificate interop covered; no new dependency or foreign backend).
@@ -140,7 +140,7 @@ If a future requirement needs an unsupported algorithm:
 
 SU3 signature verification and HTTPS certificate/hostname verification protect
 different trust boundaries. Neither is a substitute for the other. The
-reference's optional/disabled reseed verification defaults are not ghosts policy.
+reference's optional/disabled reseed verification defaults are not ghosts-i2p policy.
 
 ## Self-authored legacy/GOST/PQ provider decision (2026-12-20)
 
@@ -153,7 +153,7 @@ self-authored DSA-SHA1, ECDSA P-256/P-384/P-521 and RSA PKCS#1 v1.5 over
 existing `num-bigint`/`sha1`/`sha2`/`hmac`; M67 adds self-authored Streebog,
 GOST R 34.10-2012 and FIPS 203 ML-KEM-512/768/1024. `sha3` 0.10.9, already
 present in the lock via `xtask`, is now a direct production dependency of
-`ghosts-crypto` for SHA-3/SHAKE; its local source forbids `unsafe_code`, has no
+`ghosts-i2p-crypto` for SHA-3/SHAKE; its local source forbids `unsafe_code`, has no
 build script, `links`, assembly or FFI, and no new package/version was added.
 Secret big-integer and polynomial operations are not constant-time and are
 documented as residual risk for legacy/explicit compatibility paths. Future

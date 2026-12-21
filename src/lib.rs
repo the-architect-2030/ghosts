@@ -1,4 +1,4 @@
-//! Daemon, live-runtime and control components for the Ghosts router.
+//! Daemon, live-runtime and control components for the Ghosts-I2P router.
 //!
 //! The crate root is split between testable building blocks and explicit live
 //! adapters. Modules such as `router`, `geoip`, `nat` and `reseed_tls` provide
@@ -24,5 +24,5 @@ pub mod ssu2_live;
 
 /// Rust embedding facade for client service lifecycle.
 pub mod client {
-    pub use ghosts_client::manager;
+    pub use ghosts_i2p_client::manager;
 }

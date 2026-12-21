@@ -1,14 +1,14 @@
 #![cfg(target_os = "linux")]
-#[path = "../crates/ghosts-core/tests/support/storage_fixture.rs"]
+#[path = "../crates/ghosts-i2p-core/tests/support/storage_fixture.rs"]
 mod support;
-use ghosts::live::{LiveNode, LiveSettings};
-use ghosts_core::{
+use ghosts_i2p::live::{LiveNode, LiveSettings};
+use ghosts_i2p_core::{
     config::RouterConfig,
     storage::DataDir,
     time::{Clock, SystemClock},
     wire::{Hash32, MessageId},
 };
-use ghosts_protocol::i2np::{
+use ghosts_i2p_protocol::i2np::{
     Kind, Lookup, LookupKind, Message, Payload, StoreRecord, database_store,
 };
 use std::{
@@ -36,7 +36,7 @@ fn live_node(tmp: &Fixture, name: &str, network: u8) -> LiveNode {
         network_id: network,
         ..test_config()
     };
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), name).unwrap(),
         &config,
         SystemClock::default().wall().unwrap(),
@@ -71,14 +71,14 @@ fn drive(
 
 #[test]
 fn transport_configuration_controls_publication_mtu_and_firewalled_state() {
-    use ghosts_protocol::router_info::{RouterInfo, Transport};
+    use ghosts_i2p_protocol::router_info::{RouterInfo, Transport};
     let tmp = Fixture::new();
     let make = |name: &str, settings: LiveSettings| {
         let config = RouterConfig {
             network_id: 2,
             ..test_config()
         };
-        let router = ghosts::router::Router::initialize(
+        let router = ghosts_i2p::router::Router::initialize(
             DataDir::create(tmp.path(), name).unwrap(),
             &config,
             SystemClock::default().wall().unwrap(),
@@ -140,11 +140,11 @@ fn transport_configuration_controls_publication_mtu_and_firewalled_state() {
     );
     assert_eq!(
         ssu2_only.ssu2_reachability(false),
-        Some(ghosts_transport::ssu2::reachability::ReachStatus::Firewalled)
+        Some(ghosts_i2p_transport::ssu2::reachability::ReachStatus::Firewalled)
     );
     assert_ne!(
         ssu2_only.ssu2_reachability(true),
-        Some(ghosts_transport::ssu2::reachability::ReachStatus::Firewalled)
+        Some(ghosts_i2p_transport::ssu2::reachability::ReachStatus::Firewalled)
     );
 }
 
@@ -170,7 +170,7 @@ fn web_console_enforces_host_auth_webroot_and_serves_status() {
         http_theme: "dark".to_owned(),
         ..test_config()
     };
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), "web-console").unwrap(),
         &config,
         SystemClock::default().wall().unwrap(),
@@ -229,7 +229,7 @@ fn web_console_enforces_host_auth_webroot_and_serves_status() {
     assert!(missing.starts_with("HTTP/1.1 404 "), "{missing}");
     let ok = request(&mut node, get(true, "console.test", "/console", "GET"));
     assert!(ok.starts_with("HTTP/1.1 200 "), "{ok}");
-    assert!(ok.contains("Ghosts I2P Router"));
+    assert!(ok.contains("Ghosts-I2P Router"));
     assert!(ok.contains("Experimental software"));
     assert!(ok.contains("data-theme=\"dark\""));
     assert!(ok.contains("Total tunnel creation success rate"));
@@ -241,7 +241,7 @@ fn web_console_enforces_host_auth_webroot_and_serves_status() {
 
 #[test]
 fn torrent_tunnel_serves_live_rpc_and_web_with_directory_activation() {
-    use ghosts_core::config::{ParseLimits, parse_torrent_tunnels};
+    use ghosts_i2p_core::config::{ParseLimits, parse_torrent_tunnels};
     use std::{
         io::{Read, Write},
         net::TcpStream,
@@ -255,10 +255,10 @@ fn torrent_tunnel_serves_live_rpc_and_web_with_directory_activation() {
     std::fs::create_dir_all(&web_root).unwrap();
     std::fs::write(web_root.join("index.html"), b"<h1>live torrents</h1>").unwrap();
     {
-        use ghosts_client::torrent::{Bencode, bencode_encode};
+        use ghosts_i2p_client::torrent::{Bencode, bencode_encode};
         use std::collections::BTreeMap;
         let data = vec![0u8; 16 * 1024];
-        let piece_hash = ghosts_crypto::symmetric::hash::sha1(&data);
+        let piece_hash = ghosts_i2p_crypto::symmetric::hash::sha1(&data);
         let info = Bencode::Dict(BTreeMap::from([
             (b"length".to_vec(), Bencode::Int(data.len() as i64)),
             (b"name".to_vec(), Bencode::Bytes(b"live.bin".to_vec())),
@@ -410,7 +410,7 @@ fn real_tcp_loopback_ntcp2_handshake_and_verified_i2np_exchange() {
 
     // Exchange a verified I2NP Data message through RouterEngine -> NTCP2
     // session -> real TCP loopback -> NTCP2 receive -> I2NP parse/decode.
-    a.send_data(b_id, MessageId::new(42), b"hello ghosts")
+    a.send_data(b_id, MessageId::new(42), b"hello ghosts-i2p")
         .unwrap();
     let mut got = Vec::new();
     drive(&mut a, &mut b, Duration::from_secs(5), |_, b| {
@@ -421,8 +421,11 @@ fn real_tcp_loopback_ntcp2_handshake_and_verified_i2np_exchange() {
     assert_eq!(got[0].peer, a_id);
     assert_eq!(got[0].kind, Kind::Data);
     assert_eq!(got[0].id, MessageId::new(42));
-    assert_eq!(&got[0].payload[..4], &12u32.to_be_bytes());
-    assert_eq!(&got[0].payload[4..], b"hello ghosts");
+    assert_eq!(
+        &got[0].payload[..4],
+        &(b"hello ghosts-i2p".len() as u32).to_be_bytes()
+    );
+    assert_eq!(&got[0].payload[4..], b"hello ghosts-i2p");
 
     // Reverse direction too.
     b.send_data(a_id, MessageId::new(43), b"reply").unwrap();
@@ -477,7 +480,7 @@ fn real_tcp_loopback_ntcp2_handshake_and_verified_i2np_exchange() {
     };
     let payload = lookup.encode().unwrap();
     let wall = SystemClock::default().wall().unwrap();
-    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let expires = ghosts_i2p_core::time::Timestamp::from_millis(wall.millis() + 60_000);
     let lookup_message =
         Message::new(Kind::DatabaseLookup, MessageId::new(77), expires, &payload).unwrap();
     a.send_i2np(b_id, &lookup_message).unwrap();
@@ -556,28 +559,29 @@ fn live_node_imports_and_rejects_router_info_records() {
     let tmp = Fixture::new();
     let mut node = live_node(&tmp, "seed", 2);
     let before = node.router_count();
-    let keys = ghosts_protocol::identity::PrivateKeys::generate(
-        ghosts_protocol::identity::KeyRole::Router,
+    let keys = ghosts_i2p_protocol::identity::PrivateKeys::generate(
+        ghosts_i2p_protocol::identity::KeyRole::Router,
     )
     .unwrap();
     let wall = SystemClock::default().wall().unwrap();
-    let record = ghosts_protocol::router_info::build_unpublished(
+    let record = ghosts_i2p_protocol::router_info::build_unpublished(
         &keys,
         wall,
         2,
-        &ghosts_protocol::router_info::Options::new(),
+        &ghosts_i2p_protocol::router_info::Options::new(),
     )
     .unwrap();
-    let id = ghosts_core::wire::RouterHash::from_bytes(*keys.identity().ident_hash().as_bytes());
+    let id =
+        ghosts_i2p_core::wire::RouterHash::from_bytes(*keys.identity().ident_hash().as_bytes());
     node.import_router_info(&record).unwrap();
     assert_eq!(node.router_count(), before + 1);
     assert_eq!(node.get_router(id).unwrap(), Some(record.clone()));
     // Wrong network record is rejected by the envelope gate.
-    let wrong = ghosts_protocol::router_info::build_unpublished(
+    let wrong = ghosts_i2p_protocol::router_info::build_unpublished(
         &keys,
         wall,
         3,
-        &ghosts_protocol::router_info::Options::new(),
+        &ghosts_i2p_protocol::router_info::Options::new(),
     )
     .unwrap();
     assert!(node.import_router_info(&wrong).is_err());
@@ -589,14 +593,14 @@ fn live_node_imports_and_rejects_router_info_records() {
 
 #[test]
 fn unpublished_nat_router_with_transport_stub_completes_outbound_ntcp2() {
-    use ghosts_core::storage::DataDir;
-    use ghosts_protocol::router_info::{RouterInfo, Transport};
+    use ghosts_i2p_core::storage::DataDir;
+    use ghosts_i2p_protocol::router_info::{RouterInfo, Transport};
     let tmp = Fixture::new();
     let config = RouterConfig {
         network_id: 2,
         ..test_config()
     };
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), "nat-initiator").unwrap(),
         &config,
         SystemClock::default().wall().unwrap(),
@@ -650,7 +654,7 @@ fn live_router_info_refresh_preserves_ntcp2_address_and_advertises_update() {
     let a_id = a.identity();
     let b_id = b.identity();
     let before_desc = a.descriptor().to_vec();
-    let before = ghosts_protocol::router_info::RouterInfo::parse(&before_desc).unwrap();
+    let before = ghosts_i2p_protocol::router_info::RouterInfo::parse(&before_desc).unwrap();
     let before_addresses: Vec<_> = before
         .addresses()
         .iter()
@@ -679,7 +683,7 @@ fn live_router_info_refresh_preserves_ntcp2_address_and_advertises_update() {
     std::thread::sleep(Duration::from_millis(5));
     assert!(a.refresh_local_info().unwrap());
     let after_desc = a.descriptor().to_vec();
-    let after = ghosts_protocol::router_info::RouterInfo::parse(&after_desc).unwrap();
+    let after = ghosts_i2p_protocol::router_info::RouterInfo::parse(&after_desc).unwrap();
     assert!(after.published() > before.published());
     let after_addresses: Vec<_> = after
         .addresses()
@@ -719,17 +723,18 @@ fn live_router_info_refresh_preserves_ntcp2_address_and_advertises_update() {
 fn live_router_cache_persists_across_restart() {
     let tmp = Fixture::new();
     let mut node = live_node(&tmp, "persist", 2);
-    let keys = ghosts_protocol::identity::PrivateKeys::generate(
-        ghosts_protocol::identity::KeyRole::Router,
+    let keys = ghosts_i2p_protocol::identity::PrivateKeys::generate(
+        ghosts_i2p_protocol::identity::KeyRole::Router,
     )
     .unwrap();
-    let id = ghosts_core::wire::RouterHash::from_bytes(*keys.identity().ident_hash().as_bytes());
+    let id =
+        ghosts_i2p_core::wire::RouterHash::from_bytes(*keys.identity().ident_hash().as_bytes());
     let wall = SystemClock::default().wall().unwrap();
-    let record = ghosts_protocol::router_info::build_unpublished(
+    let record = ghosts_i2p_protocol::router_info::build_unpublished(
         &keys,
         wall,
         2,
-        &ghosts_protocol::router_info::Options::new(),
+        &ghosts_i2p_protocol::router_info::Options::new(),
     )
     .unwrap();
     node.import_router_info(&record).unwrap();
@@ -744,7 +749,7 @@ fn live_router_cache_persists_across_restart() {
         ..test_config()
     };
     let now = SystemClock::default().wall().unwrap();
-    let router = ghosts::router::Router::resume(
+    let router = ghosts_i2p::router::Router::resume(
         DataDir::open(&tmp.path().join("persist")).unwrap(),
         &config,
         now,
@@ -765,9 +770,11 @@ fn live_router_cache_persists_across_restart() {
     assert!(reopened.router_count() >= 1);
     assert_eq!(reopened.local_destination_count(), 1);
     let body = reopened.build_local_leaseset(destination).unwrap();
-    let set =
-        ghosts_protocol::lease_set::LeaseSet::parse(ghosts_protocol::lease_set::STANDARD, &body)
-            .unwrap();
+    let set = ghosts_i2p_protocol::lease_set::LeaseSet::parse(
+        ghosts_i2p_protocol::lease_set::STANDARD,
+        &body,
+    )
+    .unwrap();
     assert_eq!(
         set.identity().ident_hash().as_bytes(),
         destination.as_bytes()
@@ -777,15 +784,15 @@ fn live_router_cache_persists_across_restart() {
 
 #[test]
 fn live_persistence_options_restore_profiles_and_address_book() {
-    use ghosts_protocol::identity::{KeyRole, PrivateKeys};
-    use ghosts_protocol::router_info::{Options, build_unpublished};
+    use ghosts_i2p_protocol::identity::{KeyRole, PrivateKeys};
+    use ghosts_i2p_protocol::router_info::{Options, build_unpublished};
     let tmp = Fixture::new();
     let config = RouterConfig {
         network_id: 2,
         ..test_config()
     };
     let now = SystemClock::default().wall().unwrap();
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), "persistcfg").unwrap(),
         &config,
         now,
@@ -803,19 +810,20 @@ fn live_persistence_options_restore_profiles_and_address_book() {
     std::fs::write(&hosts_path, format!("bob.i2p={destination_text}\n")).unwrap();
     assert_eq!(node.load_hosts_file(&hosts_path).unwrap(), 1);
     let peer_keys = PrivateKeys::generate(KeyRole::Router).unwrap();
-    let peer_id =
-        ghosts_core::wire::RouterHash::from_bytes(*peer_keys.identity().ident_hash().as_bytes());
+    let peer_id = ghosts_i2p_core::wire::RouterHash::from_bytes(
+        *peer_keys.identity().ident_hash().as_bytes(),
+    );
     let wall = SystemClock::default().wall().unwrap();
     let record = build_unpublished(&peer_keys, wall, 2, &Options::new()).unwrap();
     node.import_router_info(&record).unwrap();
     assert_eq!(
         node.peer_profile_status(peer_id).unwrap(),
-        ghosts_netdb::profiles::Status::Eligible
+        ghosts_i2p_netdb::profiles::Status::Eligible
     );
     node.shutdown();
     std::thread::sleep(Duration::from_millis(5));
     let now = SystemClock::default().wall().unwrap();
-    let router = ghosts::router::Router::resume(
+    let router = ghosts_i2p::router::Router::resume(
         DataDir::open(&tmp.path().join("persistcfg")).unwrap(),
         &config,
         now,
@@ -824,13 +832,13 @@ fn live_persistence_options_restore_profiles_and_address_book() {
     let mut reopened = LiveNode::new(router, &config, settings.clone(), None).unwrap();
     assert_eq!(
         reopened.address_book_mut().resolve("bob.i2p").unwrap(),
-        Some(ghosts_core::wire::DestinationHash::from_bytes(
+        Some(ghosts_i2p_core::wire::DestinationHash::from_bytes(
             *destination.as_bytes()
         ))
     );
     assert_eq!(
         reopened.peer_profile_status(peer_id).unwrap(),
-        ghosts_netdb::profiles::Status::Eligible
+        ghosts_i2p_netdb::profiles::Status::Eligible
     );
     reopened.shutdown();
 
@@ -841,7 +849,7 @@ fn live_persistence_options_restore_profiles_and_address_book() {
         persist_addressbook: false,
         ..test_config()
     };
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), "persistoff").unwrap(),
         &disabled,
         now,
@@ -857,12 +865,12 @@ fn live_persistence_options_restore_profiles_and_address_book() {
     off.import_router_info(&record).unwrap();
     assert_eq!(
         off.peer_profile_status(peer_id).unwrap(),
-        ghosts_netdb::profiles::Status::Eligible
+        ghosts_i2p_netdb::profiles::Status::Eligible
     );
     off.shutdown();
     std::thread::sleep(Duration::from_millis(5));
     let now = SystemClock::default().wall().unwrap();
-    let router = ghosts::router::Router::resume(
+    let router = ghosts_i2p::router::Router::resume(
         DataDir::open(&tmp.path().join("persistoff")).unwrap(),
         &config,
         now,
@@ -875,7 +883,7 @@ fn live_persistence_options_restore_profiles_and_address_book() {
     );
     assert_eq!(
         off_reopened.peer_profile_status(peer_id).unwrap(),
-        ghosts_netdb::profiles::Status::Unknown
+        ghosts_i2p_netdb::profiles::Status::Unknown
     );
     off_reopened.shutdown();
 }
@@ -898,7 +906,7 @@ fn live_trust_routers_restricts_outbound_and_inbound_peers() {
         trust_routers: vec![trusted_id],
         ..test_config()
     };
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), "trust-restricted").unwrap(),
         &config,
         SystemClock::default().wall().unwrap(),
@@ -919,7 +927,7 @@ fn live_trust_routers_restricts_outbound_and_inbound_peers() {
     assert_ne!(trusted_id, untrusted_id);
     assert!(matches!(
         a.connect(untrusted_record, untrusted_addr),
-        Err(ghosts::live::LiveError::Untrusted)
+        Err(ghosts_i2p::live::LiveError::Untrusted)
     ));
     let _ = a.connect(trusted_record, trusted_addr).unwrap();
     let a_id = a.identity();
@@ -940,16 +948,16 @@ fn live_trust_routers_restricts_outbound_and_inbound_peers() {
     assert_eq!(a.publish_router_info(&[trusted_id]).unwrap(), 0);
     assert!(matches!(
         a.publish_router_info_tracked(trusted_id),
-        Err(ghosts::live::LiveError::HiddenRouter)
+        Err(ghosts_i2p::live::LiveError::HiddenRouter)
     ));
     assert!(!a.publication_pending());
     let wall = SystemClock::default().wall().unwrap();
-    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let expires = ghosts_i2p_core::time::Timestamp::from_millis(wall.millis() + 60_000);
     let store = database_store(0, a.descriptor(), None).unwrap();
     let message = Message::new(Kind::DatabaseStore, MessageId::new(75), expires, &store).unwrap();
     assert!(matches!(
         a.send_i2np(trusted_id, &message),
-        Err(ghosts::live::LiveError::HiddenRouter)
+        Err(ghosts_i2p::live::LiveError::HiddenRouter)
     ));
     let lookup = Lookup {
         key: Hash32::from_bytes(*a_id.as_bytes()),
@@ -1011,7 +1019,7 @@ fn live_trust_routers_restricts_ssu2_outbound_and_inbound_peers() {
         trust_routers: vec![trusted_id],
         ..test_config()
     };
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), "trust-ssu2-restricted").unwrap(),
         &config,
         SystemClock::default().wall().unwrap(),
@@ -1034,7 +1042,7 @@ fn live_trust_routers_restricts_ssu2_outbound_and_inbound_peers() {
     assert!(a.trust_restricted());
     assert!(matches!(
         a.connect_ssu2(untrusted_record, untrusted_ssu2),
-        Err(ghosts::live::LiveError::Untrusted)
+        Err(ghosts_i2p::live::LiveError::Untrusted)
     ));
     let a_ssu2 = a.ssu2_listener_addr().unwrap();
     connect_pair_ssu2(&mut a, &mut trusted, trusted_id, a_id);
@@ -1107,8 +1115,8 @@ fn live_trust_routers_restricts_ssu2_outbound_and_inbound_peers() {
 fn connect_pair(
     a: &mut LiveNode,
     b: &mut LiveNode,
-    b_id: ghosts_core::wire::RouterHash,
-    a_id: ghosts_core::wire::RouterHash,
+    b_id: ghosts_i2p_core::wire::RouterHash,
+    a_id: ghosts_i2p_core::wire::RouterHash,
 ) {
     let _ = a_id;
     a.connect(b.descriptor().to_vec(), b.listener_addr())
@@ -1354,7 +1362,7 @@ fn live_tunneled_router_lookup_respects_trust_policy() {
         trust_routers: vec![b_id],
         ..test_config()
     };
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), "ttrust-a").unwrap(),
         &config,
         SystemClock::default().wall().unwrap(),
@@ -1399,10 +1407,11 @@ fn live_tunneled_router_lookup_respects_trust_policy() {
     let _ = c.take_received();
     assert!(matches!(
         a.lookup_router_tunneled(d_id),
-        Err(ghosts::live::LiveError::NotConnected)
+        Err(ghosts_i2p::live::LiveError::NotConnected)
     ));
     let wall = SystemClock::default().wall().unwrap();
-    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis().saturating_add(60_000));
+    let expires =
+        ghosts_i2p_core::time::Timestamp::from_millis(wall.millis().saturating_add(60_000));
     let lookup = Lookup {
         key: Hash32::from_bytes([7u8; 32]),
         from: b_id,
@@ -1451,7 +1460,7 @@ fn live_tunneled_router_lookup_respects_trust_policy() {
         key: Hash32::from_bytes([8u8; 32]),
         from: c_id,
         kind: LookupKind::RouterInfo,
-        tunnel: Some(ghosts_core::wire::TunnelId::new(lease_tunnel.value())),
+        tunnel: Some(ghosts_i2p_core::wire::TunnelId::new(lease_tunnel.value())),
         excluded: vec![],
         encryption: None,
     };
@@ -1484,7 +1493,7 @@ fn live_node_with_settings(
         network_id: network,
         ..test_config()
     };
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), name).unwrap(),
         &config,
         SystemClock::default().wall().unwrap(),
@@ -1569,7 +1578,7 @@ fn sigtstp_suspend_clears_ssu2_sessions() {
         network_id: 2,
         ..test_config()
     };
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), "sigtstp-ssu2-a").unwrap(),
         &config,
         SystemClock::default().wall().unwrap(),
@@ -1606,7 +1615,7 @@ fn sigtstp_suspend_clears_ssu2_sessions() {
 
 #[test]
 fn live_outbound_tunnel_build_transit_data_and_endpoint_delivery() {
-    use ghosts_protocol::i2np::{Format, Message};
+    use ghosts_i2p_protocol::i2np::{Format, Message};
     let tmp = Fixture::new();
     let base = LiveSettings {
         listen: SocketAddr::from(([127, 0, 0, 1], 0)),
@@ -1664,7 +1673,7 @@ fn live_outbound_tunnel_build_transit_data_and_endpoint_delivery() {
     // endpoint layer and delivers Delivery::Router(C) over B's NTCP2 session;
     // C receives the verified message without ever talking to A.
     let wall = SystemClock::default().wall().unwrap();
-    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let expires = ghosts_i2p_core::time::Timestamp::from_millis(wall.millis() + 60_000);
     let mut data = Vec::new();
     data.extend_from_slice(&12u32.to_be_bytes());
     data.extend_from_slice(b"via !tunnel");
@@ -1713,7 +1722,7 @@ fn live_outbound_tunnel_build_transit_data_and_endpoint_delivery() {
 
 #[test]
 fn live_two_hop_outbound_tunnel_transits_and_delivers() {
-    use ghosts_protocol::i2np::{Format, Message};
+    use ghosts_i2p_protocol::i2np::{Format, Message};
     let tmp = Fixture::new();
     let base = LiveSettings {
         listen: SocketAddr::from(([127, 0, 0, 1], 0)),
@@ -1795,7 +1804,7 @@ fn live_two_hop_outbound_tunnel_transits_and_delivers() {
     let _ = c.take_received();
     let _ = d.take_received();
     let wall = SystemClock::default().wall().unwrap();
-    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let expires = ghosts_i2p_core::time::Timestamp::from_millis(wall.millis() + 60_000);
     let mut data = Vec::new();
     data.extend_from_slice(&12u32.to_be_bytes());
     data.extend_from_slice(b"two! hop! ok");
@@ -1842,7 +1851,7 @@ fn live_two_hop_outbound_tunnel_transits_and_delivers() {
 
 #[test]
 fn live_explicit_peers_policy_selects_shorter_inbound_tunnel() {
-    use ghosts_core::{
+    use ghosts_i2p_core::{
         config::{DestinationOptions, ParseLimits},
         encoding::{Limits, base64_encode},
     };
@@ -1921,7 +1930,7 @@ fn live_explicit_peers_policy_selects_shorter_inbound_tunnel() {
 
 #[test]
 fn live_inbound_tunnel_build_gateway_pack_and_local_endpoint_delivery() {
-    use ghosts_protocol::i2np::{Message, tunnel_gateway};
+    use ghosts_i2p_protocol::i2np::{Message, tunnel_gateway};
     let tmp = Fixture::new();
     let base = LiveSettings {
         listen: SocketAddr::from(([127, 0, 0, 1], 0)),
@@ -1989,7 +1998,7 @@ fn live_inbound_tunnel_build_gateway_pack_and_local_endpoint_delivery() {
     // into a tunnel cell, encrypts its gateway layer and sends TunnelData to A;
     // A decrypts the inbound layers and delivers the inner I2NP message locally.
     let wall = SystemClock::default().wall().unwrap();
-    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let expires = ghosts_i2p_core::time::Timestamp::from_millis(wall.millis() + 60_000);
     let mut data = Vec::new();
     data.extend_from_slice(&5u32.to_be_bytes());
     data.extend_from_slice(b"inbnd");
@@ -2035,8 +2044,8 @@ fn live_inbound_tunnel_build_gateway_pack_and_local_endpoint_delivery() {
         }
         assert!(Instant::now() < deadline, "LeaseSet publication missing");
     };
-    let parsed = ghosts_protocol::lease_set::LeaseSet::parse(
-        ghosts_protocol::lease_set::STANDARD,
+    let parsed = ghosts_i2p_protocol::lease_set::LeaseSet::parse(
+        ghosts_i2p_protocol::lease_set::STANDARD,
         &leaseset,
     )
     .unwrap();
@@ -2044,7 +2053,7 @@ fn live_inbound_tunnel_build_gateway_pack_and_local_endpoint_delivery() {
         parsed.identity().ident_hash().as_bytes(),
         destination.as_bytes()
     );
-    let ghosts_protocol::lease_set::Verified::Active(active) = parsed
+    let ghosts_i2p_protocol::lease_set::Verified::Active(active) = parsed
         .verify(SystemClock::default().wall().unwrap(), Duration::ZERO)
         .unwrap()
     else {
@@ -2071,7 +2080,7 @@ fn live_inbound_tunnel_build_gateway_pack_and_local_endpoint_delivery() {
     assert_eq!(
         c.take_lookup_results(),
         vec![(
-            ghosts_core::wire::RouterHash::from_bytes(*destination.as_bytes()),
+            ghosts_i2p_core::wire::RouterHash::from_bytes(*destination.as_bytes()),
             true
         )]
     );
@@ -2122,7 +2131,7 @@ fn live_router_info_publication_gets_delivery_status_ack() {
 
 #[test]
 fn live_nat_pmp_maps_listener_and_cleans_up_on_shutdown() {
-    use ghosts::nat::{NatError, PortProtocol, natpmp::NatPmpTransport};
+    use ghosts_i2p::nat::{NatError, PortProtocol, natpmp::NatPmpTransport};
     use std::cell::RefCell;
     use std::collections::VecDeque;
     use std::net::Ipv4Addr;
@@ -2150,7 +2159,7 @@ fn live_nat_pmp_maps_listener_and_cleans_up_on_shutdown() {
     let mut node = live_node_with_settings(&tmp, "natpmp", 2, base);
     let port = node.listener_addr().port();
     let ssu2_port = node.ssu2_listener_addr().unwrap().port();
-    let initial = ghosts_protocol::router_info::RouterInfo::parse(node.descriptor()).unwrap();
+    let initial = ghosts_i2p_protocol::router_info::RouterInfo::parse(node.descriptor()).unwrap();
     // NAT-mode routers retain unpublished NTCP2/SSU2 transport stubs so they
     // can still authenticate outbound handshakes without claiming reachability.
     assert_eq!(initial.addresses().len(), 2);
@@ -2158,7 +2167,7 @@ fn live_nat_pmp_maps_listener_and_cleans_up_on_shutdown() {
     let initial_ntcp = initial
         .addresses()
         .iter()
-        .find(|address| address.transport == ghosts_protocol::router_info::Transport::Ntcp2)
+        .find(|address| address.transport == ghosts_i2p_protocol::router_info::Transport::Ntcp2)
         .unwrap();
     assert!(!initial_ntcp.options.contains_key("host"));
     assert!(!initial_ntcp.options.contains_key("port"));
@@ -2167,7 +2176,7 @@ fn live_nat_pmp_maps_listener_and_cleans_up_on_shutdown() {
     let initial_ssu2 = initial
         .addresses()
         .iter()
-        .find(|address| address.transport == ghosts_protocol::router_info::Transport::Ssu2)
+        .find(|address| address.transport == ghosts_i2p_protocol::router_info::Transport::Ssu2)
         .unwrap();
     assert!(!initial_ssu2.options.contains_key("host"));
     assert!(!initial_ssu2.options.contains_key("port"));
@@ -2209,13 +2218,14 @@ fn live_nat_pmp_maps_listener_and_cleans_up_on_shutdown() {
         assert_eq!(&shared.calls[2].1[4..6], &ssu2_port.to_be_bytes());
     }
     let (published_at, ntcp_iv, ssu2_intro) = {
-        let published = ghosts_protocol::router_info::RouterInfo::parse(node.descriptor()).unwrap();
+        let published =
+            ghosts_i2p_protocol::router_info::RouterInfo::parse(node.descriptor()).unwrap();
         assert_eq!(published.options().get("caps").copied(), Some("R"));
         assert_eq!(published.addresses().len(), 2);
         let ntcp = published
             .addresses()
             .iter()
-            .find(|address| address.transport == ghosts_protocol::router_info::Transport::Ntcp2)
+            .find(|address| address.transport == ghosts_i2p_protocol::router_info::Transport::Ntcp2)
             .unwrap();
         assert_eq!(ntcp.options.get("host").copied(), Some("8.8.8.8"));
         let port_text = port.to_string();
@@ -2223,7 +2233,7 @@ fn live_nat_pmp_maps_listener_and_cleans_up_on_shutdown() {
         let ssu2 = published
             .addresses()
             .iter()
-            .find(|address| address.transport == ghosts_protocol::router_info::Transport::Ssu2)
+            .find(|address| address.transport == ghosts_i2p_protocol::router_info::Transport::Ssu2)
             .unwrap();
         assert_eq!(ssu2.options.get("host").copied(), Some("8.8.8.8"));
         let ssu2_port_text = ssu2_port.to_string();
@@ -2253,7 +2263,7 @@ fn live_nat_pmp_maps_listener_and_cleans_up_on_shutdown() {
         node.apply_nat_external_ip(Ipv4Addr::new(9, 9, 9, 9))
             .unwrap()
     );
-    let updated = ghosts_protocol::router_info::RouterInfo::parse(node.descriptor()).unwrap();
+    let updated = ghosts_i2p_protocol::router_info::RouterInfo::parse(node.descriptor()).unwrap();
     assert_eq!(updated.addresses().len(), 2);
     for address in updated.addresses() {
         assert_eq!(address.options.get("host").copied(), Some("9.9.9.9"));
@@ -2261,12 +2271,12 @@ fn live_nat_pmp_maps_listener_and_cleans_up_on_shutdown() {
     let ntcp = updated
         .addresses()
         .iter()
-        .find(|address| address.transport == ghosts_protocol::router_info::Transport::Ntcp2)
+        .find(|address| address.transport == ghosts_i2p_protocol::router_info::Transport::Ntcp2)
         .unwrap();
     let ssu2 = updated
         .addresses()
         .iter()
-        .find(|address| address.transport == ghosts_protocol::router_info::Transport::Ssu2)
+        .find(|address| address.transport == ghosts_i2p_protocol::router_info::Transport::Ssu2)
         .unwrap();
     assert_eq!(ntcp.options.get("i").copied(), Some(ntcp_iv.as_str()));
     assert_eq!(ssu2.options.get("i").copied(), Some(ssu2_intro.as_str()));
@@ -2283,8 +2293,8 @@ fn live_nat_pmp_maps_listener_and_cleans_up_on_shutdown() {
 
 #[test]
 fn live_upnp_probes_maps_listener_and_cleans_up_on_shutdown() {
-    use ghosts::nat::NatError;
-    use ghosts::nat::upnp::{HttpReply, UpnpLocation, UpnpTransport};
+    use ghosts_i2p::nat::NatError;
+    use ghosts_i2p::nat::upnp::{HttpReply, UpnpLocation, UpnpTransport};
     use std::cell::RefCell;
     use std::collections::VecDeque;
     use std::net::Ipv4Addr;
@@ -2337,7 +2347,7 @@ fn live_upnp_probes_maps_listener_and_cleans_up_on_shutdown() {
         Box::new(FakeUpnp(shared.clone())),
         Ipv4Addr::new(192, 168, 1, 20),
         60,
-        "ghosts",
+        "ghosts-i2p",
     )
     .unwrap();
     {
@@ -2347,7 +2357,8 @@ fn live_upnp_probes_maps_listener_and_cleans_up_on_shutdown() {
         assert!(shared.actions[1].ends_with("#AddPortMapping"));
     }
     {
-        let explicit = ghosts_protocol::router_info::RouterInfo::parse(node.descriptor()).unwrap();
+        let explicit =
+            ghosts_i2p_protocol::router_info::RouterInfo::parse(node.descriptor()).unwrap();
         assert_eq!(explicit.addresses().len(), 1);
         assert_eq!(
             explicit.addresses()[0].options.get("host").copied(),
@@ -2372,7 +2383,7 @@ fn live_upnp_probes_maps_listener_and_cleans_up_on_shutdown() {
 
 #[test]
 fn config_bandwidth_and_share_apply_to_live_policy() {
-    use ghosts_core::config::Bandwidth;
+    use ghosts_i2p_core::config::Bandwidth;
     let tmp = Fixture::new();
     let config = RouterConfig {
         network_id: 2,
@@ -2380,7 +2391,7 @@ fn config_bandwidth_and_share_apply_to_live_policy() {
         share: 0,
         ..test_config()
     };
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), "cfg").unwrap(),
         &config,
         SystemClock::default().wall().unwrap(),
@@ -2395,16 +2406,16 @@ fn config_bandwidth_and_share_apply_to_live_policy() {
     // Share=0 disables transit acceptance even if the caller requested it.
     let node = LiveNode::new(router, &config, settings, None).unwrap();
     // Verify transport policy through a direct engine instance in parallel.
-    let router2 = ghosts::router::Router::initialize(
+    let router2 = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), "cfg2").unwrap(),
         &config,
         SystemClock::default().wall().unwrap(),
     )
     .unwrap();
-    let mono = ghosts_core::time::SystemClock::default()
+    let mono = ghosts_i2p_core::time::SystemClock::default()
         .monotonic()
         .unwrap();
-    let engine = ghosts::engine::RouterEngine::new(router2, &config, mono).unwrap();
+    let engine = ghosts_i2p::engine::RouterEngine::new(router2, &config, mono).unwrap();
     assert_eq!(engine.policy().global_bytes_per_second, 8 * 1024);
     assert_eq!(engine.policy().peer_bytes_per_second, 1024);
     assert_eq!(engine.policy().burst, 4096);
@@ -2415,14 +2426,14 @@ fn config_bandwidth_and_share_apply_to_live_policy() {
 
 #[test]
 fn live_ssu2_udp_handshake_and_i2np_exchange() {
-    use ghosts::ssu2_live::{Ssu2Node, Ssu2Settings};
+    use ghosts_i2p::ssu2_live::{Ssu2Node, Ssu2Settings};
     let tmp = Fixture::new();
     let make = |name: &str, token: [u8; 8]| {
         let config = RouterConfig {
             network_id: 2,
             ..test_config()
         };
-        let router = ghosts::router::Router::initialize(
+        let router = ghosts_i2p::router::Router::initialize(
             DataDir::create(tmp.path(), name).unwrap(),
             &config,
             SystemClock::default().wall().unwrap(),
@@ -2521,7 +2532,7 @@ fn live_ssu2_udp_handshake_and_i2np_exchange() {
 
 #[test]
 fn live_outbound_tunnel_delivers_to_remote_inbound_lease_tunnel() {
-    use ghosts_protocol::i2np::Message;
+    use ghosts_i2p_protocol::i2np::Message;
     let tmp = Fixture::new();
     let base = LiveSettings {
         listen: SocketAddr::from(([127, 0, 0, 1], 0)),
@@ -2589,7 +2600,7 @@ fn live_outbound_tunnel_delivers_to_remote_inbound_lease_tunnel() {
     let _ = b.take_received();
     let _ = c.take_received();
     let wall = SystemClock::default().wall().unwrap();
-    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let expires = ghosts_i2p_core::time::Timestamp::from_millis(wall.millis() + 60_000);
     let mut data = Vec::new();
     data.extend_from_slice(&9u32.to_be_bytes());
     data.extend_from_slice(b"lease!msg");
@@ -2618,7 +2629,7 @@ fn live_outbound_tunnel_delivers_to_remote_inbound_lease_tunnel() {
 
 #[test]
 fn live_garlic_ratchet_handshake_and_encrypted_destination_delivery() {
-    use ghosts_protocol::i2np::Message;
+    use ghosts_i2p_protocol::i2np::Message;
     let tmp = Fixture::new();
     let base = LiveSettings {
         listen: SocketAddr::from(([127, 0, 0, 1], 0)),
@@ -2702,7 +2713,9 @@ fn live_garlic_ratchet_handshake_and_encrypted_destination_delivery() {
         b.poll_once(Duration::from_millis(2)).unwrap();
         x.poll_once(Duration::from_millis(2)).unwrap();
         if b.get_leaseset(da).unwrap().is_some()
-            && !b.lookup_pending(ghosts_core::wire::RouterHash::from_bytes(*da.as_bytes()))
+            && !b.lookup_pending(ghosts_i2p_core::wire::RouterHash::from_bytes(
+                *da.as_bytes(),
+            ))
         {
             break;
         }
@@ -2723,14 +2736,16 @@ fn live_garlic_ratchet_handshake_and_encrypted_destination_delivery() {
         a.poll_once(Duration::from_millis(2)).unwrap();
         x.poll_once(Duration::from_millis(2)).unwrap();
         if a.get_leaseset(db).unwrap().is_some()
-            && !a.lookup_pending(ghosts_core::wire::RouterHash::from_bytes(*db.as_bytes()))
+            && !a.lookup_pending(ghosts_i2p_core::wire::RouterHash::from_bytes(
+                *db.as_bytes(),
+            ))
         {
             break;
         }
         assert!(Instant::now() < deadline, "A could not fetch B LeaseSet");
     }
     let wall = SystemClock::default().wall().unwrap();
-    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let expires = ghosts_i2p_core::time::Timestamp::from_millis(wall.millis() + 60_000);
     let mut body = Vec::new();
     body.extend_from_slice(&5u32.to_be_bytes());
     body.extend_from_slice(b"first");
@@ -2794,7 +2809,7 @@ fn live_garlic_ratchet_handshake_and_encrypted_destination_delivery() {
 
 #[test]
 fn live_streaming_over_encrypted_destination_session() {
-    use ghosts_destination::streaming::State as StreamState;
+    use ghosts_i2p_destination::streaming::State as StreamState;
     let tmp = Fixture::new();
     let base = LiveSettings {
         listen: SocketAddr::from(([127, 0, 0, 1], 0)),
@@ -2872,7 +2887,9 @@ fn live_streaming_over_encrypted_destination_session() {
         b.poll_once(Duration::from_millis(2)).unwrap();
         x.poll_once(Duration::from_millis(2)).unwrap();
         if b.get_leaseset(da).unwrap().is_some()
-            && !b.lookup_pending(ghosts_core::wire::RouterHash::from_bytes(*da.as_bytes()))
+            && !b.lookup_pending(ghosts_i2p_core::wire::RouterHash::from_bytes(
+                *da.as_bytes(),
+            ))
         {
             break;
         }
@@ -2892,7 +2909,9 @@ fn live_streaming_over_encrypted_destination_session() {
         a.poll_once(Duration::from_millis(2)).unwrap();
         x.poll_once(Duration::from_millis(2)).unwrap();
         if a.get_leaseset(db).unwrap().is_some()
-            && !a.lookup_pending(ghosts_core::wire::RouterHash::from_bytes(*db.as_bytes()))
+            && !a.lookup_pending(ghosts_i2p_core::wire::RouterHash::from_bytes(
+                *db.as_bytes(),
+            ))
         {
             break;
         }
@@ -3052,7 +3071,9 @@ fn setup_destination_pair_with(
         b.poll_once(Duration::from_millis(2)).unwrap();
         x.poll_once(Duration::from_millis(2)).unwrap();
         if b.get_leaseset(da).unwrap().is_some()
-            && !b.lookup_pending(ghosts_core::wire::RouterHash::from_bytes(*da.as_bytes()))
+            && !b.lookup_pending(ghosts_i2p_core::wire::RouterHash::from_bytes(
+                *da.as_bytes(),
+            ))
         {
             break;
         }
@@ -3072,7 +3093,9 @@ fn setup_destination_pair_with(
         a.poll_once(Duration::from_millis(2)).unwrap();
         x.poll_once(Duration::from_millis(2)).unwrap();
         if a.get_leaseset(db).unwrap().is_some()
-            && !a.lookup_pending(ghosts_core::wire::RouterHash::from_bytes(*db.as_bytes()))
+            && !a.lookup_pending(ghosts_i2p_core::wire::RouterHash::from_bytes(
+                *db.as_bytes(),
+            ))
         {
             break;
         }
@@ -3082,7 +3105,7 @@ fn setup_destination_pair_with(
 }
 
 fn b32_name(hash: Hash32) -> String {
-    use ghosts_core::{
+    use ghosts_i2p_core::{
         encoding::{Limits, format_destination},
         wire::DestinationHash,
     };
@@ -3101,7 +3124,7 @@ fn b32_name(hash: Hash32) -> String {
 
 #[test]
 fn live_ratchet_inbound_tags_policy_opens_and_delivers_destination_session() {
-    use ghosts_core::config::{DestinationOptions, ParseLimits};
+    use ghosts_i2p_core::config::{DestinationOptions, ParseLimits};
     let (_tmp, mut a, mut b, mut x, da, db) = setup_destination_pair("ratchet-tags");
     let options = DestinationOptions::parse(
         "crypto.ratchet.inboundTags=48",
@@ -3113,7 +3136,8 @@ fn live_ratchet_inbound_tags_policy_opens_and_delivers_destination_session() {
     a.set_stream_policy(da, options.clone());
     b.set_stream_policy(db, options);
     let wall = SystemClock::default().wall().unwrap();
-    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis().saturating_add(60_000));
+    let expires =
+        ghosts_i2p_core::time::Timestamp::from_millis(wall.millis().saturating_add(60_000));
     let mut body = Vec::new();
     body.extend_from_slice(&9u32.to_be_bytes());
     body.extend_from_slice(b"tagwindow");
@@ -3177,10 +3201,11 @@ fn live_ratchet_inbound_tags_policy_opens_and_delivers_destination_session() {
 
 #[test]
 fn live_destination_rejects_malformed_data_envelopes() {
-    use ghosts_destination::datagram::{PROTOCOL_RAW, encode_data_message};
+    use ghosts_i2p_destination::datagram::{PROTOCOL_RAW, encode_data_message};
     let (_tmp, mut a, mut b, mut x, da, db) = setup_destination_pair("envelope");
     let wall = SystemClock::default().wall().unwrap();
-    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis().saturating_add(60_000));
+    let expires =
+        ghosts_i2p_core::time::Timestamp::from_millis(wall.millis().saturating_add(60_000));
     let mut malformed = encode_data_message(0, 0, PROTOCOL_RAW, b"x").unwrap();
     malformed.pop();
     let first = Message::new(Kind::Data, MessageId::new(1201), expires, &malformed).unwrap();
@@ -3297,7 +3322,7 @@ fn reservedrange_false_allows_loopback_auto_dial_and_sigtstp_reconnect() {
         ..test_config()
     };
     let make = |name: &str, state: Option<Arc<AtomicUsize>>, auto_dial: usize| -> LiveNode {
-        let router = ghosts::router::Router::initialize(
+        let router = ghosts_i2p::router::Router::initialize(
             DataDir::create(tmp.path(), name).unwrap(),
             &config,
             SystemClock::default().wall().unwrap(),
@@ -3371,7 +3396,7 @@ fn reservedrange_false_allows_loopback_auto_dial_and_sigtstp_reconnect() {
 
 #[test]
 fn live_destination_policy_honors_dont_publish_and_gates_unrouted_options() {
-    use ghosts_core::config::{DestinationOptions, ParseLimits, parse_tunnels};
+    use ghosts_i2p_core::config::{DestinationOptions, ParseLimits, parse_tunnels};
     let tmp = Fixture::new();
     let mut node = live_node(&tmp, "dest-policy", 2);
     let destination = node.ensure_local_destination().unwrap();
@@ -3384,9 +3409,11 @@ fn live_destination_policy_honors_dont_publish_and_gates_unrouted_options() {
     assert_eq!(local.require_runtime_support(), Ok(()));
     node.set_stream_policy(destination, local);
     let body = node.build_local_leaseset(destination).unwrap();
-    let set =
-        ghosts_protocol::lease_set::LeaseSet::parse(ghosts_protocol::lease_set::STANDARD, &body)
-            .unwrap();
+    let set = ghosts_i2p_protocol::lease_set::LeaseSet::parse(
+        ghosts_i2p_protocol::lease_set::STANDARD,
+        &body,
+    )
+    .unwrap();
     assert_eq!(set.flags(), Some(2));
     assert!(node.publish_local_leaseset(destination, &[]).is_err());
 
@@ -3398,9 +3425,11 @@ fn live_destination_policy_honors_dont_publish_and_gates_unrouted_options() {
     .unwrap();
     node.set_stream_policy(destination, public);
     let body = node.build_local_leaseset(destination).unwrap();
-    let set =
-        ghosts_protocol::lease_set::LeaseSet::parse(ghosts_protocol::lease_set::STANDARD, &body)
-            .unwrap();
+    let set = ghosts_i2p_protocol::lease_set::LeaseSet::parse(
+        ghosts_i2p_protocol::lease_set::STANDARD,
+        &body,
+    )
+    .unwrap();
     assert_eq!(set.flags(), Some(0));
 
     let text = "[gate]\ntype=server\nhost=127.0.0.1\nport=65000\nkeys=gate-keys.dat\ninbound.nickname=gate\noutbound.nickname=gate-out\n";
@@ -3460,7 +3489,7 @@ fn live_socks5_outproxy_relays_to_upstream_proxy() {
         socksproxy_outproxy_port: upstream_addr.port(),
         ..test_config()
     };
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), "socks-outproxy").unwrap(),
         &config,
         SystemClock::default().wall().unwrap(),
@@ -3603,7 +3632,7 @@ fn live_http_proxy_connect_and_get_relay_bytes() {
     let host = b32_name(db);
     let db_public = b.local_destination_public(db).unwrap();
     let db_b64 = {
-        use ghosts_core::encoding::{Limits, base64_encode, base64_encoded_len};
+        use ghosts_i2p_core::encoding::{Limits, base64_encode, base64_encoded_len};
         let cap = base64_encoded_len(db_public.len()).unwrap();
         let mut out = vec![0u8; cap];
         let n = base64_encode(
@@ -3677,7 +3706,7 @@ fn live_http_proxy_connect_and_get_relay_bytes() {
         b.poll_once(Duration::from_millis(2)).unwrap();
         x.poll_once(Duration::from_millis(2)).unwrap();
         if accepted.is_some_and(|conn| {
-            b.stream_state(conn) == Some(ghosts_destination::streaming::State::Closed)
+            b.stream_state(conn) == Some(ghosts_i2p_destination::streaming::State::Closed)
         }) {
             accepted = None;
         }
@@ -3722,7 +3751,7 @@ fn live_http_proxy_connect_and_get_relay_bytes() {
 
 #[test]
 fn live_sam_v3_stream_connect_and_accept_relay_bytes() {
-    use ghosts_core::encoding::{Limits, base64_encode};
+    use ghosts_i2p_core::encoding::{Limits, base64_encode};
     use std::{
         io::{Read, Write},
         net::TcpStream as StdTcpStream,
@@ -3737,7 +3766,7 @@ fn live_sam_v3_stream_connect_and_accept_relay_bytes() {
         .enable_sam(SocketAddr::from(([127, 0, 0, 1], 0)), db)
         .unwrap();
     let b64 = |bytes: Vec<u8>| -> String {
-        let capacity = ghosts_core::encoding::base64_encoded_len(bytes.len()).unwrap();
+        let capacity = ghosts_i2p_core::encoding::base64_encoded_len(bytes.len()).unwrap();
         let mut out = vec![0u8; capacity];
         let n = base64_encode(
             &bytes,
@@ -3922,11 +3951,11 @@ fn live_socks4a_proxy_relays_bytes_over_destination_stream() {
 
 #[test]
 fn live_i2cp_listener_creates_session_and_sends_destination_message() {
-    use ghosts_client::i2cp::{
+    use ghosts_i2p_client::i2cp::{
         CREATE_SESSION, GET_DATE, MESSAGE_PAYLOAD, MESSAGE_STATUS, MSG_ACCEPTED, PROTOCOL_BYTE,
         SEND_MESSAGE, SESSION_STATUS, SET_DATE, STATUS_CREATED, encode_frame,
     };
-    use ghosts_protocol::identity::{KeyRole, PrivateKeys};
+    use ghosts_i2p_protocol::identity::{KeyRole, PrivateKeys};
     use std::{
         io::{Read, Write},
         net::TcpStream as StdTcpStream,
@@ -3957,7 +3986,9 @@ fn live_i2cp_listener_creates_session_and_sends_destination_message() {
         b.poll_once(Duration::from_millis(2)).unwrap();
         x.poll_once(Duration::from_millis(2)).unwrap();
         if b.get_leaseset(ia).unwrap().is_some()
-            && !b.lookup_pending(ghosts_core::wire::RouterHash::from_bytes(*ia.as_bytes()))
+            && !b.lookup_pending(ghosts_i2p_core::wire::RouterHash::from_bytes(
+                *ia.as_bytes(),
+            ))
         {
             break;
         }
@@ -4046,7 +4077,7 @@ fn live_i2cp_listener_creates_session_and_sends_destination_message() {
         }
         if got_b && !sent_back {
             let wall = SystemClock::default().wall().unwrap();
-            let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+            let expires = ghosts_i2p_core::time::Timestamp::from_millis(wall.millis() + 60_000);
             let reply =
                 Message::new(Kind::Data, MessageId::new(9001), expires, b"i2cp inbound").unwrap();
             b.start_destination_message(db, ia, &reply).unwrap();
@@ -4168,14 +4199,14 @@ fn live_udp_forwarder_relays_signed_datagrams_and_replies() {
 
 #[test]
 fn live_node_combined_ntcp2_ssu2_addresses_and_ssu2_session() {
-    use ghosts_protocol::router_info::{RouterInfo, Transport};
+    use ghosts_i2p_protocol::router_info::{RouterInfo, Transport};
     let tmp = Fixture::new();
     let make = |name: &str, ntcp_public: [u8; 4], ssu2_public: [u8; 4]| -> LiveNode {
         let config = RouterConfig {
             network_id: 2,
             ..test_config()
         };
-        let router = ghosts::router::Router::initialize(
+        let router = ghosts_i2p::router::Router::initialize(
             DataDir::create(tmp.path(), name).unwrap(),
             &config,
             SystemClock::default().wall().unwrap(),
@@ -4278,7 +4309,7 @@ fn live_node_combined_ntcp2_ssu2_addresses_and_ssu2_session() {
         a.poll_once(Duration::from_millis(2)).unwrap();
         b.poll_once(Duration::from_millis(2)).unwrap();
         if a.ssu2_reachability(false)
-            == Some(ghosts_transport::ssu2::reachability::ReachStatus::Reachable)
+            == Some(ghosts_i2p_transport::ssu2::reachability::ReachStatus::Reachable)
         {
             break;
         }
@@ -4380,8 +4411,8 @@ fn live_outbound_build_reply_uses_inbound_reply_tunnel() {
 }
 
 fn sam_b64(bytes: Vec<u8>) -> String {
-    use ghosts_core::encoding::{Limits, base64_encode};
-    let capacity = ghosts_core::encoding::base64_encoded_len(bytes.len()).unwrap();
+    use ghosts_i2p_core::encoding::{Limits, base64_encode};
+    let capacity = ghosts_i2p_core::encoding::base64_encoded_len(bytes.len()).unwrap();
     let mut out = vec![0u8; capacity];
     let n = base64_encode(
         &bytes,
@@ -4714,7 +4745,7 @@ fn live_node_sntp_consensus_adjusts_protocol_time() {
         ntp_interval_hours: 1,
         ..test_config()
     };
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), "ntp").unwrap(),
         &config,
         SystemClock::default().wall().unwrap(),
@@ -4753,7 +4784,7 @@ fn live_node_sntp_consensus_adjusts_protocol_time() {
 
 #[test]
 fn live_tunnel_config_activates_client_and_server_forwarders() {
-    use ghosts_core::config::{ParseLimits, parse_tunnels};
+    use ghosts_i2p_core::config::{ParseLimits, parse_tunnels};
     use std::{
         io::{Read, Write},
         net::{TcpListener as StdTcpListener, TcpStream as StdTcpStream},
@@ -4784,7 +4815,7 @@ fn live_tunnel_config_activates_client_and_server_forwarders() {
     assert_eq!(a.load_hosts_file(&hosts_path).unwrap(), 1);
     assert_eq!(
         a.address_book_mut().resolve("bob.i2p").unwrap(),
-        Some(ghosts_core::wire::DestinationHash::from_bytes(
+        Some(ghosts_i2p_core::wire::DestinationHash::from_bytes(
             *db.as_bytes()
         ))
     );
@@ -5020,7 +5051,7 @@ fn live_sam_v3_udp_forwarding_and_master_subsession() {
 
 #[test]
 fn live_node_reloads_config_file_and_rejects_restart_settings() {
-    use ghosts_core::config::ParseLimits;
+    use ghosts_i2p_core::config::ParseLimits;
     use std::{
         io::{Read, Write},
         os::unix::net::{UnixListener, UnixStream},
@@ -5059,7 +5090,7 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
         ParseLimits::default(),
     )
     .unwrap();
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), "reload").unwrap(),
         &config,
         SystemClock::default().wall().unwrap(),
@@ -5312,7 +5343,7 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     let restart_apply = call(
         &mut node,
         &socket,
-        r#"{"id":15,"method":"ConfigApply","params":{"BandwidthKbps":256,"LogLevel":"warn","Share":25,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[],"Port":7654,"Ipv4":true,"Ipv6":true,"Nat":false,"UpnpEnabled":false,"UpnpName":"Ghosts Test","Host":"8.8.8.8","Ntcp2Enabled":true,"Ntcp2Published":true,"Ntcp2Port":14567,"Ssu2Enabled":false,"Ssu2Published":false,"Ssu2Port":14568,"AddressbookEnabled":false,"SamEnabled":true,"SamAddress":"127.0.0.2","SamPort":7657,"SamPortUdp":7658,"BobEnabled":true,"BobAddress":"127.0.0.3","BobPort":2828,"I2cpEnabled":true,"I2cpAddress":"127.0.0.4","I2cpPort":7655,"TrustEnabled":true,"TrustHidden":true,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"Family":"MyFamily","TrustFamily":"FamilyA, family-b","ExploratoryOutboundLength":4,"ExploratoryOutboundQuantity":6,"ExploratoryInboundLength":3,"ExploratoryInboundQuantity":5,"HttpProxyInboundLength":2,"HttpProxyOutboundLength":4,"HttpProxyInboundQuantity":6,"HttpProxyOutboundQuantity":7,"HttpProxyProfile":2,"HttpProxyMaxWindow":256,"HttpProxyCloseIdleMs":1234,"HttpProxyNewDestOnResume":true,"SocksProxyInboundLength":2,"SocksProxyOutboundLength":3,"SocksProxyInboundQuantity":4,"SocksProxyOutboundQuantity":5,"SocksProxyProfile":2,"SocksProxyMaxWindow":128,"SocksProxyCloseIdleMs":5678,"SocksProxyNewDestOnResume":true,"SharedDestInboundLength":2,"SharedDestOutboundLength":4,"SharedDestInboundQuantity":5,"SharedDestOutboundQuantity":6,"SharedDestProfile":1,"I2pControlEnabled":true,"I2pControlAddress":"127.0.0.9","I2pControlPort":7659,"I2pControlCert":"/tmp/control.crt.pem","I2pControlKey":"/tmp/control.key.pem","CertsDir":"/tmp/ghosts-certs","I2pControlPassword":"new-control-password","HttpProxyEnabled":true,"HttpProxyAddress":"127.0.0.5","HttpProxyPort":4445,"SocksProxyEnabled":true,"SocksProxyAddress":"127.0.0.6","SocksProxyPort":4448,"HttpEnabled":true,"HttpAddress":"127.0.0.7","HttpPort":7071,"HttpAuth":true,"HttpPassword":"new-console-password","HttpUser":"console-user","HttpStrictHeaders":false,"HttpHostname":"console.local","HttpWebroot":"/console","HttpLang":"german","HttpShowTotalTcsr":true,"HttpTheme":"dark"}}"#,
+        r#"{"id":15,"method":"ConfigApply","params":{"BandwidthKbps":256,"LogLevel":"warn","Share":25,"NtpEnabled":false,"NtpIntervalHours":24,"NtpServers":[],"Port":7654,"Ipv4":true,"Ipv6":true,"Nat":false,"UpnpEnabled":false,"UpnpName":"Ghosts-I2P Test","Host":"8.8.8.8","Ntcp2Enabled":true,"Ntcp2Published":true,"Ntcp2Port":14567,"Ssu2Enabled":false,"Ssu2Published":false,"Ssu2Port":14568,"AddressbookEnabled":false,"SamEnabled":true,"SamAddress":"127.0.0.2","SamPort":7657,"SamPortUdp":7658,"BobEnabled":true,"BobAddress":"127.0.0.3","BobPort":2828,"I2cpEnabled":true,"I2cpAddress":"127.0.0.4","I2cpPort":7655,"TrustEnabled":true,"TrustHidden":true,"TrustRouters":["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],"Family":"MyFamily","TrustFamily":"FamilyA, family-b","ExploratoryOutboundLength":4,"ExploratoryOutboundQuantity":6,"ExploratoryInboundLength":3,"ExploratoryInboundQuantity":5,"HttpProxyInboundLength":2,"HttpProxyOutboundLength":4,"HttpProxyInboundQuantity":6,"HttpProxyOutboundQuantity":7,"HttpProxyProfile":2,"HttpProxyMaxWindow":256,"HttpProxyCloseIdleMs":1234,"HttpProxyNewDestOnResume":true,"SocksProxyInboundLength":2,"SocksProxyOutboundLength":3,"SocksProxyInboundQuantity":4,"SocksProxyOutboundQuantity":5,"SocksProxyProfile":2,"SocksProxyMaxWindow":128,"SocksProxyCloseIdleMs":5678,"SocksProxyNewDestOnResume":true,"SharedDestInboundLength":2,"SharedDestOutboundLength":4,"SharedDestInboundQuantity":5,"SharedDestOutboundQuantity":6,"SharedDestProfile":1,"I2pControlEnabled":true,"I2pControlAddress":"127.0.0.9","I2pControlPort":7659,"I2pControlCert":"/tmp/control.crt.pem","I2pControlKey":"/tmp/control.key.pem","CertsDir":"/tmp/ghosts-i2p-certs","I2pControlPassword":"new-control-password","HttpProxyEnabled":true,"HttpProxyAddress":"127.0.0.5","HttpProxyPort":4445,"SocksProxyEnabled":true,"SocksProxyAddress":"127.0.0.6","SocksProxyPort":4448,"HttpEnabled":true,"HttpAddress":"127.0.0.7","HttpPort":7071,"HttpAuth":true,"HttpPassword":"new-console-password","HttpUser":"console-user","HttpStrictHeaders":false,"HttpHostname":"console.local","HttpWebroot":"/console","HttpLang":"german","HttpShowTotalTcsr":true,"HttpTheme":"dark"}}"#,
     );
     assert!(
         restart_apply.contains(r#""Accepted":true"#),
@@ -5348,7 +5379,7 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
     let saved = std::fs::read_to_string(&config_path).unwrap();
     assert!(saved.contains("nat=false"), "{saved}");
     assert!(saved.contains("upnp.enabled=false"), "{saved}");
-    assert!(saved.contains("upnp.name=Ghosts Test"), "{saved}");
+    assert!(saved.contains("upnp.name=Ghosts-I2P Test"), "{saved}");
     assert!(saved.contains("host=8.8.8.8"), "{saved}");
     assert!(saved.contains("ntcp2.port=14567"), "{saved}");
     assert!(saved.contains("ssu2.enabled=false"), "{saved}");
@@ -5405,7 +5436,7 @@ fn live_node_reloads_config_file_and_rejects_restart_settings() {
         "i2pcontrol.password=new-control-password",
         "i2pcontrol.cert=/tmp/control.crt.pem",
         "i2pcontrol.key=/tmp/control.key.pem",
-        "certsdir=/tmp/ghosts-certs",
+        "certsdir=/tmp/ghosts-i2p-certs",
         "httpproxy.enabled=true",
         "httpproxy.address=127.0.0.5",
         "httpproxy.port=4445",
@@ -5602,7 +5633,7 @@ fn live_ssu2_node(tmp: &Fixture, name: &str, public_last: u8) -> LiveNode {
         network_id: 2,
         ..test_config()
     };
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), name).unwrap(),
         &config,
         SystemClock::default().wall().unwrap(),
@@ -5629,8 +5660,8 @@ fn live_ssu2_node(tmp: &Fixture, name: &str, public_last: u8) -> LiveNode {
 fn connect_pair_ssu2(
     a: &mut LiveNode,
     b: &mut LiveNode,
-    b_id: ghosts_core::wire::RouterHash,
-    a_id: ghosts_core::wire::RouterHash,
+    b_id: ghosts_i2p_core::wire::RouterHash,
+    a_id: ghosts_i2p_core::wire::RouterHash,
 ) {
     let b_addr = b.ssu2_listener_addr().unwrap();
     a.connect_ssu2(b.descriptor().to_vec(), b_addr).unwrap();
@@ -5833,7 +5864,7 @@ fn live_ssu2_outbound_proxy_udp_associate_and_data() {
         ssu2_proxy: Some(format!("socks5://{}", proxy.tcp_addr)),
         ..test_config()
     };
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), "ssu2-proxy-a").unwrap(),
         &config,
         SystemClock::default().wall().unwrap(),
@@ -5910,7 +5941,7 @@ fn live_ssu2_outbound_proxy_udp_associate_and_data() {
 
 #[test]
 fn live_ssu2_peer_test_relays_through_bob_and_reaches_alice() {
-    use ghosts_transport::ssu2::reachability::ReachStatus;
+    use ghosts_i2p_transport::ssu2::reachability::ReachStatus;
     let tmp = Fixture::new();
     let mut a = live_ssu2_node(&tmp, "pt-a", 11);
     let mut b = live_ssu2_node(&tmp, "pt-b", 12);
@@ -6099,7 +6130,7 @@ fn live_node_loads_offline_geoip_without_blocking_routing() {
             network_id: 2,
             ..test_config()
         };
-        let router = ghosts::router::Router::initialize(
+        let router = ghosts_i2p::router::Router::initialize(
             DataDir::create(tmp.path(), name).unwrap(),
             &config,
             SystemClock::default().wall().unwrap(),
@@ -6479,12 +6510,12 @@ fn live_node_creates_publishes_and_removes_destinations_via_control() {
     assert!(snapshot.contains(r#""DestinationList":[]"#), "{snapshot}");
 
     // Import an explicit daemon-local destination key file and withdraw its LeaseSet.
-    let keys = ghosts_protocol::identity::PrivateKeys::generate(
-        ghosts_protocol::identity::KeyRole::Destination,
+    let keys = ghosts_i2p_protocol::identity::PrivateKeys::generate(
+        ghosts_i2p_protocol::identity::KeyRole::Destination,
     )
     .unwrap();
     let mut secret =
-        zeroize::Zeroizing::new([0u8; ghosts_protocol::identity::PrivateKeys::SERIALIZED_LEN]);
+        zeroize::Zeroizing::new([0u8; ghosts_i2p_protocol::identity::PrivateKeys::SERIALIZED_LEN]);
     keys.write_secret(&mut secret);
     let key_path = tmp.path().join("imported-destination.dat");
     std::fs::write(&key_path, &secret[..]).unwrap();
@@ -6831,8 +6862,8 @@ fn live_leaseset_tunnel_publication_reaches_floodfill_router_target() {
             "tunneled LeaseSet publication did not reach router target"
         );
     };
-    let parsed = ghosts_protocol::lease_set::LeaseSet::parse(
-        ghosts_protocol::lease_set::STANDARD,
+    let parsed = ghosts_i2p_protocol::lease_set::LeaseSet::parse(
+        ghosts_i2p_protocol::lease_set::STANDARD,
         &leaseset,
     )
     .unwrap();
@@ -6931,8 +6962,8 @@ fn live_periodic_leaseset_publication_refreshes_to_connected_peer() {
 
 #[test]
 fn live_encrypted_leaseset_publication_and_psk_lookup() {
-    use ghosts_crypto::{blinding::date_string, modern::x25519::X25519Private};
-    use ghosts_protocol::lease_set::{ClientSecret, EncryptedLeaseSet, LeaseSet, STANDARD};
+    use ghosts_i2p_crypto::{blinding::date_string, modern::x25519::X25519Private};
+    use ghosts_i2p_protocol::lease_set::{ClientSecret, EncryptedLeaseSet, LeaseSet, STANDARD};
     let tmp = Fixture::new();
     let base = LiveSettings {
         listen: SocketAddr::from(([127, 0, 0, 1], 0)),
@@ -6995,11 +7026,11 @@ fn live_encrypted_leaseset_publication_and_psk_lookup() {
     let db = b.create_local_destination().unwrap();
     const PSK_B64: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
     let psk = [1u8; 32];
-    let policy = ghosts_core::config::DestinationOptions::parse(
+    let policy = ghosts_i2p_core::config::DestinationOptions::parse(
         &format!(
             "i2cp.leaseSetType=5\ni2cp.leaseSetAuthType=2\ni2cp.leaseSetClient.psk=client:{PSK_B64}\ninbound.nickname=encrypted-gate"
         ),
-        ghosts_core::config::ParseLimits::default(),
+        ghosts_i2p_core::config::ParseLimits::default(),
         false,
     )
     .unwrap();
@@ -7040,10 +7071,10 @@ fn live_encrypted_leaseset_publication_and_psk_lookup() {
     let da_dh = a.create_local_destination().unwrap();
     let client = X25519Private::from_bytes(&[7u8; 32]);
     let mut encoded_key = [0u8; 64];
-    let written = ghosts_core::encoding::base64_encode(
+    let written = ghosts_i2p_core::encoding::base64_encode(
         client.public_key().as_bytes(),
         &mut encoded_key,
-        ghosts_core::encoding::Limits {
+        ghosts_i2p_core::encoding::Limits {
             input: 32,
             output: 64,
         },
@@ -7053,9 +7084,9 @@ fn live_encrypted_leaseset_publication_and_psk_lookup() {
         "i2cp.leaseSetType=5\ni2cp.leaseSetAuthType=1\ni2cp.leaseSetClient.dh=client:{}",
         std::str::from_utf8(&encoded_key[..written]).unwrap()
     );
-    let dh_policy = ghosts_core::config::DestinationOptions::parse(
+    let dh_policy = ghosts_i2p_core::config::DestinationOptions::parse(
         &dh_text,
-        ghosts_core::config::ParseLimits::default(),
+        ghosts_i2p_core::config::ParseLimits::default(),
         false,
     )
     .unwrap();
@@ -7083,7 +7114,7 @@ fn live_encrypted_leaseset_publication_and_psk_lookup() {
     // Publish A's encrypted LeaseSet via X, then fetch/decrypt it from B.
     assert_eq!(a.publish_local_leaseset(da, &[x_id]).unwrap(), 1);
     let date = date_string(wall.seconds());
-    let store_key = ghosts_core::wire::Hash32::from_bytes(blinded.store_hash(&date).unwrap());
+    let store_key = ghosts_i2p_core::wire::Hash32::from_bytes(blinded.store_hash(&date).unwrap());
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         a.poll_once(Duration::from_millis(2)).unwrap();
@@ -7096,9 +7127,9 @@ fn live_encrypted_leaseset_publication_and_psk_lookup() {
             "encrypted LeaseSet not cached at X"
         );
     }
-    let b_policy = ghosts_core::config::DestinationOptions::parse(
+    let b_policy = ghosts_i2p_core::config::DestinationOptions::parse(
         &format!("i2cp.leaseSetType=5\ni2cp.leaseSetPrivKey={PSK_B64}"),
-        ghosts_core::config::ParseLimits::default(),
+        ghosts_i2p_core::config::ParseLimits::default(),
         false,
     )
     .unwrap();
@@ -7132,11 +7163,11 @@ fn live_encrypted_leaseset_publication_and_psk_lookup() {
 
 #[test]
 fn live_destination_pools_isolate_explicit_policy_and_leases() {
-    use ghosts_core::{
+    use ghosts_i2p_core::{
         config::{DestinationOptions, ParseLimits},
         encoding::{Limits, base64_encode},
     };
-    use ghosts_protocol::lease_set::{LeaseSet, STANDARD};
+    use ghosts_i2p_protocol::lease_set::{LeaseSet, STANDARD};
     let tmp = Fixture::new();
     let base = LiveSettings {
         listen: SocketAddr::from(([127, 0, 0, 1], 0)),
@@ -7167,7 +7198,7 @@ fn live_destination_pools_isolate_explicit_policy_and_leases() {
     let a_id = a.identity();
     let b_id = b.identity();
     let c_id = c.identity();
-    let encode_hash = |hash: ghosts_core::wire::RouterHash| {
+    let encode_hash = |hash: ghosts_i2p_core::wire::RouterHash| {
         let mut out = [0u8; 44];
         let written = base64_encode(
             hash.as_bytes(),
@@ -7249,7 +7280,7 @@ fn live_destination_pools_isolate_explicit_policy_and_leases() {
 
 #[test]
 fn live_destination_idle_stops_builds_and_resumes_with_new_identity() {
-    use ghosts_core::{
+    use ghosts_i2p_core::{
         config::{DestinationOptions, ParseLimits},
         encoding::{Limits, base64_encode},
     };
@@ -7377,11 +7408,11 @@ fn live_destination_idle_stops_builds_and_resumes_with_new_identity() {
 
 #[test]
 fn live_destination_latency_filter_blocks_and_recovers() {
-    use ghosts_core::{
+    use ghosts_i2p_core::{
         config::{DestinationOptions, ParseLimits},
         encoding::{Limits, base64_encode},
     };
-    use ghosts_protocol::{
+    use ghosts_i2p_protocol::{
         i2np::Message,
         lease_set::{LeaseSet, STANDARD},
     };
@@ -7444,11 +7475,12 @@ fn live_destination_latency_filter_blocks_and_recovers() {
     let empty = LeaseSet::parse(STANDARD, &empty_body).unwrap();
     assert!(empty.leases().is_empty());
     let wall = SystemClock::default().wall().unwrap();
-    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis().saturating_add(60_000));
+    let expires =
+        ghosts_i2p_core::time::Timestamp::from_millis(wall.millis().saturating_add(60_000));
     let message = Message::new(Kind::Data, MessageId::new(31), expires, b"blocked").unwrap();
     assert!(matches!(
         a.send_via_destination_tunnel(destination, b_id, &message),
-        Err(ghosts::live::LiveError::NoTunnel)
+        Err(ghosts_i2p::live::LiveError::NoTunnel)
     ));
     // Removing the latency bounds makes the same live tunnels usable again.
     let relaxed = DestinationOptions::parse(
@@ -7483,7 +7515,7 @@ fn live_destination_latency_filter_blocks_and_recovers() {
 
 #[test]
 fn live_tunnel_specs_isolate_destinations_and_apply_idle_policy() {
-    use ghosts_core::{
+    use ghosts_i2p_core::{
         config::{ParseLimits, parse_tunnels},
         encoding::{Limits, base64_encode},
     };
@@ -7535,14 +7567,14 @@ fn live_tunnel_specs_isolate_destinations_and_apply_idle_policy() {
 
 #[test]
 fn live_floodfill_capability_activation_refresh_and_transit_coexistence() {
-    use ghosts_protocol::router_info::RouterInfo;
+    use ghosts_i2p_protocol::router_info::RouterInfo;
     let tmp = Fixture::new();
     let config = RouterConfig {
         network_id: 2,
         floodfill: true,
         ..test_config()
     };
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), "floodfill-cap").unwrap(),
         &config,
         SystemClock::default().wall().unwrap(),
@@ -7608,7 +7640,7 @@ fn live_floodfill_capability_activation_refresh_and_transit_coexistence() {
     b.shutdown();
 }
 
-fn decode_received<'a>(received: &'a ghosts::live::ReceivedMessage) -> Option<Payload<'a>> {
+fn decode_received<'a>(received: &'a ghosts_i2p::live::ReceivedMessage) -> Option<Payload<'a>> {
     Message::new(
         received.kind,
         received.id,
@@ -7622,8 +7654,8 @@ fn decode_received<'a>(received: &'a ghosts::live::ReceivedMessage) -> Option<Pa
 
 #[test]
 fn live_floodfill_stores_forwards_serves_and_hints_all_record_types() {
-    use ghosts_crypto::modern::x25519::X25519Private;
-    use ghosts_protocol::{
+    use ghosts_i2p_crypto::modern::x25519::X25519Private;
+    use ghosts_i2p_protocol::{
         i2np::StoreReply,
         identity::{KeyRole, PrivateKeys},
         lease_set::{
@@ -7638,7 +7670,7 @@ fn live_floodfill_stores_forwards_serves_and_hints_all_record_types() {
             floodfill,
             ..test_config()
         };
-        let router = ghosts::router::Router::initialize(
+        let router = ghosts_i2p::router::Router::initialize(
             DataDir::create(tmp.path(), name).unwrap(),
             &config,
             SystemClock::default().wall().unwrap(),
@@ -7671,7 +7703,7 @@ fn live_floodfill_stores_forwards_serves_and_hints_all_record_types() {
     connect_pair(&mut f, &mut g, g_id, f_id);
     connect_pair(&mut f, &mut h, h_id, f_id);
     let wall = SystemClock::default().wall().unwrap();
-    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let expires = ghosts_i2p_core::time::Timestamp::from_millis(wall.millis() + 60_000);
     let wait_ack = |node: &mut LiveNode,
                     f: &mut LiveNode,
                     g: &mut LiveNode,
@@ -7726,13 +7758,13 @@ fn live_floodfill_stores_forwards_serves_and_hints_all_record_types() {
         );
     }
     // Standard public LeaseSet store and lookup service.
-    let published = ghosts_core::time::Timestamp::from_millis((wall.millis() / 1000) * 1000);
-    let lease_end = ghosts_core::time::Timestamp::from_millis(published.millis() + 300_000);
+    let published = ghosts_i2p_core::time::Timestamp::from_millis((wall.millis() / 1000) * 1000);
+    let lease_end = ghosts_i2p_core::time::Timestamp::from_millis(published.millis() + 300_000);
     let dest = PrivateKeys::generate(KeyRole::Destination).unwrap();
     let enc = X25519Private::from_bytes(&[5; 32]);
     let lease = Lease {
         gateway: g_id,
-        tunnel: ghosts_core::wire::TunnelId::new(7),
+        tunnel: ghosts_i2p_core::wire::TunnelId::new(7),
         expires: lease_end,
     };
     let standard = build_standard(&dest, &enc, published, Publication::Public, &[lease]).unwrap();
@@ -7808,14 +7840,14 @@ fn live_floodfill_stores_forwards_serves_and_hints_all_record_types() {
         Publication::Public,
         &[Lease {
             gateway: g_id,
-            tunnel: ghosts_core::wire::TunnelId::new(7),
+            tunnel: ghosts_i2p_core::wire::TunnelId::new(7),
             expires: lease_end,
         }],
     )
     .unwrap();
     let outer = build_encrypted(
         &enc_dest,
-        ghosts_protocol::lease_set::STANDARD,
+        ghosts_i2p_protocol::lease_set::STANDARD,
         &inner,
         published,
         &AuthMethod::None,
@@ -7874,7 +7906,7 @@ fn live_floodfill_stores_forwards_serves_and_hints_all_record_types() {
                     Some(Payload::Store(store))
                         if matches!(
                             store.record,
-                            ghosts_protocol::i2np::StoreRecord::EncryptedLeaseSet(_)
+                            ghosts_i2p_protocol::i2np::StoreRecord::EncryptedLeaseSet(_)
                         ) && store.key == store_key
                 )
         });
@@ -7955,7 +7987,7 @@ fn live_floodfill_stores_forwards_serves_and_hints_all_record_types() {
                     Some(Payload::Store(store))
                         if matches!(
                             store.record,
-                            ghosts_protocol::i2np::StoreRecord::MetaLeaseSet(_)
+                            ghosts_i2p_protocol::i2np::StoreRecord::MetaLeaseSet(_)
                         ) && store.key == meta_key
                 )
         });
@@ -8067,17 +8099,17 @@ fn write_family_fixture(
     certs_root: &std::path::Path,
     name: &str,
 ) -> (
-    ghosts_netdb::family::FamilySigner,
-    ghosts_netdb::family::FamilySigner,
+    ghosts_i2p_netdb::family::FamilySigner,
+    ghosts_i2p_netdb::family::FamilySigner,
 ) {
-    let signer = ghosts_netdb::family::FamilySigner::generate().unwrap();
+    let signer = ghosts_i2p_netdb::family::FamilySigner::generate().unwrap();
     let now = SystemClock::default().wall().unwrap().seconds();
     let cert = signer
         .create_certificate_pem(name, now.saturating_sub(60), now + 3600)
         .unwrap();
     std::fs::create_dir_all(certs_root.join("family")).unwrap();
     std::fs::write(certs_root.join("family").join(format!("{name}.crt")), cert).unwrap();
-    let other = ghosts_netdb::family::FamilySigner::generate().unwrap();
+    let other = ghosts_i2p_netdb::family::FamilySigner::generate().unwrap();
     (signer, other)
 }
 
@@ -8085,7 +8117,7 @@ fn write_family_key(
     tmp: &Fixture,
     data_name: &str,
     family: &str,
-    signer: &ghosts_netdb::family::FamilySigner,
+    signer: &ghosts_i2p_netdb::family::FamilySigner,
 ) {
     let dir = tmp.path().join(data_name).join("family");
     std::fs::create_dir_all(&dir).unwrap();
@@ -8094,9 +8126,9 @@ fn write_family_key(
 
 #[test]
 fn live_family_claim_activation_refresh_and_negative_admission() {
-    use ghosts::live::LiveError;
-    use ghosts_netdb::family::{FamilyCertificates, FamilyError};
-    use ghosts_protocol::{
+    use ghosts_i2p::live::LiveError;
+    use ghosts_i2p_netdb::family::{FamilyCertificates, FamilyError};
+    use ghosts_i2p_protocol::{
         identity::{KeyRole, PrivateKeys},
         router_info::{Options, RouterInfo, build_unpublished},
     };
@@ -8109,7 +8141,7 @@ fn live_family_claim_activation_refresh_and_negative_admission() {
         family: "alpha".to_owned(),
         ..test_config()
     };
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), "family-node").unwrap(),
         &config,
         wall,
@@ -8154,7 +8186,7 @@ fn live_family_claim_activation_refresh_and_negative_admission() {
     // and records verified membership.
     let keys = PrivateKeys::generate(KeyRole::Router).unwrap();
     let peer_id =
-        ghosts_core::wire::RouterHash::from_bytes(*keys.identity().ident_hash().as_bytes());
+        ghosts_i2p_core::wire::RouterHash::from_bytes(*keys.identity().ident_hash().as_bytes());
     let good_signature = signer.sign_claim("alpha", &peer_id).unwrap();
     let mut options = Options::new();
     options.insert("family", "alpha");
@@ -8173,7 +8205,7 @@ fn live_family_claim_activation_refresh_and_negative_admission() {
     bad_options.insert("family.sig", &bad_signature);
     let bad_keys = PrivateKeys::generate(KeyRole::Router).unwrap();
     let bad_id =
-        ghosts_core::wire::RouterHash::from_bytes(*bad_keys.identity().ident_hash().as_bytes());
+        ghosts_i2p_core::wire::RouterHash::from_bytes(*bad_keys.identity().ident_hash().as_bytes());
     let bad = build_unpublished(&bad_keys, wall, 2, &bad_options).unwrap();
     assert!(matches!(
         node.import_router_info(&bad),
@@ -8182,8 +8214,9 @@ fn live_family_claim_activation_refresh_and_negative_admission() {
     assert_eq!(node.peer_family(&bad_id), None);
     // Unknown family claims are valid records but never become membership.
     let unknown_keys = PrivateKeys::generate(KeyRole::Router).unwrap();
-    let unknown_id =
-        ghosts_core::wire::RouterHash::from_bytes(*unknown_keys.identity().ident_hash().as_bytes());
+    let unknown_id = ghosts_i2p_core::wire::RouterHash::from_bytes(
+        *unknown_keys.identity().ident_hash().as_bytes(),
+    );
     let unknown_signature = signer.sign_claim("unknown", &unknown_id).unwrap();
     let mut unknown_options = Options::new();
     unknown_options.insert("family", "unknown");
@@ -8199,7 +8232,7 @@ fn live_family_claim_activation_refresh_and_negative_admission() {
         family: "alpha".to_owned(),
         ..test_config()
     };
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), "family-missing-cert").unwrap(),
         &missing_cert_config,
         wall,
@@ -8218,7 +8251,7 @@ fn live_family_claim_activation_refresh_and_negative_admission() {
         ),
         Err(LiveError::Family(FamilyError::Certificate))
     ));
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), "family-missing-key").unwrap(),
         &config,
         wall,
@@ -8238,7 +8271,7 @@ fn live_family_claim_activation_refresh_and_negative_admission() {
         ),
         Err(LiveError::Family(FamilyError::Key))
     ));
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), "family-wrong-key").unwrap(),
         &config,
         wall,
@@ -8263,8 +8296,8 @@ fn live_family_claim_activation_refresh_and_negative_admission() {
 
 #[test]
 fn live_trust_family_restricts_peers_and_allows_member_sessions() {
-    use ghosts::live::LiveError;
-    use ghosts_netdb::family::FamilyError;
+    use ghosts_i2p::live::LiveError;
+    use ghosts_i2p_netdb::family::FamilyError;
     let tmp = Fixture::new();
     let certs_root = tmp.path().join("certs");
     let (signer, _) = write_family_fixture(&certs_root, "trustedfamily");
@@ -8276,7 +8309,7 @@ fn live_trust_family_restricts_peers_and_allows_member_sessions() {
         trust_family: "TrustedFamily".to_owned(),
         ..test_config()
     };
-    let router_a = ghosts::router::Router::initialize(
+    let router_a = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), "family-trust-a").unwrap(),
         &config_a,
         wall,
@@ -8303,7 +8336,7 @@ fn live_trust_family_restricts_peers_and_allows_member_sessions() {
         family: "trustedfamily".to_owned(),
         ..test_config()
     };
-    let router_b = ghosts::router::Router::initialize(
+    let router_b = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), "family-trust-b").unwrap(),
         &config_b,
         wall,
@@ -8389,7 +8422,7 @@ fn live_trust_family_restricts_peers_and_allows_member_sessions() {
         trust_family: "missingfamily".to_owned(),
         ..test_config()
     };
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), "family-trust-missing").unwrap(),
         &config,
         wall,
@@ -8416,7 +8449,7 @@ fn establish_destination_session(
 ) -> (Fixture, LiveNode, LiveNode, LiveNode, Hash32, Hash32) {
     let (tmp, mut a, mut b, mut x, da, db) = setup_destination_pair(prefix);
     let wall = SystemClock::default().wall().unwrap();
-    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let expires = ghosts_i2p_core::time::Timestamp::from_millis(wall.millis() + 60_000);
     let init = Message::new(
         Kind::Data,
         MessageId::new(400),
@@ -8466,10 +8499,10 @@ fn poll_ratchet_nodes(
 
 #[test]
 fn live_ratchet_ack_status_rotation_and_reply_tunnel() {
-    use ghosts_destination::garlic::Delivery as GarlicDelivery;
+    use ghosts_i2p_destination::garlic::Delivery as GarlicDelivery;
     let (_tmp, mut a, mut b, mut x, da, db) = establish_destination_session("ratchet-maintenance");
     let wall = SystemClock::default().wall().unwrap();
-    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let expires = ghosts_i2p_core::time::Timestamp::from_millis(wall.millis() + 60_000);
 
     // First established message requests an ACK; the peer answers with an
     // empty encrypted ACK payload and the requester confirms the receipt.
@@ -8639,7 +8672,7 @@ fn live_ratchet_ack_status_rotation_and_reply_tunnel() {
     assert!(b.destination_session_status(db, da).is_none());
     assert!(matches!(
         a.send_destination_message(da, db, &first),
-        Err(ghosts::live::LiveError::NotConfigured)
+        Err(ghosts_i2p::live::LiveError::NotConfigured)
     ));
     let restarted = Message::new(
         Kind::Data,
@@ -8680,7 +8713,7 @@ fn live_destination_ns_retry_establishes_and_deduplicates_payload() {
         s.destination_handshake_timeout = Duration::from_secs(5);
     });
     let wall = SystemClock::default().wall().unwrap();
-    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let expires = ghosts_i2p_core::time::Timestamp::from_millis(wall.millis() + 60_000);
     let message = Message::new(Kind::Data, MessageId::new(701), expires, b"retry-payload").unwrap();
     a.start_destination_message(da, db, &message).unwrap();
     // Keep A and the transit hop moving while B is not polled, forcing NS
@@ -8741,7 +8774,7 @@ fn live_destination_nsr_retry_establishes_and_clears_on_confirmation() {
         s.destination_handshake_timeout = Duration::from_secs(5);
     });
     let wall = SystemClock::default().wall().unwrap();
-    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let expires = ghosts_i2p_core::time::Timestamp::from_millis(wall.millis() + 60_000);
     let message = Message::new(Kind::Data, MessageId::new(704), expires, b"nsr-retry").unwrap();
     a.start_destination_message(da, db, &message).unwrap();
     // Flush the single NS toward B without reaching the retry interval.
@@ -8816,7 +8849,7 @@ fn live_destination_handshake_retry_expires_at_deadline() {
         s.destination_handshake_timeout = Duration::from_millis(140);
     });
     let wall = SystemClock::default().wall().unwrap();
-    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let expires = ghosts_i2p_core::time::Timestamp::from_millis(wall.millis() + 60_000);
     let message = Message::new(Kind::Data, MessageId::new(706), expires, b"timeout").unwrap();
     a.start_destination_message(da, db, &message).unwrap();
     let deadline = Instant::now() + Duration::from_secs(1);
@@ -8897,8 +8930,8 @@ fn live_withdrawn_leaseset_stays_withdrawn_until_republished() {
 
 #[test]
 fn live_streaming_limits_duplicate_syn_and_echo_pongs() {
-    use ghosts_core::config::{DestinationOptions, ParseLimits};
-    use ghosts_destination::{
+    use ghosts_i2p_core::config::{DestinationOptions, ParseLimits};
+    use ghosts_i2p_destination::{
         datagram::{PROTOCOL_STREAMING, encode_data_message},
         streaming::{
             FLAG_ECHO, FLAG_SYN, MAX_PACKET_SIZE as STREAM_MAX_PACKET_SIZE, Packet as StreamPacket,
@@ -8986,7 +9019,7 @@ fn live_streaming_limits_duplicate_syn_and_echo_pongs() {
         policy("i2p.streaming.maxConcurrentStreams=8\ni2p.streaming.answerPings=true"),
     );
     let wall = SystemClock::default().wall().unwrap();
-    let expires = ghosts_core::time::Timestamp::from_millis(wall.millis() + 60_000);
+    let expires = ghosts_i2p_core::time::Timestamp::from_millis(wall.millis() + 60_000);
     let ping = StreamPacket {
         send_stream: 0x01020304,
         receive_stream: 0,
@@ -9092,7 +9125,7 @@ fn live_streaming_limits_duplicate_syn_and_echo_pongs() {
 
 #[test]
 fn web_console_serves_translated_pages_services_peers_logs_and_config() {
-    use ghosts::control::Control;
+    use ghosts_i2p::control::Control;
     use std::{
         io::{Read, Write},
         net::TcpStream,
@@ -9112,10 +9145,10 @@ fn web_console_serves_translated_pages_services_peers_logs_and_config() {
         http_lang: "french".to_owned(),
         http_show_total_tcsr: true,
         http_theme: "dark".to_owned(),
-        log_level: ghosts_core::config::LogLevel::Info,
+        log_level: ghosts_i2p_core::config::LogLevel::Info,
         ..test_config()
     };
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), "web-console-pages").unwrap(),
         &config,
         SystemClock::default().wall().unwrap(),
@@ -9174,7 +9207,7 @@ fn web_console_serves_translated_pages_services_peers_logs_and_config() {
     assert!(status.starts_with("HTTP/1.1 200 "), "{status}");
     assert!(status.contains("lang=\"fr\""));
     assert!(status.contains("data-theme=\"dark\""));
-    assert!(status.contains("Routeur Ghosts I2P"));
+    assert!(status.contains("Routeur Ghosts-I2P"));
     assert!(status.contains("État du routeur"));
     assert!(status.contains("Taux global de création de tunnels"));
     assert!(status.contains("href=\"/console/tunnels\""));
@@ -9227,11 +9260,11 @@ fn web_console_serves_translated_pages_services_peers_logs_and_config() {
 
 #[test]
 fn live_b33_socks_resolution_decrypts_encrypted_leaseset_and_relays() {
-    use ghosts_core::{
+    use ghosts_i2p_core::{
         config::{DestinationOptions, ParseLimits},
         encoding::{Limits, base64_encode},
     };
-    use ghosts_crypto::blinding::date_string;
+    use ghosts_i2p_crypto::blinding::date_string;
     use std::{
         io::{Read, Write},
         net::TcpStream as StdTcpStream,
@@ -9512,11 +9545,11 @@ fn live_sam_cross_connection_subsession_and_transient_destination() {
 
 #[test]
 fn live_i2cp_option_matrix_and_host_destination_lookup() {
-    use ghosts_client::i2cp::{
+    use ghosts_i2p_client::i2cp::{
         CREATE_SESSION, DEST_LOOKUP, DEST_REPLY, HOST_LOOKUP, HOST_REPLY, PROTOCOL_BYTE,
         SESSION_STATUS, STATUS_CREATED, encode_frame,
     };
-    use ghosts_protocol::identity::{IdentityEx, KeyRole, PrivateKeys};
+    use ghosts_i2p_protocol::identity::{IdentityEx, KeyRole, PrivateKeys};
     use std::{
         io::{Read, Write},
         net::TcpStream as StdTcpStream,
@@ -9663,7 +9696,7 @@ fn bob_command_exchange(
 }
 
 fn bob_hash_from_public(public_b64: &str) -> Hash32 {
-    use ghosts_core::encoding::{Limits, base64_decode};
+    use ghosts_i2p_core::encoding::{Limits, base64_decode};
     let input = public_b64.as_bytes();
     let mut bytes = vec![0u8; 1024];
     let capacity = bytes.len();
@@ -9676,7 +9709,7 @@ fn bob_hash_from_public(public_b64: &str) -> Hash32 {
         },
     )
     .unwrap();
-    let (identity, _) = ghosts_protocol::identity::IdentityEx::from_bytes(&bytes[..n]).unwrap();
+    let (identity, _) = ghosts_i2p_protocol::identity::IdentityEx::from_bytes(&bytes[..n]).unwrap();
     Hash32::from_bytes(*identity.ident_hash().as_bytes())
 }
 
@@ -9777,10 +9810,10 @@ fn live_bob_standard_tunnel_relays_through_i2p() {
         x.poll_once(Duration::from_millis(2)).unwrap();
         if a.get_leaseset(bob_b_hash).unwrap().is_some()
             && b.get_leaseset(bob_a_hash).unwrap().is_some()
-            && !a.lookup_pending(ghosts_core::wire::RouterHash::from_bytes(
+            && !a.lookup_pending(ghosts_i2p_core::wire::RouterHash::from_bytes(
                 *bob_b_hash.as_bytes(),
             ))
-            && !b.lookup_pending(ghosts_core::wire::RouterHash::from_bytes(
+            && !b.lookup_pending(ghosts_i2p_core::wire::RouterHash::from_bytes(
                 *bob_a_hash.as_bytes(),
             ))
         {
@@ -9930,7 +9963,7 @@ fn live_bob_proxy_tunnel_and_command_lifecycle() {
 
 #[test]
 fn live_yggdrasil_mesh_address_coexists_with_clearnet_ntcp2() {
-    use ghosts_protocol::router_info::{RouterInfo, Transport};
+    use ghosts_i2p_protocol::router_info::{RouterInfo, Transport};
     let tmp = Fixture::new();
     let config = RouterConfig {
         network_id: 2,
@@ -9938,7 +9971,7 @@ fn live_yggdrasil_mesh_address_coexists_with_clearnet_ntcp2() {
         meshnets_yggaddress: Some("324:71e:281a:9ed3::ace".parse().unwrap()),
         ..test_config()
     };
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), "ygg-mesh").unwrap(),
         &config,
         SystemClock::default().wall().unwrap(),
@@ -9983,7 +10016,7 @@ fn live_yggdrasil_mesh_address_coexists_with_clearnet_ntcp2() {
         meshnets_yggaddress: Some("301:65b9:c7cd:9a36::1".parse().unwrap()),
         ..test_config()
     };
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), "ygg-only").unwrap(),
         &config,
         SystemClock::default().wall().unwrap(),
@@ -10026,7 +10059,7 @@ fn live_post_quantum_ntcp2_and_ssu2_loopback_handshakes() {
             ssu2_version: 4,
             ..test_config()
         };
-        let router = ghosts::router::Router::initialize(
+        let router = ghosts_i2p::router::Router::initialize(
             DataDir::create(tmp.path(), name).unwrap(),
             &config,
             SystemClock::default().wall().unwrap(),
@@ -10134,7 +10167,7 @@ fn live_node_edits_tunconf_sections_and_preserves_existing_content() {
         tun_conf: Some(tun_path.clone()),
         ..test_config()
     };
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp.path(), "tunconf-edit").unwrap(),
         &config,
         SystemClock::default().wall().unwrap(),

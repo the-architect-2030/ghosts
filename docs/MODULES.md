@@ -33,7 +33,7 @@ are included in the mapping even when not repeated here.
   tests/self-audit complete; independent human review remains pending. No external
   crates, unsafe code or live-network requirements for this foundational module.
 - **Source:** `libi2pd/I2PEndian.cpp`, `I2PEndian.h`, `LittleBigEndian.h`, `Tag.h`.
-- **Target:** `ghosts-core::wire`. **Depends:** none.
+- **Target:** `ghosts-i2p-core::wire`. **Depends:** none.
 - **Slices:** 1. Checked cursor with structured offset/needed/remaining errors.
   2. Explicit big/little-endian reads and writes, length-prefixed fields and
   checked output sizing. 3. Fixed-size hash/ID types; complete-consumption rules.
@@ -48,7 +48,7 @@ are included in the mapping even when not repeated here.
   Literal, malformed, exhaustive, capacity/limit and canonicalization tests pass.
   [API and evidence](M02.md); independent human review remains pending.
 - **Source:** `libi2pd/Base.cpp`, encoding helpers in `Tag.h`.
-- **Target:** `ghosts-core::encoding`. **Depends:** M01.
+- **Target:** `ghosts-i2p-core::encoding`. **Depends:** M01.
 - **Slices:** 1. I2P-specific Base64 alphabet/length rules. 2. Base32 and destination
   hash formatting. 3. Canonical decoding and bounded outputs.
 - **Exit:** upstream/published vectors and independent expected bytes; invalid
@@ -62,7 +62,7 @@ are included in the mapping even when not repeated here.
   pump adapter. Router startup wiring and live external NTP remain integration
   gates. [Contracts and remaining gates](M03.md).
 - **Source:** `libi2pd/Timestamp.cpp`, `util.cpp` time helpers, `nettime.*` options.
-- **Target:** `ghosts-core::time`. **Depends:** M01; M07 for optional async sync.
+- **Target:** `ghosts-i2p-core::time`. **Depends:** M01; M07 for optional async sync.
 - **Slices:** 1. Wall/monotonic clock interfaces and timestamp conversions.
   2. Expiry/skew policy and virtual-clock tests. 3. Optional peer/NTP adjustment
   with bounded trust, retry, and no system-clock mutation.
@@ -77,7 +77,7 @@ are included in the mapping even when not repeated here.
   remain integration work. [Supported subset and evidence](M04.md).
 - **Source:** `libi2pd/Config.cpp`, `contrib/i2pd.conf`, tunnel options in
   `libi2pd_client/ClientContext.cpp`, `contrib/tunnels.conf` and `tunnels.d/` examples.
-- **Target:** `ghosts-core::config`. **Depends:** M01; M02 for encoded values.
+- **Target:** `ghosts-i2p-core::config`. **Depends:** M01; M02 for encoded values.
 - **Slices:** 1. Inventory and classify every baseline option. 2. Typed validation,
   file/CLI precedence and diagnostics. 3. Tunnel sections, aliases and redacted
   effective configuration. 4. Reloadable versus restart-required fields.
@@ -92,7 +92,7 @@ are included in the mapping even when not repeated here.
   listing/removal, read-only record copy and failure/recovery tests. Rust 1.89
   minimum required. [Threat model, contracts and evidence](M05.md).
 - **Source:** `libi2pd/FS.cpp`, storage helpers in `util.cpp`.
-- **Target:** `ghosts-core::storage`. **Depends:** M01/M04.
+- **Target:** `ghosts-i2p-core::storage`. **Depends:** M01/M04.
 - **Slices:** 1. Separate data directory, path validation and locking. 2. Atomic
   replacement/versioned records and restrictive key permissions. 3. Corrupt-file,
   interrupted-write, disk-full and migration-copy handling.
@@ -108,7 +108,7 @@ are included in the mapping even when not repeated here.
   protocol integration remain open. [Scope and evidence](M06.md).
 - **Source:** `libi2pd/Log.cpp`, resource patterns in `util.h/.cpp`.
   IdentMetrics routing/peer-ordering crypto is correctly assigned to M09/M21/M24.
-- **Target:** `ghosts-core::telemetry` and `limits`. **Depends:** M03/M04.
+- **Target:** `ghosts-i2p-core::telemetry` and `limits`. **Depends:** M03/M04.
 - **Slices:** 1. Structured levels and redaction. 2. Aggregate counters/snapshots.
   3. Per-session/peer/global memory, work and queue budgets.
 - **Exit:** injected secret markers do not appear in normal logs; untrusted IDs
@@ -125,7 +125,7 @@ are included in the mapping even when not repeated here.
   human review and non-linux targets remain pending. [Contracts and evidence](M07.md).
 - **Source:** `libi2pd/Queue.h`, async/service helpers in `util.cpp`, Boost service
   ownership scattered through router/client code.
-- **Target:** `ghosts-core::runtime`. **Depends:** M03/M06; dependency approval.
+- **Target:** `ghosts-i2p-core::runtime`. **Depends:** M03/M06; dependency approval.
 - **Slices:** 1. Bounded commands/events and cancellation contracts. 2. Supervised
   async tasks and bounded CPU work. 3. Shutdown/drain/join and deterministic
   scheduling adapters for tests.
@@ -142,7 +142,7 @@ are included in the mapping even when not repeated here.
   baseline HTTP vectors pass; independent human review remains pending. SU3
   signature trust stays in M25. [Contracts and evidence](M08.md).
 - **Source:** `libi2pd/Gzip.cpp`, `HTTP.cpp`, relevant `util.cpp` helpers.
-- **Target:** `ghosts-core::compression` and bounded HTTP adapters. **Depends:** M01/M06.
+- **Target:** `ghosts-i2p-core::compression` and bounded HTTP adapters. **Depends:** M01/M06.
 - **Slices:** 1. Pure-Rust gzip/deflate with output/work limits. 2. URL/request/
   response/chunked-body behavior needed by clients. 3. ZIP/SU3 payload extraction
   with bounded counts/sizes and safe names; keep signature trust in M25.
@@ -159,7 +159,7 @@ Rust primitives, not new low-level cryptosystems.
 ### M09 — Symmetric crypto and Noise transcript building blocks — 40–72 h (implementation complete)
 
 - **Source:** `libi2pd/Crypto.cpp`, `Crypto.h`, `Siphash.h`, `CPU.h` backend behavior.
-- **Target:** `ghosts-crypto::symmetric` and `noise`. **Depends:** M01; dependency gate.
+- **Target:** `ghosts-i2p-crypto::symmetric` and `noise`. **Depends:** M01; dependency gate.
 - **Slices:** 1. SHA/HMAC/HKDF/SipHash and AES/ChaCha adapters. 2. AEAD nonce/AAD
   contracts. 3. I2P Noise transcript operations with exact hash/key/nonce evolution.
 - **Exit:** known-answer and transcript vectors; wrong tags/AAD rejected; nonce
@@ -168,7 +168,7 @@ Rust primitives, not new low-level cryptosystems.
 ### M10 — Modern key agreement and Ed25519 — 40–72 h (implementation complete)
 
 - **Source:** `libi2pd/Crypto.cpp`, `CryptoKey.cpp`, `Ed25519.cpp`, `Signature.cpp`.
-- **Target:** `ghosts-crypto::modern`. **Depends:** M09.
+- **Target:** `ghosts-i2p-crypto::modern`. **Depends:** M09.
 - **Slices:** 1. OS CSPRNG and secret wrappers. 2. X25519 generation/agreement,
   key encoding and invalid/low-order handling. 3. Ed25519 and protocol-required
   Ed25519ph variants with explicit verification semantics.
@@ -177,9 +177,9 @@ Rust primitives, not new low-level cryptosystems.
 
 ### M11 — Historical signature verification/signing — 56–104 h (implementation complete for restored modern scope)
 
-- **Status:** implementation complete: required SU3 RSA-raw SHA-512 verifier subset, X.509 issuer-CN/RSA key extraction, and M63 DSA-SHA1/ECDSA P-256/P-384/P-521/RSA PKCS#1 v1.5 signing/verification/key generation plus DER/SPKI import/export (`ghosts-crypto::{dsa,ecdsa,legacy_signatures}`, independent OpenSSL/Python vectors).
+- **Status:** implementation complete: required SU3 RSA-raw SHA-512 verifier subset, X.509 issuer-CN/RSA key extraction, and M63 DSA-SHA1/ECDSA P-256/P-384/P-521/RSA PKCS#1 v1.5 signing/verification/key generation plus DER/SPKI import/export (`ghosts-i2p-crypto::{dsa,ecdsa,legacy_signatures}`, independent OpenSSL/Python vectors).
 - **Source:** `libi2pd/Signature.cpp`, DSA/RSA helpers in `Crypto.cpp`.
-- **Target:** `ghosts-crypto::legacy_signatures`. **Depends:** M09/M10.
+- **Target:** `ghosts-i2p-crypto::legacy_signatures`. **Depends:** M09/M10.
 - **Slices:** 1. Required SU3 RSA verifier subset early. 2. DSA-SHA1 and ECDSA
   P-256/P-384/P-521 parameter/encoding adapters. 3. RSA sizes/hash variants and
   optional signing/key import where baseline supports them.
@@ -189,9 +189,9 @@ Rust primitives, not new low-level cryptosystems.
 
 ### M12 — Legacy encryption and key formats — 56–104 h (implementation complete for restored modern scope)
 
-- **Status:** implementation complete for the documented restored scope: fixed-width I2P ElGamal keygen/encrypt/decrypt (`ghosts-crypto::legacy_encryption`) and M64 ECIES-P256/AES-256-CBC (`ghosts-crypto::ecies_p256`) with independent vectors, malformed-element and tamper tests. `num-bigint` modular exponentiation and legacy P-256 scalar multiplication are not constant-time, recorded as a residual risk for legacy traffic only.
+- **Status:** implementation complete for the documented restored scope: fixed-width I2P ElGamal keygen/encrypt/decrypt (`ghosts-i2p-crypto::legacy_encryption`) and M64 ECIES-P256/AES-256-CBC (`ghosts-i2p-crypto::ecies_p256`) with independent vectors, malformed-element and tamper tests. `num-bigint` modular exponentiation and legacy P-256 scalar multiplication are not constant-time, recorded as a residual risk for legacy traffic only.
 - **Source:** `libi2pd/Crypto.cpp`, `CryptoKey.cpp`, legacy garlic helpers.
-- **Target:** `ghosts-crypto::legacy_encryption`. **Depends:** M09/M11.
+- **Target:** `ghosts-i2p-crypto::legacy_encryption`. **Depends:** M09/M11.
 - **Slices:** 1. Exact ElGamal group/key/ciphertext formats. 2. Reviewed constant-
   time secret operations and legacy ECIES-P256 where used. 3. Protocol padding,
   validation and compatibility adapters; legacy session composition stays M36.
@@ -203,7 +203,7 @@ Rust primitives, not new low-level cryptosystems.
 
 - **Status:** implementation complete for Elligator2 mapping/eligibility, RedDSA signing/verification, daily key blinding, credentials/subcredentials, store hashes and b33 encode/decode (including two-byte/client-auth flags). Independent Python-derived vectors; M65 adds B33 offline key records/signing and direct b33 runtime resolution. [M13](M13.md).
 - **Source:** `libi2pd/Blinding.cpp`, `Elligator.cpp`, `Ed25519.cpp` special operations.
-- **Target:** `ghosts-crypto::blinding`. **Depends:** M09/M10.
+- **Target:** `ghosts-i2p-crypto::blinding`. **Depends:** M09/M10.
 - **Slices:** 1. Blinded identities, date/secret derivation and address encodings.
   2. RedDSA key/signature adapters. 3. Elligator maps and inverse eligibility.
 - **Exit:** independent blinding/Elligator vectors and edge points; day rollover,
@@ -217,7 +217,7 @@ Rust primitives, not new low-level cryptosystems.
   key records/offline delegation; Ed25519/Ed25519ph/RedDSA and B33 offline
   material are already present); M67 adds GOST Streebog/3410 and ML-KEM. [Contracts](M16.md).
 - **Source:** `libi2pd/Identity.cpp`, `Identity.h`.
-- **Target:** `ghosts-protocol::identity`. **Depends:** M01/M02/M09/M10;
+- **Target:** `ghosts-i2p-protocol::identity`. **Depends:** M01/M02/M09/M10;
   M11–M13 for their respective optional type IDs.
 - **Slices:** 1. Identity/certificate parsing and hash computation. 2. Modern
   key generation/import/export. 3. Offline/transient signatures, B33 offline
@@ -230,7 +230,7 @@ Rust primitives, not new low-level cryptosystems.
 
 - **Status:** implementation complete for parsing, signed envelopes, address checks and validated signed record construction; external peer acceptance remains an integration gate. [M17](M17.md).
 - **Source:** `libi2pd/RouterInfo.cpp`.
-- **Target:** `ghosts-protocol::router_info`. **Depends:** M03/M16.
+- **Target:** `ghosts-i2p-protocol::router_info`. **Depends:** M03/M16.
 - **Slices:** 1. Bounded parser, options/addresses/capabilities and signed bytes.
   2. Verification/expiry/network-ID/address policy. 3. Builder, serialization
   and capability publication for implemented transports only.
@@ -246,7 +246,7 @@ Rust primitives, not new low-level cryptosystems.
   parse/verify, DatabaseStore key binding and an independent Python ELS2
   decrypt vector. MetaLeaseSet2 builder is not exposed yet. [M18](M18.md).
 - **Source:** `libi2pd/LeaseSet.cpp`.
-- **Target:** `ghosts-protocol::lease_set`. **Depends:** M03/M09/M16;
+- **Target:** `ghosts-i2p-protocol::lease_set`. **Depends:** M03/M09/M16;
   M12/M13 for the formats that use them.
 - **Slices:** 1. Legacy and LeaseSet2 syntax/signatures/expiry. 2. Modern
   encryption keys, offline signatures and publication options. 3. Encrypted and
@@ -261,7 +261,7 @@ Rust primitives, not new low-level cryptosystems.
   freshness gate, store builders and single-layer validation; live engine/socket
   dispatch remains integration work. [M19](M19.md).
 - **Source:** `libi2pd/I2NPProtocol.cpp`.
-- **Target:** `ghosts-protocol::i2np`. **Depends:** M01/M03/M09;
+- **Target:** `ghosts-i2p-protocol::i2np`. **Depends:** M01/M03/M09;
   M17/M18 for database message payloads.
 - **Slices:** 1. Header/message type/expiry/checksum and transport header forms.
   2. Database lookup/store/search replies and delivery status. 3. Tunnel/garlic/
@@ -290,7 +290,7 @@ Rust primitives, not new low-level cryptosystems.
 
 - **Status:** implementation complete for the offline routing index and bounded bucket policy; live NetDb integration and human review remain open. [M21](M21.md) records contracts and limits.
 - **Source:** `libi2pd/KadDHT.cpp`, routing-key/XOR portions of `IdentMetrics.cpp`.
-- **Target:** `ghosts-netdb::dht`. **Depends:** M01/M03/M16.
+- **Target:** `ghosts-i2p-netdb::dht`. **Depends:** M01/M03/M16.
 - **Slices:** 1. XOR distance/order and routing keys. 2. Bucket operations,
   replacement/expiry and closest-peer queries. 3. Diversity and bounded table
   maintenance policies.
@@ -301,7 +301,7 @@ Rust primitives, not new low-level cryptosystems.
 
 - **Status:** implementation complete for validated signed caching, persistence, expiry and corruption handling; live floodfill serving/replication is implemented under M54. [M22](M22.md).
 - **Source:** `libi2pd/NetDb.cpp`, `NetDb.hpp`.
-- **Target:** `ghosts-netdb::store`. **Depends:** M05/M06/M17/M18/M19/M21.
+- **Target:** `ghosts-i2p-netdb::store`. **Depends:** M05/M06/M17/M18/M19/M21.
 - **Slices:** 1. Validated in-memory store and disk cache. 2. Expiry/exploration/
   publication, admission and cleanup. 3. Floodfill lookup/store handlers,
   replication, rate limits and special publication cases.
@@ -313,7 +313,7 @@ Rust primitives, not new low-level cryptosystems.
 
 - **Status:** implementation complete for bounded offline request/publication coordination; live bootstrap/tunneled lookups remain external integration. [M23](M23.md).
 - **Source:** `libi2pd/NetDbRequests.cpp`.
-- **Target:** `ghosts-netdb::requests`. **Depends:** M07/M19/M21/M22;
+- **Target:** `ghosts-i2p-netdb::requests`. **Depends:** M07/M19/M21/M22;
   later M26/M34 through injected transport/tunnel handles.
 - **Slices:** 1. Pending requests, deduplication and bounded retries.
   2. Search replies, failure/timeout handling and direct bootstrap queries.
@@ -330,7 +330,7 @@ Rust primitives, not new low-level cryptosystems.
   [M24](M24.md).
 - **Source:** `libi2pd/Profiling.cpp`, `Family.cpp`, peer ordering in
   `IdentMetrics.cpp`, other selection helpers. Primitive SipHash is M09.
-- **Target:** `ghosts-netdb::profiles` and `selection`. **Depends:** M03/M05/M09/M17/M21.
+- **Target:** `ghosts-i2p-netdb::profiles` and `selection`. **Depends:** M03/M05/M09/M17/M21.
 - **Slices:** 1. Profile updates/decay and bounded persistent state.
   2. Family signature/trust metadata. 3. Selection/diversity, exclusions and
   resistance to repeated failure/eclipsing; wire test events from later modules.
@@ -339,10 +339,10 @@ Rust primitives, not new low-level cryptosystems.
 
 ### M25 — Reseed, SU3 trust and HTTPS bootstrap — 64–128 h (implementation complete; public-network validation external)
 
-- **Status:** implementation complete for local/online scope: local SU3 parsing, mandatory RSA-raw signature verification, trusted signer CN/key store, bounded ZIP/RouterInfo ingestion, HTTPS URL/SSRF policy, redirect/retry/fetch state machine and offline fixtures (`ghosts-netdb::reseed`). Online HTTPS reseed uses the user-authorized pure-Rust TLS 1.3/1.2 transport in `ghosts::reseed_tls` (`rustls` custom provider + `rustls-webpki` + `webpki-roots`; RSA/Ed25519/ECDSA P-256/P-384/P-521 server chains; TLS 1.2 RFC 7905 ChaCha20-Poly1305; no `ring`/AWS-LC/native TLS) with CLI `--reseed-url`. Public-network reseed validation remains an external deployment gate. No verification bypass or native fallback exists.
+- **Status:** implementation complete for local/online scope: local SU3 parsing, mandatory RSA-raw signature verification, trusted signer CN/key store, bounded ZIP/RouterInfo ingestion, HTTPS URL/SSRF policy, redirect/retry/fetch state machine and offline fixtures (`ghosts-i2p-netdb::reseed`). Online HTTPS reseed uses the user-authorized pure-Rust TLS 1.3/1.2 transport in `ghosts_i2p::reseed_tls` (`rustls` custom provider + `rustls-webpki` + `webpki-roots`; RSA/Ed25519/ECDSA P-256/P-384/P-521 server chains; TLS 1.2 RFC 7905 ChaCha20-Poly1305; no `ring`/AWS-LC/native TLS) with CLI `--reseed-url`. Public-network reseed validation remains an external deployment gate. No verification bypass or native fallback exists.
 
 - **Source:** `libi2pd/Reseed.cpp`, reseed certificate material under `contrib/`.
-- **Target:** `ghosts-netdb::reseed`. **Depends:** M05/M07/M08/M11/M17/M22;
+- **Target:** `ghosts-i2p-netdb::reseed`. **Depends:** M05/M07/M08/M11/M17/M22;
   approved pure-Rust TLS and certificate-verification chain for online mode.
 - **Slices:** 1. Local SU3 parsing, trusted signer/certificate selection and
   mandatory signature verification. 2. Bounded archive/RouterInfo ingestion.
@@ -360,7 +360,7 @@ Rust primitives, not new low-level cryptosystems.
   budgets, queues, fairness, expiry and no-fallback mode policy; live host
   transport adapters remain integration work. [M26](M26.md).
 - **Source:** `libi2pd/Transports.cpp`, `TransportSession.h`, `Socks5.h` helpers.
-- **Target:** `ghosts-transport::manager`. **Depends:** M06/M07/M17/M19;
+- **Target:** `ghosts-i2p-transport::manager`. **Depends:** M06/M07/M17/M19;
   M20 supplies configuration at composition time; later M27/M28–M30 implementations.
 - **Slices:** 1. Session handles, connection selection/deduplication and send queues.
   2. Global/peer bandwidth budgets, backpressure and reachability events.
@@ -372,19 +372,19 @@ Rust primitives, not new low-level cryptosystems.
 
 - **Status:** implementation complete for offline NTCP2 XK handshake, framing and session supervision; TCP adapter/reference interop remain external integration. [M27](M27.md).
 - **Source:** `libi2pd/NTCP2.cpp`.
-- **Target:** `ghosts-transport::ntcp2`. **Depends:** M03/M07/M09/M10/M17/M19/M26.
+- **Target:** `ghosts-i2p-transport::ntcp2`. **Depends:** M03/M07/M09/M10/M17/M19/M26.
 - **Slices:** 1. Deterministic initiator/responder handshake engine and transcript.
   2. Framing, padding, data blocks, encryption/rekey and termination.
   3. TCP adapter, deadlines, identity validation and reference interoperability.
 - **Exit:** both directions interoperable; fragmented/coalesced TCP input,
   handshake tampering, replay, clock skew, oversize blocks, counter exhaustion
-  and shutdown covered; no success based solely on two ghosts peers.
+  and shutdown covered; no success based solely on two ghosts-i2p peers.
 
 ### M28 — SSU2 packet protection and session handshake — 96–176 h
 
 - **Status:** implementation complete for offline SSU2 data protection, X25519 request/retry/created/confirmed handshake and typed blocks; TokenRequest/fragmentation/live dispatch are explicit unsupported or external integration boundaries. [M28](M28.md).
 - **Source:** `libi2pd/SSU2.cpp`, handshake/header sections of `SSU2Session.cpp`.
-- **Target:** `ghosts-transport::ssu2::handshake`. **Depends:** M07/M09/M10/M17/M19/M26.
+- **Target:** `ghosts-i2p-transport::ssu2::handshake`. **Depends:** M07/M09/M10/M17/M19/M26.
 - **Slices:** 1. Packet headers, tokens, packet-number/nonce construction and
   protection. 2. Initiator/responder handshake and key transition state machine.
   3. UDP adapter, cookie/token budgets and reference packet tests.
@@ -397,7 +397,7 @@ Rust primitives, not new low-level cryptosystems.
   fragmentation/reassembly, window recovery and timeout accounting; reference
   non-ideal-link interoperability remains external. [M29](M29.md).
 - **Source:** reliability/data sections of `libi2pd/SSU2Session.cpp`.
-- **Target:** `ghosts-transport::ssu2::reliable`. **Depends:** M19/M28.
+- **Target:** `ghosts-i2p-transport::ssu2::reliable`. **Depends:** M19/M28.
 - **Slices:** 1. Blocks, fragmentation/reassembly and ACK encoding.
   2. Retransmission, duplicate detection, congestion/window scheduling.
   3. MTU handling, key lifecycle, termination, queue and timer accounting.
@@ -411,7 +411,7 @@ Rust primitives, not new low-level cryptosystems.
 
 - **Source:** `libi2pd/SSU2OutOfSession.cpp`, relay/peer-test sections of
   `SSU2.cpp` and `SSU2Session.cpp`.
-- **Target:** `ghosts-transport::ssu2::reachability`. **Depends:** M24/M28/M29.
+- **Target:** `ghosts-i2p-transport::ssu2::reachability`. **Depends:** M24/M28/M29.
 - **Slices:** 1. Introducers, relay requests and out-of-session packet policies.
   2. Peer tests, address changes and NAT state. 3. IPv4/IPv6/firewalled paths,
   expiration, anti-amplification and reference topology tests.
@@ -427,7 +427,7 @@ Rust primitives, not new low-level cryptosystems.
   shapes and externally generated multilayer vectors; live build integration
   remains outside this module. [M31](M31.md).
 - **Source:** `libi2pd/TunnelBase.cpp`, `TunnelConfig.cpp`, tunnel AES in `Crypto.cpp`.
-- **Target:** `ghosts-tunnel::config` and `crypto`. **Depends:** M01/M09/M10/M17.
+- **Target:** `ghosts-i2p-tunnel::config` and `crypto`. **Depends:** M01/M09/M10/M17.
 - **Slices:** 1. Tunnel IDs, hop/config types and lifetime limits. 2. Layer/IV
   key generation and exact double-IV encryption/decryption behavior.
   3. Deterministic multi-hop crypto vectors and invalid configuration handling.
@@ -440,7 +440,7 @@ Rust primitives, not new low-level cryptosystems.
 - **Source:** build sections of `libi2pd/Tunnel.cpp`, short build records/keys
   in `TunnelConfig.cpp`, build helpers in `I2NPProtocol.cpp` and
   `TransitTunnel.cpp`.
-- **Target:** `ghosts-tunnel::build`. **Depends:** M03/M07/M09/M10/M19/M24/M31;
+- **Target:** `ghosts-i2p-tunnel::build`. **Depends:** M03/M07/M09/M10/M19/M24/M31;
   M12 only for required legacy build formats; injected M26 transport handle.
 - **Slices:** 1. Modern short/variable build records, encryption and ordering.
   2. Build reply decryption, status, matching and timeouts. 3. Required historical
@@ -452,7 +452,7 @@ Rust primitives, not new low-level cryptosystems.
 
 - **Status:** implementation complete for offline gateway coalescing/fragmentation, endpoint reassembly and delivery; live dispatch/reference fixtures remain external integration. [M33](M33.md).
 - **Source:** `libi2pd/TunnelGateway.cpp`, `TunnelEndpoint.cpp`.
-- **Target:** `ghosts-tunnel::data`. **Depends:** M06/M19/M31/M32.
+- **Target:** `ghosts-i2p-tunnel::data`. **Depends:** M06/M19/M31/M32.
 - **Slices:** 1. Tunnel cell packing, padding/checksums and delivery instructions.
   2. Message fragmentation/reassembly and ordering. 3. Gateway/endpoint I2NP
   delivery, duplicate limits and timeout cleanup.
@@ -464,7 +464,7 @@ Rust primitives, not new low-level cryptosystems.
 
 - **Status:** implementation complete for offline outbound pool demand, rotation, expiry and lookup handoff; inbound/live exploratory routing remains external integration. [M34](M34.md).
 - **Source:** `libi2pd/TunnelPool.cpp`, management sections of `Tunnel.cpp`.
-- **Target:** `ghosts-tunnel::pool`. **Depends:** M03/M07/M24/M31/M32/M33;
+- **Target:** `ghosts-i2p-tunnel::pool`. **Depends:** M03/M07/M24/M31/M32/M33;
   later M23 integration through lookup callbacks.
 - **Slices:** 1. Inbound/outbound pool demand, build scheduling and matching.
   2. Expiry/rotation, tunnel tests and graceful draining. 3. Exploratory/client
@@ -477,7 +477,7 @@ Rust primitives, not new low-level cryptosystems.
 
 - **Status:** implementation complete for offline participant state, forwarding roles, credits, replay and expiry; live transport/reference traffic remain external integration. [M35](M35.md).
 - **Source:** `libi2pd/TransitTunnel.cpp`, admission dispatch in `Tunnel.cpp`.
-- **Target:** `ghosts-tunnel::transit`. **Depends:** M06/M26/M31/M32/M33.
+- **Target:** `ghosts-i2p-tunnel::transit`. **Depends:** M06/M26/M31/M32/M33.
 - **Slices:** 1. Build admission and role-specific forwarding. 2. Bandwidth/
   count/lifetime enforcement and per-peer limits. 3. Reference participation,
   notransit policy and shutdown/draining.
@@ -490,7 +490,7 @@ Rust primitives, not new low-level cryptosystems.
 
 - **Status:** implementation complete for modern garlic, status and pre-established AES tag envelopes; M64 adds explicit built-in ElGamal/ECIES-P256 bootstrap providers while modern-session unknown tags still fail closed. [M36](M36.md).
 - **Source:** `libi2pd/Garlic.cpp`.
-- **Target:** `ghosts-destination::garlic`. **Depends:** M09/M16/M18/M19/M33;
+- **Target:** `ghosts-i2p-destination::garlic`. **Depends:** M09/M16/M18/M19/M33;
   M12 for legacy mode; later M37 modern session implementation.
 - **Slices:** 1. Clove parsing, delivery instructions and expiry.
   2. Modern session dispatch and delivery-status binding. 3. Legacy AES/ElGamal
@@ -503,7 +503,7 @@ Rust primitives, not new low-level cryptosystems.
 
 - **Status:** implementation complete for Elligator2 IK frames, rotation, Noise N, receipts, termination and single-use replies; tests pass under the Linux/modern test-based acceptance scope. [M37](M37.md).
 - **Source:** `libi2pd/ECIESX25519AEADRatchetSession.cpp`.
-- **Target:** `ghosts-destination::ratchet`. **Depends:** M03/M07/M09/M10/M18/M19;
+- **Target:** `ghosts-i2p-destination::ratchet`. **Depends:** M03/M07/M09/M10/M18/M19;
   M36 envelope interface; M13 Elligator2 for two-way wire setup.
 - **Slices:** 1. New-session Noise transcripts and one-way/two-way setup.
   2. Existing-session tags, ratchet advancement, key caches and acknowledgements.
@@ -517,7 +517,7 @@ Rust primitives, not new low-level cryptosystems.
 - **Status:** implementation complete for local destination LS2 publication/withdrawal/idle-resume and bounded remote LS2 cache; live NetDb/tunnel adapters remain integration. [M38](M38.md).
 
 - **Source:** `libi2pd/Destination.cpp`.
-- **Target:** `ghosts-destination::manager`. **Depends:** M05/M07/M16/M18/M34/M36/M37;
+- **Target:** `ghosts-i2p-destination::manager`. **Depends:** M05/M07/M16/M18/M34/M36/M37;
   injected M23 lookup/publication handle.
 - **Slices:** 1. Persistent/transient destinations, key ownership and tunnel demand.
   2. LeaseSet publication/refresh, remote resolution and encrypted variants.
@@ -531,7 +531,7 @@ Rust primitives, not new low-level cryptosystems.
 - **Status:** implementation complete for streaming packet codec, bounded window/reassembly/retransmission and close/reset state machine; live tunnel transport/congestion calibration remain integration. [M39](M39.md).
 
 - **Source:** `libi2pd/Streaming.cpp`.
-- **Target:** `ghosts-destination::streaming`. **Depends:** M03/M07/M16/M36/M37/M38.
+- **Target:** `ghosts-i2p-destination::streaming`. **Depends:** M03/M07/M16/M36/M37/M38.
 - **Slices:** 1. Packet codec, flags/options, signatures and connection handshake.
   2. ACK/NACK, sequence/window/congestion and retransmission behavior.
   3. Ordered byte streams, async backpressure, half/full close/reset and idle
@@ -545,7 +545,7 @@ Rust primitives, not new low-level cryptosystems.
 - **Status:** implementation complete for bounded Data envelope, raw/v1/v2/v3 datagram codecs, authentication labels and session limits; live sockets/options/offline keys remain outside scope. [M40](M40.md).
 
 - **Source:** `libi2pd/Datagram.cpp`.
-- **Target:** `ghosts-destination::datagram`. **Depends:** M16/M36/M37/M38.
+- **Target:** `ghosts-i2p-destination::datagram`. **Depends:** M16/M36/M37/M38.
 - **Slices:** 1. Repliable/raw format codecs and authentication differences.
   2. Session send/receive, ports and size limits. 3. Any baseline newer variant,
   cache/replay policies and reference integration with SAM/UDP consumers.
@@ -560,7 +560,7 @@ Rust primitives, not new low-level cryptosystems.
 - **Status:** implementation complete for local hosts, `.b32`/literal resolution, bounded subscriptions and Linux persistence; M65 adds direct `.b33.i2p` decoding and live blinded-name resolution. [M41](M41.md).
 
 - **Source:** `libi2pd_client/AddressBook.cpp`.
-- **Target:** `ghosts-client::address_book`. **Depends:** M02/M05/M08/M16/M18/M38;
+- **Target:** `ghosts-i2p-client::address_book`. **Depends:** M02/M05/M08/M16/M18/M38;
   M13 for blinded names; injected streaming client for subscriptions.
 - **Slices:** 1. Local hosts, `.b32.i2p` and destination literal resolution.
   2. Subscriptions, persistence/conflicts and address-helper policy.
@@ -575,7 +575,7 @@ Rust primitives, not new low-level cryptosystems.
 
 - **Source:** `libi2pd_client/ClientContext.cpp`, `I2PService.cpp`,
   `MatchedDestination.cpp`, `BoostStream.h`, `libi2pd/api.cpp`.
-- **Target:** `ghosts-client::manager` and root Rust embedding facade.
+- **Target:** `ghosts-i2p-client::manager` and root Rust embedding facade.
   **Depends:** M04/M07/M38/M39; later all enabled service adapters.
 - **Slices:** 1. Typed destination/stream handles and service ownership.
   2. Matched destination/lease selection and listener lifecycle.
@@ -589,7 +589,7 @@ Rust primitives, not new low-level cryptosystems.
 - **Status:** implementation complete for bounded SAM v3 protocol/session engine (M41 naming, DEST generate, STREAM session checks); live socket forwarding is adapter integration. [M43](M43.md).
 
 - **Source:** `libi2pd_client/SAM.cpp`, `tests/test-sam-version.sh` behavior.
-- **Target:** `ghosts-client::sam`. **Depends:** M07/M16/M38/M39/M41/M42;
+- **Target:** `ghosts-i2p-client::sam`. **Depends:** M07/M16/M38/M39/M41/M42;
   M40 for datagram/raw modes.
 - **Slices:** 1. Bounded line parser/version negotiation and errors.
   2. Basic session, naming, stream connect/accept/forward (alpha subset).
@@ -604,7 +604,7 @@ Rust primitives, not new low-level cryptosystems.
 - **Status:** implementation complete for bounded I2P-only HTTP proxy request policy, privacy filtering and error pages; socket/stream relay is adapter integration. [M44](M44.md).
 
 - **Source:** `libi2pd_client/HTTPProxy.cpp`.
-- **Target:** `ghosts-client::http_proxy`. **Depends:** M07/M08/M39/M41/M42.
+- **Target:** `ghosts-i2p-client::http_proxy`. **Depends:** M07/M08/M39/M41/M42.
 - **Slices:** 1. Request target/host handling and I2P routing. 2. Header privacy,
   address helpers, body streaming/CONNECT where supported. 3. Explicit outproxy
   policy, authentication/error pages and abuse limits.
@@ -617,7 +617,7 @@ Rust primitives, not new low-level cryptosystems.
 - **Status:** implementation complete for bounded SOCKS4a/SOCKS5 codecs, reply codes and I2P-only policy; stream relay is adapter integration. [M45](M45.md).
 
 - **Source:** `libi2pd_client/SOCKS.cpp`.
-- **Target:** `ghosts-client::socks_proxy`. **Depends:** M07/M39/M41/M42;
+- **Target:** `ghosts-i2p-client::socks_proxy`. **Depends:** M07/M39/M41/M42;
   M40 for supported UDP behavior.
 - **Slices:** 1. Baseline-supported SOCKS versions/auth/commands and address
   codec. 2. I2P connect, relay and bounded half-close. 3. Optional UDP/outproxy
@@ -630,7 +630,7 @@ Rust primitives, not new low-level cryptosystems.
 - **Status:** implementation complete for bounded TCP forwarder config, ACL, quotas, idle expiry and lifecycle; live socket connect/accept adapters compose on top. [M46](M46.md).
 
 - **Source:** `libi2pd_client/I2PTunnel.cpp`.
-- **Target:** `ghosts-client::tcp_tunnel`. **Depends:** M04/M07/M38/M39/M41/M42.
+- **Target:** `ghosts-i2p-client::tcp_tunnel`. **Depends:** M04/M07/M38/M39/M41/M42.
 - **Slices:** 1. Tunnel config/keys, client forwarder and destination resolution.
   2. Server accept/target connections, ACLs and privacy-sensitive metadata.
   3. Reload/port changes, idle/retry/half-close and connection quotas.
@@ -643,7 +643,7 @@ Rust primitives, not new low-level cryptosystems.
 - **Status:** implementation complete for bounded UDP listener/flow table, reply routing, ACL/quotas and expiry; live socket adapters compose on top. [M47](M47.md).
 
 - **Source:** `libi2pd_client/UDPTunnel.cpp`.
-- **Target:** `ghosts-client::udp_tunnel`. **Depends:** M04/M07/M38/M40/M41/M42.
+- **Target:** `ghosts-i2p-client::udp_tunnel`. **Depends:** M04/M07/M38/M40/M41/M42.
 - **Slices:** 1. Port/address/session mapping and config. 2. Datagram forwarding,
   flow lifetimes, MTU/size and identity semantics. 3. ACLs, quotas, NAT reply
   mapping and reload/shutdown.
@@ -655,7 +655,7 @@ Rust primitives, not new low-level cryptosystems.
 - **Status:** implementation complete for bounded I2CP framing and session/message control engine; live tunnel/socket delivery remains adapter integration. [M48](M48.md).
 
 - **Source:** `libi2pd_client/I2CP.cpp`.
-- **Target:** `ghosts-client::i2cp`. **Depends:** M07/M16/M18/M38/M40/M42;
+- **Target:** `ghosts-i2p-client::i2cp`. **Depends:** M07/M16/M18/M38/M40/M42;
   optional M11–M13 type capabilities.
 - **Slices:** 1. Message framing/codecs, handshake and size limits.
   2. Session creation/reconfiguration, destination/LeaseSet and lookup flows.
@@ -670,7 +670,7 @@ Rust primitives, not new low-level cryptosystems.
 
 - **Status:** implementation complete for Linux foreground daemon/control socket, M52 client, Slint UI/tray, systemd/KDE autostart templates and lifecycle tests; installer/service-manager execution outside sandbox remains deployment validation. [M50](M50.md).
 - **Source:** `daemon/i2pd.cpp`, `Daemon.cpp`, `UnixDaemon.cpp`, Linux build/install/config material in the checkout. Windows/Win32 and Haiku platform files are out of scope (Linux only).
-- **Target:** root `ghosts` binary/library. **Depends:** M04/M05/M06/M07/M20/M42;
+- **Target:** root `ghosts-i2p` binary/library. **Depends:** M04/M05/M06/M07/M20/M42;
   composes implemented subsystems rather than importing all before first startup.
 - **Slices:** 1. Linux foreground startup, config validation and supervised stop.
   2. Linux service/signals/privilege handling and read-only import/copy migration. Windows/Win32/Haiku/macOS/BSD targets remain out of scope.

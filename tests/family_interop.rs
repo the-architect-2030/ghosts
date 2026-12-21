@@ -1,8 +1,8 @@
 #![cfg(target_os = "linux")]
-#[path = "../crates/ghosts-core/tests/support/storage_fixture.rs"]
+#[path = "../crates/ghosts-i2p-core/tests/support/storage_fixture.rs"]
 mod support;
-use ghosts_core::family as family_names;
-use ghosts_netdb::family::{FamilyCertificates, FamilySigner};
+use ghosts_i2p_core::family as family_names;
+use ghosts_i2p_netdb::family::{FamilyCertificates, FamilySigner};
 use std::process::Command;
 use support::Fixture;
 
@@ -16,21 +16,21 @@ fn openssl(args: &[&str]) {
 
 #[test]
 fn family_certificate_and_claim_interop_with_openssl() {
-    if std::env::var_os("GHOSTS_RUN_REFERENCE_TESTS").is_none() {
+    if std::env::var_os("GHOSTS_I2P_RUN_REFERENCE_TESTS").is_none() {
         return;
     }
     let tmp = Fixture::new();
     let dir = tmp.path();
 
-    // Ghosts-created key/certificate parse in OpenSSL; an OpenSSL signature
+    // Ghosts-I2P-created key/certificate parse in OpenSSL; an OpenSSL signature
     // over our claim message verifies with our public key.
     let signer = FamilySigner::generate().unwrap();
     let cert_pem = signer
         .create_certificate_pem("opensslfam", 1_700_000_000, 1_800_000_000)
         .unwrap();
     let key_pem = signer.to_pem();
-    let cert_path = dir.join("ghosts.crt");
-    let key_path = dir.join("ghosts.key");
+    let cert_path = dir.join("ghosts-i2p.crt");
+    let key_path = dir.join("ghosts-i2p.key");
     std::fs::write(&cert_path, cert_pem).unwrap();
     std::fs::write(&key_path, key_pem).unwrap();
     openssl(&[
@@ -54,22 +54,22 @@ fn family_certificate_and_claim_interop_with_openssl() {
         .output()
         .unwrap();
     assert!(public_pem.status.success());
-    let public_path = dir.join("ghosts.pub");
+    let public_path = dir.join("ghosts-i2p.pub");
     std::fs::write(&public_path, public_pem.stdout).unwrap();
-    let identity = ghosts_core::wire::RouterHash::from_bytes([0x42; 32]);
+    let identity = ghosts_i2p_core::wire::RouterHash::from_bytes([0x42; 32]);
     let claim = signer.sign_claim("OpenSSLFam", &identity).unwrap();
     let mut raw = [0u8; 64];
-    let written = ghosts_core::encoding::base64_decode(
+    let written = ghosts_i2p_core::encoding::base64_decode(
         claim.as_bytes(),
         &mut raw,
-        ghosts_core::encoding::Limits {
+        ghosts_i2p_core::encoding::Limits {
             input: 128,
             output: 64,
         },
     )
     .unwrap();
     assert_eq!(written, 64);
-    let der = ghosts_crypto::ecdsa::der_ecdsa_signature(
+    let der = ghosts_i2p_crypto::ecdsa::der_ecdsa_signature(
         &num_bigint::BigUint::from_bytes_be(&raw[..32]),
         &num_bigint::BigUint::from_bytes_be(&raw[32..]),
     );
@@ -99,7 +99,7 @@ fn family_certificate_and_claim_interop_with_openssl() {
         String::from_utf8_lossy(&verify.stderr)
     );
 
-    // OpenSSL-created SEC1 key and self-signed certificate parse in Ghosts.
+    // OpenSSL-created SEC1 key and self-signed certificate parse in Ghosts-I2P.
     let ec_key = dir.join("openssl.key");
     let ec_cert = dir.join("openssl.crt");
     openssl(&[

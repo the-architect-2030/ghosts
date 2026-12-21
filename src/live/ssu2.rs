@@ -1,8 +1,8 @@
 //! Live SSU2 UDP transport embedded in the shared router event loop and
 //! RouterEngine session manager.
 use super::*;
-use ghosts_protocol::router_info::TransportKeys;
-use ghosts_transport::ssu2::{
+use ghosts_i2p_protocol::router_info::TransportKeys;
+use ghosts_i2p_transport::ssu2::{
     blocks::{self, Block},
     fragments::{self, Reassembly},
     handshake::{Initiator, InitiatorReply, Responder, ResponderOptions, ResponderReply},
@@ -201,7 +201,7 @@ const PEER_TEST_SKEW_SECONDS: u64 = 60;
 
 fn random_u32() -> Result<u32, LiveError> {
     let bytes: [u8; 4] =
-        ghosts_crypto::modern::rng::random_array().map_err(|_| LiveError::Entropy)?;
+        ghosts_i2p_crypto::modern::rng::random_array().map_err(|_| LiveError::Entropy)?;
     Ok(u32::from_be_bytes(bytes))
 }
 
@@ -442,7 +442,7 @@ fn send_hole_punch_out_of_session(
     let connection = nonce_connection(nonce);
     let source = std::array::from_fn(|i| !connection[i]);
     let token: [u8; 8] =
-        ghosts_crypto::modern::rng::random_array().map_err(|_| LiveError::Entropy)?;
+        ghosts_i2p_crypto::modern::rng::random_array().map_err(|_| LiveError::Entropy)?;
     let packet = out_of_session::encode_hole_punch(
         remote_intro,
         network,
@@ -808,7 +808,7 @@ impl LiveNode {
             .begin(*peer, addr, 0, mono)
             .map_err(|_| LiveError::Capacity)?;
         let tail: [u8; 4] =
-            ghosts_crypto::modern::rng::random_array().map_err(|_| LiveError::Entropy)?;
+            ghosts_i2p_crypto::modern::rng::random_array().map_err(|_| LiveError::Entropy)?;
         let mut value = [0u8; 8];
         value[..4].copy_from_slice(&nonce.to_be_bytes());
         value[4..].copy_from_slice(&tail);
@@ -1571,7 +1571,7 @@ impl LiveNode {
                     let result = (|| -> Result<(), LiveError> {
                         let opened = receiver.open(packet)?;
                         let decoded = blocks::decode(&opened.body).map_err(|_| {
-                            LiveError::Ssu2(ghosts_transport::ssu2::packet::Error::Block)
+                            LiveError::Ssu2(ghosts_i2p_transport::ssu2::packet::Error::Block)
                         })?;
                         let mut i2np_bodies: Vec<(u8, Vec<u8>)> = Vec::new();
                         let mut controller: Vec<Vec<u8>> = Vec::new();

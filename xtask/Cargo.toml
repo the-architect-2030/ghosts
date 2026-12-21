@@ -4,7 +4,7 @@ version = "0.1.0-dev"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
-description = "Rust packaging automation for Ghosts"
+description = "Rust packaging automation for Ghosts-I2P"
 publish = false
 
 [dependencies]

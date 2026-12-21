@@ -1,4 +1,4 @@
-# Transports and sessions inside Ghosts
+# Transports and sessions inside Ghosts-I2P
 
 ## The problem
 
@@ -15,7 +15,7 @@ to exhaust memory/time:
 - Observed network addresses and authenticated handshake timestamps feed
   routing and peer-derived time without becoming an unbounded trust override.
 
-## How Ghosts solves it
+## How Ghosts-I2P solves it
 
 ### NTCP2 live adapter
 

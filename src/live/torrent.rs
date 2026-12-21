@@ -3,32 +3,32 @@
 //! loop without clearnet proxies or external dependencies.
 use super::*;
 use crate::control::{TorrentAction, TorrentStatus};
-use ghosts_client::torrent::{AnnounceEvent, TrackerRequest, parse_magnet};
-use ghosts_client::torrent::{MAX_TRACKER_PEERS, PeerMessage, encode_peer_message};
-use ghosts_client::torrent_datagram::{
+use ghosts_i2p_client::torrent::{AnnounceEvent, TrackerRequest, parse_magnet};
+use ghosts_i2p_client::torrent::{MAX_TRACKER_PEERS, PeerMessage, encode_peer_message};
+use ghosts_i2p_client::torrent_datagram::{
     DatagramTrackerResponse, encode_datagram_announce_request, encode_datagram_connect_request,
     parse_datagram_tracker_response,
 };
-use ghosts_client::torrent_dht::{
+use ghosts_i2p_client::torrent_dht::{
     DhtNodeInfo, DhtStore, DhtTorrentPeers, KrpcMessage, KrpcQuery, KrpcResponse,
     MAX_DHT_NODES_IN_PACKET, NodeId, RoutingTable, derive_node_id, load_dht_store, save_dht_store,
     verify_node_id,
 };
-use ghosts_client::torrent_extensions::I2pDhtPorts;
-use ghosts_client::torrent_http::{TorrentHttpResponse, TorrentHttpRouter};
-use ghosts_client::torrent_magnet::{MetadataPeer, MetadataPeerEvent};
-use ghosts_client::torrent_peer::{PeerEvent, PeerTransfer};
-use ghosts_client::torrent_rpc::{MAX_RPC_REQUEST, TorrentRpcHandler};
-use ghosts_client::torrent_storage::{
+use ghosts_i2p_client::torrent_extensions::I2pDhtPorts;
+use ghosts_i2p_client::torrent_http::{TorrentHttpResponse, TorrentHttpRouter};
+use ghosts_i2p_client::torrent_magnet::{MetadataPeer, MetadataPeerEvent};
+use ghosts_i2p_client::torrent_peer::{PeerEvent, PeerTransfer};
+use ghosts_i2p_client::torrent_rpc::{MAX_RPC_REQUEST, TorrentRpcHandler};
+use ghosts_i2p_client::torrent_storage::{
     initialize_torrent_files, load_torrent_directory, read_torrent_piece, save_magnet_file,
     save_torrent_metadata, verify_torrent_files, write_torrent_piece,
 };
-use ghosts_client::torrent_tracker::{
+use ghosts_i2p_client::torrent_tracker::{
     MAX_TRACKER_HEADER_BYTES, MAX_TRACKER_RESPONSE_BYTES, TrackerHttpRequest,
     build_tracker_http_request, parse_tracker_http_response,
 };
-use ghosts_core::config::TorrentTunnelSpec;
-use ghosts_core::http::{HttpLimits, Request as HttpParseRequest};
+use ghosts_i2p_core::config::TorrentTunnelSpec;
+use ghosts_i2p_core::http::{HttpLimits, Request as HttpParseRequest};
 
 pub(super) const MAX_TORRENT_RPC_CONNECTIONS: usize = 64;
 pub(super) const MAX_TORRENT_SERVERS: usize = 128;
@@ -717,7 +717,7 @@ impl LiveNode {
                 .into_iter()
                 .map(|(_, state)| state)
             {
-                if state.status == ghosts_client::torrent::TorrentStatus::Stopped {
+                if state.status == ghosts_i2p_client::torrent::TorrentStatus::Stopped {
                     continue;
                 }
                 let mut urls: Vec<String> = state.meta.trackers.clone();
@@ -826,7 +826,7 @@ impl LiveNode {
         &mut self,
         tunnel_index: usize,
         info_hash: [u8; 20],
-        response: &ghosts_client::torrent::TrackerResponse,
+        response: &ghosts_i2p_client::torrent::TrackerResponse,
     ) {
         if let Some(handler) = self.torrent_handler_mut(tunnel_index)
             && let Some(id) = handler.registry().find_id(&info_hash)
@@ -924,7 +924,7 @@ impl LiveNode {
             .send_sam_datagram(
                 local_destination,
                 target,
-                ghosts_client::sam::Style::Datagram(3),
+                ghosts_i2p_client::sam::Style::Datagram(3),
                 &packet,
                 task.udp_from_port,
                 task.udp_port,
@@ -1041,7 +1041,7 @@ impl LiveNode {
         };
         let (uploaded, downloaded, left, done) =
             if let Some(torrent_state) = handler.registry().get(id) {
-                if torrent_state.status == ghosts_client::torrent::TorrentStatus::Stopped {
+                if torrent_state.status == ghosts_i2p_client::torrent::TorrentStatus::Stopped {
                     return true;
                 }
                 let uploaded = torrent_state.uploaded;
@@ -1219,7 +1219,7 @@ impl LiveNode {
                 .into_iter()
                 .map(|(_, state)| state)
             {
-                if state.status == ghosts_client::torrent::TorrentStatus::Stopped
+                if state.status == ghosts_i2p_client::torrent::TorrentStatus::Stopped
                     || state.is_complete()
                 {
                     continue;
@@ -1323,7 +1323,8 @@ impl LiveNode {
         let Some(state) = handler.registry().get(id) else {
             return false;
         };
-        if state.is_complete() || state.status == ghosts_client::torrent::TorrentStatus::Stopped {
+        if state.is_complete() || state.status == ghosts_i2p_client::torrent::TorrentStatus::Stopped
+        {
             return false;
         }
         if task.transfer.is_none() {
@@ -1480,7 +1481,7 @@ impl LiveNode {
             let _ = self.send_sam_datagram(
                 local_destination,
                 peer,
-                ghosts_client::sam::Style::Datagram(3),
+                ghosts_i2p_client::sam::Style::Datagram(3),
                 &encoded,
                 from_port,
                 port,
@@ -1493,7 +1494,7 @@ impl LiveNode {
         tunnel_index: usize,
         info_hash: [u8; 20],
         stream_id: u32,
-        batch: ghosts_client::torrent_peer::PeerBatch,
+        batch: ghosts_i2p_client::torrent_peer::PeerBatch,
         torrents_dir: &str,
     ) -> Result<(), ()> {
         let mut outgoing = batch.outgoing;
@@ -1633,21 +1634,21 @@ impl LiveNode {
         let local_destination = self.torrent_tunnels[task.tunnel_index].local_destination;
         if task.transfer.is_none() {
             if task.handshake.len().saturating_add(data.len())
-                > ghosts_client::torrent::HANDSHAKE_LENGTH + 64 * 1024
+                > ghosts_i2p_client::torrent::HANDSHAKE_LENGTH + 64 * 1024
             {
                 self.cleanup_inbound_task(task);
                 return false;
             }
             task.handshake.extend_from_slice(&data);
-            if task.handshake.len() < ghosts_client::torrent::HANDSHAKE_LENGTH {
+            if task.handshake.len() < ghosts_i2p_client::torrent::HANDSHAKE_LENGTH {
                 if state == Some(StreamState::Closed) || now >= task.deadline {
                     self.cleanup_inbound_task(task);
                     return false;
                 }
                 return true;
             }
-            let handshake = match ghosts_client::torrent::PeerHandshake::decode(
-                &task.handshake[..ghosts_client::torrent::HANDSHAKE_LENGTH],
+            let handshake = match ghosts_i2p_client::torrent::PeerHandshake::decode(
+                &task.handshake[..ghosts_i2p_client::torrent::HANDSHAKE_LENGTH],
             ) {
                 Ok(handshake) => handshake,
                 Err(_) => {
@@ -1664,7 +1665,7 @@ impl LiveNode {
                     .into_iter()
                     .find_map(|(_, torrent)| {
                         (torrent.meta.info_hash == info_hash
-                            && torrent.status != ghosts_client::torrent::TorrentStatus::Stopped)
+                            && torrent.status != ghosts_i2p_client::torrent::TorrentStatus::Stopped)
                             .then(|| {
                                 (
                                     torrent.meta.clone(),
@@ -2362,7 +2363,7 @@ impl LiveNode {
             let _ = self.send_sam_datagram(
                 datagram.local,
                 target,
-                ghosts_client::sam::Style::Datagram(3),
+                ghosts_i2p_client::sam::Style::Datagram(3),
                 &payload,
                 from_port,
                 to_port,
@@ -2388,7 +2389,7 @@ impl LiveNode {
                         .into_iter()
                         .map(|(_, state)| state)
                     {
-                        if state.status != ghosts_client::torrent::TorrentStatus::Stopped {
+                        if state.status != ghosts_i2p_client::torrent::TorrentStatus::Stopped {
                             hashes.push(state.meta.info_hash);
                         }
                     }
@@ -2578,7 +2579,7 @@ impl LiveNode {
                     let _ = self.send_sam_datagram(
                         local_destination,
                         target,
-                        ghosts_client::sam::Style::Datagram(3),
+                        ghosts_i2p_client::sam::Style::Datagram(3),
                         &payload,
                         from_port,
                         to_port,
@@ -2603,10 +2604,10 @@ impl LiveNode {
                     info_hash: hex_bytes(&state.meta.info_hash),
                     name: state.meta.name.clone(),
                     status: match state.status {
-                        ghosts_client::torrent::TorrentStatus::Stopped => 0,
-                        ghosts_client::torrent::TorrentStatus::Verifying => 2,
-                        ghosts_client::torrent::TorrentStatus::Downloading => 4,
-                        ghosts_client::torrent::TorrentStatus::Seeding => 6,
+                        ghosts_i2p_client::torrent::TorrentStatus::Stopped => 0,
+                        ghosts_i2p_client::torrent::TorrentStatus::Verifying => 2,
+                        ghosts_i2p_client::torrent::TorrentStatus::Downloading => 4,
+                        ghosts_i2p_client::torrent::TorrentStatus::Seeding => 6,
                     },
                     pending: false,
                     downloaded: state.downloaded,

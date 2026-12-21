@@ -1,8 +1,8 @@
 # Configuration
 
-Ghosts uses a bounded configuration parser rather than silently accepting every
+Ghosts-I2P uses a bounded configuration parser rather than silently accepting every
 upstream i2pd option. The supported schema is documented in [M04](../M04.md);
-the raw catalog is tracked in `crates/ghosts-core/src/config/catalog.txt`.
+the raw catalog is tracked in `crates/ghosts-i2p-core/src/config/catalog.txt`.
 
 ## File format and precedence
 
@@ -17,7 +17,7 @@ being ignored. Secret values are not echoed in status/diagnostic responses.
 Validate a config file before starting:
 
 ```bash
-./target/release/ghosts --check-config < ghosts.conf
+./target/release/ghosts-i2p --check-config < ghosts-i2p.conf
 ```
 
 ## Supported main options
@@ -172,7 +172,7 @@ Key behavior:
   validation.
 - `sam.enabled=true` (default true, matching i2pd) configures the SAM
   TCP/UDP listener; `i2cp.enabled=true` (default false) configures I2CP.
-  `sam.singlethread`/`i2cp.singlethread` accept only `true` in Ghosts'
+  `sam.singlethread`/`i2cp.singlethread` accept only `true` in Ghosts-I2P'
   single-event-loop runtime; `false` fails closed. `i2cp.inboundlimit` and
   `i2cp.outboundlimit` (KB/s, 0 = router bandwidth) are returned in I2CP
   `BandwidthLimitsMessage`.
@@ -181,7 +181,7 @@ Key behavior:
   names `i2pcontrol.crt.pem`/`i2pcontrol.key.pem`, relative to the live data
   directory). The default password is the i2pd-compatible `itoopie`; change it
   before binding beyond loopback. CLI TLS flags override address/cert/key and
-  `GHOSTS_CONTROL_PASSWORD` overrides the password.
+  `GHOSTS_I2P_CONTROL_PASSWORD` overrides the password.
 - `addressbook.enabled=false` keeps the local address book empty (b32/literal
   destinations still work); `addressbook.hostsfile` loads a bounded local hosts
   file at live startup unless `--hosts` is given. `addressbook.defaulturl`
@@ -199,7 +199,7 @@ Key behavior:
   both NTCP2 and SSU2 (refreshing/republishing when it changes; explicit
   advertised endpoints take precedence and non-public addresses are ignored).
   `upnp.name` sets the mapping description (default `I2Pd`). If UPnP discovery
-  fails, Ghosts attempts NAT-PMP automatically on a private IPv4 default-route
+  fails, Ghosts-I2P attempts NAT-PMP automatically on a private IPv4 default-route
   gateway; failures log a warning and startup continues unpublished/local.
 - `limits.coresize` (KB) and `limits.openfiles` set daemon process soft
   limits when nonzero; values above the existing hard limit fail startup instead
@@ -313,7 +313,7 @@ world-writable. `/tmp` itself is rejected for store creation; use a private
 subdirectory:
 
 ```bash
-install -d -m 700 /tmp/ghosts-dev
+install -d -m 700 /tmp/ghosts-i2p-dev
 ```
 
 The final store directory is created with mode `0700` and records use

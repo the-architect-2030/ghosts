@@ -1,4 +1,4 @@
-# Local client services inside Ghosts
+# Local client services inside Ghosts-I2P
 
 ## The problem
 
@@ -16,11 +16,11 @@ attacked or misconfigured:
 - An operator stopping a service should not silently destroy unrelated
   identity/destination state.
 
-## How Ghosts solves it
+## How Ghosts-I2P solves it
 
 ### Service registry and ownership
 
-`ghosts-client` defines bounded service configuration/state and a registry
+`ghosts-i2p-client` defines bounded service configuration/state and a registry
 abstraction (M42). The live daemon maps configured services to actual
 listeners/sockets:
 `LiveServices` from CLI options (`--socks`, `--http`, `--sam`, `--sam-udp`,

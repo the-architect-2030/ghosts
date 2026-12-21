@@ -1,4 +1,4 @@
-# Running Ghosts
+# Running Ghosts-I2P
 
 The daemon is invoked explicitly; it does not auto-start by itself. Use
 `--daemon-init-live` for a new store and `--daemon-live` for subsequent runs.
@@ -10,9 +10,9 @@ and advertises a synthetic public address for loopback testing. `--dial-peers 0`
 prevents outgoing peer attempts.
 
 ```bash
-cd ~/Projects/i2pd/ghosts
-install -d -m 700 /tmp/ghosts-dev
-cat > /tmp/ghosts-dev/offline.conf <<'EOF'
+cd ~/Projects/i2pd/ghosts-i2p
+install -d -m 700 /tmp/ghosts-i2p-dev
+cat > /tmp/ghosts-i2p-dev/offline.conf <<'EOF'
 reseed.urls=
 reseed.yggurls=
 http.enabled=false
@@ -25,33 +25,33 @@ addressbook.defaulturl=
 addressbook.subscriptions=
 EOF
 
-./target/release/ghosts --daemon-init-live /tmp/ghosts-dev/live \
+./target/release/ghosts-i2p --daemon-init-live /tmp/ghosts-i2p-dev/live \
   --listen 127.0.0.1:14567 \
   --advertise 8.8.8.8:4567 \
   --dial-peers 0 \
-  --config /tmp/ghosts-dev/offline.conf
+  --config /tmp/ghosts-i2p-dev/offline.conf
 ```
 
 The process runs in the foreground on the `mio` event loop. On subsequent runs,
 use the existing store:
 
 ```bash
-./target/release/ghosts --daemon-live /tmp/ghosts-dev/live \
+./target/release/ghosts-i2p --daemon-live /tmp/ghosts-i2p-dev/live \
   --listen 127.0.0.1:14567 \
   --advertise 8.8.8.8:4567 \
   --dial-peers 0 \
-  --config /tmp/ghosts-dev/offline.conf
+  --config /tmp/ghosts-i2p-dev/offline.conf
 ```
 
 From another terminal:
 
 ```bash
-./target/release/ghosts --status
-./target/release/ghosts --stop
+./target/release/ghosts-i2p --status
+./target/release/ghosts-i2p --stop
 ```
 
 `Ctrl+C` also stops a foreground run. The control socket is
-`$XDG_RUNTIME_DIR/ghosts/control.sock` (set `XDG_RUNTIME_DIR` consistently when
+`$XDG_RUNTIME_DIR/ghosts-i2p/control.sock` (set `XDG_RUNTIME_DIR` consistently when
 using status/stop or the UI). With `unix.handle_sigtstp=true` in the main
 config, `SIGTSTP` suspends router transports (closing peer connections and
 resetting tunnel pools) and `SIGCONT` resumes them while keeping the control
@@ -63,12 +63,12 @@ behavior.
 Launch the separate Slint client in another terminal:
 
 ```bash
-cargo run --offline -p ghosts-ui
+cargo run --offline -p ghosts-i2p-ui
 ```
 
 Closing the window hides it to the tray; exiting or crashing the UI leaves the
-daemon running. `ghosts-ui --minimized` starts hidden to tray and
-`ghosts-ui --socket PATH` selects a control socket.
+daemon running. `ghosts-i2p-ui --minimized` starts hidden to tray and
+`ghosts-i2p-ui --socket PATH` selects a control socket.
 
 ## Optional SSU2 and client listeners
 
@@ -93,13 +93,13 @@ address-book subscriptions (`addressbook.defaulturl`,
 
 ## Bootstrap and public-network mode
 
-A new store has no NetDb. Like i2pd, Ghosts now uses built-in defaults
+A new store has no NetDb. Like i2pd, Ghosts-I2P now uses built-in defaults
 automatically: the 19 i2pd HTTPS reseed mirror URLs (appending
 `i2pseeds.su3` to mirror bases) and the 19 i2pd SU3 signer certificates bundled
 from upstream `contrib/certificates/reseed`. No reseed flags are required:
 
 ```bash
-./target/release/ghosts --daemon-live /abs/store \
+./target/release/ghosts-i2p --daemon-live /abs/store \
   --listen 0.0.0.0:4567 --advertise PUBLIC_IP:4567 \
   --ssu2-listen 0.0.0.0:4568 --ssu2-advertise PUBLIC_IP:4568 \
   --dial-peers 16
@@ -122,7 +122,7 @@ setup is required. Without a gateway, startup logs a warning and continues
 unpublished/local, or set `--advertise`/`host=` through the config file or the
 Settings UI. Disable default local services in the config file if they conflict
 with ports already in use. Public-network interoperability and real reseed
-validation remain external gates; Ghosts does not claim production anonymity. An opt-in
+validation remain external gates; Ghosts-I2P does not claim production anonymity. An opt-in
 `tests/public_interop.rs` probe can resume a preseeded live store to test public
 peer/tunnel setup, local LeaseSet floodfill publication, optional remote
 floodfill verification and fresh ratchet/streaming HTTP to a `.b32.i2p` or

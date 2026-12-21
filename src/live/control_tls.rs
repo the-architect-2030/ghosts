@@ -1,6 +1,6 @@
 //! Nonblocking HTTPS I2PControl listener layered on the pure-Rust TLS provider.
 use super::*;
-use ghosts_core::http::{HttpLimits, Request as HttpRequest};
+use ghosts_i2p_core::http::{HttpLimits, Request as HttpRequest};
 use rustls::ServerConnection;
 
 const TLS_CONTROL_MAX_CONNECTIONS: usize = 16;

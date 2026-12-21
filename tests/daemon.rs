@@ -1,8 +1,8 @@
 #![cfg(target_os = "linux")]
-#[path = "../crates/ghosts-core/tests/support/storage_fixture.rs"]
+#[path = "../crates/ghosts-i2p-core/tests/support/storage_fixture.rs"]
 mod support;
-use ghosts::daemon::{Daemon, bind_control_socket, remove_control_socket};
-use ghosts_core::{
+use ghosts_i2p::daemon::{Daemon, bind_control_socket, remove_control_socket};
+use ghosts_i2p_core::{
     config::RouterConfig,
     storage::{DataDir, StorageError},
 };
@@ -36,7 +36,7 @@ fn daemon_locks_identity_serves_control_and_shuts_down_cleanly() {
     barrier.wait();
     // Give the accept loop a moment to block in incoming().
     std::thread::sleep(std::time::Duration::from_millis(30));
-    let mut stream = UnixStream::connect(runtime.join("ghosts/control.sock")).unwrap();
+    let mut stream = UnixStream::connect(runtime.join("ghosts-i2p/control.sock")).unwrap();
     stream
         .write_all(
             b"{\"id\":1,\"method\":\"RouterInfo\",\"params\":{}}\n{\"id\":2,\"method\":\"RouterManager\",\"params\":{\"Shutdown\":null}}\n",
@@ -53,7 +53,7 @@ fn daemon_locks_identity_serves_control_and_shuts_down_cleanly() {
     assert_eq!(report.requests, 2);
     assert!(report.shutdown_requested);
     remove_control_socket(&runtime);
-    assert!(!runtime.join("ghosts/control.sock").exists());
+    assert!(!runtime.join("ghosts-i2p/control.sock").exists());
     // Lock is released and the same identity resumes without regeneration.
     let dir = DataDir::open(&tmp.path().join("store")).unwrap();
     let resumed = Daemon::resume(dir, &config, None).unwrap();
@@ -71,7 +71,9 @@ fn daemon_rejects_duplicate_initialization_and_missing_store() {
     daemon.shutdown();
     assert!(matches!(
         Daemon::initialize(tmp.path(), "store", &config, None).err(),
-        Some(ghosts::daemon::Error::Storage(StorageError::AlreadyExists))
+        Some(ghosts_i2p::daemon::Error::Storage(
+            StorageError::AlreadyExists
+        ))
     ));
     let missing = DataDir::open(&tmp.path().join("missing")).unwrap_err();
     assert!(matches!(missing, StorageError::Io(_)));

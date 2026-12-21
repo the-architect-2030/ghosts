@@ -1,15 +1,15 @@
 #![cfg(target_os = "linux")]
 //! Opt-in local-loopback reference interoperability test against /usr/bin/i2pd.
 //! Run inside an isolated network namespace with 8.8.8.8 assigned to loopback:
-//! `unshare -rn sh -c 'ip link set lo up; ip addr add 8.8.8.8/32 dev lo; GHOSTS_RUN_REFERENCE_TESTS=1 cargo test --offline --test reference_i2pd -- --nocapture'`
-use ghosts::live::{LiveNode, LiveSettings};
-use ghosts_core::{
+//! `unshare -rn sh -c 'ip link set lo up; ip addr add 8.8.8.8/32 dev lo; GHOSTS_I2P_RUN_REFERENCE_TESTS=1 cargo test --offline --test reference_i2pd -- --nocapture'`
+use ghosts_i2p::live::{LiveNode, LiveSettings};
+use ghosts_i2p_core::{
     config::RouterConfig,
     storage::DataDir,
     time::{Clock, SystemClock},
     wire::MessageId,
 };
-use ghosts_protocol::router_info::RouterInfo;
+use ghosts_i2p_protocol::router_info::RouterInfo;
 use std::{
     net::{SocketAddr, TcpListener, UdpSocket},
     path::PathBuf,
@@ -39,7 +39,7 @@ fn free_udp() -> u16 {
     s.local_addr().unwrap().port()
 }
 fn start_i2pd() -> I2pd {
-    let dir = std::env::temp_dir().join(format!("ghosts-ref-i2pd-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("ghosts-i2p-ref-i2pd-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let ntcp = free_tcp();
@@ -69,7 +69,7 @@ fn make_node(tmp: &std::path::Path, name: &str) -> LiveNode {
         network_id: 2,
         ..test_config()
     };
-    let router = ghosts::router::Router::initialize(
+    let router = ghosts_i2p::router::Router::initialize(
         DataDir::create(tmp, name).unwrap(),
         &config,
         SystemClock::default().wall().unwrap(),
@@ -106,7 +106,7 @@ fn test_config() -> RouterConfig {
 
 #[test]
 fn reference_i2pd_local_loopback_interop() {
-    if std::env::var_os("GHOSTS_RUN_REFERENCE_TESTS").is_none() {
+    if std::env::var_os("GHOSTS_I2P_RUN_REFERENCE_TESTS").is_none() {
         return;
     }
     let i2pd = start_i2pd();
@@ -130,11 +130,11 @@ fn reference_i2pd_local_loopback_interop() {
             address.transport
         );
     }
-    let (identity, _) = ghosts_protocol::identity::IdentityEx::from_bytes(&record).unwrap();
-    let peer = ghosts_core::wire::RouterHash::from_bytes(*identity.ident_hash().as_bytes());
+    let (identity, _) = ghosts_i2p_protocol::identity::IdentityEx::from_bytes(&record).unwrap();
+    let peer = ghosts_i2p_core::wire::RouterHash::from_bytes(*identity.ident_hash().as_bytes());
     let tmp = std::env::current_dir()
         .unwrap()
-        .join(format!("target/ghosts-ref-node-{}", std::process::id()));
+        .join(format!("target/ghosts-i2p-ref-node-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     {
         use std::os::unix::fs::DirBuilderExt;
@@ -156,7 +156,7 @@ fn reference_i2pd_local_loopback_interop() {
             "NTCP2 interop handshake timed out"
         );
     }
-    ntcp.send_data(peer, MessageId::new(500), b"ghosts to i2pd")
+    ntcp.send_data(peer, MessageId::new(500), b"ghosts-i2p to i2pd")
         .unwrap();
     for _ in 0..40 {
         ntcp.poll_once(Duration::from_millis(5)).unwrap();
@@ -186,7 +186,7 @@ fn reference_i2pd_local_loopback_interop() {
             "SSU2 interop handshake timed out"
         );
     }
-    ssu2.send_data(peer, MessageId::new(501), b"ghosts ssu2 to i2pd")
+    ssu2.send_data(peer, MessageId::new(501), b"ghosts-i2p ssu2 to i2pd")
         .unwrap();
     for _ in 0..40 {
         ssu2.poll_once(Duration::from_millis(5)).unwrap();
@@ -218,7 +218,7 @@ fn reference_i2pd_local_loopback_interop() {
     let relay_nonce = ssu2
         .start_ssu2_relay(
             &peer,
-            &ghosts_core::wire::RouterHash::from_bytes([9; 32]),
+            &ghosts_i2p_core::wire::RouterHash::from_bytes([9; 32]),
             1,
         )
         .unwrap();

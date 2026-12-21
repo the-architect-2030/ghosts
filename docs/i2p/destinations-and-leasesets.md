@@ -38,15 +38,15 @@ through tunnels and encrypted for the destination session.
 - **EncryptedLeaseSet2** has an outer signed envelope and an encrypted inner
   LeaseSet with optional client authorization (no-auth, DH or PSK).
 - **MetaLeaseSet2** carries metadata and references to other destinations;
-  Ghosts verifies the inner structure and DatabaseStore key binding.
+  Ghosts-I2P verifies the inner structure and DatabaseStore key binding.
 
 ### Names
 
 People prefer names to hashes. I2P uses an address book of `.i2p` names, Base32
 destination addresses and local host mappings. Names are a local trust and
-configuration concern; Ghosts does not silently resolve names through DNS.
+configuration concern; Ghosts-I2P does not silently resolve names through DNS.
 
-## How Ghosts implements it
+## How Ghosts-I2P implements it
 
 - **M13 blinding/RedDSA/Elligator** supports destination address blinding and
   b33 encoding, with offline B33 keys out of scope.

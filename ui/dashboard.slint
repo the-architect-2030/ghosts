@@ -1,4 +1,4 @@
-// Ghosts Slint desktop client shell. The daemon owns all router state; this
+// Ghosts-I2P Slint desktop client shell. The daemon owns all router state; this
 // client renders revisioned snapshots, logs and commands from the local socket.
 //
 // Slint source layout:
@@ -27,7 +27,7 @@ export { Theme }
 export { Tray }
 
 export component Dashboard inherits Window {
-    title: "Ghosts";
+    title: "Ghosts-I2P";
     preferred-width: 1080px; preferred-height: 760px;
     min-width: 820px; min-height: 700px;
     background: Theme.bg;
@@ -299,7 +299,7 @@ export component Dashboard inherits Window {
         background: Theme.sidebar;
         Rectangle { x: 207px; y: 0px; width: 1px; height: parent.height; background: Theme.border; }
         Spirit { x: 22px; y: 22px; width: 32px; height: 32px; }
-        Text { x: 62px; y: 21px; text: "Ghosts"; color: Theme.text; font-size: 21px; font-weight: 800; }
+        Text { x: 62px; y: 21px; text: "Ghosts-I2P"; color: Theme.text; font-size: 21px; font-weight: 800; }
         Text { x: 63px; y: 45px; text: "I2P router"; color: Theme.dim; font-size: 10px; letter-spacing: 0.8px; }
         VerticalLayout {
             x: 12px; y: 86px; width: 184px; spacing: 5px;
