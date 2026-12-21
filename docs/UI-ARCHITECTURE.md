@@ -90,8 +90,8 @@ UI-02..UI-07.
 components, sidebar navigation (Dashboard, Network & peers, Tunnels,
 Destinations, Client services, Logs, Settings), a top connection/health strip
 with live state pill, version, uptime and country placeholder, footer command
-feedback, and responsive card/sparkline layouts from compact 820 px width.
-Dashboard shows live peer/NetDb/tunnel/stream stat cards with sparklines,
+feedback, and responsive card layouts from compact 820 px width.
+Dashboard shows plain live peer/NetDb/tunnel/stream stat cards (no graphs),
 identity/service summaries; Network/Tunnels/Destinations show live summaries
 until their full UI-03/05 slices; Client services and Logs render snapshot
 service details and bounded log lines; Settings exposes config snapshot,
@@ -555,9 +555,25 @@ handling, markup bindings and a 1080×760 Network screenshot with markers.
 UI-05 is complete within software scope (bounded single-text lists avoid row
 virtualization while caps stay bounded).
 
+**UI polish update (2026-12-21):** at operator request all graph widgets were
+removed: `StatCard` sparklines and the `CountryMap` component/projection model
+were deleted from the UI and benchmark; the Network page right column now shows
+only the text country summary. Settings was reorganized into a vertical flow of
+described sections with a collapsible Read more details panel (keyboard
+accessible) and a new Appearance & display section for persisted text scale
+(100/115/130%) and refresh interval (0.5–10 s, default 1 s; hidden windows stay
+at 5 s). Preferences persist privately in
+`$XDG_STATE_HOME/ghosts-i2p/ui-preferences.conf` (0600, 0700 parent). Dashboard
+key/value rows gained padded aligned columns and action buttons gained padded,
+elided labels with widened call sites; pages were verified with 1080×760
+headless screenshots plus expanded-details renders. Development binaries now
+opt into persistent XDG paths when a `ghosts-i2p` directory already exists
+under `~/.config`, `~/.local/share` or `~/.local/state`, otherwise they keep
+using the private temporary `/tmp/ghosts-i2p-dev-<uid>/` tree.
+
 **UI-07 benchmark coverage progress (2026-12-20):** `ghosts-i2p-ui --benchmark`
-now also measures the offline country-map model path as `country_map_ms`
-alongside snapshot apply, full view formatting, peer/log filters and RSS.
+measures snapshot apply, full view formatting, peer/log filters and RSS
+(`country_map_ms` was removed with the graph/map widgets).
 Recorded local headless baseline (`--benchmark 2000`): snapshot apply 0.0115 ms,
 full view format 0.0419 ms, peer filter 0.0083 ms, log filter 0.0003 ms,
 country map 0.0044 ms, RSS 7644 KiB (host-specific regression signal, not a
@@ -596,8 +612,9 @@ router, and the UI never owns private keys, sockets, tunnels or timers.
 
 - **Dashboard:** identity/version/status, uptime, network, descriptor size,
   reachability, transport mix, peer counts, tunnel pools/success rates/queues,
-  NetDb router/LeaseSet counts, bandwidth limits and live sparklines, client
-  service/stream/listener totals, resource counters and alerts.
+  NetDb router/LeaseSet counts, bandwidth limits (plain numeric readouts, no
+  trend graphs), client service/stream/listener totals, resource counters and
+  alerts.
 - **Full daemon control:** explicit graceful shutdown, request restart through
   the managed systemd/D-Bus or daemon control path, reseed with operator
   confirmation, config validation/apply/reload, bandwidth/NTP/share settings,
@@ -632,9 +649,9 @@ router, and the UI never owns private keys, sockets, tunnels or timers.
 
 - Country attribution is an **optional local-only network visualization** for
   public router/peer endpoints observed by the daemon, shown as ISO country
-  codes/flags and aggregate per-country totals (plus an optional vector world
-  map/heat list). Unknown, private, loopback, reserved and unmapped addresses
-  display as `Unknown`.
+  codes/flags and aggregate per-country text totals/bars. Unknown, private,
+  loopback, reserved and unmapped addresses display as `Unknown`. No world-map
+  or chart graphic is rendered.
 - No per-peer OS DNS, HTTP geolocation, clearnet lookup or external service is
   performed. The daemon loads an operator-supplied offline pure-Rust GeoIP data
   file (or uses a bundled attributable dataset only if a reviewed pure-Rust
@@ -656,10 +673,12 @@ router, and the UI never owns private keys, sockets, tunnels or timers.
 - Sidebar navigation: Dashboard, Network/Peers, Tunnels, Destinations, Client
   Services, Logs, Settings; top connection/health strip with version/uptime,
   country summary badge and command feedback/toasts.
-- Rich but responsive layouts: cards, tables with sort/filter, bandwidth and
-  tunnel sparklines, country bars/map, status pills, empty/loading/error states,
-  keyboard shortcuts, focus/accessibility labels, confirmation dialogs,
-  tooltips and copy-to-clipboard for public addresses/diagnostics.
+- Rich but responsive layouts: described settings sections with collapsible
+  Read more details, cards, tables with sort/filter, plain numeric metric cards,
+  country text bars, status pills, empty/loading/error states, keyboard
+  shortcuts, focus/accessibility labels, confirmation dialogs, tooltips and
+  copy-to-clipboard for public addresses/diagnostics. Text scale and live
+  refresh interval are configurable in Appearance & display.
 - Responsive desktop sizing from compact 750px width through wide monitors;
   smooth transitions; no flicker or layout jumps during updates; DPI-aware.
 
@@ -706,10 +725,10 @@ errors):
 | Slice | Deliverable | Acceptance |
 | --- | --- | --- |
 | **UI-01** | Control API core: revisioned snapshot/delta, config/service/destination/peer/tunnel/log/action methods, auth/limits | Unit tests for schemas, redaction, auth, limits, stale revisions, reconnect and compatibility; daemon-backed integration tests |
-| **UI-02** | Slint shell, design system, navigation, status strip, responsive layout, dashboard with live metrics/sparklines, reconnect/loading/error states | Widget/component compile tests, state-driven model tests, interaction latency target, no blocking UI thread |
+| **UI-02** | Slint shell, design system, navigation, status strip, responsive layout, dashboard with plain live metrics (no graphs), reconnect/loading/error states | Widget/component compile tests, state-driven model tests, interaction latency target, no blocking UI thread |
 | **UI-03** | Client services, forwarders and destinations full management; confirmations and validation feedback | End-to-end local tests add/edit/start/stop/remove services and destinations through daemon |
 | **UI-04** | Schema-driven config editor, diff/preview/apply, restart-required and rollback; settings pages incl. NTP/control/GeoIP | Validation/apply/rollback daemon tests + UI callback/model tests |
-| **UI-05** | Network/peers/tunnels tables and detail views; country summary, flags, optional vector map and offline GeoIP loader | Local fixture/IP country tests, unknown/private handling, privacy/no-lookup tests, large-list filtering performance |
+| **UI-05** | Network/peers/tunnels tables and detail views; text country summary with flags and offline GeoIP loader (no map graphic) | Local fixture/IP country tests, unknown/private handling, privacy/no-lookup tests, large-list filtering performance |
 | **UI-06** | Logs ring/filter/search/diagnostics, toasts/confirmations, keyboard/accessibility, tray/autostart polish | Accessibility/focus checks, log bound/filter tests, tray/reconnect lifecycle tests |
 | **UI-07** | Performance/packaging/deployment: event coalescing, delta updates, virtualization, benchmarks, systemd/KDE install validation, docs | Recorded startup/freshness/frame/CPU/memory budgets on loopback; clean install/stop/reconnect validation |
 

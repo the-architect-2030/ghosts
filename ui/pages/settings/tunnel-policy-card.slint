@@ -8,6 +8,12 @@ import { Card } from "../../components/display.slint";
 import { BoolField, FieldInput, SelectField } from "../../components/controls.slint";
 
 export component TunnelPolicyCard inherits Rectangle {
+    // Collapsed height with reserved space for the optional Read more panel.
+    in-out property <bool> details-open: false;
+    private property <length> card-height: root.details-open ? 456px : 384px;
+    min-height: root.card-height;
+    preferred-height: root.card-height;
+    max-height: root.card-height;
     // Two-way bound fields shared with SettingsPage.
     in-out property <string> cfg-exploratory-inbound-length-input;
     in-out property <string> cfg-exploratory-inbound-quantity-input;
@@ -38,59 +44,62 @@ export component TunnelPolicyCard inherits Rectangle {
     // The outer Rectangle is positioned by SettingsPage; the inner Card keeps
     // the shared surface, heading, InfoTip and hint styling.
     Card {
+        details-open <=> root.details-open;
+        details-offset: 372px;
+        details: "Restart-required exploratory, HTTP proxy, SOCKS proxy and shared-destination tunnel policy. Hop length, quantity, streaming profile, max window, idle close and new destination on resume values are saved in the daemon-owned main config.";
         width: 100%; height: 100%;
-        heading: "Tunnel & client policy"; tip: "Restart-required exploratory, HTTP/SOCKS proxy and shared-destination tunnel, streaming and idle policy; persisted by the daemon.";
-        hint: "Restart-required: exploratory/proxy/shared destination hop, quantity, profile, window and idle policy";
-        Text { x: 20px; y: 54px; text: "Exploratory Out len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        heading: "Tunnel & client policy";
+        hint: "Hop counts, quantities, profiles, windows and idle timeouts for tunnels.";
+        Text { x: 20px; y: 54px; text: "Exploratory Out len"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 20px; y: 68px; width: 184px; label: "Exploratory Out len"; placeholder: "2"; text <=> root.cfg-exploratory-outbound-length-input; }
-        Text { x: 212px; y: 54px; text: "Exploratory Out qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 212px; y: 54px; text: "Exploratory Out qty"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 212px; y: 68px; width: 184px; label: "Exploratory Out qty"; placeholder: "3"; text <=> root.cfg-exploratory-outbound-quantity-input; }
-        Text { x: 404px; y: 54px; text: "Exploratory In len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 404px; y: 54px; text: "Exploratory In len"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 404px; y: 68px; width: 184px; label: "Exploratory In len"; placeholder: "2"; text <=> root.cfg-exploratory-inbound-length-input; }
-        Text { x: 596px; y: 54px; text: "Exploratory In qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 596px; y: 54px; text: "Exploratory In qty"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 596px; y: 68px; width: 184px; label: "Exploratory In qty"; placeholder: "3"; text <=> root.cfg-exploratory-inbound-quantity-input; }
-        Text { x: 20px; y: 98px; text: "HTTP proxy In len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 20px; y: 98px; text: "HTTP proxy In len"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 20px; y: 112px; width: 184px; label: "HTTP proxy In len"; placeholder: "3"; text <=> root.cfg-httpproxy-inbound-length-input; }
-        Text { x: 212px; y: 98px; text: "HTTP proxy Out len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 212px; y: 98px; text: "HTTP proxy Out len"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 212px; y: 112px; width: 184px; label: "HTTP proxy Out len"; placeholder: "3"; text <=> root.cfg-httpproxy-outbound-length-input; }
-        Text { x: 404px; y: 98px; text: "HTTP proxy In qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 404px; y: 98px; text: "HTTP proxy In qty"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 404px; y: 112px; width: 184px; label: "HTTP proxy In qty"; placeholder: "5"; text <=> root.cfg-httpproxy-inbound-quantity-input; }
-        Text { x: 596px; y: 98px; text: "HTTP proxy Out qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 596px; y: 98px; text: "HTTP proxy Out qty"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 596px; y: 112px; width: 184px; label: "HTTP proxy Out qty"; placeholder: "5"; text <=> root.cfg-httpproxy-outbound-quantity-input; }
-        Text { x: 20px; y: 142px; text: "HTTP proxy Profile"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 20px; y: 142px; text: "HTTP proxy Profile"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         SelectField { x: 20px; y: 156px; width: 184px; label: "HTTP proxy Profile"; options: ["1", "2"]; value <=> root.cfg-httpproxy-profile-input; }
-        Text { x: 212px; y: 142px; text: "HTTP proxy Max window"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 212px; y: 142px; text: "HTTP proxy Max window"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 212px; y: 156px; width: 184px; label: "HTTP proxy Max window"; placeholder: "512"; text <=> root.cfg-httpproxy-max-window-input; }
-        Text { x: 404px; y: 142px; text: "HTTP proxy Close idle ms"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 404px; y: 142px; text: "HTTP proxy Close idle ms"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 404px; y: 156px; width: 184px; label: "HTTP proxy Close idle ms"; placeholder: "0"; text <=> root.cfg-httpproxy-close-idle-ms-input; }
-        Text { x: 596px; y: 142px; text: "HTTP proxy New dest on resume"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 596px; y: 142px; text: "HTTP proxy New dest on resume"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         BoolField { x: 596px; y: 156px; width: 184px; label: "HTTP proxy New dest on resume"; value <=> root.cfg-httpproxy-new-dest-on-resume-input; }
-        Text { x: 20px; y: 186px; text: "SOCKS proxy In len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 20px; y: 186px; text: "SOCKS proxy In len"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 20px; y: 200px; width: 184px; label: "SOCKS proxy In len"; placeholder: "3"; text <=> root.cfg-socksproxy-inbound-length-input; }
-        Text { x: 212px; y: 186px; text: "SOCKS proxy Out len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 212px; y: 186px; text: "SOCKS proxy Out len"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 212px; y: 200px; width: 184px; label: "SOCKS proxy Out len"; placeholder: "3"; text <=> root.cfg-socksproxy-outbound-length-input; }
-        Text { x: 404px; y: 186px; text: "SOCKS proxy In qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 404px; y: 186px; text: "SOCKS proxy In qty"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 404px; y: 200px; width: 184px; label: "SOCKS proxy In qty"; placeholder: "5"; text <=> root.cfg-socksproxy-inbound-quantity-input; }
-        Text { x: 596px; y: 186px; text: "SOCKS proxy Out qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 596px; y: 186px; text: "SOCKS proxy Out qty"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 596px; y: 200px; width: 184px; label: "SOCKS proxy Out qty"; placeholder: "5"; text <=> root.cfg-socksproxy-outbound-quantity-input; }
-        Text { x: 20px; y: 230px; text: "SOCKS proxy Profile"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 20px; y: 230px; text: "SOCKS proxy Profile"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         SelectField { x: 20px; y: 244px; width: 184px; label: "SOCKS proxy Profile"; options: ["1", "2"]; value <=> root.cfg-socksproxy-profile-input; }
-        Text { x: 212px; y: 230px; text: "SOCKS proxy Max window"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 212px; y: 230px; text: "SOCKS proxy Max window"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 212px; y: 244px; width: 184px; label: "SOCKS proxy Max window"; placeholder: "512"; text <=> root.cfg-socksproxy-max-window-input; }
-        Text { x: 404px; y: 230px; text: "SOCKS proxy Close idle ms"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 404px; y: 230px; text: "SOCKS proxy Close idle ms"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 404px; y: 244px; width: 184px; label: "SOCKS proxy Close idle ms"; placeholder: "0"; text <=> root.cfg-socksproxy-close-idle-ms-input; }
-        Text { x: 596px; y: 230px; text: "SOCKS proxy New dest on resume"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 596px; y: 230px; text: "SOCKS proxy New dest on resume"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         BoolField { x: 596px; y: 244px; width: 184px; label: "SOCKS proxy New dest on resume"; value <=> root.cfg-socksproxy-new-dest-on-resume-input; }
-        Text { x: 20px; y: 274px; text: "Shared dest In len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 20px; y: 274px; text: "Shared dest In len"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 20px; y: 288px; width: 184px; label: "Shared dest In len"; placeholder: "3"; text <=> root.cfg-shareddest-inbound-length-input; }
-        Text { x: 212px; y: 274px; text: "Shared dest Out len"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 212px; y: 274px; text: "Shared dest Out len"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 212px; y: 288px; width: 184px; label: "Shared dest Out len"; placeholder: "3"; text <=> root.cfg-shareddest-outbound-length-input; }
-        Text { x: 404px; y: 274px; text: "Shared dest In qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 404px; y: 274px; text: "Shared dest In qty"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 404px; y: 288px; width: 184px; label: "Shared dest In qty"; placeholder: "3"; text <=> root.cfg-shareddest-inbound-quantity-input; }
-        Text { x: 596px; y: 274px; text: "Shared dest Out qty"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 596px; y: 274px; text: "Shared dest Out qty"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 596px; y: 288px; width: 184px; label: "Shared dest Out qty"; placeholder: "3"; text <=> root.cfg-shareddest-outbound-quantity-input; }
-        Text { x: 20px; y: 318px; text: "Shared dest Profile"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 20px; y: 318px; text: "Shared dest Profile"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         SelectField { x: 20px; y: 332px; width: 184px; label: "Shared dest Profile"; options: ["1", "2"]; value <=> root.cfg-shareddest-profile-input; }
-        Text { x: 212px; y: 326px; width: parent.width - 232px; text: "Edits save to daemon-owned main config and require daemon restart; live fields apply immediately."; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+        Text { x: 212px; y: 326px; width: parent.width - 232px; text: "Edits save to daemon-owned main config and require daemon restart; live fields apply immediately."; color: Theme.muted; font-size: 11px * Theme.font-scale; wrap: word-wrap; }
     }
 }

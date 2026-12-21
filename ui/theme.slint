@@ -7,6 +7,9 @@
 // Surface and text colors follow a dark, high-contrast palette; semantic
 // colors distinguish healthy, warning and destructive states.
 export global Theme {
+    // User-configurable text scale (1.0 = 100%). The settings page writes
+    // this from persisted UI preferences; every text token multiplies by it.
+    in-out property <float> font-scale: 1.15;
     out property <color> bg: #0d1017;
     out property <color> sidebar: #11151f;
     out property <color> surface: #161b27;

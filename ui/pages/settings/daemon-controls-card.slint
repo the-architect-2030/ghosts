@@ -8,6 +8,12 @@ import { Card } from "../../components/display.slint";
 import { ActionButton, FieldInput } from "../../components/controls.slint";
 
 export component DaemonControlsCard inherits Rectangle {
+    // Collapsed height with reserved space for the optional Read more panel.
+    in-out property <bool> details-open: false;
+    private property <length> card-height: root.details-open ? 290px : 220px;
+    min-height: root.card-height;
+    preferred-height: root.card-height;
+    max-height: root.card-height;
     // Actions forwarded to the SettingsPage/root callbacks.
     callback apply-bandwidth();
 
@@ -27,15 +33,18 @@ export component DaemonControlsCard inherits Rectangle {
     // The outer Rectangle is positioned by SettingsPage; the inner Card keeps
     // the shared surface, heading, InfoTip and hint styling.
     Card {
+        details-open <=> root.details-open;
+        details-offset: 206px;
+        details: "Bandwidth applies live; signed SU3 reseed import and daemon restart or shutdown run in a worker thread and require confirmation. SU3 import needs a daemon-local archive and a trusted --certs directory.";
         width: 100%; height: 100%;
-        heading: "Daemon controls"; tip: "Quick bandwidth update, signed SU3 reseed import, and explicit restart/shutdown controls.";
-        hint: "Commands run in a worker thread; reseed requires daemon --certs DIR";
-        Text { x: 20px; y: 60px; text: "Quick bandwidth limit (KiB/s)"; color: Theme.muted; font-size: 12px; }
+        heading: "Daemon controls";
+        hint: "Quick bandwidth limit, SU3 reseed import and restart/shutdown actions.";
+        Text { x: 20px; y: 60px; text: "Quick bandwidth limit (KiB/s)"; color: Theme.muted; font-size: 12px * Theme.font-scale; }
         FieldInput { x: 210px; y: 54px; width: 84px; label: "Quick bandwidth limit KiB/s"; text <=> root.bandwidth-input; }
         ActionButton { x: 302px; y: 56px; width: 64px; label: "Apply"; activate => { root.apply-bandwidth(); } }
-        Text { x: 374px; y: 62px; text: "\{root.bandwidth-current} · \{root.bandwidth-note}"; color: Theme.muted; font-size: 11px; }
+        Text { x: 374px; y: 62px; text: "\{root.bandwidth-current} · \{root.bandwidth-note}"; color: Theme.muted; font-size: 11px * Theme.font-scale; }
         Rectangle { x: 20px; y: 94px; width: parent.width - 40px; height: 1px; background: Theme.border; }
-        Text { x: 20px; y: 102px; text: "Reseed SU3 file (daemon-local path, signed, requires --certs)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 20px; y: 102px; text: "Reseed SU3 file (daemon-local path, signed, requires --certs)"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 20px; y: 116px; width: 300px; label: "Reseed SU3 file path"; placeholder: "/path/to/signed.su3"; text <=> root.reseed-path-input; }
         ActionButton { x: 328px; y: 114px; width: 118px; label: "Import SU3"; tip: "Confirm and import a signed SU3 reseed archive using daemon --certs"; secondary: true; activate => {
             root.confirm-title = "Import signed SU3 reseed?";

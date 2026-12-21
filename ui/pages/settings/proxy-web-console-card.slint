@@ -8,6 +8,12 @@ import { Card } from "../../components/display.slint";
 import { BoolField, FieldInput, SelectField } from "../../components/controls.slint";
 
 export component ProxyWebConsoleCard inherits Rectangle {
+    // Collapsed height with reserved space for the optional Read more panel.
+    in-out property <bool> details-open: false;
+    private property <length> card-height: root.details-open ? 310px : 244px;
+    min-height: root.card-height;
+    preferred-height: root.card-height;
+    max-height: root.card-height;
     // Two-way bound fields shared with SettingsPage.
     in-out property <string> cfg-http-auth-input;
     in-out property <string> cfg-http-enabled-input;
@@ -28,23 +34,26 @@ export component ProxyWebConsoleCard inherits Rectangle {
     // The outer Rectangle is positioned by SettingsPage; the inner Card keeps
     // the shared surface, heading, InfoTip and hint styling.
     Card {
+        details-open <=> root.details-open;
+        details-offset: 226px;
+        details: "Restart-required listener addresses, ports and web console options (authentication, Host header checks, hostname, webroot, language and theme). Console authentication requires a configured web console password in the Write-only credentials section.";
         width: 100%; height: 100%;
-        heading: "Proxy listeners & web console"; tip: "Restart-required local HTTP/SOCKS proxy listener endpoints and local web console listener/auth/host/theme settings; set or replace passwords in the Write-only credentials card."; hint: "Restart-required local proxy listeners and web console settings; auth requires a configured web console password";
-        Text { x: 20px; y: 54px; text: "HTTP proxy enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; } BoolField { x: 20px; y: 68px; width: 184px; label: "HTTP proxy enabled"; value <=> root.cfg-httpproxy-enabled-input; }
-        Text { x: 212px; y: 54px; text: "HTTP proxy address"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 212px; y: 68px; width: 184px; label: "HTTP proxy listen address"; placeholder: "127.0.0.1"; text <=> root.cfg-httpproxy-address-input; }
-        Text { x: 404px; y: 54px; text: "HTTP proxy port"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 404px; y: 68px; width: 184px; label: "HTTP proxy listen port"; placeholder: "14444"; text <=> root.cfg-httpproxy-port-input; }
-        Text { x: 596px; y: 54px; text: "SOCKS proxy enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; } BoolField { x: 596px; y: 68px; width: 184px; label: "SOCKS proxy enabled"; value <=> root.cfg-socksproxy-enabled-input; }
-        Text { x: 20px; y: 94px; text: "SOCKS proxy address"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 108px; width: 184px; label: "SOCKS proxy listen address"; placeholder: "127.0.0.1"; text <=> root.cfg-socksproxy-address-input; }
-        Text { x: 212px; y: 94px; text: "SOCKS proxy port"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 212px; y: 108px; width: 184px; label: "SOCKS proxy listen port"; placeholder: "14447"; text <=> root.cfg-socksproxy-port-input; }
-        Text { x: 404px; y: 94px; text: "Web console enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; } BoolField { x: 404px; y: 108px; width: 184px; label: "Web console enabled"; value <=> root.cfg-http-enabled-input; }
-        Text { x: 596px; y: 94px; text: "Web console auth"; color: Theme.dim; font-size: 10px; font-weight: 700; } BoolField { x: 596px; y: 108px; width: 184px; label: "Web console authentication"; value <=> root.cfg-http-auth-input; }
-        Text { x: 20px; y: 134px; text: "Console user"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 148px; width: 184px; label: "Web console user"; placeholder: "i2pd"; text <=> root.cfg-http-user-input; }
-        Text { x: 212px; y: 134px; text: "Strict Host header"; color: Theme.dim; font-size: 10px; font-weight: 700; } BoolField { x: 212px; y: 148px; width: 184px; label: "Web console strict headers"; value <=> root.cfg-http-strict-headers-input; }
-        Text { x: 404px; y: 134px; text: "Console hostname"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 404px; y: 148px; width: 184px; label: "Web console hostname"; placeholder: "localhost"; text <=> root.cfg-http-hostname-input; }
-        Text { x: 596px; y: 134px; text: "Console webroot"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 596px; y: 148px; width: 184px; label: "Web console webroot"; placeholder: "/"; text <=> root.cfg-http-webroot-input; }
-        Text { x: 20px; y: 174px; text: "Console language"; color: Theme.dim; font-size: 10px; font-weight: 700; } SelectField { x: 20px; y: 188px; width: 184px; label: "Web console language"; options: ["english", "german", "spanish", "french", "italian", "russian"]; value <=> root.cfg-http-lang-input; }
-        Text { x: 212px; y: 174px; text: "Console theme"; color: Theme.dim; font-size: 10px; font-weight: 700; } SelectField { x: 212px; y: 188px; width: 184px; label: "Web console theme"; options: ["light", "dark"]; value <=> root.cfg-http-theme-input; }
-        Text { x: 404px; y: 174px; text: "Show total TCSR"; color: Theme.dim; font-size: 10px; font-weight: 700; } BoolField { x: 404px; y: 188px; width: 184px; label: "Web console show total TCSR"; value <=> root.cfg-http-show-total-tcsr-input; }
-        Text { x: 596px; y: 188px; width: parent.width - 616px; height: 30px; text: "Auth requires configured http.pass in the daemon main config."; color: Theme.muted; font-size: 11px; vertical-alignment: center; wrap: word-wrap; }
+        heading: "Proxy listeners & web console"; hint: "Local HTTP/SOCKS proxy listeners and web console settings.";
+        Text { x: 20px; y: 54px; text: "HTTP proxy enabled"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } BoolField { x: 20px; y: 68px; width: 184px; label: "HTTP proxy enabled"; value <=> root.cfg-httpproxy-enabled-input; }
+        Text { x: 212px; y: 54px; text: "HTTP proxy address"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 212px; y: 68px; width: 184px; label: "HTTP proxy listen address"; placeholder: "127.0.0.1"; text <=> root.cfg-httpproxy-address-input; }
+        Text { x: 404px; y: 54px; text: "HTTP proxy port"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 404px; y: 68px; width: 184px; label: "HTTP proxy listen port"; placeholder: "14444"; text <=> root.cfg-httpproxy-port-input; }
+        Text { x: 596px; y: 54px; text: "SOCKS proxy enabled"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } BoolField { x: 596px; y: 68px; width: 184px; label: "SOCKS proxy enabled"; value <=> root.cfg-socksproxy-enabled-input; }
+        Text { x: 20px; y: 94px; text: "SOCKS proxy address"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 20px; y: 108px; width: 184px; label: "SOCKS proxy listen address"; placeholder: "127.0.0.1"; text <=> root.cfg-socksproxy-address-input; }
+        Text { x: 212px; y: 94px; text: "SOCKS proxy port"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 212px; y: 108px; width: 184px; label: "SOCKS proxy listen port"; placeholder: "14447"; text <=> root.cfg-socksproxy-port-input; }
+        Text { x: 404px; y: 94px; text: "Web console enabled"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } BoolField { x: 404px; y: 108px; width: 184px; label: "Web console enabled"; value <=> root.cfg-http-enabled-input; }
+        Text { x: 596px; y: 94px; text: "Web console auth"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } BoolField { x: 596px; y: 108px; width: 184px; label: "Web console authentication"; value <=> root.cfg-http-auth-input; }
+        Text { x: 20px; y: 134px; text: "Console user"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 20px; y: 148px; width: 184px; label: "Web console user"; placeholder: "i2pd"; text <=> root.cfg-http-user-input; }
+        Text { x: 212px; y: 134px; text: "Strict Host header"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } BoolField { x: 212px; y: 148px; width: 184px; label: "Web console strict headers"; value <=> root.cfg-http-strict-headers-input; }
+        Text { x: 404px; y: 134px; text: "Console hostname"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 404px; y: 148px; width: 184px; label: "Web console hostname"; placeholder: "localhost"; text <=> root.cfg-http-hostname-input; }
+        Text { x: 596px; y: 134px; text: "Console webroot"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 596px; y: 148px; width: 184px; label: "Web console webroot"; placeholder: "/"; text <=> root.cfg-http-webroot-input; }
+        Text { x: 20px; y: 174px; text: "Console language"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } SelectField { x: 20px; y: 188px; width: 184px; label: "Web console language"; options: ["english", "german", "spanish", "french", "italian", "russian"]; value <=> root.cfg-http-lang-input; }
+        Text { x: 212px; y: 174px; text: "Console theme"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } SelectField { x: 212px; y: 188px; width: 184px; label: "Web console theme"; options: ["light", "dark"]; value <=> root.cfg-http-theme-input; }
+        Text { x: 404px; y: 174px; text: "Show total TCSR"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } BoolField { x: 404px; y: 188px; width: 184px; label: "Web console show total TCSR"; value <=> root.cfg-http-show-total-tcsr-input; }
+        Text { x: 596px; y: 188px; width: parent.width - 616px; height: 34px; text: "Auth needs http.pass in the daemon config."; color: Theme.muted; font-size: 11px * Theme.font-scale; vertical-alignment: center; wrap: word-wrap; }
     }
 }

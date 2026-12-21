@@ -8,6 +8,12 @@ import { Card } from "../../components/display.slint";
 import { BoolField, FieldInput } from "../../components/controls.slint";
 
 export component NetworkTransportsCard inherits Rectangle {
+    // Collapsed height with reserved space for the optional Read more panel.
+    in-out property <bool> details-open: false;
+    private property <length> card-height: root.details-open ? 268px : 216px;
+    min-height: root.card-height;
+    preferred-height: root.card-height;
+    max-height: root.card-height;
     // Two-way bound fields shared with SettingsPage.
     in-out property <string> cfg-host-input;
     in-out property <string> cfg-http-address-input;
@@ -25,31 +31,34 @@ export component NetworkTransportsCard inherits Rectangle {
     // The outer Rectangle is positioned by SettingsPage; the inner Card keeps
     // the shared surface, heading, InfoTip and hint styling.
     Card {
+        details-open <=> root.details-open;
+        details-offset: 184px;
+        details: "Restart-required network settings: NAT, UPnP discovery and mapping name, manual public host override, NTCP2 and SSU2 enable/publish/port values, and the web console listener address and port. Defaults use Ghosts-I2P non-conflicting ports.";
         width: 100%; height: 100%;
-        heading: "Network, NAT & transports"; tip: "Restart-required NAT, UPnP discovery/mapping, manual host override, NTCP2/SSU2 transports and local web console listener settings; i2pd-compatible defaults are enabled unless overridden."; hint: "Restart-required network, NAT/UPnP, NTCP2/SSU2 and web console listener settings";
-        Text { x: 20px; y: 54px; text: "NAT enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        heading: "Network, NAT & transports"; hint: "NAT, UPnP, NTCP2/SSU2 transports and web console listener address.";
+        Text { x: 20px; y: 54px; text: "NAT enabled"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         BoolField { x: 20px; y: 68px; width: 184px; label: "Config NAT enabled"; value <=> root.cfg-nat-input; }
-        Text { x: 212px; y: 54px; text: "UPnP enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 212px; y: 54px; text: "UPnP enabled"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         BoolField { x: 212px; y: 68px; width: 184px; label: "Config UPnP enabled"; value <=> root.cfg-upnp-enabled-input; }
-        Text { x: 404px; y: 54px; text: "UPnP mapping name"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 404px; y: 54px; text: "UPnP mapping name"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 404px; y: 68px; width: 184px; label: "Config UPnP mapping name"; placeholder: "Ghosts-I2P"; text <=> root.cfg-upnp-name-input; }
-        Text { x: 596px; y: 54px; text: "Manual public host (blank = auto)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 596px; y: 54px; text: "Manual public host (blank = auto)"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 596px; y: 68px; width: 184px; label: "Config manual public host"; placeholder: "blank or public IP"; text <=> root.cfg-host-input; }
-        Text { x: 20px; y: 94px; text: "NTCP2 enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 20px; y: 94px; text: "NTCP2 enabled"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         BoolField { x: 20px; y: 108px; width: 184px; label: "Config NTCP2 enabled"; value <=> root.cfg-ntcp2-enabled-input; }
-        Text { x: 212px; y: 94px; text: "NTCP2 published"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 212px; y: 94px; text: "NTCP2 published"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         BoolField { x: 212px; y: 108px; width: 184px; label: "Config NTCP2 published"; value <=> root.cfg-ntcp2-published-input; }
-        Text { x: 404px; y: 94px; text: "NTCP2 port (0 = default)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 404px; y: 94px; text: "NTCP2 port (0 = default)"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 404px; y: 108px; width: 184px; label: "Config NTCP2 port"; placeholder: "0"; text <=> root.cfg-ntcp2-port-input; }
-        Text { x: 596px; y: 94px; text: "SSU2 enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 596px; y: 94px; text: "SSU2 enabled"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         BoolField { x: 596px; y: 108px; width: 184px; label: "Config SSU2 enabled"; value <=> root.cfg-ssu2-enabled-input; }
-        Text { x: 20px; y: 134px; text: "SSU2 published"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 20px; y: 134px; text: "SSU2 published"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         BoolField { x: 20px; y: 148px; width: 184px; label: "Config SSU2 published"; value <=> root.cfg-ssu2-published-input; }
-        Text { x: 212px; y: 134px; text: "SSU2 port (0 = default)"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 212px; y: 134px; text: "SSU2 port (0 = default)"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 212px; y: 148px; width: 184px; label: "Config SSU2 port"; placeholder: "0"; text <=> root.cfg-ssu2-port-input; }
-        Text { x: 404px; y: 134px; text: "Web console address"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 404px; y: 134px; text: "Web console address"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 404px; y: 148px; width: 184px; label: "Config web console address"; placeholder: "127.0.0.1"; text <=> root.cfg-http-address-input; }
-        Text { x: 596px; y: 134px; text: "Web console port"; color: Theme.dim; font-size: 10px; font-weight: 700; }
+        Text { x: 596px; y: 134px; text: "Web console port"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
         FieldInput { x: 596px; y: 148px; width: 184px; label: "Config web console port"; placeholder: "17070"; text <=> root.cfg-http-port-input; }
     }
 }

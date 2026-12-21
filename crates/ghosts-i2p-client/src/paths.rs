@@ -3,13 +3,16 @@
 //! Installed binaries (`/usr/bin/ghosts-i2p`, `/usr/bin/ghosts-i2p-ui`,
 //! `~/.local/bin/...`, or extracted package directories) use the normal XDG
 //! locations. Binaries running directly from a Cargo `target/<profile>/`
-//! directory are treated as development builds and place config, router store,
-//! UI state and the control socket under a private per-user temporary directory
-//! (`$TMPDIR/ghosts-i2p-dev-<uid>`, normally `/tmp/...`) so a development run
-//! does not leave persistent files in the user's home and the OS clears them
-//! on reboot. `GHOSTS_I2P_DEV_ROOT` can select a custom absolute development
-//! root (and force development mode); `GHOSTS_I2P_CONTROL_SOCKET` overrides the
-//! control-socket base directory in either mode.
+//! directory use those persistent XDG locations too when any
+//! `ghosts-i2p` directory already exists under `~/.config`, `~/.local/share`
+//! or `~/.local/state` (or the corresponding XDG env override). Otherwise they
+//! place config, router store, UI state and the control socket under a private
+//! per-user temporary directory (`$TMPDIR/ghosts-i2p-dev-<uid>`, normally
+//! `/tmp/...`) so an ordinary development run does not leave persistent files
+//! in the user's home and the OS clears them on reboot.
+//! `GHOSTS_I2P_DEV_ROOT` selects a custom absolute development root (and forces
+//! development mode); `GHOSTS_I2P_CONTROL_SOCKET` overrides the control-socket
+//! base directory in either mode.
 use std::{
     env, fmt, fs, io,
     os::unix::fs::{DirBuilderExt, MetadataExt},
@@ -109,9 +112,21 @@ pub fn development_root_path() -> Result<Option<PathBuf>, PathError> {
     if !is_development_executable(&exe) {
         return Ok(None);
     }
+    if persistent_xdg_layout_exists()? {
+        return Ok(None);
+    }
     let uid = current_uid()?;
     let root = env::temp_dir().join(format!("ghosts-i2p-dev-{uid}"));
     clean_dev_root(root).map(Some)
+}
+
+fn persistent_xdg_layout_exists() -> Result<bool, PathError> {
+    let candidates = [
+        installed_home("XDG_CONFIG_HOME", ".config")?.join("ghosts-i2p"),
+        installed_home("XDG_DATA_HOME", ".local/share")?.join("ghosts-i2p"),
+        installed_home("XDG_STATE_HOME", ".local/state")?.join("ghosts-i2p"),
+    ];
+    Ok(candidates.iter().any(|path| path.exists()))
 }
 
 fn ensure_private_directory(path: &Path) -> Result<(), PathError> {

@@ -59,23 +59,26 @@ Runtime defaults depend on where the executable lives:
 
 - **Development binaries** launched directly from a Cargo `target/<profile>/`
   directory (including cross-target `target/<triple>/<profile>/` directories)
-  never write config, router store, UI state or control sockets into the home
-  directory by default. They use the private per-user tree
-  `$TMPDIR/ghosts-i2p-dev-<uid>/` (normally `/tmp/ghosts-i2p-dev-<uid>/`, mode
-  `0700`):
+  use persistent XDG locations when any `ghosts-i2p` directory already exists
+  under `~/.config`, `~/.local/share` or `~/.local/state` (or the corresponding
+  `XDG_*_HOME` overrides). Creating e.g. `~/.config/ghosts-i2p` is an explicit
+  opt-in to persistent XDG state. Without such a directory they use the private
+  per-user tree `$TMPDIR/ghosts-i2p-dev-<uid>/` (normally
+  `/tmp/ghosts-i2p-dev-<uid>/`, mode `0700`):
   - `config/ghosts-i2p/ghosts-i2p.conf`
   - `data/ghosts-i2p/router`
-  - `state/ghosts-i2p/ui-window.conf` (and UI diagnostics exports)
+  - `state/ghosts-i2p/ui-window.conf` and `ui-preferences.conf` (plus UI diagnostics exports)
   - `run/ghosts-i2p/control.sock`
-  Because the root is under `/tmp`, a system reboot clears it. `TMPDIR` selects
-  another temporary base, and `GHOSTS_I2P_DEV_ROOT` selects a custom absolute
-  development root while forcing development mode.
+  Because the temporary root is under `/tmp`, a system reboot clears it.
+  `TMPDIR` selects another temporary base, and `GHOSTS_I2P_DEV_ROOT` selects a
+  custom absolute development root while forcing development mode.
 - **Installed binaries** (`/usr/bin/ghosts-i2p`, `/usr/bin/ghosts-i2p-ui`,
-  `~/.local/bin/...`, extracted tarball/package staging paths) use normal XDG
-  locations:
+  `~/.local/bin/...`, extracted tarball/package staging paths) always use
+  normal XDG locations:
   - `$XDG_CONFIG_HOME/ghosts-i2p/ghosts-i2p.conf` (default `~/.config/...`)
   - `$XDG_DATA_HOME/ghosts-i2p/router` (default `~/.local/share/...`)
-  - `$XDG_STATE_HOME/ghosts-i2p/ui-window.conf` (default `~/.local/state/...`)
+  - `$XDG_STATE_HOME/ghosts-i2p/ui-window.conf` and `ui-preferences.conf`
+    (default `~/.local/state/...`)
   - `$XDG_RUNTIME_DIR/ghosts-i2p/control.sock`
 - `--prepare-live` / `--daemon-live` / `--daemon-init-live` accept an optional
   store `DIR`; when omitted, development binaries use the temporary tree and

@@ -1,0 +1,41 @@
+// Settings card: Appearance & display.
+//
+// Client-only preferences: text scale and live refresh cadence. Values are
+// applied immediately by the UI process, persisted privately under XDG state,
+// and never sent to the daemon.
+import { Theme } from "../../theme.slint";
+import { Card } from "../../components/display.slint";
+import { SelectField } from "../../components/controls.slint";
+
+export component AppearanceCard inherits Rectangle {
+    // Collapsed height with reserved space for the optional Read more panel.
+    in-out property <bool> details-open: false;
+    private property <length> card-height: root.details-open ? 194px : 146px;
+    min-height: root.card-height;
+    preferred-height: root.card-height;
+    max-height: root.card-height;
+
+    // Two-way bound client preferences shared with SettingsPage.
+    in-out property <string> ui-scale-input;
+    in-out property <string> ui-refresh-input;
+
+    // Actions forwarded to the SettingsPage/root callbacks.
+    callback ui-scale-changed(string);
+    callback ui-refresh-changed(string);
+
+    // The outer Rectangle is positioned by SettingsPage; the inner Card keeps
+    // the shared surface, heading, description and Read more styling.
+    Card {
+        details-open <=> root.details-open;
+        details-offset: 110px;
+        details: "Text scale applies immediately across the client and is saved in the private UI preferences file. Refresh interval controls how often the visible desktop window polls the daemon; hidden windows back off to a slow 5 second health check.";
+        width: 100%; height: 100%;
+        heading: "Appearance & display";
+        hint: "Make text easier to read and choose how often live router data refreshes.";
+        Text { x: 20px; y: 54px; text: "Text size"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
+        SelectField { x: 20px; y: 68px; width: 160px; label: "Appearance text size"; options: ["100%", "115%", "130%"]; value <=> root.ui-scale-input; value-changed(value) => { root.ui-scale-changed(value); } }
+        Text { x: 212px; y: 54px; text: "Refresh interval"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
+        SelectField { x: 212px; y: 68px; width: 160px; label: "UI refresh interval"; options: ["0.5 s", "1 s", "2 s", "3 s", "5 s", "10 s"]; value <=> root.ui-refresh-input; value-changed(value) => { root.ui-refresh-changed(value); } }
+        Text { x: 404px; y: 54px; width: parent.width - 424px; height: 44px; text: "Applied immediately and saved for your next session."; color: Theme.muted; font-size: 11px * Theme.font-scale; vertical-alignment: center; wrap: word-wrap; }
+    }
+}

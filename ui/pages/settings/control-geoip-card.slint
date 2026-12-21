@@ -8,6 +8,12 @@ import { Card } from "../../components/display.slint";
 import { ActionButton, BoolField, FieldInput } from "../../components/controls.slint";
 
 export component ControlGeoipCard inherits Rectangle {
+    // Collapsed height with reserved space for the optional Read more panel.
+    in-out property <bool> details-open: false;
+    private property <length> card-height: root.details-open ? 272px : 194px;
+    min-height: root.card-height;
+    preferred-height: root.card-height;
+    max-height: root.card-height;
     // Actions forwarded to the SettingsPage/root callbacks.
     callback geoip-clear();
     callback geoip-load();
@@ -27,17 +33,20 @@ export component ControlGeoipCard inherits Rectangle {
     // The outer Rectangle is positioned by SettingsPage; the inner Card keeps
     // the shared surface, heading, InfoTip and hint styling.
     Card {
+        details-open <=> root.details-open;
+        details-offset: 188px;
+        details: "I2PControl listener endpoint and certificate/key paths are saved for restart; the reseed certificate directory overrides bundled trust. GeoIP load and clear operate only on a dataset under a daemon-local absolute path and never perform network lookups.";
         width: 100%; height: 100%;
-        heading: "Control listener, certificates & GeoIP"; tip: "Restart-required I2PControl listener/TLS certificate paths and reseed certsdir, plus runtime-only offline GeoIP dataset load or clear from an explicit daemon-local directory."; hint: "I2PControl listener and certificate paths restart-required; GeoIP dataset load/clear is local-only";
-        Text { x: 20px; y: 54px; text: "I2PControl enabled"; color: Theme.dim; font-size: 10px; font-weight: 700; } BoolField { x: 20px; y: 68px; width: 184px; label: "Config I2PControl enabled"; value <=> root.cfg-i2pcontrol-enabled-input; }
-        Text { x: 212px; y: 54px; text: "Control address"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 212px; y: 68px; width: 184px; label: "Config I2PControl address"; placeholder: "127.0.0.1"; text <=> root.cfg-i2pcontrol-address-input; }
-        Text { x: 404px; y: 54px; text: "Control port"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 404px; y: 68px; width: 184px; label: "Config I2PControl port"; placeholder: "17650"; text <=> root.cfg-i2pcontrol-port-input; }
-        Text { x: 596px; y: 54px; text: "Reseed certs dir (blank = none)"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 596px; y: 68px; width: 184px; label: "Config reseed certificate directory"; placeholder: "/path/to/certs"; text <=> root.cfg-certs-dir-input; }
-        Text { x: 20px; y: 94px; text: "I2PControl TLS certificate path"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 108px; width: 380px; label: "Config I2PControl certificate path"; placeholder: "i2pcontrol.crt.pem"; text <=> root.cfg-i2pcontrol-cert-input; }
-        Text { x: 408px; y: 94px; text: "I2PControl TLS key path"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 408px; y: 108px; width: parent.width - 428px; label: "Config I2PControl key path"; placeholder: "i2pcontrol.key.pem"; text <=> root.cfg-i2pcontrol-key-input; }
-        Text { x: 20px; y: 134px; text: "Offline GeoIP directory (daemon-local absolute path)"; color: Theme.dim; font-size: 10px; font-weight: 700; } FieldInput { x: 20px; y: 148px; width: 380px; label: "Offline GeoIP dataset directory path"; placeholder: "/path/to/geoip"; text <=> root.geoip-path-input; }
-        ActionButton { x: 408px; y: 146px; width: 86px; label: "Load GeoIP"; tip: "Load offline Country CSV dataset from this daemon-local directory"; activate => { root.geoip-load(); } }
-        ActionButton { x: 502px; y: 146px; width: 62px; label: "Clear"; secondary: true; activate => { root.geoip-clear(); } }
-        Text { x: 574px; y: 146px; width: parent.width - 594px; height: 34px; text: root.control-cert-note; color: Theme.muted; font-size: 11px; vertical-alignment: center; overflow: elide; }
+        heading: "Control listener, certificates & GeoIP"; hint: "I2PControl listener, TLS certificate paths and offline GeoIP dataset.";
+        Text { x: 20px; y: 54px; text: "I2PControl enabled"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } BoolField { x: 20px; y: 68px; width: 184px; label: "Config I2PControl enabled"; value <=> root.cfg-i2pcontrol-enabled-input; }
+        Text { x: 212px; y: 54px; text: "Control address"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 212px; y: 68px; width: 184px; label: "Config I2PControl address"; placeholder: "127.0.0.1"; text <=> root.cfg-i2pcontrol-address-input; }
+        Text { x: 404px; y: 54px; text: "Control port"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 404px; y: 68px; width: 184px; label: "Config I2PControl port"; placeholder: "17650"; text <=> root.cfg-i2pcontrol-port-input; }
+        Text { x: 596px; y: 54px; text: "Reseed certs dir"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 596px; y: 68px; width: 184px; label: "Config reseed certificate directory"; placeholder: "/path/to/certs"; text <=> root.cfg-certs-dir-input; }
+        Text { x: 20px; y: 94px; text: "I2PControl TLS certificate path"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 20px; y: 108px; width: 380px; label: "Config I2PControl certificate path"; placeholder: "i2pcontrol.crt.pem"; text <=> root.cfg-i2pcontrol-cert-input; }
+        Text { x: 408px; y: 94px; text: "I2PControl TLS key path"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 408px; y: 108px; width: parent.width - 428px; label: "Config I2PControl key path"; placeholder: "i2pcontrol.key.pem"; text <=> root.cfg-i2pcontrol-key-input; }
+        Text { x: 20px; y: 134px; text: "Offline GeoIP directory (daemon-local absolute path)"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 20px; y: 148px; width: 380px; label: "Offline GeoIP dataset directory path"; placeholder: "/path/to/geoip"; text <=> root.geoip-path-input; }
+        ActionButton { x: 408px; y: 146px; width: 108px; label: "Load GeoIP"; tip: "Load offline Country CSV dataset from this daemon-local directory"; activate => { root.geoip-load(); } }
+        ActionButton { x: 524px; y: 146px; width: 72px; label: "Clear"; secondary: true; activate => { root.geoip-clear(); } }
+        Text { x: 606px; y: 146px; width: parent.width - 626px; height: 34px; text: root.control-cert-note; color: Theme.muted; font-size: 11px * Theme.font-scale; vertical-alignment: center; wrap: word-wrap; overflow: elide; }
     }
 }

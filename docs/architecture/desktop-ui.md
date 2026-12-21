@@ -31,8 +31,9 @@ bounded Unix-socket JSON-RPC client. The UI:
 
 ### Seven operational pages
 
-1. **Dashboard:** peer/NetDb/tunnel/stream counters, sparklines, country summary
-   bars and status cards from redacted snapshots.
+1. **Dashboard:** peer/NetDb/tunnel/stream counters, country summary and status
+   cards from redacted snapshots; values are plain numeric readouts with no
+   trend graphs or map graphics.
 2. **Network:** connected peer table with filtering, peer details and
    connect/disconnect/lookup actions.
 3. **Tunnels:** inbound/outbound tunnel details (hops, age, IDs, state) and
@@ -60,18 +61,23 @@ independently:
 - `ui/dashboard.slint` — exported `Dashboard` shell, public properties/callbacks
   consumed by Rust, sidebar/top/footer, page routing, toast and confirmation
   overlay.
-- `ui/theme.slint` — `Theme` color/radius tokens.
+- `ui/theme.slint` — `Theme` color/radius tokens plus the user-adjustable
+  `font-scale` token applied to text sizes across all pages.
 - `ui/components/foundation.slint` — `Spirit`, `InfoTip`, `Pill`.
 - `ui/components/controls.slint` — `NavItem`, `FieldInput`, `SelectField`,
   `BoolField`, `ActionButton` (keyboard/focus/accessibility behavior).
-- `ui/components/display.slint` — `Card`, `KeyValue`, `StatCard`, `CountryMap`,
-  `ScrollText`.
+- `ui/components/display.slint` — `Card` (simple description plus optional
+  collapsible Read more details), `KeyValue` (padded aligned label/value
+  columns), `StatCard` (plain metric card, no graph), `ScrollText`.
 - `ui/pages/*.slint` — `DashboardPage`, `NetworkPage`, `TunnelsPage`,
   `DestinationsPage`, `ServicesPage`, `LogsPage`, `SettingsPage`.
-- `ui/pages/settings/*.slint` — independent settings cards for the configuration
-  editor, persistence/transit, trust/family, control/GeoIP, proxy/web console,
+- `ui/pages/settings/*.slint` — independent settings sections for appearance &
+  display (text scale and refresh interval), configuration editor,
+  persistence/transit, trust/family, control/GeoIP, proxy/web console,
   credentials, tunnel policy, tunnel file sections, runtime policy, daemon
-  controls, network/transports and client listeners/address book.
+  controls, network/transports and client listeners/address book. Each section
+  has a plain description and a collapsible Read more details panel; sections
+  reflow in a vertical layout when expanded.
 - `ui/tray.slint` — system tray icon and menu.
 
 Pages receive only the properties/callbacks they need from `Dashboard`; each
@@ -80,12 +86,17 @@ section-level comments so future field changes are easy to locate.
 
 ### Visibility-driven polling and offline features
 
-Window visibility drives poll cadence: 200 ms while visible, 5 s while hidden
-to tray. Bounded list panes are selectable/read-only with copy support.
-GeoIP country attribution uses optional local CSV files only; no DNS/HTTP lookup
-is made. Refresh/sparkline model building is bounded so a stalled daemon cannot
-freeze the render thread. A headless benchmark (`ghosts-i2p-ui --benchmark
-[ITERATIONS]`) measures model/snapshot/filter timings and RSS without a display.
+Window visibility drives poll cadence: the visible learner interval is
+selectable in Settings (0.5, 1, 2, 3, 5 or 10 s; default 1 s), while hidden
+windows back off to a 5 s health check and offline reconnects use bounded
+backoff. Text scale (100%, 115% or 130%) and refresh interval are persisted
+privately in `$XDG_STATE_HOME/ghosts-i2p/ui-preferences.conf` (0600, 0700
+parent). Bounded list panes are selectable/read-only with copy support. GeoIP
+country attribution uses optional local CSV files only; no DNS/HTTP lookup is
+made. No sparkline/map model is built and list filtering stays bounded so a
+stalled daemon cannot freeze the render thread. A headless benchmark
+(`ghosts-i2p-ui --benchmark [ITERATIONS]`) measures model/snapshot/filter
+timings and RSS without a display.
 
 ## Failure modes and limits
 
@@ -94,9 +105,11 @@ freeze the render thread. A headless benchmark (`ghosts-i2p-ui --benchmark
 - Malformed/redacted snapshot or command rejection -> error feedback, no local
   state corruption; commands execute in the daemon after validation.
 - UI close/crash -> tray hide or process exit only; daemon continues.
-- Remaining UI polish items recorded in the ledger: flags/vector map, richer
-  tunnel/client schema editor, richer config diff, runtime GeoIP/certificate
-  settings and real GPU/frame benchmarking with real display hardware.
+- Remaining UI polish items recorded in the ledger: richer tunnel/client schema
+  editor, richer config diff, runtime GeoIP/certificate settings and real
+  GPU/frame benchmarking with real display hardware. Charts, sparklines and the
+  vector country map were intentionally removed; country attribution is shown
+  as the text/bar summary only.
 
 See [UI-ARCHITECTURE.md](../UI-ARCHITECTURE.md), [M50](../M50.md) and
 [M52](../M52.md).

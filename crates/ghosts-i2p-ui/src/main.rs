@@ -9,15 +9,17 @@ use ghosts_i2p_client::daemon_client::{
     ConfigSnapshot, ConfigUpdate, DaemonClient, TunnelConfigUpdate,
 };
 use model::{
-    ConfigEditorValues, ConfigPreset, DashboardModel, Series, WindowGeometry, clamp_dashboard_page,
-    load_window_geometry, next_reconnect_backoff, next_window_geometry, save_window_geometry,
-    tray_click_should_hide, worker_poll_interval_ms, write_diagnostics_file,
+    ConfigEditorValues, ConfigPreset, DashboardModel, WindowGeometry, clamp_dashboard_page,
+    font_scale_label, load_ui_preferences, load_window_geometry, next_reconnect_backoff,
+    next_window_geometry, parse_font_scale, parse_refresh_interval, refresh_interval_label,
+    save_ui_preferences, save_window_geometry, tray_click_should_hide, worker_poll_interval_ms,
+    write_diagnostics_file,
 };
 use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -90,12 +92,6 @@ struct ViewData {
     bandwidth: String,
     country: String,
     country_summary: String,
-    country_map_commands: String,
-    country_map_note: String,
-    peers_spark: String,
-    netdb_spark: String,
-    tunnels_spark: String,
-    streams_spark: String,
     services_list: String,
     destinations_list: String,
     peers_list: String,
@@ -232,12 +228,6 @@ impl ViewData {
             bandwidth: "—".into(),
             country: "Unknown".into(),
             country_summary: "No daemon snapshot loaded.".into(),
-            country_map_commands: String::new(),
-            country_map_note: "Offline map: no daemon snapshot".into(),
-            peers_spark: "M 0 24 L 100 24".into(),
-            netdb_spark: "M 0 24 L 100 24".into(),
-            tunnels_spark: "M 0 24 L 100 24".into(),
-            streams_spark: "M 0 24 L 100 24".into(),
             services_list: "No daemon snapshot loaded.".into(),
             destinations_list: "No daemon snapshot loaded.".into(),
             peers_list: "No daemon snapshot loaded.".into(),
@@ -350,7 +340,6 @@ impl ViewData {
         let snapshot = model.snapshot.as_ref()?;
         let runtime = &snapshot.runtime;
         let config = &snapshot.config;
-        let country_map = model.country_map_view_filtered(peer_query, peer_transport);
         Some(Self {
             live: true,
             loaded: true,
@@ -392,12 +381,6 @@ impl ViewData {
             bandwidth: format!("{} KiB/s", runtime.bandwidth_kbps),
             country: model.country_badge_text(),
             country_summary: model.country_summary_text_filtered(peer_query, peer_transport),
-            country_map_commands: country_map.commands,
-            country_map_note: country_map.note,
-            peers_spark: model.sparkline(Series::Peers),
-            netdb_spark: model.sparkline(Series::NetDb),
-            tunnels_spark: model.sparkline(Series::Tunnels),
-            streams_spark: model.sparkline(Series::Streams),
             services_list: model.services_list_text(),
             destinations_list: model.destinations_list_text(),
             peers_list: model.peers_list_text_filtered(peer_query, peer_transport),
@@ -616,12 +599,6 @@ fn publish(dashboard: &Dashboard, view: ViewData, init_editor: bool) {
     dashboard.set_bandwidth_current(view.bandwidth.into());
     dashboard.set_country_text(view.country.into());
     dashboard.set_country_summary_text(view.country_summary.into());
-    dashboard.set_country_map_commands(view.country_map_commands.into());
-    dashboard.set_country_map_note(view.country_map_note.into());
-    dashboard.set_peers_spark(view.peers_spark.into());
-    dashboard.set_netdb_spark(view.netdb_spark.into());
-    dashboard.set_tunnels_spark(view.tunnels_spark.into());
-    dashboard.set_streams_spark(view.streams_spark.into());
     dashboard.set_services_list_text(view.services_list.into());
     dashboard.set_destinations_list_text(view.destinations_list.into());
     dashboard.set_peers_list_text(view.peers_list.into());
@@ -1575,6 +1552,10 @@ fn diagnostics_state_home() -> Result<PathBuf, String> {
     ghosts_i2p_client::paths::state_home().map_err(|error| error.to_string())
 }
 
+fn apply_font_scale(dashboard: &Dashboard, scale: f32) {
+    dashboard.global::<Theme>().set_font_scale(scale);
+}
+
 fn apply_window_geometry(dashboard: &Dashboard, geometry: WindowGeometry) {
     let window = dashboard.window();
     if geometry.maximized {
@@ -2012,6 +1993,15 @@ fn main() {
         .and_then(load_window_geometry)
         .unwrap_or_default();
     apply_window_geometry(&dashboard, initial_window_geometry);
+    let initial_preferences = window_state_home
+        .as_deref()
+        .and_then(load_ui_preferences)
+        .unwrap_or_default();
+    apply_font_scale(&dashboard, initial_preferences.font_scale);
+    dashboard.set_ui_scale_input(font_scale_label(initial_preferences.font_scale).into());
+    dashboard.set_ui_refresh_input(refresh_interval_label(initial_preferences.refresh_ms).into());
+    let ui_preferences = Arc::new(Mutex::new(initial_preferences));
+    let refresh_ms = Arc::new(AtomicU64::new(initial_preferences.refresh_ms));
     let window_geometry = Arc::new(Mutex::new(initial_window_geometry));
     let stop = Arc::new(AtomicBool::new(false));
     let visible = Arc::new(AtomicBool::new(!minimized));
@@ -3323,12 +3313,65 @@ fn main() {
         });
     });
 
+    let scale_weak = dashboard.as_weak();
+    let scale_preferences = ui_preferences.clone();
+    let scale_state_home = window_state_home.clone();
+    dashboard.on_ui_scale_changed(move |value| {
+        let Some(dashboard) = scale_weak.upgrade() else {
+            return;
+        };
+        let Some(scale) = parse_font_scale(value.as_str()) else {
+            return;
+        };
+        apply_font_scale(&dashboard, scale);
+        dashboard.set_ui_scale_input(font_scale_label(scale).into());
+        if let Ok(mut preferences) = scale_preferences.lock() {
+            preferences.font_scale = scale;
+            if let Some(home) = scale_state_home.as_deref()
+                && let Err(error) = save_ui_preferences(home, *preferences)
+            {
+                dashboard
+                    .set_control_note(format!("UI scale applied but not saved: {error}").into());
+                return;
+            }
+        }
+        dashboard.set_control_note("Text size updated.".into());
+    });
+    let refresh_weak = dashboard.as_weak();
+    let refresh_preferences = ui_preferences.clone();
+    let refresh_state_home = window_state_home.clone();
+    let refresh_atomic = refresh_ms.clone();
+    dashboard.on_ui_refresh_changed(move |value| {
+        let Some(dashboard) = refresh_weak.upgrade() else {
+            return;
+        };
+        let Some(ms) = parse_refresh_interval(value.as_str()) else {
+            return;
+        };
+        refresh_atomic.store(ms, Ordering::Relaxed);
+        dashboard.set_ui_refresh_input(refresh_interval_label(ms).into());
+        if let Ok(mut preferences) = refresh_preferences.lock() {
+            preferences.refresh_ms = ms;
+            if let Some(home) = refresh_state_home.as_deref()
+                && let Err(error) = save_ui_preferences(home, *preferences)
+            {
+                dashboard
+                    .set_control_note(format!("UI refresh updated but not saved: {error}").into());
+                return;
+            }
+        }
+        dashboard.set_control_note(
+            format!("UI refresh interval set to {}.", refresh_interval_label(ms)).into(),
+        );
+    });
+
     let weak = dashboard.as_weak();
     let stop_worker = stop.clone();
     let worker_filter = log_filter.clone();
     let worker_peer_filter = peer_filter.clone();
     let worker_visible = visible.clone();
     let worker_latest_config = latest_config.clone();
+    let worker_refresh_ms = refresh_ms.clone();
     let client = socket.map(DaemonClient::new);
     thread::spawn(move || {
         let mut revision = None;
@@ -3365,6 +3408,7 @@ fn main() {
                 visible_now,
                 was_live,
                 offline_backoff_ms,
+                worker_refresh_ms.load(Ordering::Relaxed),
             ));
             let should_poll = last_poll.elapsed() >= interval;
             let should_publish = visible_now && needs_publish;
@@ -3381,10 +3425,7 @@ fn main() {
                                 }
                                 Some(Some(true))
                             }
-                            Ok(None) => {
-                                model.sample();
-                                None
-                            }
+                            Ok(None) => None,
                             Err(_) => {
                                 revision = None;
                                 model.set_offline();
@@ -3633,6 +3674,7 @@ mod tests {
             "pages/services-page.slint",
             "pages/logs-page.slint",
             "pages/settings-page.slint",
+            "pages/settings/appearance-card.slint",
             "pages/settings/config-editor-card.slint",
             "pages/settings/persistence-transit-card.slint",
             "pages/settings/trust-family-card.slint",
@@ -3652,7 +3694,7 @@ mod tests {
             );
         }
         assert!(
-            names.len() >= 25,
+            names.len() >= 26,
             "expected modular Slint source tree, got {} files",
             names.len()
         );
@@ -3730,9 +3772,15 @@ mod tests {
             "root.apply-config-preset();",
             "destinations-scroll.copy-all();",
             "services-scroll.copy-all();",
-            "markers: root.country-map-commands;",
-            "caption: root.country-map-note;",
-            "Offline map: no daemon snapshot",
+            "Read more ▾",
+            "Show less ▴",
+            "AppearanceCard",
+            "ui-scale-changed(value) =>",
+            "ui-refresh-changed(value) =>",
+            "options: [\"100%\", \"115%\", \"130%\"]",
+            "options: [\"0.5 s\", \"1 s\", \"2 s\", \"3 s\", \"5 s\", \"10 s\"]",
+            "details-open <=> root.details-open;",
+            "font-size: 15px * Theme.font-scale;",
         ] {
             assert!(
                 markup.contains(expected),
@@ -3742,6 +3790,19 @@ mod tests {
         for page in 0..=6 {
             let entry = format!("root.show-page({page})");
             assert!(markup.contains(&entry), "tray menu missing {entry}");
+        }
+        for forbidden in [
+            "component CountryMap",
+            "country-map-commands",
+            "country-map-note",
+            "spark: root.",
+            "sparkline",
+            "commands: root.",
+        ] {
+            assert!(
+                !markup.contains(forbidden),
+                "dashboard markup still contains graph marker {forbidden}"
+            );
         }
     }
 }

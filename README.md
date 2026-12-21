@@ -102,13 +102,18 @@ from the built-in HTTPS mirrors, dials peers, builds tunnels, starts the default
 local services on the Ghosts-I2P ports above, and prints timestamped live logs
 to the terminal. Development binaries keep config, router store, UI state and
 the control socket under the private temporary root
-`/tmp/ghosts-i2p-dev-<uid>/` (mode `0700`), cleared on reboot, instead of `$HOME`.
+`/tmp/ghosts-i2p-dev-<uid>/` (mode `0700`), cleared on reboot, unless a
+persistent `ghosts-i2p` directory already exists under `~/.config`,
+`~/.local/share` or `~/.local/state` (creating one, for example
+`~/.config/ghosts-i2p`, opts development runs into normal XDG persistence).
 
 Start `./target/release/ghosts-i2p-ui` in another terminal (it uses the same
-temporary control socket and UI-state root), and stop the daemon with
+control socket and UI-state root), and stop the daemon with
 `./target/release/ghosts-i2p --stop` or `Ctrl+C`. Explicit `DIR`/`--config`/
 `--listen`/`--advertise` arguments remain available for controlled tests;
-installed package binaries use normal XDG paths. See
+installed package binaries always use normal XDG paths. The desktop client
+saves text scale and live refresh interval in `ui-preferences.conf`, and rounds
+its settings into described sections with collapsible Read more details. See
 [docs/guide/running.md](docs/guide/running.md) and
 [docs/guide/client-services.md](docs/guide/client-services.md).
 

@@ -63,9 +63,11 @@ Quick smoke checks:
 > crates still need to be downloaded, omit `--offline` (CI runs the same checks
 > with `--locked` only).
 
-For a real development run, simply start the binary. Target binaries use the
+For a real development run, simply start the binary. Target binaries use
+persistent XDG paths when a `ghosts-i2p` directory already exists under
+`~/.config`, `~/.local/share` or `~/.local/state`; otherwise they use the
 private temporary root `/tmp/ghosts-i2p-dev-<uid>/` (mode `0700`, cleared on
-reboot) for config/store/UI state/socket, bootstrap from the built-in HTTPS
+reboot) for config/store/UI state/socket. They bootstrap from the built-in HTTPS
 reseed mirrors, connect to the live I2P network, and print live `info`/`warn`
 logs to stdout:
 
@@ -75,9 +77,10 @@ logs to stdout:
 
 You can still supply explicit private paths such as `/tmp/ghosts-i2p-dev/...`
 or `--config FILE`; explicit arguments are honored. Installed package binaries
-use normal XDG paths (`~/.config/ghosts-i2p`, `~/.local/share/ghosts-i2p`,
-`~/.local/state/ghosts-i2p`, `$XDG_RUNTIME_DIR/ghosts-i2p`). Use
-`GHOSTS_I2P_DEV_ROOT` to select another absolute development root.
+always use normal XDG paths (`~/.config/ghosts-i2p`, `~/.local/share/ghosts-i2p`,
+`~/.local/state/ghosts-i2p`, `$XDG_RUNTIME_DIR/ghosts-i2p`). Create e.g.
+`~/.config/ghosts-i2p` to opt development runs into those same XDG paths, or use
+`GHOSTS_I2P_DEV_ROOT` to force another absolute development root.
 
 See [Running Ghosts-I2P](running.md) for the full local and public-network command
 lines and `--status`/`--stop` usage.

@@ -5208,6 +5208,50 @@ environments/network authorization.
   `mdbook build .`; `slint-viewer -p ui --check ui/dashboard.slint`; and
   `git diff --check`.
 
+## 2026-12-21 — UI settings sections, text scale/refresh, graph removal and XDG opt-in
+
+- Development binaries now opt into persistent XDG paths when any
+  `ghosts-i2p` directory already exists under `~/.config`, `~/.local/share` or
+  `~/.local/state` (or the corresponding `XDG_*_HOME` overrides), while
+  installed binaries and `--install-user` still always use normal XDG/home
+  paths. Without an existing directory, development runs keep using the private
+  temporary `/tmp/ghosts-i2p-dev-<uid>/` tree; `GHOSTS_I2P_DEV_ROOT` still
+  forces a custom development root. Regression test:
+  `existing_xdg_ghosts_directories_opt_development_binary_into_persistent_paths`.
+  Updated README, LIVE-RUNTIME, running/build/troubleshooting guides, PACKAGING,
+  CLI `--help` text and UI architecture docs.
+- Removed all graph widgets from the UI: deleted `StatCard` sparkline paths and
+  the `CountryMap` component plus the model country-map projection/markers and
+  benchmark `country_map_ms` metric. The Network page right column now shows the
+  text/bar country summary only; dashboard/network/tunnels metric cards are
+  plain numeric readouts. Markup tests assert graph markers are absent.
+- Reorganized the Settings page into a reflowing vertical flow of sections (new
+  Appearance & display first, followed by configuration, network/transports,
+  proxies/web console, client listeners, tunnel policy/file sections,
+  persistence/transit, trust/family, control/GeoIP, credentials, daemon
+  controls and read-only runtime policy). Every section has a plain-language
+  description and a keyboard-accessible collapsible Read more details panel
+  (`Card.details`/`details-open`/`details-offset`). Added
+  `ui/pages/settings/appearance-card.slint`.
+- Added persisted UI text scale (100%, 115%, 130%; default 115%) and live
+  refresh interval (0.5, 1, 2, 3, 5, 10 s; default 1 s). `Theme.font-scale`
+  multiplies every text token across pages/components; the worker poll cadence
+  uses the selected visible refresh interval while hidden windows keep a 5 s
+  health check. Preferences persist privately (0600 file, 0700 directory) in
+  `$XDG_STATE_HOME/ghosts-i2p/ui-preferences.conf` via new model parse/format/
+  load/save helpers and unit coverage.
+- Fixed dashboard identity/service `KeyValue` rows to use padded aligned
+  label/value columns, constrained `ActionButton` labels with horizontal
+  padding/elision, and widened/tuned button labels and dense settings fields so
+  labels and buttons render cleanly at default and expanded scale. Verified
+  Dashboard, Network, Tunnels, Destinations, Client services, Logs and Settings
+  (collapsed and expanded Read more panels) via `slint-viewer --screenshot`.
+- Validation: `cargo fmt --all -- --check`; workspace all-targets tests
+  (**785 passed, 3 ignored**); workspace doctests (**14 passed**); strict Clippy;
+  release workspace build; `cargo doc --locked --offline --workspace --no-deps`;
+  `mdbook build .`; `slint-viewer --project-root ui --check ui/dashboard.slint`;
+  `ghosts-i2p-ui --benchmark`; and `git diff --check`.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

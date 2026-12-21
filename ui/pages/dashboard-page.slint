@@ -2,7 +2,7 @@
 //
 // Shows the connection hero, router identity, daemon services and the four
 // headline metric cards. It is read-only: all data arrives through properties
-// projected from the root Dashboard component.
+// projected from the root Dashboard component. No trend graphs are rendered.
 import { Theme } from "../theme.slint";
 import { Spirit } from "../components/foundation.slint";
 import { Card, KeyValue, StatCard } from "../components/display.slint";
@@ -37,10 +37,6 @@ export component DashboardPage inherits Rectangle {
     in property <string> hosts-text;
     in property <string> bandwidth-current;
     in property <string> country-text;
-    in property <string> peers-spark;
-    in property <string> netdb-spark;
-    in property <string> tunnels-spark;
-    in property <string> streams-spark;
     in property <string> config-log-level;
     in property <string> config-share;
 
@@ -49,9 +45,9 @@ export component DashboardPage inherits Rectangle {
         x: 0px; y: 0px; width: parent.width; height: 126px;
         background: @linear-gradient(105deg, #24203c, #30274c 62%, #3b2d61);
         border-color: #52447d; border-width: 1px; border-radius: 18px; clip: true;
-        Text { x: 24px; y: 18px; text: root.live ? "LIVE ROUTER" : (root.loaded ? "VERIFIED OFFLINE IDENTITY" : "NO IDENTITY LOADED"); color: Theme.accent; font-size: 11px; font-weight: 700; letter-spacing: 1.3px; }
-        Text { x: 24px; y: 40px; text: root.live ? "Ghosts-I2P is routing locally" : (root.loaded ? "Snapshot verified" : "Router offline"); color: Theme.text; font-size: 27px; font-weight: 800; }
-        Text { x: 24px; y: 80px; width: parent.width - 210px; text: root.live ? "Thin desktop client connected over the same-user Unix socket. All networking, keys and timers stay inside the daemon." : (root.loaded ? "The saved keys match the signed router descriptor. This view is read-only." : "Start the daemon or load a saved identity snapshot to inspect router state."); color: #d8d2ee; font-size: 13px; wrap: word-wrap; }
+        Text { x: 24px; y: 18px; text: root.live ? "LIVE ROUTER" : (root.loaded ? "VERIFIED OFFLINE IDENTITY" : "NO IDENTITY LOADED"); color: Theme.accent; font-size: 11px * Theme.font-scale; font-weight: 700; letter-spacing: 1.3px; }
+        Text { x: 24px; y: 40px; text: root.live ? "Ghosts-I2P is routing locally" : (root.loaded ? "Snapshot verified" : "Router offline"); color: Theme.text; font-size: 27px * Theme.font-scale; font-weight: 800; }
+        Text { x: 24px; y: 80px; width: parent.width - 210px; text: root.live ? "Thin desktop client connected over the same-user Unix socket. All networking, keys and timers stay inside the daemon." : (root.loaded ? "The saved keys match the signed router descriptor. This view is read-only." : "Start the daemon or load a saved identity snapshot to inspect router state."); color: #d8d2ee; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
         for r in [58, 78, 98]: Rectangle {
             x: parent.width - 108px - r * 1px; y: 64px - r * 1px;
             width: r * 2px; height: self.width; border-radius: self.width / 2;
@@ -62,33 +58,33 @@ export component DashboardPage inherits Rectangle {
 
     // Four headline metric cards driven by the latest daemon snapshot.
     HorizontalLayout {
-        y: 140px; width: 100%; height: 124px; spacing: 12px;
-        StatCard { title: "PEERS"; tip: "Established NTCP2/SSU2 transport sessions with connected I2P routers"; value: root.live ? root.peers-text : "—"; subtitle: "NTCP2 \{root.ntcp-text} · SSU2 \{root.ssu2-text}"; spark: root.peers-spark; stroke: Theme.accent; }
-        StatCard { title: "NETDB ROUTERS"; tip: "Validated RouterInfo records stored in the local NetDb"; value: root.live ? root.netdb-text : "—"; subtitle: "\{root.hosts-text} address-book entries"; spark: root.netdb-spark; stroke: #70b7ff; }
-        StatCard { title: "TUNNELS OUT / IN"; tip: "Active outbound and inbound tunnel pool entries; pending shows builds in progress"; value: root.live ? root.tunnel-text : "—"; subtitle: "pending \{root.tunnel-pending-text}"; spark: root.tunnels-spark; stroke: Theme.good; }
-        StatCard { title: "STREAMS"; tip: "Active I2P streaming connections; subtitle counts client connections and listeners"; value: root.live ? root.streams-text : "—"; subtitle: "client conns/listeners \{root.client-text}"; spark: root.streams-spark; stroke: #ffb86b; }
+        y: 140px; width: 100%; height: 118px; spacing: 12px;
+        StatCard { title: "PEERS"; tip: "Established NTCP2/SSU2 transport sessions with connected I2P routers"; value: root.live ? root.peers-text : "—"; subtitle: "NTCP2 \{root.ntcp-text} · SSU2 \{root.ssu2-text}"; }
+        StatCard { title: "NETDB ROUTERS"; tip: "Validated RouterInfo records stored in the local NetDb"; value: root.live ? root.netdb-text : "—"; subtitle: "\{root.hosts-text} address-book entries"; }
+        StatCard { title: "TUNNELS OUT / IN"; tip: "Active outbound and inbound tunnel pool entries; pending shows builds in progress"; value: root.live ? root.tunnel-text : "—"; subtitle: "pending \{root.tunnel-pending-text}"; }
+        StatCard { title: "STREAMS"; tip: "Active I2P streaming connections; subtitle counts client connections and listeners"; value: root.live ? root.streams-text : "—"; subtitle: "client conns/listeners \{root.client-text}"; }
     }
 
     // Identity and daemon-service detail cards.
     HorizontalLayout {
-        y: 278px; width: 100%; height: parent.height - 282px; spacing: 12px;
+        y: 274px; width: 100%; height: parent.height - 278px; spacing: 12px;
         Card {
             heading: "Router identity"; tip: "RouterInfo identity managed by the daemon; private keys never leave the daemon.";
             hint: root.live ? "Daemon-managed identity and descriptor" : "Offline signed snapshot";
-            KeyValue { y: 62px; width: 100%; label: "Network ID"; value: root.loaded ? "\{root.network}" : "—"; }
+            KeyValue { y: 58px; width: 100%; label: "Network ID"; value: root.loaded ? "\{root.network}" : "—"; }
             KeyValue { y: 98px; width: 100%; label: "Descriptor"; value: root.loaded && root.bytes > 0 ? "\{root.bytes} bytes" : "—"; }
-            KeyValue { y: 134px; width: 100%; label: root.live ? "Daemon version" : "Signed on"; value: root.live ? root.version-text : (root.loaded ? root.published : "—"); }
-            KeyValue { y: 170px; width: 100%; label: "Bandwidth limit"; value: root.bandwidth-current; }
-            KeyValue { y: 206px; width: 100%; label: "Country attribution"; value: root.country-text; }
+            KeyValue { y: 138px; width: 100%; label: root.live ? "Daemon version" : "Signed on"; value: root.live ? root.version-text : (root.loaded ? root.published : "—"); }
+            KeyValue { y: 178px; width: 100%; label: "Bandwidth limit"; value: root.bandwidth-current; }
+            KeyValue { y: 218px; width: 100%; label: "Country attribution"; value: root.country-text; }
         }
         Card {
             heading: "Daemon services"; tip: "Summary of enabled client listeners and configured forwarders.";
             hint: "Client listeners and forwarders reported by the daemon";
-            KeyValue { y: 62px; width: 100%; label: "Enabled services"; value: root.services-text; }
+            KeyValue { y: 58px; width: 100%; label: "Enabled services"; value: root.services-text; }
             KeyValue { y: 98px; width: 100%; label: "Forwarders"; value: root.forwarders-text; }
-            KeyValue { y: 134px; width: 100%; label: "SSU2 / hosts"; value: "\{root.ssu2-text} · \{root.hosts-text} hosts"; }
-            KeyValue { y: 170px; width: 100%; label: "Log level"; value: root.config-log-level; }
-            KeyValue { y: 206px; width: 100%; label: "Transit share"; value: root.config-share; }
+            KeyValue { y: 138px; width: 100%; label: "SSU2 / hosts"; value: "\{root.ssu2-text} · \{root.hosts-text} hosts"; }
+            KeyValue { y: 178px; width: 100%; label: "Log level"; value: root.config-log-level; }
+            KeyValue { y: 218px; width: 100%; label: "Transit share"; value: root.config-share; }
         }
     }
 }

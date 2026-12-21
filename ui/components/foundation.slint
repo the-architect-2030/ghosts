@@ -33,7 +33,7 @@ export component InfoTip inherits Rectangle {
     accessible-label: root.tip;
     Text {
         text: "i"; color: Theme.accent;
-        font-size: 10px; font-weight: 800;
+        font-size: 10px * Theme.font-scale; font-weight: 800;
         horizontal-alignment: center; vertical-alignment: center;
     }
     Tooltip { text: @markdown("\{root.tip}"); }
@@ -47,5 +47,5 @@ export component Pill inherits Rectangle {
     height: 26px; border-radius: 13px;
     background: #1c2232; border-color: Theme.border; border-width: 1px;
     Rectangle { x: 10px; y: 9px; width: 8px; height: 8px; border-radius: 4px; background: root.tint; }
-    Text { x: 24px; y: 0px; height: 100%; text: root.label; color: Theme.text; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+    Text { x: 24px; y: 0px; height: 100%; text: root.label; color: Theme.text; font-size: 12px * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
 }

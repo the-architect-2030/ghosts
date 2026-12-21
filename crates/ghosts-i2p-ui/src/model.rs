@@ -1,20 +1,9 @@
-//! Pure UI state/history model for the Slint client. Kept independent from the
-//! Slint event loop so formatting and sparkline generation are unit-testable.
+//! Pure UI state/formatting model for the Slint client. Kept independent from
+//! the Slint event loop so formatting and preference handling are unit-testable.
 use ghosts_i2p_client::daemon_client::{
     ConfigSnapshot, LogEntry, PeerSnapshot, RouterInfo, RuntimeStatus, ServiceSnapshot,
     StateSnapshot, TunnelConfigSectionSnapshot,
 };
-use std::collections::VecDeque;
-
-pub const HISTORY_LEN: usize = 16;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Series {
-    Peers,
-    NetDb,
-    Tunnels,
-    Streams,
-}
 
 pub fn next_reconnect_backoff(current_ms: u64, max_ms: u64) -> u64 {
     current_ms.saturating_mul(2).clamp(200, max_ms.max(200))
@@ -22,18 +11,19 @@ pub fn next_reconnect_backoff(current_ms: u64, max_ms: u64) -> u64 {
 
 /// Worker poll cadence: hidden windows back off to a slow health check, offline
 /// visible windows use the bounded reconnect backoff, and healthy visible views
-/// poll at the 200 ms target freshness interval.
+/// poll at the configured UI refresh interval.
 pub fn worker_poll_interval_ms(
     visible: bool,
     was_live: Option<bool>,
     offline_backoff_ms: u64,
+    refresh_ms: u64,
 ) -> u64 {
     if !visible {
         5_000
     } else if was_live == Some(false) {
         offline_backoff_ms
     } else {
-        200
+        refresh_ms.clamp(250, 60_000)
     }
 }
 
@@ -59,86 +49,6 @@ pub fn country_flag(code: &str) -> String {
         }
     }
     out
-}
-
-/// Bounded offline country-map output: Slint Path marker commands plus a
-/// short caption. Both are derived locally from already-filtered peer rows.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct CountryMapView {
-    pub commands: String,
-    pub note: String,
-}
-
-/// Approximate ISO 3166-1 alpha-2 country centroids projected into the Slint
-/// world-map viewbox (1000×500 equirectangular). Unknown/unmapped codes return
-/// `None` and remain represented in the text country summary only.
-fn country_map_position(iso: &str) -> Option<(f32, f32)> {
-    let project = |lat: f32, lon: f32| {
-        (
-            ((lon + 180.0) / 360.0 * 1000.0).round(),
-            ((90.0 - lat) / 180.0 * 500.0).round(),
-        )
-    };
-    match iso {
-        "US" => Some(project(39.8, -98.6)),
-        "CA" => Some(project(56.1, -106.3)),
-        "MX" => Some(project(23.6, -102.6)),
-        "BR" => Some(project(-14.2, -51.9)),
-        "AR" => Some(project(-38.4, -63.6)),
-        "CL" => Some(project(-35.7, -71.5)),
-        "CO" => Some(project(4.6, -74.3)),
-        "PE" => Some(project(-9.2, -75.0)),
-        "GB" => Some(project(55.4, -3.4)),
-        "IE" => Some(project(53.4, -8.2)),
-        "FR" => Some(project(46.2, 2.2)),
-        "DE" => Some(project(51.2, 10.5)),
-        "NL" => Some(project(52.1, 5.3)),
-        "BE" => Some(project(50.5, 4.5)),
-        "CH" => Some(project(46.8, 8.2)),
-        "AT" => Some(project(47.5, 14.6)),
-        "IT" => Some(project(41.9, 12.6)),
-        "ES" => Some(project(40.5, -3.7)),
-        "PT" => Some(project(39.4, -8.2)),
-        "SE" => Some(project(60.1, 18.6)),
-        "NO" => Some(project(60.5, 8.5)),
-        "FI" => Some(project(61.9, 25.7)),
-        "DK" => Some(project(56.3, 9.5)),
-        "PL" => Some(project(51.9, 19.1)),
-        "CZ" => Some(project(49.8, 15.5)),
-        "RO" => Some(project(45.9, 25.0)),
-        "GR" => Some(project(39.1, 21.8)),
-        "UA" => Some(project(48.4, 31.2)),
-        "RU" => Some(project(61.5, 105.3)),
-        "TR" => Some(project(38.9, 35.2)),
-        "IL" => Some(project(31.0, 34.8)),
-        "SA" => Some(project(23.9, 45.1)),
-        "AE" => Some(project(23.4, 53.8)),
-        "EG" => Some(project(26.8, 30.8)),
-        "ZA" => Some(project(-30.6, 22.9)),
-        "NG" => Some(project(9.1, 8.7)),
-        "KE" => Some(project(-0.0, 37.9)),
-        "MA" => Some(project(31.8, -7.1)),
-        "IN" => Some(project(20.6, 79.0)),
-        "PK" => Some(project(30.4, 69.3)),
-        "BD" => Some(project(23.7, 90.4)),
-        "CN" => Some(project(35.9, 104.2)),
-        "JP" => Some(project(36.2, 138.3)),
-        "KR" => Some(project(35.9, 127.8)),
-        "TW" => Some(project(23.7, 120.9)),
-        "HK" => Some(project(22.3, 114.2)),
-        "SG" => Some(project(1.4, 103.8)),
-        "MY" => Some(project(4.2, 101.9)),
-        "ID" => Some(project(-0.8, 113.9)),
-        "TH" => Some(project(15.9, 100.0)),
-        "VN" => Some(project(14.1, 108.3)),
-        "PH" => Some(project(12.9, 121.8)),
-        "AU" => Some(project(-25.3, 133.8)),
-        "NZ" => Some(project(-40.9, 174.9)),
-        "IR" => Some(project(32.4, 53.7)),
-        "IQ" => Some(project(33.2, 43.7)),
-        "KZ" => Some(project(48.0, 66.9)),
-        _ => None,
-    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -1166,6 +1076,191 @@ pub fn save_window_geometry(
     Ok(path)
 }
 
+pub const DEFAULT_FONT_SCALE: f32 = 1.15;
+pub const DEFAULT_REFRESH_MS: u64 = 1_000;
+pub const FONT_SCALE_OPTIONS: [(&str, f32); 3] = [("100%", 1.0), ("115%", 1.15), ("130%", 1.3)];
+pub const REFRESH_OPTIONS: [(&str, u64); 6] = [
+    ("0.5 s", 500),
+    ("1 s", 1_000),
+    ("2 s", 2_000),
+    ("3 s", 3_000),
+    ("5 s", 5_000),
+    ("10 s", 10_000),
+];
+
+/// Client-only appearance preferences persisted privately under XDG state.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UiPreferences {
+    pub font_scale: f32,
+    pub refresh_ms: u64,
+}
+
+impl Default for UiPreferences {
+    fn default() -> Self {
+        Self {
+            font_scale: DEFAULT_FONT_SCALE,
+            refresh_ms: DEFAULT_REFRESH_MS,
+        }
+    }
+}
+
+pub fn parse_font_scale(label: &str) -> Option<f32> {
+    let label = label.trim();
+    FONT_SCALE_OPTIONS
+        .iter()
+        .find(|(name, _)| *name == label)
+        .map(|(_, value)| *value)
+}
+
+pub fn normalize_font_scale(scale: f32) -> f32 {
+    if !scale.is_finite() || scale <= 0.0 {
+        return DEFAULT_FONT_SCALE;
+    }
+    FONT_SCALE_OPTIONS
+        .iter()
+        .min_by(|a, b| (a.1 - scale).abs().total_cmp(&(b.1 - scale).abs()))
+        .map(|(_, value)| *value)
+        .unwrap_or(DEFAULT_FONT_SCALE)
+}
+
+pub fn font_scale_label(scale: f32) -> &'static str {
+    let normalized = normalize_font_scale(scale);
+    FONT_SCALE_OPTIONS
+        .iter()
+        .find(|(_, value)| *value == normalized)
+        .map(|(label, _)| *label)
+        .unwrap_or("115%")
+}
+
+pub fn parse_refresh_interval(label: &str) -> Option<u64> {
+    let label = label.trim();
+    REFRESH_OPTIONS
+        .iter()
+        .find(|(name, _)| *name == label)
+        .map(|(_, value)| *value)
+}
+
+pub fn normalize_refresh_ms(ms: u64) -> u64 {
+    REFRESH_OPTIONS
+        .iter()
+        .min_by_key(|(_, value)| value.abs_diff(ms))
+        .map(|(_, value)| *value)
+        .unwrap_or(DEFAULT_REFRESH_MS)
+}
+
+pub fn refresh_interval_label(ms: u64) -> &'static str {
+    let normalized = normalize_refresh_ms(ms);
+    REFRESH_OPTIONS
+        .iter()
+        .find(|(_, value)| *value == normalized)
+        .map(|(label, _)| *label)
+        .unwrap_or("1 s")
+}
+
+pub fn parse_ui_preferences(text: &str) -> Option<UiPreferences> {
+    if text.len() > 1024 {
+        return None;
+    }
+    let mut version = None;
+    let mut font_scale = None;
+    let mut refresh_ms = None;
+    for line in text.lines().take(16) {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (key, value) = line.split_once('=')?;
+        match key.trim() {
+            "version" => version = Some(value.trim().parse::<u32>().ok()?),
+            "font_scale" => {
+                let value = value.trim().parse::<f32>().ok()?;
+                if !value.is_finite() || value <= 0.0 {
+                    return None;
+                }
+                font_scale = Some(value);
+            }
+            "refresh_ms" => {
+                let value = value.trim().parse::<u64>().ok()?;
+                if value == 0 {
+                    return None;
+                }
+                refresh_ms = Some(value);
+            }
+            _ => return None,
+        }
+    }
+    if version? != 1 {
+        return None;
+    }
+    Some(UiPreferences {
+        font_scale: normalize_font_scale(font_scale?),
+        refresh_ms: normalize_refresh_ms(refresh_ms?),
+    })
+}
+
+pub fn format_ui_preferences(preferences: UiPreferences) -> String {
+    format!(
+        "version=1\nfont_scale={:.2}\nrefresh_ms={}\n",
+        normalize_font_scale(preferences.font_scale),
+        normalize_refresh_ms(preferences.refresh_ms)
+    )
+}
+
+pub fn ui_preferences_path(state_home: &std::path::Path) -> std::path::PathBuf {
+    state_home.join("ghosts-i2p/ui-preferences.conf")
+}
+
+pub fn load_ui_preferences(state_home: &std::path::Path) -> Option<UiPreferences> {
+    let path = ui_preferences_path(state_home);
+    let metadata = std::fs::symlink_metadata(&path).ok()?;
+    if !metadata.file_type().is_file() || metadata.len() > 1024 {
+        return None;
+    }
+    let text = std::fs::read_to_string(path).ok()?;
+    parse_ui_preferences(&text)
+}
+
+pub fn save_ui_preferences(
+    state_home: &std::path::Path,
+    preferences: UiPreferences,
+) -> Result<std::path::PathBuf, String> {
+    use std::{
+        fs,
+        io::Write,
+        os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
+    };
+    let dir = state_home.join("ghosts-i2p");
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)
+        .map_err(|error| format!("cannot create UI preference directory: {error}"))?;
+    let metadata = fs::symlink_metadata(&dir)
+        .map_err(|error| format!("cannot inspect UI preference directory: {error}"))?;
+    if !metadata.is_dir() {
+        return Err("UI preference path is not a directory".to_owned());
+    }
+    let path = ui_preferences_path(state_home);
+    let tmp = dir.join(format!(".ui-preferences.conf.tmp.{}", std::process::id()));
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&tmp)
+        .map_err(|error| format!("cannot write UI preferences: {error}"))?;
+    file.write_all(format_ui_preferences(preferences).as_bytes())
+        .map_err(|error| format!("cannot write UI preferences: {error}"))?;
+    let _ = file.sync_all();
+    drop(file);
+    let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
+    fs::rename(&tmp, &path).map_err(|error| {
+        let _ = fs::remove_file(&tmp);
+        format!("cannot replace UI preferences: {error}")
+    })?;
+    Ok(path)
+}
+
 /// Write a bounded diagnostics report with a private 0600 file and 0700 parent
 /// directory under the caller-provided XDG state root.
 pub fn write_diagnostics_file(
@@ -1222,40 +1317,6 @@ pub fn write_diagnostics_file(
 pub struct DashboardModel {
     pub snapshot: Option<StateSnapshot>,
     pub logs: Vec<LogEntry>,
-    peers: VecDeque<u64>,
-    netdb: VecDeque<u64>,
-    tunnels: VecDeque<u64>,
-    streams: VecDeque<u64>,
-}
-
-fn push_history(history: &mut VecDeque<u64>, value: u64) {
-    if history.len() >= HISTORY_LEN {
-        history.pop_front();
-    }
-    history.push_back(value);
-}
-
-fn path_for(history: &VecDeque<u64>) -> String {
-    if history.is_empty() {
-        return "M 0 24 L 100 24".to_owned();
-    }
-    let max = history.iter().copied().max().unwrap_or(1).max(1) as f64;
-    let count = history.len();
-    let mut path = String::new();
-    for (index, value) in history.iter().enumerate() {
-        let x = if count <= 1 {
-            0.0
-        } else {
-            (index as f64) * 100.0 / ((count - 1) as f64)
-        };
-        let y = 26.0 - ((*value as f64) / max) * 22.0;
-        if index == 0 {
-            path.push_str(&format!("M {x:.1} {y:.1}"));
-        } else {
-            path.push_str(&format!(" L {x:.1} {y:.1}"));
-        }
-    }
-    path
 }
 
 fn format_utc(seconds: u64) -> String {
@@ -1265,27 +1326,7 @@ fn format_utc(seconds: u64) -> String {
 
 impl DashboardModel {
     pub fn apply_snapshot(&mut self, snapshot: StateSnapshot) {
-        push_history(&mut self.peers, snapshot.runtime.peers);
-        push_history(&mut self.netdb, snapshot.runtime.netdb_routers);
-        push_history(
-            &mut self.tunnels,
-            snapshot.runtime.outbound_tunnels + snapshot.runtime.inbound_tunnels,
-        );
-        push_history(&mut self.streams, snapshot.runtime.streams);
         self.snapshot = Some(snapshot);
-    }
-
-    pub fn sample(&mut self) {
-        let Some(snapshot) = &self.snapshot else {
-            return;
-        };
-        push_history(&mut self.peers, snapshot.runtime.peers);
-        push_history(&mut self.netdb, snapshot.runtime.netdb_routers);
-        push_history(
-            &mut self.tunnels,
-            snapshot.runtime.outbound_tunnels + snapshot.runtime.inbound_tunnels,
-        );
-        push_history(&mut self.streams, snapshot.runtime.streams);
     }
 
     pub fn set_offline(&mut self) {
@@ -1320,15 +1361,6 @@ impl DashboardModel {
             let keep = self.logs.len() - 256;
             self.logs.drain(..keep);
         }
-    }
-
-    pub fn sparkline(&self, series: Series) -> String {
-        path_for(match series {
-            Series::Peers => &self.peers,
-            Series::NetDb => &self.netdb,
-            Series::Tunnels => &self.tunnels,
-            Series::Streams => &self.streams,
-        })
     }
 
     pub fn uptime_text(&self) -> String {
@@ -1674,87 +1706,6 @@ impl DashboardModel {
             "GeoIP: configured but unavailable".to_owned()
         } else {
             format!("GeoIP: unavailable · {}", geoip.message)
-        }
-    }
-
-    /// Build bounded offline map markers and a caption for the current peer
-    /// filter. All positions are approximate, local-only and never consult a
-    /// network service; unknown/unmapped countries remain in the text summary.
-    pub fn country_map_view_filtered(&self, query: &str, transport: &str) -> CountryMapView {
-        let Some(snapshot) = &self.snapshot else {
-            return CountryMapView {
-                commands: String::new(),
-                note: "Offline map: no daemon snapshot".to_owned(),
-            };
-        };
-        if snapshot.peers.is_empty() {
-            return CountryMapView {
-                commands: String::new(),
-                note: "Offline map: no active peers".to_owned(),
-            };
-        }
-        let peers = self.matching_peers(query, transport).unwrap_or_default();
-        if peers.is_empty() {
-            return CountryMapView {
-                commands: String::new(),
-                note: "Offline map: no peers match filter".to_owned(),
-            };
-        }
-        let mut counts: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
-        for peer in peers {
-            let iso = peer.country.trim().to_ascii_uppercase();
-            if country_map_position(&iso).is_some() {
-                *counts.entry(iso).or_default() += 1;
-            }
-        }
-        let mut ranked: Vec<(String, u64)> = counts.into_iter().collect();
-        ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-        if ranked.is_empty() {
-            return CountryMapView {
-                commands: String::new(),
-                note: "Offline map: no mappable countries".to_owned(),
-            };
-        }
-        let max_count = ranked.first().map_or(1, |(_, count)| (*count).max(1));
-        let markers: Vec<(String, u64, f32, f32, f32)> = ranked
-            .iter()
-            .take(8)
-            .filter_map(|(iso, count)| {
-                let (x, y) = country_map_position(iso)?;
-                let radius = 12.0 + ((*count as f64 / max_count as f64) * 10.0).round() as f32;
-                Some((iso.clone(), *count, x, y, radius))
-            })
-            .collect();
-        let commands = markers
-            .iter()
-            .map(|(_, _, x, y, radius)| {
-                format!(
-                    "M {:.0} {:.0} L {:.0} {:.0} L {:.0} {:.0} L {:.0} {:.0} Z",
-                    x,
-                    y - radius,
-                    x + radius,
-                    y,
-                    x,
-                    y + radius,
-                    x - radius,
-                    y
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(" ");
-        let top = markers
-            .iter()
-            .take(3)
-            .map(|(iso, count, _, _, _)| format!("{iso} {count}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        CountryMapView {
-            commands,
-            note: format!(
-                "Offline map: {} marker{} · top {top}",
-                markers.len(),
-                if markers.len() == 1 { "" } else { "s" }
-            ),
         }
     }
 
@@ -2499,16 +2450,11 @@ pub fn run_benchmark(iterations: usize) -> String {
         let _ = std::hint::black_box(model.logs_text_filtered("warn", "config", "site.i2p").len());
     }
     let logs_filter_ms = start.elapsed().as_secs_f64() * 1_000.0 / iterations as f64;
-    let start = Instant::now();
-    for _ in 0..iterations {
-        checksum += std::hint::black_box(model.country_map_view_filtered("", "").commands.len());
-    }
-    let country_map_ms = start.elapsed().as_secs_f64() * 1_000.0 / iterations as f64;
     let rss = rss_kib()
         .map(|value| value.to_string())
         .unwrap_or_else(|| "unavailable".to_owned());
     format!(
-        "ghosts-i2p-ui model benchmark (iterations={iterations})\nsnapshot_apply_ms={apply_ms:.4}\nfull_view_format_ms={format_ms:.4}\npeers_filter_ms={peers_filter_ms:.4}\nlogs_filter_ms={logs_filter_ms:.4}\ncountry_map_ms={country_map_ms:.4}\nrss_kib={rss}\noutput_checksum={checksum}\n"
+        "ghosts-i2p-ui model benchmark (iterations={iterations})\nsnapshot_apply_ms={apply_ms:.4}\nfull_view_format_ms={format_ms:.4}\npeers_filter_ms={peers_filter_ms:.4}\nlogs_filter_ms={logs_filter_ms:.4}\nrss_kib={rss}\noutput_checksum={checksum}\n"
     )
 }
 
@@ -2735,22 +2681,6 @@ mod tests {
     }
 
     #[test]
-    fn history_is_bounded_and_sparkline_scales() {
-        let mut model = DashboardModel::default();
-        for value in 1..=(HISTORY_LEN as u64 + 5) {
-            model.apply_snapshot(snapshot(value, value, 1, 1));
-        }
-        let path = model.sparkline(Series::Peers);
-        assert!(path.starts_with("M "), "{path}");
-        assert!(path.contains(" L "), "{path}");
-        assert!(path.matches(" L ").count() + 1 == HISTORY_LEN, "{path}");
-        assert!(path.ends_with(" 4.0"), "{path}");
-        let tunnels = model.sparkline(Series::Tunnels);
-        assert!(tunnels.starts_with("M 0.0 4.0"), "{tunnels}");
-        assert_eq!(tunnels.matches(" 4.0").count(), HISTORY_LEN, "{tunnels}");
-    }
-
-    #[test]
     fn uptime_services_logs_and_config_notes_format() {
         let mut model = DashboardModel::default();
         model.apply_snapshot(snapshot(3, 9, 2, 1));
@@ -2864,7 +2794,6 @@ mod tests {
             "full_view_format_ms=",
             "peers_filter_ms=",
             "logs_filter_ms=",
-            "country_map_ms=",
             "rss_kib=",
             "output_checksum=",
         ] {
@@ -3077,11 +3006,21 @@ mod backoff_tests {
 
     #[test]
     fn worker_poll_cadence_tracks_visibility_and_connection_state() {
-        assert_eq!(worker_poll_interval_ms(false, Some(true), 200), 5_000);
-        assert_eq!(worker_poll_interval_ms(false, Some(false), 3_200), 5_000);
-        assert_eq!(worker_poll_interval_ms(true, Some(true), 200), 200);
-        assert_eq!(worker_poll_interval_ms(true, None, 200), 200);
-        assert_eq!(worker_poll_interval_ms(true, Some(false), 3_200), 3_200);
+        assert_eq!(
+            worker_poll_interval_ms(false, Some(true), 200, 1_000),
+            5_000
+        );
+        assert_eq!(
+            worker_poll_interval_ms(false, Some(false), 3_200, 1_000),
+            5_000
+        );
+        assert_eq!(worker_poll_interval_ms(true, Some(true), 200, 1_000), 1_000);
+        assert_eq!(worker_poll_interval_ms(true, None, 200, 3_000), 3_000);
+        assert_eq!(worker_poll_interval_ms(true, Some(true), 200, 60), 250);
+        assert_eq!(
+            worker_poll_interval_ms(true, Some(false), 3_200, 1_000),
+            3_200
+        );
         assert_eq!(clamp_dashboard_page(-4), 0);
         assert_eq!(clamp_dashboard_page(3), 3);
         assert_eq!(clamp_dashboard_page(99), 6);
@@ -3188,6 +3127,61 @@ mod ui_polish_tests {
     }
 
     #[test]
+    fn ui_preferences_parse_labels_and_persist_privately() {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(parse_font_scale("100%"), Some(1.0));
+        assert_eq!(parse_font_scale("115%"), Some(1.15));
+        assert_eq!(parse_font_scale("130%"), Some(1.3));
+        assert_eq!(parse_font_scale("huge"), None);
+        assert_eq!(parse_refresh_interval("0.5 s"), Some(500));
+        assert_eq!(parse_refresh_interval("1 s"), Some(1_000));
+        assert_eq!(parse_refresh_interval("3 s"), Some(3_000));
+        assert_eq!(parse_refresh_interval("10 s"), Some(10_000));
+        assert_eq!(parse_refresh_interval("bogus"), None);
+        assert_eq!(font_scale_label(1.0), "100%");
+        assert_eq!(font_scale_label(1.27), "130%");
+        assert_eq!(refresh_interval_label(2_900), "3 s");
+        assert_eq!(normalize_font_scale(f32::NAN), DEFAULT_FONT_SCALE);
+        assert_eq!(
+            UiPreferences::default(),
+            UiPreferences {
+                font_scale: DEFAULT_FONT_SCALE,
+                refresh_ms: DEFAULT_REFRESH_MS,
+            }
+        );
+        let parsed = parse_ui_preferences("version=1\nfont_scale=1.30\nrefresh_ms=3000\n").unwrap();
+        assert_eq!(parsed.font_scale, 1.3);
+        assert_eq!(parsed.refresh_ms, 3_000);
+        assert!(parse_ui_preferences("version=2\nfont_scale=1.0\nrefresh_ms=1000\n").is_none());
+        assert!(parse_ui_preferences("version=1\nfont_scale=1.0\nrefresh_ms=0\n").is_none());
+        assert_eq!(
+            format_ui_preferences(parsed),
+            "version=1\nfont_scale=1.30\nrefresh_ms=3000\n"
+        );
+        let root = std::env::temp_dir().join(format!(
+            "ghosts-i2p-ui-prefs-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        assert!(load_ui_preferences(&root).is_none());
+        let path = save_ui_preferences(&root, parsed).unwrap();
+        assert_eq!(path.file_name().unwrap(), "ui-preferences.conf");
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        let dir_mode = std::fs::metadata(root.join("ghosts-i2p"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(dir_mode, 0o700);
+        assert_eq!(load_ui_preferences(&root), Some(parsed));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn country_flags_map_iso_codes_and_neutral_fallback() {
         assert_eq!(country_flag("US"), "🇺🇸");
         assert_eq!(country_flag("de"), "🇩🇪");
@@ -3200,47 +3194,6 @@ mod ui_polish_tests {
         assert!(summary.contains("🇺🇸 US"), "{summary}");
         let peers = model.peers_list_text();
         assert!(peers.contains("🇺🇸 US"), "{peers}");
-    }
-
-    #[test]
-    fn country_map_projection_markers_and_filters_are_offline_bounded() {
-        let empty = DashboardModel::default().country_map_view_filtered("", "");
-        assert!(empty.commands.is_empty());
-        assert!(empty.note.contains("no daemon snapshot"), "{}", empty.note);
-
-        let mut model = DashboardModel::default();
-        model.apply_snapshot(benchmark_snapshot(8));
-        let all = model.country_map_view_filtered("", "");
-        assert_eq!(all.commands.matches("M ").count(), 3);
-        assert!(all.note.contains("3 markers"), "{}", all.note);
-        assert!(all.note.contains("top "), "{}", all.note);
-        assert!(!all.note.contains("Unknown"), "{}", all.note);
-        for country in ["US", "DE", "JP"] {
-            assert!(all.note.contains(country), "{} {}", country, all.note);
-        }
-
-        let us = model.country_map_view_filtered("US", "");
-        assert_eq!(us.commands.matches("M ").count(), 1);
-        assert!(us.note.contains("1 marker"), "{}", us.note);
-        assert!(us.note.contains("US"), "{}", us.note);
-
-        let transport = model.country_map_view_filtered("", "ntcp2");
-        assert_eq!(transport.commands.matches("M ").count(), 1);
-        assert!(transport.note.contains("1 marker"), "{}", transport.note);
-        assert!(transport.note.contains("DE 2"), "{}", transport.note);
-        let no_match = model.country_map_view_filtered("does-not-exist", "");
-        assert!(no_match.commands.is_empty());
-        assert!(
-            no_match.note.contains("no peers match filter"),
-            "{}",
-            no_match.note
-        );
-
-        let us_pos = country_map_position("US").unwrap();
-        let jp_pos = country_map_position("JP").unwrap();
-        assert!(us_pos.0 < jp_pos.0 && us_pos.1 < 250.0);
-        assert!(country_map_position("Unknown").is_none());
-        assert!(country_map_position("ZZ").is_none());
     }
 
     #[test]

@@ -231,11 +231,13 @@ ghosts-i2p-ui
   files only; user config, identity and optional GeoIP data are intentionally
   not owned by the package manager.
 - **Development binaries vs installed packages:** binaries launched directly
-  from Cargo `target/<profile>/` directories use the private temporary tree
-  `/tmp/ghosts-i2p-dev-<uid>/` for config, store, UI state and socket (cleared
-  on reboot) and do not create home XDG files by default. Package-installed
+  from Cargo `target/<profile>/` directories use the normal XDG locations above
+  when any `ghosts-i2p` directory already exists under `~/.config`,
+  `~/.local/share` or `~/.local/state`; otherwise they use the private temporary
+  tree `/tmp/ghosts-i2p-dev-<uid>/` for config, store, UI state and socket
+  (cleared on reboot) and do not create home XDG files. Package-installed
   binaries under `/usr/bin` (and explicit `--install-user` installs under
-  `~/.local/bin`) use the normal XDG locations above. See
+  `~/.local/bin`) always use the normal XDG locations. See
   `docs/LIVE-RUNTIME.md` for the complete path mapping and override variables.
 - **Desktop autostart:** use KDE Startup settings for `ghosts-i2p-ui --minimized`
   or copy `/usr/share/applications/ghosts-i2p-ui.desktop` to

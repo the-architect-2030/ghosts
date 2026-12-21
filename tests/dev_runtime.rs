@@ -179,3 +179,41 @@ fn no_argument_development_run_starts_live_router_with_terminal_logs() {
         assert!(!path.exists(), "XDG path was touched: {}", path.display());
     }
 }
+
+#[test]
+fn existing_xdg_ghosts_directories_opt_development_binary_into_persistent_paths() {
+    let tmp = support::Fixture::new();
+    let tmp_root = tmp.path().join("tmp-root");
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&tmp_root)
+        .unwrap();
+    let xdg_config = tmp.path().join("xdg-config");
+    let xdg_data = tmp.path().join("xdg-data");
+    let xdg_state = tmp.path().join("xdg-state");
+    let xdg_runtime = tmp.path().join("xdg-runtime");
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .recursive(true)
+        .create(xdg_config.join("ghosts-i2p"))
+        .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_ghosts-i2p"))
+        .arg("--prepare-live")
+        .env("TMPDIR", &tmp_root)
+        .env_remove("GHOSTS_I2P_DEV_ROOT")
+        .env("XDG_CONFIG_HOME", &xdg_config)
+        .env("XDG_DATA_HOME", &xdg_data)
+        .env("XDG_STATE_HOME", &xdg_state)
+        .env("XDG_RUNTIME_DIR", &xdg_runtime)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let config = xdg_config.join("ghosts-i2p/ghosts-i2p.conf");
+    let store = xdg_data.join("ghosts-i2p/router");
+    assert!(stdout.contains(&config.display().to_string()), "{stdout}");
+    assert!(stdout.contains(&store.display().to_string()), "{stdout}");
+    assert!(config.is_file());
+    assert!(store.join("router-state").is_file());
+    assert_eq!(std::fs::read_dir(&tmp_root).unwrap().count(), 0);
+}

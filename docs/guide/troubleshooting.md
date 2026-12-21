@@ -33,10 +33,11 @@ same store. Do not delete `.ghosts-i2p-lock` while a process is running.
 - Confirm the daemon is running: `ghosts-i2p --status` from the same binary
   location/mode.
 - Development binaries under `target/` use
-  `/tmp/ghosts-i2p-dev-<uid>/run/ghosts-i2p/control.sock`; installed package
-  binaries use `$XDG_RUNTIME_DIR/ghosts-i2p/control.sock`. Set
-  `GHOSTS_I2P_DEV_ROOT` or `GHOSTS_I2P_CONTROL_SOCKET` consistently when
-  overriding those bases.
+  `$XDG_RUNTIME_DIR/ghosts-i2p/control.sock` when opted into persistent XDG
+  paths, otherwise `/tmp/ghosts-i2p-dev-<uid>/run/ghosts-i2p/control.sock`;
+  installed package binaries always use
+  `$XDG_RUNTIME_DIR/ghosts-i2p/control.sock`. Set `GHOSTS_I2P_DEV_ROOT` or
+  `GHOSTS_I2P_CONTROL_SOCKET` consistently when overriding those bases.
 - Pass `--socket PATH` to `ghosts-i2p-ui` if using a non-standard socket.
 - A stale `control.sock` left by an unclean exit (`Ctrl+C`/kill) is removed
   automatically on the next daemon start; a socket with a live listener still

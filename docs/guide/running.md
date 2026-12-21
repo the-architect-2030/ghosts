@@ -6,10 +6,13 @@ network; explicit store/config options remain available for testing.
 
 ## Development run (real I2P network)
 
-Development binaries under `target/` automatically use the private temporary
-tree `/tmp/ghosts-i2p-dev-<uid>/` for config, router store, UI state and control
-socket. Nothing is written under `~/.config`, `~/.local/share` or
-`~/.local/state` by this flow, and `/tmp` is cleared on reboot.
+Development binaries under `target/` use persistent XDG paths when any
+`ghosts-i2p` directory already exists under `~/.config`, `~/.local/share` or
+`~/.local/state` (for example `~/.config/ghosts-i2p`), so creating that directory
+opts development runs into durable configuration, identity and UI preferences.
+Otherwise they use the private temporary tree `/tmp/ghosts-i2p-dev-<uid>/` for
+config, router store, UI state and control socket; nothing is written under
+your home XDG directories and `/tmp` is cleared on reboot.
 
 ```bash
 cd ~/Projects/i2pd/ghosts-i2p
@@ -37,7 +40,7 @@ logs a warning and continues with outbound connections. Use `Ctrl+C` to stop a
 foreground run.
 
 From another terminal (also launched from `target/release/`, so it resolves the
-same temporary control socket and UI state):
+same control socket and UI state):
 
 ```bash
 ./target/release/ghosts-i2p --stop
@@ -45,10 +48,12 @@ same temporary control socket and UI state):
 ./target/release/ghosts-i2p-ui
 ```
 
-The control socket is `/tmp/ghosts-i2p-dev-<uid>/run/ghosts-i2p/control.sock`;
-installed package binaries use `$XDG_RUNTIME_DIR/ghosts-i2p/control.sock`.
-Set `GHOSTS_I2P_DEV_ROOT=/absolute/dir` to choose another development root, or
-`GHOSTS_I2P_CONTROL_SOCKET` to override the socket base. Explicit `--config`,
+In temporary development mode the control socket is
+`/tmp/ghosts-i2p-dev-<uid>/run/ghosts-i2p/control.sock`; in persistent XDG mode
+and for installed package binaries it is
+`$XDG_RUNTIME_DIR/ghosts-i2p/control.sock`. Set `GHOSTS_I2P_DEV_ROOT=/absolute/dir`
+to force another development root, or `GHOSTS_I2P_CONTROL_SOCKET` to override
+the socket base. Explicit `--config`,
 `--listen`, `--advertise`, or `DIR` arguments remain available for isolated
 testing when needed (for example loopback tests with `--dial-peers 0`). With
 `unix.handle_sigtstp=true` in the main config, `SIGTSTP` suspends router
@@ -66,7 +71,12 @@ cargo run --offline -p ghosts-i2p-ui
 
 Closing the window hides it to the tray; exiting or crashing the UI leaves the
 daemon running. `ghosts-i2p-ui --minimized` starts hidden to tray and
-`ghosts-i2p-ui --socket PATH` selects a control socket.
+`ghosts-i2p-ui --socket PATH` selects a control socket. The Settings page
+provides Appearance & display controls for text scale (100%, 115%, 130%) and
+live refresh interval (0.5–10 s); both are saved privately in
+`$XDG_STATE_HOME/ghosts-i2p/ui-preferences.conf` (or the development state
+root). Settings sections show a plain-language description and a collapsible
+Read more panel for technical details.
 
 ## Optional SSU2 and client listeners
 

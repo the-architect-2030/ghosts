@@ -8,6 +8,12 @@ import { Card } from "../../components/display.slint";
 import { BoolField, FieldInput } from "../../components/controls.slint";
 
 export component PersistenceTransitCard inherits Rectangle {
+    // Collapsed height with reserved space for the optional Read more panel.
+    in-out property <bool> details-open: false;
+    private property <length> card-height: root.details-open ? 194px : 150px;
+    min-height: root.card-height;
+    preferred-height: root.card-height;
+    max-height: root.card-height;
     // Two-way bound fields shared with SettingsPage.
     in-out property <string> cfg-max-transit-tunnels-input;
     in-out property <string> cfg-notransit-input;
@@ -18,18 +24,21 @@ export component PersistenceTransitCard inherits Rectangle {
     // The outer Rectangle is positioned by SettingsPage; the inner Card keeps
     // the shared surface, heading, InfoTip and hint styling.
     Card {
+        details-open <=> root.details-open;
+        details-offset: 110px;
+        details: "Controls how profiles, the address book and the NetDB are checkpointed, whether the router forwards transit tunnels, and the maximum transit tunnel count. These live fields apply immediately with daemon validation and rollback.";
         width: 100%; height: 100%;
-        heading: "Persistence & transit"; tip: "Checkpoint persistence and transit participation settings; live-applied with daemon validation and rollback.";
-        hint: "Live-applied: persistence checkpoints, transit participation and transit tunnel limit";
-        Text { x: 20px; y: 54px; text: "Save profiles"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-        BoolField { x: 20px; y: 68px; width: 68px; label: "Config persist profiles"; value <=> root.cfg-persist-profiles-input; }
-        Text { x: 96px; y: 54px; text: "Address book"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-        BoolField { x: 96px; y: 68px; width: 68px; label: "Config persist address book"; value <=> root.cfg-persist-addressbook-input; }
-        Text { x: 172px; y: 54px; text: "NetDB secs"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-        FieldInput { x: 172px; y: 68px; width: 76px; label: "Config NetDb persist interval seconds"; placeholder: "15..1800"; text <=> root.cfg-persist-netdb-interval-input; }
-        Text { x: 256px; y: 54px; text: "Notransit"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-        BoolField { x: 256px; y: 68px; width: 64px; label: "Config notransit"; value <=> root.cfg-notransit-input; }
-        Text { x: 328px; y: 54px; text: "Transit cap"; color: Theme.dim; font-size: 10px; font-weight: 700; }
-        FieldInput { x: 328px; y: 68px; width: 82px; label: "Config max transit tunnels"; placeholder: "2..25000"; text <=> root.cfg-max-transit-tunnels-input; }
+        heading: "Persistence & transit";
+        hint: "Checkpoint saving and transit participation limits.";
+        Text { x: 20px; y: 54px; text: "Profiles"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
+        BoolField { x: 20px; y: 68px; width: 84px; label: "Config persist profiles"; value <=> root.cfg-persist-profiles-input; }
+        Text { x: 116px; y: 54px; text: "Address book"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
+        BoolField { x: 116px; y: 68px; width: 104px; label: "Config persist address book"; value <=> root.cfg-persist-addressbook-input; }
+        Text { x: 232px; y: 54px; text: "NetDB secs"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
+        FieldInput { x: 232px; y: 68px; width: 84px; label: "Config NetDb persist interval seconds"; placeholder: "15..1800"; text <=> root.cfg-persist-netdb-interval-input; }
+        Text { x: 328px; y: 54px; text: "Notransit"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
+        BoolField { x: 328px; y: 68px; width: 72px; label: "Config notransit"; value <=> root.cfg-notransit-input; }
+        Text { x: 412px; y: 54px; text: "Transit cap"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
+        FieldInput { x: 412px; y: 68px; width: 94px; label: "Config max transit tunnels"; placeholder: "2..25000"; text <=> root.cfg-max-transit-tunnels-input; }
     }
 }
