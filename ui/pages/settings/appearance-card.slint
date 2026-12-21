@@ -2,15 +2,20 @@
 //
 // Client-only preferences: text scale and live refresh cadence. Values are
 // applied immediately by the UI process, persisted privately under XDG state,
-// and never sent to the daemon.
+// and never sent to the daemon. Labels include hover help markers so normal
+// users can understand the controls without reading technical documentation.
 import { Theme } from "../../theme.slint";
 import { Card } from "../../components/display.slint";
-import { SelectField } from "../../components/controls.slint";
+import { FieldLabel, SelectField } from "../../components/controls.slint";
 
 export component AppearanceCard inherits Rectangle {
     // Collapsed height with reserved space for the optional Read more panel.
     in-out property <bool> details-open: false;
-    private property <length> card-height: root.details-open ? 194px : 146px;
+    private property <length> collapsed-height: 144px;
+    private property <length> details-height: 120px;
+    private property <length> card-height: root.details-open
+        ? root.collapsed-height + root.details-height + 14px
+        : root.collapsed-height;
     min-height: root.card-height;
     preferred-height: root.card-height;
     max-height: root.card-height;
@@ -27,15 +32,41 @@ export component AppearanceCard inherits Rectangle {
     // the shared surface, heading, description and Read more styling.
     Card {
         details-open <=> root.details-open;
-        details-offset: 110px;
-        details: "Text scale applies immediately across the client and is saved in the private UI preferences file. Refresh interval controls how often the visible desktop window polls the daemon; hidden windows back off to a slow 5 second health check.";
+        details-offset: root.collapsed-height;
+        details-height: root.details-height;
+        details: "Text size changes how big all text appears in this window right away and is remembered for next time. Refresh interval controls how often the visible window asks Ghosts for fresh router information; when the window is hidden it checks slowly to save power.";
+        tip: "Choose how big text looks and how often live router information refreshes. These are desktop-app preferences and are saved automatically.";
         width: 100%; height: 100%;
         heading: "Appearance & display";
         hint: "Make text easier to read and choose how often live router data refreshes.";
-        Text { x: 20px; y: 54px; text: "Text size"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        SelectField { x: 20px; y: 68px; width: 160px; label: "Appearance text size"; options: ["100%", "115%", "130%"]; value <=> root.ui-scale-input; value-changed(value) => { root.ui-scale-changed(value); } }
-        Text { x: 212px; y: 54px; text: "Refresh interval"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        SelectField { x: 212px; y: 68px; width: 160px; label: "UI refresh interval"; options: ["0.5 s", "1 s", "2 s", "3 s", "5 s", "10 s"]; value <=> root.ui-refresh-input; value-changed(value) => { root.ui-refresh-changed(value); } }
-        Text { x: 404px; y: 54px; width: parent.width - 424px; height: 44px; text: "Applied immediately and saved for your next session."; color: Theme.muted; font-size: 11px * Theme.font-scale; vertical-alignment: center; wrap: word-wrap; }
+
+        FieldLabel {
+            x: 20px; y: 72px; width: 200px; text: "Text size";
+            tip: "Changes the size of all text in the Ghosts window immediately. Pick the size that is easiest to read.";
+        }
+        SelectField {
+            x: 20px; y: 98px; width: 200px;
+            label: "Appearance text size";
+            options: ["100%", "115%", "130%"];
+            value <=> root.ui-scale-input;
+            value-changed(value) => { root.ui-scale-changed(value); }
+        }
+        FieldLabel {
+            x: 260px; y: 72px; width: 200px; text: "Refresh interval";
+            tip: "How often the visible window asks Ghosts for fresh status. Shorter is more responsive; longer uses less CPU.";
+        }
+        SelectField {
+            x: 260px; y: 98px; width: 200px;
+            label: "UI refresh interval";
+            options: ["0.5 s", "1 s", "2 s", "3 s", "5 s", "10 s"];
+            value <=> root.ui-refresh-input;
+            value-changed(value) => { root.ui-refresh-changed(value); }
+        }
+        Text {
+            x: 500px; y: 72px; width: parent.width - 520px; height: 56px;
+            text: "Applied immediately and saved for your next session.";
+            color: Theme.muted; font-size: 11px * Theme.font-scale;
+            vertical-alignment: center; wrap: word-wrap;
+        }
     }
 }

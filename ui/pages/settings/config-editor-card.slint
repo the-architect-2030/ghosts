@@ -2,15 +2,27 @@
 //
 // Extracted from SettingsPage so each configuration group can be read and
 // edited independently. All values are projected from the page/root; this
-// component never talks to the daemon directly.
+// component never talks to the daemon directly. Labels use FieldLabel so every
+// field has a hover help icon with a beginner-friendly explanation, and rows
+// are spaced generously for comfortable reading.
 import { Theme } from "../../theme.slint";
 import { Card } from "../../components/display.slint";
-import { ActionButton, BoolField, FieldInput, SelectField } from "../../components/controls.slint";
+import {
+    ActionButton,
+    BoolField,
+    FieldInput,
+    FieldLabel,
+    SelectField,
+} from "../../components/controls.slint";
 
 export component ConfigEditorCard inherits Rectangle {
     // Collapsed height with reserved space for the optional Read more panel.
     in-out property <bool> details-open: false;
-    private property <length> card-height: root.details-open ? 468px : 412px;
+    private property <length> collapsed-height: 526px;
+    private property <length> details-height: 124px;
+    private property <length> card-height: root.details-open
+        ? root.collapsed-height + root.details-height + 14px
+        : root.collapsed-height;
     min-height: root.card-height;
     preferred-height: root.card-height;
     max-height: root.card-height;
@@ -46,41 +58,183 @@ export component ConfigEditorCard inherits Rectangle {
     // the shared surface, heading, InfoTip and hint styling.
     Card {
         details-open <=> root.details-open;
-        details-offset: 384px;
-        details: "Edit the daemon-owned main configuration. Live fields such as logging, bandwidth, transit share and NTP apply with daemon validation and rollback; port (default 51777), IP family, trust, transport and listener changes are saved for the next daemon restart. Presets only fill throughput, transit and tunnel-policy fields for preview.";
+        details-offset: root.collapsed-height;
+        details-height: root.details-height;
+        details: "This page edits Ghosts's main configuration file for you. Changes such as log detail, speed limit, how much bandwidth you share and NTP time checks apply right away after Apply. Port, IPv4/IPv6, trust, transport and listener changes are saved and used after Ghosts restarts. A preset only fills suggested values first; use Preview changes to check them before pressing Apply.";
+        tip: "Basic router settings: log detail, speed limits, listening port, IPv4/IPv6 and clock checks. Hover the i icons beside each label to see what a setting does.";
         width: 100%; height: 100%;
         heading: "Configuration editor";
         hint: "Core router settings for logging, bandwidth, ports and time sync.";
-        Text { x: 20px; y: 54px; text: "Log level"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        SelectField { x: 20px; y: 68px; width: 86px; label: "Config log level"; options: ["debug", "info", "warn", "error", "critical", "none"]; value <=> root.cfg-log-level-input; }
-        Text { x: 112px; y: 54px; text: "Bandwidth"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 112px; y: 68px; width: 78px; label: "Config bandwidth KiB/s"; text <=> root.cfg-bandwidth-input; }
-        Text { x: 196px; y: 54px; text: "Share %"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 196px; y: 68px; width: 58px; label: "Config transit share percent"; text <=> root.cfg-share-input; }
-        Text { x: 260px; y: 54px; text: "Port"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 260px; y: 68px; width: 58px; label: "Config listener port"; text <=> root.cfg-port-input; }
-        Text { x: 324px; y: 54px; text: "IPv4"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        BoolField { x: 324px; y: 68px; width: 58px; label: "Config IPv4 enabled"; value <=> root.cfg-ipv4-input; }
-        Text { x: 388px; y: 54px; text: "IPv6"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        BoolField { x: 388px; y: 68px; width: 58px; label: "Config IPv6 enabled"; value <=> root.cfg-ipv6-input; }
-        Text { x: 20px; y: 100px; text: "NTP enabled"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        BoolField { x: 20px; y: 114px; width: 72px; label: "Config NTP enabled"; value <=> root.cfg-ntp-enabled-input; }
-        Text { x: 100px; y: 100px; text: "NTP hours"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 100px; y: 114px; width: 68px; label: "Config NTP interval hours"; text <=> root.cfg-ntp-interval-input; }
-        Text { x: 176px; y: 100px; text: "NTP servers"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 176px; y: 114px; width: 306px; label: "Config NTP servers"; placeholder: "pool.ntp.org, time.example"; text <=> root.cfg-ntp-servers-input; }
-        Text { x: 20px; y: 158px; text: "Config file: \{root.config-path} · \{root.config-ntp} · \{root.config-network}"; color: Theme.muted; font-size: 11px * Theme.font-scale; }
-        Text { x: 20px; y: 180px; text: "Configuration preset"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        SelectField { x: 20px; y: 194px; width: 180px; label: "Configuration preset"; options: ["custom", "low bandwidth", "balanced", "high throughput"]; value <=> root.cfg-preset-input; }
-        ActionButton { x: 208px; y: 192px; width: 124px; label: "Load preset"; tip: "Fill bandwidth, transit and tunnel-policy fields from the selected preset without applying to the daemon"; secondary: true; activate => { root.apply-config-preset(); } }
-        Text { x: 344px; y: 192px; width: parent.width - 364px; height: 34px; text: "Policy fields only; preview before Apply."; color: Theme.muted; font-size: 11px * Theme.font-scale; wrap: word-wrap; vertical-alignment: center; }
-        ActionButton { x: 20px; y: 238px; width: 180px; label: "Preview changes"; secondary: true; activate => { root.preview-config(); } }
-        ActionButton { x: 212px; y: 238px; width: 100px; label: "Validate"; secondary: true; activate => { root.validate-config(); } }
-        ActionButton { x: 324px; y: 238px; width: 90px; label: "Apply"; activate => { root.apply-config(); } }
-        ActionButton { x: 426px; y: 238px; width: 200px; label: "Reload config file"; secondary: true; activate => { root.reload-config(); } }
-        Text { x: 20px; y: 280px; width: parent.width - 40px; text: root.config-diff-text; color: Theme.muted; font-size: 11px * Theme.font-scale; wrap: word-wrap; }
-        Text { x: 20px; y: 306px; width: parent.width - 40px; text: root.config-editor-note; color: Theme.muted; font-size: 11px * Theme.font-scale; wrap: word-wrap; }
-        Text { x: 20px; y: 332px; width: parent.width - 40px; text: root.config-note; color: Theme.muted; font-size: 11px * Theme.font-scale; wrap: word-wrap; }
-        Text { x: 20px; y: 356px; width: parent.width - 40px; text: root.config-apply-note; color: Theme.muted; font-size: 11px * Theme.font-scale; wrap: word-wrap; }
+
+        // Row 1: common live settings.
+        FieldLabel {
+            x: 20px; y: 72px; width: 176px; text: "Log level";
+            tip: "How much detail Ghosts writes to the log. Use Info for normal operation; Debug is only for troubleshooting.";
+        }
+        SelectField {
+            x: 20px; y: 98px; width: 176px;
+            label: "Config log level";
+            options: ["debug", "info", "warn", "error", "critical", "none"];
+            value <=> root.cfg-log-level-input;
+        }
+        FieldLabel {
+            x: 212px; y: 72px; width: 176px; text: "Bandwidth";
+            tip: "Maximum speed Ghosts may use, in KiB per second. Higher values let the router help the network more.";
+        }
+        FieldInput {
+            x: 212px; y: 98px; width: 176px;
+            label: "Config bandwidth KiB/s";
+            text <=> root.cfg-bandwidth-input;
+        }
+        FieldLabel {
+            x: 404px; y: 72px; width: 176px; text: "Share %";
+            tip: "How much of your connection may be used to relay other people's tunnels. Lower it if your network feels busy.";
+        }
+        FieldInput {
+            x: 404px; y: 98px; width: 176px;
+            label: "Config transit share percent";
+            text <=> root.cfg-share-input;
+        }
+        FieldLabel {
+            x: 596px; y: 72px; width: 176px; text: "Port";
+            tip: "The TCP and UDP port Ghosts listens on for direct router connections. The default 51777 works with the same external and internal port-forward rule.";
+        }
+        FieldInput {
+            x: 596px; y: 98px; width: 176px;
+            label: "Config listener port";
+            text <=> root.cfg-port-input;
+        }
+
+        // Row 2: address families and time sync.
+        FieldLabel {
+            x: 20px; y: 144px; width: 176px; text: "IPv4";
+            tip: "Use IPv4 connections. Most I2P routers use IPv4, so keep this on unless you only want IPv6.";
+        }
+        BoolField {
+            x: 20px; y: 170px; width: 176px;
+            label: "Config IPv4 enabled";
+            value <=> root.cfg-ipv4-input;
+        }
+        FieldLabel {
+            x: 212px; y: 144px; width: 176px; text: "IPv6";
+            tip: "Use IPv6 connections. Turn this on only if your network and firewall support IPv6.";
+        }
+        BoolField {
+            x: 212px; y: 170px; width: 176px;
+            label: "Config IPv6 enabled";
+            value <=> root.cfg-ipv6-input;
+        }
+        FieldLabel {
+            x: 404px; y: 144px; width: 176px; text: "NTP enabled";
+            tip: "Let Ghosts check the clock with NTP time servers so encrypted connections stay in sync.";
+        }
+        BoolField {
+            x: 404px; y: 170px; width: 176px;
+            label: "Config NTP enabled";
+            value <=> root.cfg-ntp-enabled-input;
+        }
+        FieldLabel {
+            x: 596px; y: 144px; width: 176px; text: "NTP hours";
+            tip: "How often, in hours, Ghosts refreshes the time from NTP servers.";
+        }
+        FieldInput {
+            x: 596px; y: 170px; width: 176px;
+            label: "Config NTP interval hours";
+            text <=> root.cfg-ntp-interval-input;
+        }
+
+        // Row 3: NTP servers and current config summary.
+        FieldLabel {
+            x: 20px; y: 216px; width: 176px; text: "NTP servers";
+            tip: "Comma-separated time servers used for clock checks. The built-in pool.ntp.org list works for most people.";
+        }
+        FieldInput {
+            x: 20px; y: 242px; width: 368px;
+            label: "Config NTP servers";
+            placeholder: "pool.ntp.org, time.example";
+            text <=> root.cfg-ntp-servers-input;
+        }
+        Text {
+            x: 404px; y: 234px; width: parent.width - 424px; height: 46px;
+            text: "Config file: \{root.config-path} · \{root.config-ntp} · \{root.config-network}";
+            color: Theme.muted; font-size: 11px * Theme.font-scale;
+            vertical-alignment: center; wrap: word-wrap;
+        }
+
+        // Row 4: presets.
+        FieldLabel {
+            x: 20px; y: 288px; width: 236px; text: "Configuration preset";
+            tip: "Quick starting points for common speeds. Loading a preset only fills the fields; nothing is saved until you press Apply.";
+        }
+        SelectField {
+            x: 20px; y: 314px; width: 236px;
+            label: "Configuration preset";
+            options: ["custom", "low bandwidth", "balanced", "high throughput"];
+            value <=> root.cfg-preset-input;
+        }
+        ActionButton {
+            x: 272px; y: 312px; width: 136px;
+            label: "Load preset";
+            tip: "Fill bandwidth, traffic share and tunnel-policy fields from the selected preset. You still need to review and Apply.";
+            secondary: true;
+            activate => { root.apply-config-preset(); }
+        }
+        Text {
+            x: 424px; y: 304px; width: parent.width - 444px; height: 48px;
+            text: "Policy fields only; preview before Apply.";
+            color: Theme.muted; font-size: 11px * Theme.font-scale;
+            vertical-alignment: center; wrap: word-wrap;
+        }
+
+        // Actions.
+        ActionButton {
+            x: 20px; y: 366px; width: 176px;
+            label: "Preview changes";
+            tip: "Show what will change before anything is saved to the daemon.";
+            secondary: true;
+            activate => { root.preview-config(); }
+        }
+        ActionButton {
+            x: 208px; y: 366px; width: 104px;
+            label: "Validate";
+            tip: "Check the values with the daemon without applying them.";
+            secondary: true;
+            activate => { root.validate-config(); }
+        }
+        ActionButton {
+            x: 324px; y: 366px; width: 96px;
+            label: "Apply";
+            tip: "Save and apply the settings. Live fields update now; restart-only fields take effect after Ghosts restarts.";
+            activate => { root.apply-config(); }
+        }
+        ActionButton {
+            x: 432px; y: 366px; width: 192px;
+            label: "Reload config file";
+            tip: "Discard unsaved edits and load the configuration file from disk again.";
+            secondary: true;
+            activate => { root.reload-config(); }
+        }
+
+        // Status and validation messages.
+        Text {
+            x: 20px; y: 414px; width: parent.width - 40px; height: 24px;
+            text: root.config-diff-text; color: Theme.muted;
+            font-size: 11px * Theme.font-scale; vertical-alignment: center; wrap: word-wrap;
+        }
+        Text {
+            x: 20px; y: 442px; width: parent.width - 40px; height: 24px;
+            text: root.config-editor-note; color: Theme.muted;
+            font-size: 11px * Theme.font-scale; vertical-alignment: center; wrap: word-wrap;
+        }
+        Text {
+            x: 20px; y: 470px; width: parent.width - 40px; height: 24px;
+            text: root.config-note; color: Theme.muted;
+            font-size: 11px * Theme.font-scale; vertical-alignment: center; wrap: word-wrap;
+        }
+        Text {
+            x: 20px; y: 498px; width: parent.width - 40px; height: 24px;
+            text: root.config-apply-note; color: Theme.muted;
+            font-size: 11px * Theme.font-scale; vertical-alignment: center; wrap: word-wrap;
+        }
     }
 }

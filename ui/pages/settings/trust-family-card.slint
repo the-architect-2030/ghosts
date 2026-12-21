@@ -2,15 +2,20 @@
 //
 // Extracted from SettingsPage so each configuration group can be read and
 // edited independently. All values are projected from the page/root; this
-// component never talks to the daemon directly.
+// component never talks to the daemon directly. Labels include hover help
+// markers with plain-language explanations.
 import { Theme } from "../../theme.slint";
 import { Card } from "../../components/display.slint";
-import { BoolField, FieldInput } from "../../components/controls.slint";
+import { BoolField, FieldInput, FieldLabel } from "../../components/controls.slint";
 
 export component TrustFamilyCard inherits Rectangle {
     // Collapsed height with reserved space for the optional Read more panel.
     in-out property <bool> details-open: false;
-    private property <length> card-height: root.details-open ? 242px : 176px;
+    private property <length> collapsed-height: 216px;
+    private property <length> details-height: 128px;
+    private property <length> card-height: root.details-open
+        ? root.collapsed-height + root.details-height + 14px
+        : root.collapsed-height;
     min-height: root.card-height;
     preferred-height: root.card-height;
     max-height: root.card-height;
@@ -25,20 +30,62 @@ export component TrustFamilyCard inherits Rectangle {
     // the shared surface, heading, InfoTip and hint styling.
     Card {
         details-open <=> root.details-open;
-        details-offset: 158px;
-        details: "Restart-required trust policy and family settings. Trusted routers are canonical Base64 RouterHashes separated by commas or spaces; trusted families are validated by the daemon before saving.";
+        details-offset: root.collapsed-height;
+        details-height: root.details-height;
+        details: "Trust mode is for private or family networks where you only want to connect with approved routers. Leave Trust off for normal I2P use. When it is on, only router IDs listed in Trusted routers and routers belonging to Trusted families are allowed to connect or be used for tunnels. Hidden keeps your router out of public router lists and normally needs trust enabled. Enter router IDs exactly as Base64 hashes separated by commas or spaces. These changes need a Ghosts restart.";
+        tip: "Controls whether Ghosts is limited to trusted routers or families. Most normal users can leave trust off and these fields blank. Hover the i icons beside labels for details.";
         width: 100%; height: 100%;
         heading: "Trust & family";
-        hint: "Trusted routers, local family and trusted family lists.";
-        Text { x: 20px; y: 54px; text: "Trust"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        BoolField { x: 20px; y: 68px; width: 76px; label: "Config trust enabled"; value <=> root.cfg-trust-enabled-input; }
-        Text { x: 108px; y: 54px; text: "Hidden"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        BoolField { x: 108px; y: 68px; width: 76px; label: "Config trust hidden"; value <=> root.cfg-trust-hidden-input; }
-        Text { x: 196px; y: 54px; text: "Local family"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 196px; y: 68px; width: 150px; label: "Config local family"; placeholder: "family name"; text <=> root.cfg-family-input; }
-        Text { x: 358px; y: 54px; text: "Trusted families"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 358px; y: 68px; width: parent.width - 378px; label: "Config trusted families"; placeholder: "family-a, family-b"; text <=> root.cfg-trust-family-input; }
-        Text { x: 20px; y: 104px; text: "Trusted routers (Base64 RouterHashes, comma or space separated)"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 20px; y: 118px; width: parent.width - 40px; label: "Config trusted routers"; placeholder: "44-character Base64 RouterHash"; text <=> root.cfg-trust-routers-input; }
+        hint: "Trusted routers, local family and trusted family lists (normal users can leave these blank).";
+
+        FieldLabel {
+            x: 20px; y: 72px; width: 176px; text: "Trust";
+            tip: "Restrict Ghosts to only connect to routers you explicitly trust. Turn this on only if you are setting up a private or trusted network.";
+        }
+        BoolField {
+            x: 20px; y: 98px; width: 176px;
+            label: "Config trust enabled";
+            value <=> root.cfg-trust-enabled-input;
+        }
+        FieldLabel {
+            x: 212px; y: 72px; width: 176px; text: "Hidden";
+            tip: "Hide your router from public router lists. This usually requires trust restrictions to be enabled; leave it off for normal I2P use.";
+        }
+        BoolField {
+            x: 212px; y: 98px; width: 176px;
+            label: "Config trust hidden";
+            value <=> root.cfg-trust-hidden-input;
+        }
+        FieldLabel {
+            x: 404px; y: 72px; width: 176px; text: "Local family";
+            tip: "Optional family name for your router. Families group routers that trust each other; leave blank for normal use.";
+        }
+        FieldInput {
+            x: 404px; y: 98px; width: 176px;
+            label: "Config local family";
+            placeholder: "family name";
+            text <=> root.cfg-family-input;
+        }
+        FieldLabel {
+            x: 596px; y: 72px; width: 176px; text: "Trusted families";
+            tip: "Comma-separated family names whose routers you allow when trust restrictions are on. Leave blank unless you use I2P families.";
+        }
+        FieldInput {
+            x: 596px; y: 98px; width: 176px;
+            label: "Config trusted families";
+            placeholder: "family-a, family-b";
+            text <=> root.cfg-trust-family-input;
+        }
+
+        FieldLabel {
+            x: 20px; y: 144px; width: parent.width - 40px; text: "Trusted routers (Base64 RouterHashes, comma or space separated)";
+            tip: "Router IDs allowed to connect when trust restrictions are enabled. Only active when Trust is on; leave blank for normal I2P use.";
+        }
+        FieldInput {
+            x: 20px; y: 170px; width: parent.width - 40px;
+            label: "Config trusted routers";
+            placeholder: "44-character Base64 RouterHash";
+            text <=> root.cfg-trust-routers-input;
+        }
     }
 }

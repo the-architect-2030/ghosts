@@ -2,15 +2,20 @@
 //
 // Extracted from SettingsPage so each configuration group can be read and
 // edited independently. All values are projected from the page/root; this
-// component never talks to the daemon directly.
+// component never talks to the daemon directly. Labels use hover help markers
+// with plain-language descriptions.
 import { Theme } from "../../theme.slint";
 import { Card } from "../../components/display.slint";
-import { ActionButton, FieldInput } from "../../components/controls.slint";
+import { ActionButton, FieldInput, FieldLabel } from "../../components/controls.slint";
 
 export component DaemonControlsCard inherits Rectangle {
     // Collapsed height with reserved space for the optional Read more panel.
     in-out property <bool> details-open: false;
-    private property <length> card-height: root.details-open ? 290px : 220px;
+    private property <length> collapsed-height: 286px;
+    private property <length> details-height: 124px;
+    private property <length> card-height: root.details-open
+        ? root.collapsed-height + root.details-height + 14px
+        : root.collapsed-height;
     min-height: root.card-height;
     preferred-height: root.card-height;
     max-height: root.card-height;
@@ -34,39 +39,89 @@ export component DaemonControlsCard inherits Rectangle {
     // the shared surface, heading, InfoTip and hint styling.
     Card {
         details-open <=> root.details-open;
-        details-offset: 206px;
-        details: "Bandwidth applies live; signed SU3 reseed import and daemon restart or shutdown run in a worker thread and require confirmation. SU3 import needs a daemon-local archive and a trusted --certs directory.";
+        details-offset: root.collapsed-height;
+        details-height: root.details-height;
+        details: "Changing the quick bandwidth limit applies immediately after you press Apply. Importing a signed SU3 router list verifies the file with trusted certificates first and adds its routers to the network database; it needs a file on this computer and does not download anything. Restart and shutdown both ask for confirmation because they briefly interrupt connections, tunnels and any apps using Ghosts.";
+        tip: "Quick controls for bandwidth, importing a signed router list and restarting or shutting down Ghosts. Hover the i icons beside each label for details.";
         width: 100%; height: 100%;
         heading: "Daemon controls";
         hint: "Quick bandwidth limit, SU3 reseed import and restart/shutdown actions.";
-        Text { x: 20px; y: 60px; text: "Quick bandwidth limit (KiB/s)"; color: Theme.muted; font-size: 12px * Theme.font-scale; }
-        FieldInput { x: 210px; y: 54px; width: 84px; label: "Quick bandwidth limit KiB/s"; text <=> root.bandwidth-input; }
-        ActionButton { x: 302px; y: 56px; width: 64px; label: "Apply"; activate => { root.apply-bandwidth(); } }
-        Text { x: 374px; y: 62px; text: "\{root.bandwidth-current} · \{root.bandwidth-note}"; color: Theme.muted; font-size: 11px * Theme.font-scale; }
-        Rectangle { x: 20px; y: 94px; width: parent.width - 40px; height: 1px; background: Theme.border; }
-        Text { x: 20px; y: 102px; text: "Reseed SU3 file (daemon-local path, signed, requires --certs)"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 20px; y: 116px; width: 300px; label: "Reseed SU3 file path"; placeholder: "/path/to/signed.su3"; text <=> root.reseed-path-input; }
-        ActionButton { x: 328px; y: 114px; width: 118px; label: "Import SU3"; tip: "Confirm and import a signed SU3 reseed archive using daemon --certs"; secondary: true; activate => {
-            root.confirm-title = "Import signed SU3 reseed?";
-            root.confirm-message = "Verifies the daemon-local SU3 archive against the daemon's trusted --certs directory and admits validated RouterInfos into NetDb.";
-            root.confirm-action-label = "Import";
-            root.confirm-kind = 5;
-            root.confirm-show = true;
-        } }
-        Rectangle { x: 20px; y: 154px; width: parent.width - 40px; height: 1px; background: Theme.border; }
-        ActionButton { x: 20px; y: 168px; width: 150px; label: "Restart daemon"; tip: "Request a managed daemon relaunch (requires confirmation)"; secondary: true; activate => {
-            root.confirm-title = "Restart daemon?";
-            root.confirm-message = "The daemon requests a managed relaunch. Active peer sessions, tunnels and client streams will drop and reconnect automatically.";
-            root.confirm-action-label = "Restart";
-            root.confirm-kind = 1;
-            root.confirm-show = true;
-        } }
-        ActionButton { x: 182px; y: 168px; width: 154px; label: "Shut down router"; tip: "Stop the daemon explicitly and disconnect sessions (requires confirmation)"; danger: true; activate => {
-            root.confirm-title = "Shut down router?";
-            root.confirm-message = "The daemon stops explicitly and disconnects all peers, tunnels, destinations and client services. This UI remains open in offline mode.";
-            root.confirm-action-label = "Shut down";
-            root.confirm-kind = 2;
-            root.confirm-show = true;
-        } }
+
+        FieldLabel {
+            x: 20px; y: 72px; width: 240px; text: "Quick bandwidth limit (KiB/s)";
+            tip: "Maximum speed Ghosts may use, in KiB per second. Higher values let Ghosts help the network more; 1 to 1,000,000 is allowed.";
+        }
+        FieldInput {
+            x: 270px; y: 98px; width: 96px;
+            label: "Quick bandwidth limit KiB/s";
+            text <=> root.bandwidth-input;
+        }
+        ActionButton {
+            x: 378px; y: 96px; width: 76px;
+            label: "Apply";
+            tip: "Apply the new bandwidth limit to the running Ghosts daemon immediately.";
+            activate => { root.apply-bandwidth(); }
+        }
+        Text {
+            x: 470px; y: 90px; width: parent.width - 490px; height: 46px;
+            text: "\{root.bandwidth-current} · \{root.bandwidth-note}";
+            color: Theme.muted; font-size: 11px * Theme.font-scale;
+            vertical-alignment: center; wrap: word-wrap;
+        }
+
+        Rectangle { x: 20px; y: 142px; width: parent.width - 40px; height: 1px; background: Theme.border; }
+
+        FieldLabel {
+            x: 20px; y: 152px; width: 300px; text: "Reseed SU3 file (signed file)";
+            tip: "Path to a signed router list file (SU3) on this computer. Importing it adds verified routers to Ghosts's network database.";
+        }
+        FieldInput {
+            x: 20px; y: 178px; width: 300px;
+            label: "Reseed SU3 file path";
+            placeholder: "/path/to/signed.su3";
+            text <=> root.reseed-path-input;
+        }
+        ActionButton {
+            x: 332px; y: 176px; width: 128px;
+            label: "Import SU3";
+            tip: "Check the signed SU3 file against trusted certificates and add its routers to the network database.";
+            secondary: true;
+            activate => {
+                root.confirm-title = "Import signed SU3 reseed?";
+                root.confirm-message = "Verifies the signed SU3 archive on this computer against trusted certificates and adds validated routers to the network database.";
+                root.confirm-action-label = "Import";
+                root.confirm-kind = 5;
+                root.confirm-show = true;
+            }
+        }
+
+        Rectangle { x: 20px; y: 222px; width: parent.width - 40px; height: 1px; background: Theme.border; }
+
+        ActionButton {
+            x: 20px; y: 236px; width: 170px;
+            label: "Restart daemon";
+            tip: "Restart Ghosts. Active connections and tunnels briefly drop and reconnect automatically.";
+            secondary: true;
+            activate => {
+                root.confirm-title = "Restart daemon?";
+                root.confirm-message = "The daemon requests a managed relaunch. Active peer sessions, tunnels and client streams will drop and reconnect automatically.";
+                root.confirm-action-label = "Restart";
+                root.confirm-kind = 1;
+                root.confirm-show = true;
+            }
+        }
+        ActionButton {
+            x: 202px; y: 236px; width: 174px;
+            label: "Shut down router";
+            tip: "Stop Ghosts completely. Peers, tunnels and client services disconnect until you start it again.";
+            danger: true;
+            activate => {
+                root.confirm-title = "Shut down router?";
+                root.confirm-message = "The daemon stops explicitly and disconnects all peers, tunnels, destinations and client services. This UI remains open in offline mode.";
+                root.confirm-action-label = "Shut down";
+                root.confirm-kind = 2;
+                root.confirm-show = true;
+            }
+        }
     }
 }

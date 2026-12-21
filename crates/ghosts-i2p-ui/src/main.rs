@@ -3891,4 +3891,54 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn settings_cards_have_plain_language_help_tips_and_roomier_details() {
+        let (root, files) = slint_sources();
+        let markup = files
+            .iter()
+            .map(|(_, text)| text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(markup.contains("export component FieldLabel"));
+        assert!(markup.contains("in property <length> details-height: 124px;"));
+        assert!(markup.contains("font-size: 12px * Theme.font-scale; wrap: word-wrap;"));
+        let mut card_count = 0;
+        for (path, text) in &files {
+            let name = path.to_string_lossy();
+            if !name.ends_with("-card.slint") {
+                continue;
+            }
+            card_count += 1;
+            assert!(
+                text.contains("details: \""),
+                "{name} is missing its Read more explanation"
+            );
+            assert!(
+                text.contains("tip: \""),
+                "{name} is missing a hover help description"
+            );
+            if !name.ends_with("runtime-policy-card.slint") {
+                assert!(
+                    text.contains("FieldLabel {"),
+                    "{name} should use labeled hover-help fields"
+                );
+            }
+        }
+        assert!(
+            card_count >= 12,
+            "expected all settings cards, got {card_count}"
+        );
+        let network = files
+            .iter()
+            .find(|(path, _)| {
+                path.to_string_lossy()
+                    .ends_with("network-transports-card.slint")
+            })
+            .map(|(_, text)| text.as_str())
+            .unwrap();
+        assert!(network.contains("text: \"NAT enabled\""));
+        assert!(network.contains("Lets Ghosts work behind a home router"));
+        assert!(!root.as_os_str().is_empty());
+    }
 }

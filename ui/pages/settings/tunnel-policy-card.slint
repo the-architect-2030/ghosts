@@ -2,15 +2,25 @@
 //
 // Extracted from SettingsPage so each configuration group can be read and
 // edited independently. All values are projected from the page/root; this
-// component never talks to the daemon directly.
+// component never talks to the daemon directly. Every field label has an info
+// hover marker with a beginner-friendly explanation.
 import { Theme } from "../../theme.slint";
 import { Card } from "../../components/display.slint";
-import { BoolField, FieldInput, SelectField } from "../../components/controls.slint";
+import {
+    BoolField,
+    FieldInput,
+    FieldLabel,
+    SelectField,
+} from "../../components/controls.slint";
 
 export component TunnelPolicyCard inherits Rectangle {
     // Collapsed height with reserved space for the optional Read more panel.
     in-out property <bool> details-open: false;
-    private property <length> card-height: root.details-open ? 456px : 384px;
+    private property <length> collapsed-height: 576px;
+    private property <length> details-height: 132px;
+    private property <length> card-height: root.details-open
+        ? root.collapsed-height + root.details-height + 14px
+        : root.collapsed-height;
     min-height: root.card-height;
     preferred-height: root.card-height;
     max-height: root.card-height;
@@ -45,61 +55,251 @@ export component TunnelPolicyCard inherits Rectangle {
     // the shared surface, heading, InfoTip and hint styling.
     Card {
         details-open <=> root.details-open;
-        details-offset: 372px;
-        details: "Restart-required exploratory, HTTP proxy, SOCKS proxy and shared-destination tunnel policy. Hop length, quantity, streaming profile, max window, idle close and new destination on resume values are saved in the daemon-owned main config.";
+        details-offset: root.collapsed-height;
+        details-height: root.details-height;
+        details: "Most users should keep the defaults. For each traffic type, 'len' is how many routers a tunnel passes through: more hops add privacy but make connections slower. 'qty' is how many tunnels are kept ready: more tunnels recover faster when one expires but use more bandwidth. Profile 1 favors interactive browsing; profile 2 favors large transfers. Max window sets how much unacknowledged data a stream can buffer. Close idle ms closes quiet streams after that delay; 0 turns it off. New dest on resume improves privacy by starting a fresh destination after an idle pause. Changes here need a Ghosts restart.";
+        tip: "Advanced tunnel settings for Ghosts traffic, proxies and the shared destination. Defaults work well; hover the i icons beside each label for plain explanations.";
         width: 100%; height: 100%;
         heading: "Tunnel & client policy";
-        hint: "Hop counts, quantities, profiles, windows and idle timeouts for tunnels.";
-        Text { x: 20px; y: 54px; text: "Exploratory Out len"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 20px; y: 68px; width: 184px; label: "Exploratory Out len"; placeholder: "2"; text <=> root.cfg-exploratory-outbound-length-input; }
-        Text { x: 212px; y: 54px; text: "Exploratory Out qty"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 212px; y: 68px; width: 184px; label: "Exploratory Out qty"; placeholder: "3"; text <=> root.cfg-exploratory-outbound-quantity-input; }
-        Text { x: 404px; y: 54px; text: "Exploratory In len"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 404px; y: 68px; width: 184px; label: "Exploratory In len"; placeholder: "2"; text <=> root.cfg-exploratory-inbound-length-input; }
-        Text { x: 596px; y: 54px; text: "Exploratory In qty"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 596px; y: 68px; width: 184px; label: "Exploratory In qty"; placeholder: "3"; text <=> root.cfg-exploratory-inbound-quantity-input; }
-        Text { x: 20px; y: 98px; text: "HTTP proxy In len"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 20px; y: 112px; width: 184px; label: "HTTP proxy In len"; placeholder: "3"; text <=> root.cfg-httpproxy-inbound-length-input; }
-        Text { x: 212px; y: 98px; text: "HTTP proxy Out len"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 212px; y: 112px; width: 184px; label: "HTTP proxy Out len"; placeholder: "3"; text <=> root.cfg-httpproxy-outbound-length-input; }
-        Text { x: 404px; y: 98px; text: "HTTP proxy In qty"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 404px; y: 112px; width: 184px; label: "HTTP proxy In qty"; placeholder: "5"; text <=> root.cfg-httpproxy-inbound-quantity-input; }
-        Text { x: 596px; y: 98px; text: "HTTP proxy Out qty"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 596px; y: 112px; width: 184px; label: "HTTP proxy Out qty"; placeholder: "5"; text <=> root.cfg-httpproxy-outbound-quantity-input; }
-        Text { x: 20px; y: 142px; text: "HTTP proxy Profile"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        SelectField { x: 20px; y: 156px; width: 184px; label: "HTTP proxy Profile"; options: ["1", "2"]; value <=> root.cfg-httpproxy-profile-input; }
-        Text { x: 212px; y: 142px; text: "HTTP proxy Max window"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 212px; y: 156px; width: 184px; label: "HTTP proxy Max window"; placeholder: "512"; text <=> root.cfg-httpproxy-max-window-input; }
-        Text { x: 404px; y: 142px; text: "HTTP proxy Close idle ms"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 404px; y: 156px; width: 184px; label: "HTTP proxy Close idle ms"; placeholder: "0"; text <=> root.cfg-httpproxy-close-idle-ms-input; }
-        Text { x: 596px; y: 142px; text: "HTTP proxy New dest on resume"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        BoolField { x: 596px; y: 156px; width: 184px; label: "HTTP proxy New dest on resume"; value <=> root.cfg-httpproxy-new-dest-on-resume-input; }
-        Text { x: 20px; y: 186px; text: "SOCKS proxy In len"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 20px; y: 200px; width: 184px; label: "SOCKS proxy In len"; placeholder: "3"; text <=> root.cfg-socksproxy-inbound-length-input; }
-        Text { x: 212px; y: 186px; text: "SOCKS proxy Out len"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 212px; y: 200px; width: 184px; label: "SOCKS proxy Out len"; placeholder: "3"; text <=> root.cfg-socksproxy-outbound-length-input; }
-        Text { x: 404px; y: 186px; text: "SOCKS proxy In qty"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 404px; y: 200px; width: 184px; label: "SOCKS proxy In qty"; placeholder: "5"; text <=> root.cfg-socksproxy-inbound-quantity-input; }
-        Text { x: 596px; y: 186px; text: "SOCKS proxy Out qty"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 596px; y: 200px; width: 184px; label: "SOCKS proxy Out qty"; placeholder: "5"; text <=> root.cfg-socksproxy-outbound-quantity-input; }
-        Text { x: 20px; y: 230px; text: "SOCKS proxy Profile"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        SelectField { x: 20px; y: 244px; width: 184px; label: "SOCKS proxy Profile"; options: ["1", "2"]; value <=> root.cfg-socksproxy-profile-input; }
-        Text { x: 212px; y: 230px; text: "SOCKS proxy Max window"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 212px; y: 244px; width: 184px; label: "SOCKS proxy Max window"; placeholder: "512"; text <=> root.cfg-socksproxy-max-window-input; }
-        Text { x: 404px; y: 230px; text: "SOCKS proxy Close idle ms"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 404px; y: 244px; width: 184px; label: "SOCKS proxy Close idle ms"; placeholder: "0"; text <=> root.cfg-socksproxy-close-idle-ms-input; }
-        Text { x: 596px; y: 230px; text: "SOCKS proxy New dest on resume"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        BoolField { x: 596px; y: 244px; width: 184px; label: "SOCKS proxy New dest on resume"; value <=> root.cfg-socksproxy-new-dest-on-resume-input; }
-        Text { x: 20px; y: 274px; text: "Shared dest In len"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 20px; y: 288px; width: 184px; label: "Shared dest In len"; placeholder: "3"; text <=> root.cfg-shareddest-inbound-length-input; }
-        Text { x: 212px; y: 274px; text: "Shared dest Out len"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 212px; y: 288px; width: 184px; label: "Shared dest Out len"; placeholder: "3"; text <=> root.cfg-shareddest-outbound-length-input; }
-        Text { x: 404px; y: 274px; text: "Shared dest In qty"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 404px; y: 288px; width: 184px; label: "Shared dest In qty"; placeholder: "3"; text <=> root.cfg-shareddest-inbound-quantity-input; }
-        Text { x: 596px; y: 274px; text: "Shared dest Out qty"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 596px; y: 288px; width: 184px; label: "Shared dest Out qty"; placeholder: "3"; text <=> root.cfg-shareddest-outbound-quantity-input; }
-        Text { x: 20px; y: 318px; text: "Shared dest Profile"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        SelectField { x: 20px; y: 332px; width: 184px; label: "Shared dest Profile"; options: ["1", "2"]; value <=> root.cfg-shareddest-profile-input; }
-        Text { x: 212px; y: 326px; width: parent.width - 232px; text: "Edits save to daemon-owned main config and require daemon restart; live fields apply immediately."; color: Theme.muted; font-size: 11px * Theme.font-scale; wrap: word-wrap; }
+        hint: "Hop counts, quantities, profiles, windows and idle timeouts for tunnels (defaults are recommended).";
+
+        // Exploratory tunnels.
+        FieldLabel {
+            x: 20px; y: 72px; width: 176px; text: "Exploratory Out len";
+            tip: "How many routers an outbound exploratory tunnel passes through. More hops hide traffic better but are slower. Default 2.";
+        }
+        FieldInput {
+            x: 20px; y: 98px; width: 176px;
+            label: "Exploratory Out len"; placeholder: "2";
+            text <=> root.cfg-exploratory-outbound-length-input;
+        }
+        FieldLabel {
+            x: 212px; y: 72px; width: 176px; text: "Exploratory Out qty";
+            tip: "How many outbound exploratory tunnels Ghosts keeps ready. More tunnels are more reliable but use more bandwidth. Default 3.";
+        }
+        FieldInput {
+            x: 212px; y: 98px; width: 176px;
+            label: "Exploratory Out qty"; placeholder: "3";
+            text <=> root.cfg-exploratory-outbound-quantity-input;
+        }
+        FieldLabel {
+            x: 404px; y: 72px; width: 176px; text: "Exploratory In len";
+            tip: "How many routers an inbound exploratory tunnel passes through. More hops add privacy but increase delay. Default 2.";
+        }
+        FieldInput {
+            x: 404px; y: 98px; width: 176px;
+            label: "Exploratory In len"; placeholder: "2";
+            text <=> root.cfg-exploratory-inbound-length-input;
+        }
+        FieldLabel {
+            x: 596px; y: 72px; width: 176px; text: "Exploratory In qty";
+            tip: "How many inbound exploratory tunnels Ghosts keeps ready for replies. Default 3.";
+        }
+        FieldInput {
+            x: 596px; y: 98px; width: 176px;
+            label: "Exploratory In qty"; placeholder: "3";
+            text <=> root.cfg-exploratory-inbound-quantity-input;
+        }
+
+        // HTTP proxy tunnels.
+        FieldLabel {
+            x: 20px; y: 144px; width: 176px; text: "HTTP proxy In len";
+            tip: "Number of routers used by inbound tunnels for the HTTP proxy. Default 3.";
+        }
+        FieldInput {
+            x: 20px; y: 170px; width: 176px;
+            label: "HTTP proxy In len"; placeholder: "3";
+            text <=> root.cfg-httpproxy-inbound-length-input;
+        }
+        FieldLabel {
+            x: 212px; y: 144px; width: 176px; text: "HTTP proxy Out len";
+            tip: "Number of routers used by outbound tunnels for the HTTP proxy. Default 3.";
+        }
+        FieldInput {
+            x: 212px; y: 170px; width: 176px;
+            label: "HTTP proxy Out len"; placeholder: "3";
+            text <=> root.cfg-httpproxy-outbound-length-input;
+        }
+        FieldLabel {
+            x: 404px; y: 144px; width: 176px; text: "HTTP proxy In qty";
+            tip: "How many inbound HTTP proxy tunnels to keep ready. Default 5.";
+        }
+        FieldInput {
+            x: 404px; y: 170px; width: 176px;
+            label: "HTTP proxy In qty"; placeholder: "5";
+            text <=> root.cfg-httpproxy-inbound-quantity-input;
+        }
+        FieldLabel {
+            x: 596px; y: 144px; width: 176px; text: "HTTP proxy Out qty";
+            tip: "How many outbound HTTP proxy tunnels to keep ready. Default 5.";
+        }
+        FieldInput {
+            x: 596px; y: 170px; width: 176px;
+            label: "HTTP proxy Out qty"; placeholder: "5";
+            text <=> root.cfg-httpproxy-outbound-quantity-input;
+        }
+        FieldLabel {
+            x: 20px; y: 216px; width: 176px; text: "HTTP proxy Profile";
+            tip: "Streaming profile for HTTP proxy connections. Profile 1 is for interactive browsing; profile 2 favors large transfers. Default 1.";
+        }
+        SelectField {
+            x: 20px; y: 242px; width: 176px;
+            label: "HTTP proxy Profile"; options: ["1", "2"];
+            value <=> root.cfg-httpproxy-profile-input;
+        }
+        FieldLabel {
+            x: 212px; y: 216px; width: 176px; text: "HTTP proxy Max window";
+            tip: "Largest receive window per HTTP proxy stream. Larger can improve speed on good connections but uses more memory. Default 512.";
+        }
+        FieldInput {
+            x: 212px; y: 242px; width: 176px;
+            label: "HTTP proxy Max window"; placeholder: "512";
+            text <=> root.cfg-httpproxy-max-window-input;
+        }
+        FieldLabel {
+            x: 404px; y: 216px; width: 176px; text: "HTTP proxy Close idle ms";
+            tip: "Close an inactive HTTP proxy stream after this many milliseconds. 0 disables automatic idle close.";
+        }
+        FieldInput {
+            x: 404px; y: 242px; width: 176px;
+            label: "HTTP proxy Close idle ms"; placeholder: "0";
+            text <=> root.cfg-httpproxy-close-idle-ms-input;
+        }
+        FieldLabel {
+            x: 596px; y: 216px; width: 176px; text: "HTTP proxy New dest";
+            tip: "When an HTTP proxy stream resumes after being idle, create a fresh destination instead of reusing the old one. More private, slightly slower.";
+        }
+        BoolField {
+            x: 596px; y: 242px; width: 176px;
+            label: "HTTP proxy New dest on resume";
+            value <=> root.cfg-httpproxy-new-dest-on-resume-input;
+        }
+
+        // SOCKS proxy tunnels.
+        FieldLabel {
+            x: 20px; y: 288px; width: 176px; text: "SOCKS proxy In len";
+            tip: "Number of routers used by inbound tunnels for the SOCKS proxy. Default 3.";
+        }
+        FieldInput {
+            x: 20px; y: 314px; width: 176px;
+            label: "SOCKS proxy In len"; placeholder: "3";
+            text <=> root.cfg-socksproxy-inbound-length-input;
+        }
+        FieldLabel {
+            x: 212px; y: 288px; width: 176px; text: "SOCKS proxy Out len";
+            tip: "Number of routers used by outbound tunnels for the SOCKS proxy. Default 3.";
+        }
+        FieldInput {
+            x: 212px; y: 314px; width: 176px;
+            label: "SOCKS proxy Out len"; placeholder: "3";
+            text <=> root.cfg-socksproxy-outbound-length-input;
+        }
+        FieldLabel {
+            x: 404px; y: 288px; width: 176px; text: "SOCKS proxy In qty";
+            tip: "How many inbound SOCKS proxy tunnels to keep ready. Default 5.";
+        }
+        FieldInput {
+            x: 404px; y: 314px; width: 176px;
+            label: "SOCKS proxy In qty"; placeholder: "5";
+            text <=> root.cfg-socksproxy-inbound-quantity-input;
+        }
+        FieldLabel {
+            x: 596px; y: 288px; width: 176px; text: "SOCKS proxy Out qty";
+            tip: "How many outbound SOCKS proxy tunnels to keep ready. Default 5.";
+        }
+        FieldInput {
+            x: 596px; y: 314px; width: 176px;
+            label: "SOCKS proxy Out qty"; placeholder: "5";
+            text <=> root.cfg-socksproxy-outbound-quantity-input;
+        }
+        FieldLabel {
+            x: 20px; y: 360px; width: 176px; text: "SOCKS proxy Profile";
+            tip: "Streaming profile for SOCKS proxy connections. Profile 1 is interactive; profile 2 favors large transfers. Default 1.";
+        }
+        SelectField {
+            x: 20px; y: 386px; width: 176px;
+            label: "SOCKS proxy Profile"; options: ["1", "2"];
+            value <=> root.cfg-socksproxy-profile-input;
+        }
+        FieldLabel {
+            x: 212px; y: 360px; width: 176px; text: "SOCKS proxy Max window";
+            tip: "Largest receive window per SOCKS proxy stream. Larger can be faster but uses more memory. Default 512.";
+        }
+        FieldInput {
+            x: 212px; y: 386px; width: 176px;
+            label: "SOCKS proxy Max window"; placeholder: "512";
+            text <=> root.cfg-socksproxy-max-window-input;
+        }
+        FieldLabel {
+            x: 404px; y: 360px; width: 176px; text: "SOCKS proxy Close idle ms";
+            tip: "Close an inactive SOCKS proxy stream after this many milliseconds. 0 disables automatic idle close.";
+        }
+        FieldInput {
+            x: 404px; y: 386px; width: 176px;
+            label: "SOCKS proxy Close idle ms"; placeholder: "0";
+            text <=> root.cfg-socksproxy-close-idle-ms-input;
+        }
+        FieldLabel {
+            x: 596px; y: 360px; width: 176px; text: "SOCKS proxy New dest";
+            tip: "Create a fresh destination when a SOCKS proxy stream resumes after idling. More private, slightly slower.";
+        }
+        BoolField {
+            x: 596px; y: 386px; width: 176px;
+            label: "SOCKS proxy New dest on resume";
+            value <=> root.cfg-socksproxy-new-dest-on-resume-input;
+        }
+
+        // Shared destination tunnels.
+        FieldLabel {
+            x: 20px; y: 432px; width: 176px; text: "Shared dest In len";
+            tip: "Number of routers used by inbound tunnels for the shared/transient destination. Default 3.";
+        }
+        FieldInput {
+            x: 20px; y: 458px; width: 176px;
+            label: "Shared dest In len"; placeholder: "3";
+            text <=> root.cfg-shareddest-inbound-length-input;
+        }
+        FieldLabel {
+            x: 212px; y: 432px; width: 176px; text: "Shared dest Out len";
+            tip: "Number of routers used by outbound tunnels for the shared/transient destination. Default 3.";
+        }
+        FieldInput {
+            x: 212px; y: 458px; width: 176px;
+            label: "Shared dest Out len"; placeholder: "3";
+            text <=> root.cfg-shareddest-outbound-length-input;
+        }
+        FieldLabel {
+            x: 404px; y: 432px; width: 176px; text: "Shared dest In qty";
+            tip: "How many inbound tunnels to keep ready for the shared destination. Default 3.";
+        }
+        FieldInput {
+            x: 404px; y: 458px; width: 176px;
+            label: "Shared dest In qty"; placeholder: "3";
+            text <=> root.cfg-shareddest-inbound-quantity-input;
+        }
+        FieldLabel {
+            x: 596px; y: 432px; width: 176px; text: "Shared dest Out qty";
+            tip: "How many outbound tunnels to keep ready for the shared destination. Default 3.";
+        }
+        FieldInput {
+            x: 596px; y: 458px; width: 176px;
+            label: "Shared dest Out qty"; placeholder: "3";
+            text <=> root.cfg-shareddest-outbound-quantity-input;
+        }
+        FieldLabel {
+            x: 20px; y: 504px; width: 176px; text: "Shared dest Profile";
+            tip: "Streaming profile for the shared destination. Profile 1 is interactive; profile 2 favors large transfers. Default 2.";
+        }
+        SelectField {
+            x: 20px; y: 530px; width: 176px;
+            label: "Shared dest Profile"; options: ["1", "2"];
+            value <=> root.cfg-shareddest-profile-input;
+        }
+        Text {
+            x: 212px; y: 504px; width: parent.width - 232px; height: 56px;
+            text: "Defaults are recommended. Changes save to the main config and take effect after Ghosts restarts.";
+            color: Theme.muted; font-size: 11px * Theme.font-scale;
+            vertical-alignment: center; wrap: word-wrap;
+        }
     }
 }

@@ -2,15 +2,20 @@
 //
 // Extracted from SettingsPage so each configuration group can be read and
 // edited independently. All values are projected from the page/root; this
-// component never talks to the daemon directly.
+// component never talks to the daemon directly. Each label has a hover help
+// marker with a beginner-friendly description.
 import { Theme } from "../../theme.slint";
 import { Card } from "../../components/display.slint";
-import { BoolField, FieldInput } from "../../components/controls.slint";
+import { BoolField, FieldInput, FieldLabel } from "../../components/controls.slint";
 
 export component ClientListenersCard inherits Rectangle {
     // Collapsed height with reserved space for the optional Read more panel.
     in-out property <bool> details-open: false;
-    private property <length> card-height: root.details-open ? 268px : 216px;
+    private property <length> collapsed-height: 288px;
+    private property <length> details-height: 132px;
+    private property <length> card-height: root.details-open
+        ? root.collapsed-height + root.details-height + 14px
+        : root.collapsed-height;
     min-height: root.card-height;
     preferred-height: root.card-height;
     max-height: root.card-height;
@@ -31,31 +36,121 @@ export component ClientListenersCard inherits Rectangle {
     // the shared surface, heading, InfoTip and hint styling.
     Card {
         details-open <=> root.details-open;
-        details-offset: 184px;
-        details: "Restart-required local SAM, BOB and I2CP listener endpoints and the address-book enable switch. SAM is disabled by default; proxy listeners and the web console are configured in other sections.";
+        details-offset: root.collapsed-height;
+        details-height: root.details-height;
+        details: "These settings let other programs on this computer talk to Ghosts through standard I2P client interfaces. SAM, BOB and I2CP are optional and can stay off if you do not use those apps. The address book helps Ghosts turn .i2p names into reachable addresses. Changes here need a Ghosts restart before they take effect; keep addresses at 127.0.0.1 unless you deliberately want other devices to connect.";
+        tip: "Settings for optional client services (SAM, BOB, I2CP) and the address book. Hover the i icons beside each label for a plain-language explanation.";
         width: 100%; height: 100%;
-        heading: "Client listeners & address book"; hint: "SAM, BOB, I2CP and address-book client listener settings (SAM disabled by default).";
-        Text { x: 20px; y: 54px; text: "SAM enabled"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        BoolField { x: 20px; y: 68px; width: 184px; label: "Config SAM enabled"; value <=> root.cfg-sam-enabled-input; }
-        Text { x: 212px; y: 54px; text: "SAM address"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 212px; y: 68px; width: 184px; label: "Config SAM address"; placeholder: "127.0.0.1"; text <=> root.cfg-sam-address-input; }
-        Text { x: 404px; y: 54px; text: "SAM TCP port"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 404px; y: 68px; width: 184px; label: "Config SAM TCP port"; placeholder: "17656"; text <=> root.cfg-sam-port-input; }
-        Text { x: 596px; y: 54px; text: "SAM UDP port (0 = off)"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 596px; y: 68px; width: 184px; label: "Config SAM UDP port"; placeholder: "0"; text <=> root.cfg-sam-udp-port-input; }
-        Text { x: 20px; y: 94px; text: "BOB enabled"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        BoolField { x: 20px; y: 108px; width: 184px; label: "Config BOB enabled"; value <=> root.cfg-bob-enabled-input; }
-        Text { x: 212px; y: 94px; text: "BOB address"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 212px; y: 108px; width: 184px; label: "Config BOB address"; placeholder: "127.0.0.1"; text <=> root.cfg-bob-address-input; }
-        Text { x: 404px; y: 94px; text: "BOB port"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 404px; y: 108px; width: 184px; label: "Config BOB port"; placeholder: "12827"; text <=> root.cfg-bob-port-input; }
-        Text { x: 596px; y: 94px; text: "Address book enabled"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        BoolField { x: 596px; y: 108px; width: 184px; label: "Config address book enabled"; value <=> root.cfg-addressbook-enabled-input; }
-        Text { x: 20px; y: 134px; text: "I2CP enabled"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        BoolField { x: 20px; y: 148px; width: 184px; label: "Config I2CP enabled"; value <=> root.cfg-i2cp-enabled-input; }
-        Text { x: 212px; y: 134px; text: "I2CP address"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 212px; y: 148px; width: 184px; label: "Config I2CP address"; placeholder: "127.0.0.1"; text <=> root.cfg-i2cp-address-input; }
-        Text { x: 404px; y: 134px; text: "I2CP port"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 404px; y: 148px; width: 184px; label: "Config I2CP port"; placeholder: "17654"; text <=> root.cfg-i2cp-port-input; }
+        heading: "Client listeners & address book";
+        hint: "SAM, BOB, I2CP and address-book client listener settings (SAM disabled by default).";
+
+        FieldLabel {
+            x: 20px; y: 72px; width: 176px; text: "SAM enabled";
+            tip: "Turn on the SAM client service used by some third-party I2P applications. Most people can leave it off.";
+        }
+        BoolField {
+            x: 20px; y: 98px; width: 176px;
+            label: "Config SAM enabled";
+            value <=> root.cfg-sam-enabled-input;
+        }
+        FieldLabel {
+            x: 212px; y: 72px; width: 176px; text: "SAM address";
+            tip: "Local network address SAM listens on. 127.0.0.1 only accepts connections from this computer.";
+        }
+        FieldInput {
+            x: 212px; y: 98px; width: 176px;
+            label: "Config SAM address";
+            placeholder: "127.0.0.1";
+            text <=> root.cfg-sam-address-input;
+        }
+        FieldLabel {
+            x: 404px; y: 72px; width: 176px; text: "SAM TCP port";
+            tip: "Local TCP port for SAM client apps. Change it only if another program already uses 17656.";
+        }
+        FieldInput {
+            x: 404px; y: 98px; width: 176px;
+            label: "Config SAM TCP port";
+            placeholder: "17656";
+            text <=> root.cfg-sam-port-input;
+        }
+        FieldLabel {
+            x: 596px; y: 72px; width: 176px; text: "SAM UDP port (0 = off)";
+            tip: "Local UDP port for SAM datagrams. 0 turns UDP off; keep SAM TCP enabled if an app needs SAM.";
+        }
+        FieldInput {
+            x: 596px; y: 98px; width: 176px;
+            label: "Config SAM UDP port";
+            placeholder: "0";
+            text <=> root.cfg-sam-udp-port-input;
+        }
+
+        FieldLabel {
+            x: 20px; y: 144px; width: 176px; text: "BOB enabled";
+            tip: "Turn on the older BOB client interface. Most users do not need it.";
+        }
+        BoolField {
+            x: 20px; y: 170px; width: 176px;
+            label: "Config BOB enabled";
+            value <=> root.cfg-bob-enabled-input;
+        }
+        FieldLabel {
+            x: 212px; y: 144px; width: 176px; text: "BOB address";
+            tip: "Local network address BOB listens on. 127.0.0.1 keeps it private to this computer.";
+        }
+        FieldInput {
+            x: 212px; y: 170px; width: 176px;
+            label: "Config BOB address";
+            placeholder: "127.0.0.1";
+            text <=> root.cfg-bob-address-input;
+        }
+        FieldLabel {
+            x: 404px; y: 144px; width: 176px; text: "BOB port";
+            tip: "Local TCP port for BOB clients. Change it only if another program already uses 12827.";
+        }
+        FieldInput {
+            x: 404px; y: 170px; width: 176px;
+            label: "Config BOB port";
+            placeholder: "12827";
+            text <=> root.cfg-bob-port-input;
+        }
+        FieldLabel {
+            x: 596px; y: 144px; width: 176px; text: "Address book enabled";
+            tip: "Let Ghosts look up .i2p names with its address book and keep subscribed address lists up to date.";
+        }
+        BoolField {
+            x: 596px; y: 170px; width: 176px;
+            label: "Config address book enabled";
+            value <=> root.cfg-addressbook-enabled-input;
+        }
+
+        FieldLabel {
+            x: 20px; y: 216px; width: 176px; text: "I2CP enabled";
+            tip: "Turn on the I2CP interface used by some I2P clients to connect to the router. Most users can leave it off.";
+        }
+        BoolField {
+            x: 20px; y: 242px; width: 176px;
+            label: "Config I2CP enabled";
+            value <=> root.cfg-i2cp-enabled-input;
+        }
+        FieldLabel {
+            x: 212px; y: 216px; width: 176px; text: "I2CP address";
+            tip: "Local network address I2CP listens on. 127.0.0.1 keeps it private to this computer.";
+        }
+        FieldInput {
+            x: 212px; y: 242px; width: 176px;
+            label: "Config I2CP address";
+            placeholder: "127.0.0.1";
+            text <=> root.cfg-i2cp-address-input;
+        }
+        FieldLabel {
+            x: 404px; y: 216px; width: 176px; text: "I2CP port";
+            tip: "Local TCP port for I2CP clients. Change it only if another program already uses 17654.";
+        }
+        FieldInput {
+            x: 404px; y: 242px; width: 176px;
+            label: "Config I2CP port";
+            placeholder: "17654";
+            text <=> root.cfg-i2cp-port-input;
+        }
     }
 }

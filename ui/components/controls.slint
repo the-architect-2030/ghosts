@@ -5,6 +5,36 @@
 // out of accessible values. Pages compose these components rather than defining
 // inline widgets.
 import { Theme } from "../theme.slint";
+import { InfoTip } from "foundation.slint";
+
+// Form label with an optional hover/focus help icon. Keeping the label and the
+// "i" help marker together gives every settings field a beginner-friendly
+// explanation without adding permanent text clutter to the card.
+export component FieldLabel inherits Rectangle {
+    in property <string> text;
+    in property <string> tip: "";
+    height: 20px;
+    HorizontalLayout {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        spacing: 6px;
+        Text {
+            text: root.text;
+            color: Theme.dim;
+            font-size: 11px * Theme.font-scale;
+            font-weight: 700;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+            min-width: 0px;
+        }
+        if root.tip != "": InfoTip {
+            y: 2px;
+            min-width: 16px; max-width: 16px;
+            min-height: 16px; max-height: 16px;
+            tip: root.tip;
+        }
+    }
+}
 
 // Sidebar navigation row. Keyboard activation mirrors click behavior and the
 // active marker/focus ring are drawn without changing layout metrics.

@@ -5438,6 +5438,39 @@ environments/network authorization.
   --no-deps`; `mdbook build .`; `slint-viewer --project-root ui --check
   ui/dashboard.slint`; and `git diff --check`.
 
+## 2026-12-21 — Roomier settings forms and beginner-friendly hover help
+
+- Added a reusable `FieldLabel` component in `ui/components/controls.slint`
+  that pairs a form label with the existing `InfoTip` hover/focus "i" help
+  marker. Updated `Card` in `ui/components/display.slint` to support a taller
+  configurable details panel (`details-height`, default 124px), larger 12px
+  body text with top alignment and more padding for Read more explanations.
+- Reflowed all settings cards with comfortable spacing: 11px labels in 20px
+  label rows, a clear gap before each 30px input, 72px row rhythm, 176px
+  columns with 16px horizontal gaps, and matching collapsed/expanded card
+  heights. Updated the Configuration editor and Network, NAT & transports grids
+  first, then applied the same spacing and help treatment to Appearance,
+  Client listeners, Proxy listeners/web console, Tunnel policy, Tunnel file
+  sections, Persistence & transit, Trust & family, Control/GeoIP, Credentials,
+  Daemon controls and Runtime policy.
+- Rewrote every settings card's heading tip and Read more text in plain
+  language for normal users, added hover help on every field label (for example
+  NAT enabled explains home-router publishing and UPnP/NAT-PMP; UPnP, host/port,
+  NTCP2/SSU2 enabled/published/ports, web console, proxies, tunnels, GeoIP,
+  credentials, transit, trust and daemon actions all have beginner-friendly
+  descriptions), shortened long labels to avoid elision, and updated Settings
+  index descriptions to plain-language summaries.
+- Evidence: rendered Slint screenshots for Configuration editor, Network NAT &
+  transports with Read more expanded, and Tunnel & client file sections to
+  verify spacing, help markers and unclipped details; added
+  `settings_cards_have_plain_language_help_tips_and_roomier_details` checking
+  every settings card includes Read more text, help tips and `FieldLabel`.
+- Validation: `cargo fmt --all -- --check`; workspace all-targets tests
+  (**791 passed, 3 ignored**); workspace doctests (**14 passed**); strict
+  Clippy; release workspace build; `cargo doc`; `mdbook build .`;
+  `slint-viewer --project-root ui --check ui/dashboard.slint`; and
+  `git diff --check`.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:

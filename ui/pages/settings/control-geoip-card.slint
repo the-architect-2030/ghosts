@@ -2,15 +2,20 @@
 //
 // Extracted from SettingsPage so each configuration group can be read and
 // edited independently. All values are projected from the page/root; this
-// component never talks to the daemon directly.
+// component never talks to the daemon directly. Labels include hover help
+// markers with beginner-friendly explanations.
 import { Theme } from "../../theme.slint";
 import { Card } from "../../components/display.slint";
-import { ActionButton, BoolField, FieldInput } from "../../components/controls.slint";
+import { ActionButton, BoolField, FieldInput, FieldLabel } from "../../components/controls.slint";
 
 export component ControlGeoipCard inherits Rectangle {
     // Collapsed height with reserved space for the optional Read more panel.
     in-out property <bool> details-open: false;
-    private property <length> card-height: root.details-open ? 272px : 194px;
+    private property <length> collapsed-height: 326px;
+    private property <length> details-height: 124px;
+    private property <length> card-height: root.details-open
+        ? root.collapsed-height + root.details-height + 14px
+        : root.collapsed-height;
     min-height: root.card-height;
     preferred-height: root.card-height;
     max-height: root.card-height;
@@ -34,19 +39,102 @@ export component ControlGeoipCard inherits Rectangle {
     // the shared surface, heading, InfoTip and hint styling.
     Card {
         details-open <=> root.details-open;
-        details-offset: 188px;
-        details: "I2PControl listener endpoint and certificate/key paths are saved for restart; the reseed certificate directory overrides bundled trust. GeoIP load and clear operate only on a dataset under a daemon-local absolute path and never perform network lookups.";
+        details-offset: root.collapsed-height;
+        details-height: root.details-height;
+        details: "I2PControl is an optional interface that lets compatible tools inspect or control Ghosts. Address, port and certificate changes need a Ghosts restart. The reseed certificate folder overrides the built-in certificates used when importing signed router lists. GeoIP loading reads a country database from a folder on this computer only and never makes network requests. Use Clear to remove the displayed country names.";
+        tip: "Settings for the optional I2PControl service, certificate files and offline country lookup data. Hover the i icons beside each label for plain explanations.";
         width: 100%; height: 100%;
-        heading: "Control listener, certificates & GeoIP"; hint: "I2PControl listener, TLS certificate paths and offline GeoIP dataset.";
-        Text { x: 20px; y: 54px; text: "I2PControl enabled"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } BoolField { x: 20px; y: 68px; width: 184px; label: "Config I2PControl enabled"; value <=> root.cfg-i2pcontrol-enabled-input; }
-        Text { x: 212px; y: 54px; text: "Control address"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 212px; y: 68px; width: 184px; label: "Config I2PControl address"; placeholder: "127.0.0.1"; text <=> root.cfg-i2pcontrol-address-input; }
-        Text { x: 404px; y: 54px; text: "Control port"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 404px; y: 68px; width: 184px; label: "Config I2PControl port"; placeholder: "17650"; text <=> root.cfg-i2pcontrol-port-input; }
-        Text { x: 596px; y: 54px; text: "Reseed certs dir"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 596px; y: 68px; width: 184px; label: "Config reseed certificate directory"; placeholder: "/path/to/certs"; text <=> root.cfg-certs-dir-input; }
-        Text { x: 20px; y: 94px; text: "I2PControl TLS certificate path"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 20px; y: 108px; width: 380px; label: "Config I2PControl certificate path"; placeholder: "i2pcontrol.crt.pem"; text <=> root.cfg-i2pcontrol-cert-input; }
-        Text { x: 408px; y: 94px; text: "I2PControl TLS key path"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 408px; y: 108px; width: parent.width - 428px; label: "Config I2PControl key path"; placeholder: "i2pcontrol.key.pem"; text <=> root.cfg-i2pcontrol-key-input; }
-        Text { x: 20px; y: 134px; text: "Offline GeoIP directory (daemon-local absolute path)"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 20px; y: 148px; width: 380px; label: "Offline GeoIP dataset directory path"; placeholder: "/path/to/geoip"; text <=> root.geoip-path-input; }
-        ActionButton { x: 408px; y: 146px; width: 108px; label: "Load GeoIP"; tip: "Load offline Country CSV dataset from this daemon-local directory"; activate => { root.geoip-load(); } }
-        ActionButton { x: 524px; y: 146px; width: 72px; label: "Clear"; secondary: true; activate => { root.geoip-clear(); } }
-        Text { x: 606px; y: 146px; width: parent.width - 626px; height: 34px; text: root.control-cert-note; color: Theme.muted; font-size: 11px * Theme.font-scale; vertical-alignment: center; wrap: word-wrap; overflow: elide; }
+        heading: "Control listener, certificates & GeoIP";
+        hint: "I2PControl listener, TLS certificate paths and offline GeoIP dataset.";
+
+        FieldLabel {
+            x: 20px; y: 72px; width: 176px; text: "I2PControl enabled";
+            tip: "Turn on the I2PControl service, which lets compatible tools read and change router settings. Off by default.";
+        }
+        BoolField {
+            x: 20px; y: 98px; width: 176px;
+            label: "Config I2PControl enabled";
+            value <=> root.cfg-i2pcontrol-enabled-input;
+        }
+        FieldLabel {
+            x: 212px; y: 72px; width: 176px; text: "Control address";
+            tip: "Local network address for I2PControl. 127.0.0.1 keeps it private to this computer.";
+        }
+        FieldInput {
+            x: 212px; y: 98px; width: 176px;
+            label: "Config I2PControl address";
+            placeholder: "127.0.0.1";
+            text <=> root.cfg-i2pcontrol-address-input;
+        }
+        FieldLabel {
+            x: 404px; y: 72px; width: 176px; text: "Control port";
+            tip: "Local TCP port for I2PControl. Change it only if another program already uses 17650.";
+        }
+        FieldInput {
+            x: 404px; y: 98px; width: 176px;
+            label: "Config I2PControl port";
+            placeholder: "17650";
+            text <=> root.cfg-i2pcontrol-port-input;
+        }
+        FieldLabel {
+            x: 596px; y: 72px; width: 176px; text: "Reseed certs dir";
+            tip: "Optional folder with trusted signing certificates for importing signed router lists (reseed files). Leave blank to use the built-in certificates.";
+        }
+        FieldInput {
+            x: 596px; y: 98px; width: 176px;
+            label: "Config reseed certificate directory";
+            placeholder: "/path/to/certs";
+            text <=> root.cfg-certs-dir-input;
+        }
+
+        FieldLabel {
+            x: 20px; y: 144px; width: 368px; text: "I2PControl TLS certificate path";
+            tip: "Path to the TLS certificate used when I2PControl is set up for secure HTTPS connections. Keep the default unless you have your own certificate.";
+        }
+        FieldInput {
+            x: 20px; y: 170px; width: 368px;
+            label: "Config I2PControl certificate path";
+            placeholder: "i2pcontrol.crt.pem";
+            text <=> root.cfg-i2pcontrol-cert-input;
+        }
+        FieldLabel {
+            x: 404px; y: 144px; width: parent.width - 424px; text: "I2PControl TLS key path";
+            tip: "Path to the private key that matches the I2PControl TLS certificate.";
+        }
+        FieldInput {
+            x: 404px; y: 170px; width: parent.width - 424px;
+            label: "Config I2PControl key path";
+            placeholder: "i2pcontrol.key.pem";
+            text <=> root.cfg-i2pcontrol-key-input;
+        }
+
+        FieldLabel {
+            x: 20px; y: 216px; width: 368px; text: "Offline GeoIP directory (local folder)";
+            tip: "Folder containing a local GeoIP country database. Ghosts reads it offline to show peer countries and never downloads location data from the internet.";
+        }
+        FieldInput {
+            x: 20px; y: 242px; width: 368px;
+            label: "Offline GeoIP dataset directory path";
+            placeholder: "/path/to/geoip";
+            text <=> root.geoip-path-input;
+        }
+        ActionButton {
+            x: 404px; y: 240px; width: 118px;
+            label: "Load GeoIP";
+            tip: "Load the offline country database from the folder above. Nothing is downloaded from the internet.";
+            activate => { root.geoip-load(); }
+        }
+        ActionButton {
+            x: 534px; y: 240px; width: 84px;
+            label: "Clear";
+            tip: "Stop using the loaded offline GeoIP data and remove country labels from peers.";
+            secondary: true;
+            activate => { root.geoip-clear(); }
+        }
+        Text {
+            x: 20px; y: 282px; width: parent.width - 40px; height: 30px;
+            text: root.control-cert-note; color: Theme.muted;
+            font-size: 11px * Theme.font-scale; vertical-alignment: center; wrap: word-wrap;
+        }
     }
 }

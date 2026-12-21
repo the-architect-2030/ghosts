@@ -2,15 +2,26 @@
 //
 // Extracted from SettingsPage so each configuration group can be read and
 // edited independently. All values are projected from the page/root; this
-// component never talks to the daemon directly.
+// component never talks to the daemon directly. Labels include hover help
+// markers with beginner-friendly explanations.
 import { Theme } from "../../theme.slint";
 import { Card, ScrollText } from "../../components/display.slint";
-import { ActionButton, BoolField, FieldInput, SelectField } from "../../components/controls.slint";
+import {
+    ActionButton,
+    BoolField,
+    FieldInput,
+    FieldLabel,
+    SelectField,
+} from "../../components/controls.slint";
 
 export component TunnelSectionsCard inherits Rectangle {
     // Collapsed height with reserved space for the optional Read more panel.
     in-out property <bool> details-open: false;
-    private property <length> card-height: root.details-open ? 514px : 438px;
+    private property <length> collapsed-height: 632px;
+    private property <length> details-height: 132px;
+    private property <length> card-height: root.details-open
+        ? root.collapsed-height + root.details-height + 14px
+        : root.collapsed-height;
     min-height: root.card-height;
     preferred-height: root.card-height;
     max-height: root.card-height;
@@ -50,28 +61,229 @@ export component TunnelSectionsCard inherits Rectangle {
     // the shared surface, heading, InfoTip and hint styling.
     Card {
         details-open <=> root.details-open;
-        details-offset: 430px;
-        details: "Schema-driven editor for the daemon-owned tunconf file. Client and server forwarders are validated and saved for restart; keys left blank on update preserve existing keys, and torrents sections are listed read-only.";
+        details-offset: root.collapsed-height;
+        details-height: root.details-height;
+        details: "A tunnel section publishes a local port to I2P (client) or shares a local service with I2P (server). Client tunnels connect from this computer to a .i2p destination; server tunnels let other I2P users reach a service on this computer. Use Add to create a new section, Update to save changes to the loaded section, or Remove to delete it. Leaving Keys blank for a client creates a temporary destination that changes each restart; server tunnels need a key file. These changes are saved for the next Ghosts restart. The list at the bottom shows the sections currently in the tunnel configuration file.";
+        tip: "Add, change or remove client and server tunnel entries in a separate file. Hover the i icons beside each label for plain explanations.";
         width: 100%; height: 100%;
-        heading: "Tunnel & client file sections"; hint: "Add, update or remove client and server tunnel sections."; Text { x: 20px; y: 56px; text: "Section name"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 20px; y: 70px; width: 184px; label: "Tunnel section name"; placeholder: "web"; text <=> root.tf-name-input; } Text { x: 212px; y: 56px; text: "Kind"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } SelectField { x: 212px; y: 70px; width: 184px; label: "Tunnel section kind"; options: ["client", "server"]; value <=> root.tf-kind-input; value-changed(value) => { if value == "server" { root.tf-new-dest-input = "false"; root.tf-accesslist-input = ""; } } } Text { x: 404px; y: 56px; text: "Listen address"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 404px; y: 70px; width: 184px; label: "Tunnel listen address"; placeholder: "127.0.0.1"; text <=> root.tf-address-input; } Text { x: 596px; y: 56px; text: "Listen / inport"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 596px; y: 70px; width: 184px; label: "Tunnel listen port"; placeholder: "16668"; text <=> root.tf-listen-port-input; }
-        Text { x: 20px; y: 94px; text: root.tf-kind-input == "server" ? "Host (local TCP target)" : "Destination (I2P endpoint)"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 20px; y: 108px; width: 260px; label: "Tunnel endpoint destination or host"; placeholder: root.tf-kind-input == "server" ? "127.0.0.1 or localhost" : "example.i2p"; text <=> root.tf-endpoint-input; } Text { x: 288px; y: 94px; text: "Endpoint port"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 288px; y: 108px; width: 84px; label: "Tunnel endpoint port"; placeholder: "80"; text <=> root.tf-endpoint-port-input; } Text { x: 380px; y: 94px; text: root.tf-kind-input == "server" ? "Keys (key path, required)" : "Keys (blank = transient)"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 380px; y: 108px; width: parent.width - 400px; label: "Tunnel section keys"; placeholder: root.tf-kind-input == "server" ? "key file path" : "transient or key file path"; text <=> root.tf-keys-input; }
-        Text { x: 20px; y: 132px; text: "Inbound hops"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 20px; y: 146px; width: 184px; label: "Tunnel inbound length"; placeholder: "3"; text <=> root.tf-inbound-length-input; } Text { x: 212px; y: 132px; text: "Outbound hops"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 212px; y: 146px; width: 184px; label: "Tunnel outbound length"; placeholder: "3"; text <=> root.tf-outbound-length-input; } Text { x: 404px; y: 132px; text: "Inbound quantity"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 404px; y: 146px; width: 184px; label: "Tunnel inbound quantity"; placeholder: "5"; text <=> root.tf-inbound-quantity-input; } Text { x: 596px; y: 132px; text: "Outbound quantity"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 596px; y: 146px; width: 184px; label: "Tunnel outbound quantity"; placeholder: "5"; text <=> root.tf-outbound-quantity-input; }
-        Text { x: 20px; y: 170px; text: "Streaming profile"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } SelectField { x: 20px; y: 184px; width: 184px; label: "Tunnel streaming profile"; options: ["1", "2"]; value <=> root.tf-profile-input; } Text { x: 212px; y: 170px; text: "Max window"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 212px; y: 184px; width: 184px; label: "Tunnel max window"; placeholder: "512"; text <=> root.tf-max-window-input; } Text { x: 404px; y: 170px; text: "Close idle ms"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 404px; y: 184px; width: 184px; label: "Tunnel close idle milliseconds"; placeholder: "0"; text <=> root.tf-close-idle-input; } Text { x: 596px; y: 170px; text: "New dest on resume"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } if root.tf-kind-input == "client": BoolField { x: 596px; y: 184px; width: 184px; label: "Tunnel new destination on resume"; value <=> root.tf-new-dest-input; }
-        if root.tf-kind-input != "client": Text { x: 596px; y: 184px; width: 184px; height: 30px; text: "Client sections only"; color: Theme.dim; font-size: 11px * Theme.font-scale; vertical-alignment: center; }
-        Text { x: 20px; y: 208px; text: root.tf-kind-input == "server" ? "Allowed peers (server; Base64 hashes)" : "Allowed peers (server sections only)"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        if root.tf-kind-input == "server": FieldInput { x: 20px; y: 222px; width: 380px; label: "Tunnel server allowed peers"; placeholder: "blank = open"; text <=> root.tf-accesslist-input; }
-        if root.tf-kind-input != "server": Text { x: 20px; y: 222px; width: 380px; height: 30px; text: "Switch kind to server to edit the allowlist."; color: Theme.dim; font-size: 11px * Theme.font-scale; vertical-alignment: center; }
-        Text { x: 408px; y: 208px; text: "Advanced options (key=value; semicolon separated)"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 408px; y: 222px; width: parent.width - 428px; label: "Tunnel advanced destination options"; placeholder: "latency.min=0; latency.max=500"; text <=> root.tf-extra-input; }
-        ActionButton { x: 20px; y: 264px; width: 68px; label: "Add"; activate => { root.tunnel-config-add(); } }
-        ActionButton { x: 96px; y: 264px; width: 78px; label: "Update"; secondary: true; activate => { root.tunnel-config-update(); } }
-        ActionButton { x: 182px; y: 264px; width: 78px; label: "Remove"; danger: true; activate => {
-            root.confirm-title = "Remove tunnel section?";
-            root.confirm-message = "The client or server section is removed from the daemon-owned tunconf file. Saved changes take effect after daemon restart.";
-            root.confirm-action-label = "Remove";
-            root.confirm-kind = 6;
-            root.confirm-show = true;
-        } }
-        Text { x: 270px; y: 264px; width: parent.width - 290px; height: 34px; text: root.tf-note; color: Theme.muted; font-size: 11px * Theme.font-scale; vertical-alignment: center; overflow: elide; }
-        ScrollText { x: 20px; y: 310px; width: parent.width - 40px; height: 114px; text: root.tf-list-text; font-size: 11px; label: "Configured tunnel and client file sections"; }
+        heading: "Tunnel & client file sections";
+        hint: "Add, update or remove client and server tunnel sections (saved for next restart).";
+
+        FieldLabel {
+            x: 20px; y: 72px; width: 176px; text: "Section name";
+            tip: "A short name for this tunnel entry. It is only a label in the config file, for example web or torrent.";
+        }
+        FieldInput {
+            x: 20px; y: 98px; width: 176px;
+            label: "Tunnel section name"; placeholder: "web";
+            text <=> root.tf-name-input;
+        }
+        FieldLabel {
+            x: 212px; y: 72px; width: 176px; text: "Kind";
+            tip: "Client tunnels let apps on this computer reach I2P destinations. Server tunnels let other I2P users reach a service on this computer.";
+        }
+        SelectField {
+            x: 212px; y: 98px; width: 176px;
+            label: "Tunnel section kind"; options: ["client", "server"];
+            value <=> root.tf-kind-input;
+            value-changed(value) => {
+                if value == "server" {
+                    root.tf-new-dest-input = "false";
+                    root.tf-accesslist-input = "";
+                }
+            }
+        }
+        FieldLabel {
+            x: 404px; y: 72px; width: 176px; text: "Listen address";
+            tip: "Local network address the tunnel listens on. 127.0.0.1 keeps the service private to this computer.";
+        }
+        FieldInput {
+            x: 404px; y: 98px; width: 176px;
+            label: "Tunnel listen address"; placeholder: "127.0.0.1";
+            text <=> root.tf-address-input;
+        }
+        FieldLabel {
+            x: 596px; y: 72px; width: 176px; text: "Listen / inport";
+            tip: "Local TCP port for this tunnel. Apps connect to 127.0.0.1 and this port.";
+        }
+        FieldInput {
+            x: 596px; y: 98px; width: 176px;
+            label: "Tunnel listen port"; placeholder: "16668";
+            text <=> root.tf-listen-port-input;
+        }
+
+        FieldLabel {
+            x: 20px; y: 144px; width: 368px;
+            text: root.tf-kind-input == "server" ? "Host (local TCP target)" : "Destination (I2P endpoint)";
+            tip: root.tf-kind-input == "server" ? "Local host or IP address of the service you want to share with I2P." : "The .i2p destination this client tunnel should reach.";
+        }
+        FieldInput {
+            x: 20px; y: 170px; width: 368px;
+            label: "Tunnel endpoint destination or host";
+            placeholder: root.tf-kind-input == "server" ? "127.0.0.1 or localhost" : "example.i2p";
+            text <=> root.tf-endpoint-input;
+        }
+        FieldLabel {
+            x: 404px; y: 144px; width: 176px; text: "Endpoint port";
+            tip: "For client tunnels, the port on the remote I2P service. For server tunnels, the local service port.";
+        }
+        FieldInput {
+            x: 404px; y: 170px; width: 176px;
+            label: "Tunnel endpoint port"; placeholder: "80";
+            text <=> root.tf-endpoint-port-input;
+        }
+        FieldLabel {
+            x: 596px; y: 144px; width: 176px;
+            text: root.tf-kind-input == "server" ? "Keys (key path, required)" : "Keys (blank = transient)";
+            tip: root.tf-kind-input == "server" ? "Path to the key file that gives this server tunnel a stable destination. Required for server tunnels." : "Optional key file for a stable destination. Leave blank for a temporary (transient) identity that changes each restart.";
+        }
+        FieldInput {
+            x: 596px; y: 170px; width: 176px;
+            label: "Tunnel section keys";
+            placeholder: root.tf-kind-input == "server" ? "key file path" : "transient or key file path";
+            text <=> root.tf-keys-input;
+        }
+
+        FieldLabel {
+            x: 20px; y: 216px; width: 176px; text: "Inbound hops";
+            tip: "How many routers inbound traffic passes through. More hops add privacy but increase delay. Default 3.";
+        }
+        FieldInput {
+            x: 20px; y: 242px; width: 176px;
+            label: "Tunnel inbound length"; placeholder: "3";
+            text <=> root.tf-inbound-length-input;
+        }
+        FieldLabel {
+            x: 212px; y: 216px; width: 176px; text: "Outbound hops";
+            tip: "How many routers outbound traffic passes through. More hops add privacy but increase delay. Default 3.";
+        }
+        FieldInput {
+            x: 212px; y: 242px; width: 176px;
+            label: "Tunnel outbound length"; placeholder: "3";
+            text <=> root.tf-outbound-length-input;
+        }
+        FieldLabel {
+            x: 404px; y: 216px; width: 176px; text: "Inbound quantity";
+            tip: "How many inbound tunnels to keep ready for this section. Default 5.";
+        }
+        FieldInput {
+            x: 404px; y: 242px; width: 176px;
+            label: "Tunnel inbound quantity"; placeholder: "5";
+            text <=> root.tf-inbound-quantity-input;
+        }
+        FieldLabel {
+            x: 596px; y: 216px; width: 176px; text: "Outbound quantity";
+            tip: "How many outbound tunnels to keep ready for this section. Default 5.";
+        }
+        FieldInput {
+            x: 596px; y: 242px; width: 176px;
+            label: "Tunnel outbound quantity"; placeholder: "5";
+            text <=> root.tf-outbound-quantity-input;
+        }
+
+        FieldLabel {
+            x: 20px; y: 288px; width: 176px; text: "Streaming profile";
+            tip: "Streaming profile 1 is for interactive traffic; profile 2 favors large transfers. Default 1.";
+        }
+        SelectField {
+            x: 20px; y: 314px; width: 176px;
+            label: "Tunnel streaming profile"; options: ["1", "2"];
+            value <=> root.tf-profile-input;
+        }
+        FieldLabel {
+            x: 212px; y: 288px; width: 176px; text: "Max window";
+            tip: "Largest receive window per stream. Larger can be faster but uses more memory. Default 512.";
+        }
+        FieldInput {
+            x: 212px; y: 314px; width: 176px;
+            label: "Tunnel max window"; placeholder: "512";
+            text <=> root.tf-max-window-input;
+        }
+        FieldLabel {
+            x: 404px; y: 288px; width: 176px; text: "Close idle ms";
+            tip: "Close a quiet stream after this many milliseconds. 0 disables automatic idle close.";
+        }
+        FieldInput {
+            x: 404px; y: 314px; width: 176px;
+            label: "Tunnel close idle milliseconds"; placeholder: "0";
+            text <=> root.tf-close-idle-input;
+        }
+        FieldLabel {
+            x: 596px; y: 288px; width: 176px; text: "New dest on resume";
+            tip: "When a client stream resumes after idling, start a fresh destination instead of reusing the old one. More private, slightly slower.";
+        }
+        if root.tf-kind-input == "client": BoolField {
+            x: 596px; y: 314px; width: 176px;
+            label: "Tunnel new destination on resume";
+            value <=> root.tf-new-dest-input;
+        }
+        if root.tf-kind-input != "client": Text {
+            x: 596px; y: 314px; width: 176px; height: 30px;
+            text: "Client sections only"; color: Theme.dim;
+            font-size: 11px * Theme.font-scale; vertical-alignment: center;
+        }
+
+        FieldLabel {
+            x: 20px; y: 360px; width: 368px;
+            text: root.tf-kind-input == "server" ? "Allowed peers (server; Base64 hashes)" : "Allowed peers (server sections only)";
+            tip: "For server tunnels: router IDs (Base64 hashes) allowed to use this server, separated by commas. Leave blank to allow anyone.";
+        }
+        if root.tf-kind-input == "server": FieldInput {
+            x: 20px; y: 386px; width: 368px;
+            label: "Tunnel server allowed peers"; placeholder: "blank = open";
+            text <=> root.tf-accesslist-input;
+        }
+        if root.tf-kind-input != "server": Text {
+            x: 20px; y: 386px; width: 368px; height: 30px;
+            text: "Switch kind to server to edit the allowlist.";
+            color: Theme.dim; font-size: 11px * Theme.font-scale; vertical-alignment: center;
+        }
+        FieldLabel {
+            x: 404px; y: 360px; width: parent.width - 424px; text: "Advanced options (key=value; semicolon separated)";
+            tip: "Optional destination options separated by semicolons, for example latency.min=0; latency.max=500. Leave blank for defaults.";
+        }
+        FieldInput {
+            x: 404px; y: 386px; width: parent.width - 424px;
+            label: "Tunnel advanced destination options";
+            placeholder: "latency.min=0; latency.max=500";
+            text <=> root.tf-extra-input;
+        }
+
+        ActionButton {
+            x: 20px; y: 432px; width: 80px;
+            label: "Add";
+            tip: "Create a new tunnel section from the values above.";
+            activate => { root.tunnel-config-add(); }
+        }
+        ActionButton {
+            x: 110px; y: 432px; width: 90px;
+            label: "Update";
+            tip: "Save the values above to the section with this name.";
+            secondary: true;
+            activate => { root.tunnel-config-update(); }
+        }
+        ActionButton {
+            x: 210px; y: 432px; width: 86px;
+            label: "Remove";
+            tip: "Delete the section with this name. You will be asked to confirm.";
+            danger: true;
+            activate => {
+                root.confirm-title = "Remove tunnel section?";
+                root.confirm-message = "The client or server section is removed from the daemon-owned tunnel file. Saved changes take effect after Ghosts restarts.";
+                root.confirm-action-label = "Remove";
+                root.confirm-kind = 6;
+                root.confirm-show = true;
+            }
+        }
+        Text {
+            x: 306px; y: 428px; width: parent.width - 326px; height: 42px;
+            text: root.tf-note; color: Theme.muted;
+            font-size: 11px * Theme.font-scale; vertical-alignment: center; wrap: word-wrap;
+        }
+        ScrollText {
+            x: 20px; y: 486px; width: parent.width - 40px; height: 132px;
+            text: root.tf-list-text; font-size: 11px;
+            label: "Configured tunnel and client file sections";
+        }
     }
 }

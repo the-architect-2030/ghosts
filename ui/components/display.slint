@@ -47,6 +47,7 @@ export component Card inherits Rectangle {
     in property <string> details: "";
     in-out property <bool> details-open: false;
     in property <length> details-offset: 0px;
+    in property <length> details-height: 124px;
     accessible-role: groupbox;
     accessible-label: root.heading;
     background: Theme.surface;
@@ -90,14 +91,14 @@ export component Card inherits Rectangle {
         }
     }
     if root.details-open && root.details != "": Rectangle {
-        x: 20px; y: root.details-offset; width: parent.width - 40px; height: 76px;
+        x: 20px; y: root.details-offset; width: parent.width - 40px; height: root.details-height;
         background: #111622; border-color: Theme.border; border-width: 1px;
         border-radius: 8px; clip: true;
         Text {
-            x: 12px; y: 8px; width: parent.width - 24px; height: parent.height - 16px;
+            x: 14px; y: 10px; width: parent.width - 28px; height: parent.height - 20px;
             text: root.details; color: Theme.muted;
-            font-size: 11px * Theme.font-scale; wrap: word-wrap;
-            vertical-alignment: center; overflow: elide;
+            font-size: 12px * Theme.font-scale; wrap: word-wrap;
+            vertical-alignment: top; overflow: elide;
         }
     }
 }

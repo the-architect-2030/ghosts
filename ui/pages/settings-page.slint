@@ -217,62 +217,62 @@ export component SettingsPage inherits Rectangle {
             }
             SettingsIndexItem {
                 title: "Configuration editor";
-                description: "Core router settings for logging, bandwidth, ports and time sync.";
+                description: "Basic router settings like logs, speed, ports and clock.";
                 open => { section-flick.content-y = 0px; root.section = 2; }
             }
             SettingsIndexItem {
                 title: "Network, NAT & transports";
-                description: "NAT, UPnP, NTCP2/SSU2 transports and web console listener address.";
+                description: "Home-router forwarding, connection methods and web dashboard address.";
                 open => { section-flick.content-y = 0px; root.section = 3; }
             }
             SettingsIndexItem {
                 title: "Proxy listeners & web console";
-                description: "Local HTTP/SOCKS proxy listeners and web console settings.";
+                description: "Local proxy addresses for apps and optional web dashboard.";
                 open => { section-flick.content-y = 0px; root.section = 4; }
             }
             SettingsIndexItem {
                 title: "Client listeners & address book";
-                description: "SAM, BOB, I2CP and address-book client listener settings.";
+                description: "Optional app interfaces (SAM, BOB, I2CP) and .i2p address book.";
                 open => { section-flick.content-y = 0px; root.section = 5; }
             }
             SettingsIndexItem {
                 title: "Tunnel & client policy";
-                description: "Hop counts, quantities, profiles, windows and idle timeouts.";
+                description: "Advanced tunnel privacy, speed and timeout controls.";
                 open => { section-flick.content-y = 0px; root.section = 6; }
             }
             SettingsIndexItem {
                 title: "Tunnel & client file sections";
-                description: "Add, update or remove client and server tunnel sections.";
+                description: "Create or edit extra client and server tunnels.";
                 open => { section-flick.content-y = 0px; root.section = 7; }
             }
             SettingsIndexItem {
                 title: "Persistence & transit";
-                description: "Checkpoint saving and transit participation limits.";
+                description: "What Ghosts remembers between restarts and how much traffic it relays.";
                 open => { section-flick.content-y = 0px; root.section = 8; }
             }
             SettingsIndexItem {
                 title: "Trust & family";
-                description: "Trusted routers, local family and trusted family lists.";
+                description: "Private-network trust controls (normal users can leave these off).";
                 open => { section-flick.content-y = 0px; root.section = 9; }
             }
             SettingsIndexItem {
                 title: "Control listener, certificates & GeoIP";
-                description: "I2PControl listener, TLS certificate paths and offline GeoIP dataset.";
+                description: "Optional I2PControl service, certificates and offline country data.";
                 open => { section-flick.content-y = 0px; root.section = 10; }
             }
             SettingsIndexItem {
                 title: "Write-only credentials";
-                description: "Set or replace the web console and I2PControl passwords.";
+                description: "Change web dashboard and I2PControl passwords.";
                 open => { section-flick.content-y = 0px; root.section = 11; }
             }
             SettingsIndexItem {
                 title: "Daemon controls";
-                description: "Quick bandwidth limit, SU3 reseed import and restart/shutdown actions.";
+                description: "Change speed limit, import signed router list, restart or stop Ghosts.";
                 open => { section-flick.content-y = 0px; root.section = 12; }
             }
             SettingsIndexItem {
                 title: "Runtime listeners & policy";
-                description: "Read-only summary of listener flags, policy and GeoIP state.";
+                description: "Read-only summary of current services, safety options and GeoIP data.";
                 open => { section-flick.content-y = 0px; root.section = 13; }
             }
         }

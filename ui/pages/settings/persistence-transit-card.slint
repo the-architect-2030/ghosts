@@ -2,15 +2,20 @@
 //
 // Extracted from SettingsPage so each configuration group can be read and
 // edited independently. All values are projected from the page/root; this
-// component never talks to the daemon directly.
+// component never talks to the daemon directly. Labels include hover help
+// markers with beginner-friendly explanations.
 import { Theme } from "../../theme.slint";
 import { Card } from "../../components/display.slint";
-import { BoolField, FieldInput } from "../../components/controls.slint";
+import { BoolField, FieldInput, FieldLabel } from "../../components/controls.slint";
 
 export component PersistenceTransitCard inherits Rectangle {
     // Collapsed height with reserved space for the optional Read more panel.
     in-out property <bool> details-open: false;
-    private property <length> card-height: root.details-open ? 194px : 150px;
+    private property <length> collapsed-height: 216px;
+    private property <length> details-height: 128px;
+    private property <length> card-height: root.details-open
+        ? root.collapsed-height + root.details-height + 14px
+        : root.collapsed-height;
     min-height: root.card-height;
     preferred-height: root.card-height;
     max-height: root.card-height;
@@ -25,20 +30,67 @@ export component PersistenceTransitCard inherits Rectangle {
     // the shared surface, heading, InfoTip and hint styling.
     Card {
         details-open <=> root.details-open;
-        details-offset: 110px;
-        details: "Controls how profiles, the address book and the NetDB are checkpointed, whether the router forwards transit tunnels, and the maximum transit tunnel count (default 3500, allowed 2..25000; users can raise or lower it here or in the config file). These live fields apply immediately with daemon validation and rollback.";
+        details-offset: root.collapsed-height;
+        details-height: root.details-height;
+        details: "Ghosts can remember peer reliability, your .i2p address book and its known-router database so restarts are faster. 'NetDB secs' is how often the router list is saved. Transit settings decide whether Ghosts helps relay other people's tunnels and how many it will carry at once. The default transit limit is 3500; lower it if your connection or CPU is busy. These settings apply immediately with validation, so invalid values are rejected without breaking the router.";
+        tip: "Choose what Ghosts saves between restarts and whether it helps carry other people's tunnels. Hover the i icons beside each label for plain explanations.";
         width: 100%; height: 100%;
         heading: "Persistence & transit";
         hint: "Checkpoint saving and transit participation limits.";
-        Text { x: 20px; y: 54px; text: "Profiles"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        BoolField { x: 20px; y: 68px; width: 84px; label: "Config persist profiles"; value <=> root.cfg-persist-profiles-input; }
-        Text { x: 116px; y: 54px; text: "Address book"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        BoolField { x: 116px; y: 68px; width: 104px; label: "Config persist address book"; value <=> root.cfg-persist-addressbook-input; }
-        Text { x: 232px; y: 54px; text: "NetDB secs"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 232px; y: 68px; width: 84px; label: "Config NetDb persist interval seconds"; placeholder: "15..1800"; text <=> root.cfg-persist-netdb-interval-input; }
-        Text { x: 328px; y: 54px; text: "Notransit"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        BoolField { x: 328px; y: 68px; width: 72px; label: "Config notransit"; value <=> root.cfg-notransit-input; }
-        Text { x: 412px; y: 54px; text: "Transit cap"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 412px; y: 68px; width: 94px; label: "Config max transit tunnels"; placeholder: "2..25000"; text <=> root.cfg-max-transit-tunnels-input; }
+
+        FieldLabel {
+            x: 20px; y: 72px; width: 176px; text: "Profiles";
+            tip: "Remember what each peer has been like (speed and reliability) across restarts so Ghosts can choose better tunnel routes. Turn off to reset peer knowledge each time.";
+        }
+        BoolField {
+            x: 20px; y: 98px; width: 176px;
+            label: "Config persist profiles";
+            value <=> root.cfg-persist-profiles-input;
+        }
+        FieldLabel {
+            x: 212px; y: 72px; width: 176px; text: "Address book";
+            tip: "Save the list of .i2p names you have learned so they do not need to be looked up again after a restart.";
+        }
+        BoolField {
+            x: 212px; y: 98px; width: 176px;
+            label: "Config persist address book";
+            value <=> root.cfg-persist-addressbook-input;
+        }
+        FieldLabel {
+            x: 404px; y: 72px; width: 176px; text: "NetDB secs";
+            tip: "How often, in seconds, Ghosts saves its known-router database to disk. 15 to 1800 seconds is allowed.";
+        }
+        FieldInput {
+            x: 404px; y: 98px; width: 176px;
+            label: "Config NetDb persist interval seconds";
+            placeholder: "15..1800";
+            text <=> root.cfg-persist-netdb-interval-input;
+        }
+        FieldLabel {
+            x: 596px; y: 72px; width: 176px; text: "Transit cap";
+            tip: "Maximum number of other people's tunnels Ghosts may carry at once. Default is 3500; allowed range is 2 to 25000.";
+        }
+        FieldInput {
+            x: 596px; y: 98px; width: 176px;
+            label: "Config max transit tunnels";
+            placeholder: "2..25000";
+            text <=> root.cfg-max-transit-tunnels-input;
+        }
+
+        FieldLabel {
+            x: 20px; y: 144px; width: 176px; text: "Notransit";
+            tip: "When on, Ghosts will not relay other people's tunnels. Enable this if you want to use I2P without helping carry other users' traffic.";
+        }
+        BoolField {
+            x: 20px; y: 170px; width: 176px;
+            label: "Config notransit";
+            value <=> root.cfg-notransit-input;
+        }
+        Text {
+            x: 212px; y: 144px; width: parent.width - 232px; height: 56px;
+            text: "Defaults: profiles and address book saved, NetDB saved every 60 s, transit enabled with a 3500-tunnel cap.";
+            color: Theme.muted; font-size: 11px * Theme.font-scale;
+            vertical-alignment: center; wrap: word-wrap;
+        }
     }
 }

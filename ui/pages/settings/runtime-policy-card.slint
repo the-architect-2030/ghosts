@@ -2,14 +2,19 @@
 //
 // Extracted from SettingsPage so each configuration group can be read and
 // edited independently. All values are projected from the page/root; this
-// component never talks to the daemon directly.
+// component never talks to the daemon directly. This read-only card explains
+// where changes are made and includes a plain-language heading help tip.
 import { Theme } from "../../theme.slint";
 import { Card } from "../../components/display.slint";
 
 export component RuntimePolicyCard inherits Rectangle {
     // Collapsed height with reserved space for the optional Read more panel.
     in-out property <bool> details-open: false;
-    private property <length> card-height: root.details-open ? 210px : 136px;
+    private property <length> collapsed-height: 168px;
+    private property <length> details-height: 112px;
+    private property <length> card-height: root.details-open
+        ? root.collapsed-height + root.details-height + 14px
+        : root.collapsed-height;
     min-height: root.card-height;
     preferred-height: root.card-height;
     max-height: root.card-height;
@@ -20,14 +25,17 @@ export component RuntimePolicyCard inherits Rectangle {
     // the shared surface, heading, InfoTip and hint styling.
     Card {
         details-open <=> root.details-open;
-        details-offset: 126px;
-        details: "Shows the daemon-reported listener and policy switches, offline GeoIP status and config path state from the latest snapshot; edit changes in the sections above.";
+        details-offset: root.collapsed-height;
+        details-height: root.details-height;
+        details: "This panel is a read-only summary from Ghosts's latest status report. It shows whether listeners and optional services are on, which address families are used, offline GeoIP state and where the configuration file lives. To change something, go back and open the matching settings section; nothing can be edited here.";
+        tip: "Read-only summary of what listeners and safety options Ghosts is currently using. Change them in the matching settings sections.";
         width: 100%; height: 100%;
         heading: "Runtime listeners & policy";
         hint: "Read-only summary of listener flags, policy and GeoIP state.";
         Text {
-            x: 20px; y: 58px; width: parent.width - 40px; height: parent.height - 72px;
-            text: root.runtime-policy-text; color: Theme.muted; font-size: 11px * Theme.font-scale;
+            x: 20px; y: 72px; width: parent.width - 40px; height: parent.height - 92px;
+            text: root.runtime-policy-text; color: Theme.muted;
+            font-size: 12px * Theme.font-scale;
             wrap: word-wrap; vertical-alignment: top;
         }
     }

@@ -2,15 +2,21 @@
 //
 // Extracted from SettingsPage so each configuration group can be read and
 // edited independently. All values are projected from the page/root; this
-// component never talks to the daemon directly.
+// component never talks to the daemon directly. Every field label carries an
+// info hover marker with a plain-language description, and rows use generous
+// vertical and horizontal spacing.
 import { Theme } from "../../theme.slint";
 import { Card } from "../../components/display.slint";
-import { BoolField, FieldInput } from "../../components/controls.slint";
+import { BoolField, FieldInput, FieldLabel } from "../../components/controls.slint";
 
 export component NetworkTransportsCard inherits Rectangle {
     // Collapsed height with reserved space for the optional Read more panel.
     in-out property <bool> details-open: false;
-    private property <length> card-height: root.details-open ? 268px : 216px;
+    private property <length> collapsed-height: 288px;
+    private property <length> details-height: 124px;
+    private property <length> card-height: root.details-open
+        ? root.collapsed-height + root.details-height + 14px
+        : root.collapsed-height;
     min-height: root.card-height;
     preferred-height: root.card-height;
     max-height: root.card-height;
@@ -32,33 +38,132 @@ export component NetworkTransportsCard inherits Rectangle {
     // the shared surface, heading, InfoTip and hint styling.
     Card {
         details-open <=> root.details-open;
-        details-offset: 184px;
-        details: "Restart-required network settings: NAT, UPnP discovery and mapping name (UPnP is disabled by default), manual public host override (IP or IP:port; with port unset the host port is also the local listener port, so external and internal ports stay the same by default), NTCP2 and SSU2 enable/publish/port values, and the web console listener address and port. NTCP2 and SSU2 default to listen port 51777; the web console is disabled by default.";
+        details-offset: root.collapsed-height;
+        details-height: root.details-height;
+        details: "These settings control how Ghosts reaches other I2P routers; restart Ghosts after changing them. NAT lets Ghosts work behind a home router. UPnP can try to open the router port automatically, but it is off by default. For manual port forwarding, enter your public IP in Manual public host and use the same external and internal port when possible. NTCP2 uses TCP and SSU2 uses UDP; keep both enabled and published when your firewall allows them. The web console is optional and off by default.";
+        tip: "Network, router forwarding and transport settings. Hover the i icons beside each label to see what a setting means in plain language.";
         width: 100%; height: 100%;
-        heading: "Network, NAT & transports"; hint: "NAT, UPnP, NTCP2/SSU2 transports and web console listener address.";
-        Text { x: 20px; y: 54px; text: "NAT enabled"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        BoolField { x: 20px; y: 68px; width: 184px; label: "Config NAT enabled"; value <=> root.cfg-nat-input; }
-        Text { x: 212px; y: 54px; text: "UPnP enabled"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        BoolField { x: 212px; y: 68px; width: 184px; label: "Config UPnP enabled"; value <=> root.cfg-upnp-enabled-input; }
-        Text { x: 404px; y: 54px; text: "UPnP mapping name"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 404px; y: 68px; width: 184px; label: "Config UPnP mapping name"; placeholder: "Ghosts-I2P"; text <=> root.cfg-upnp-name-input; }
-        Text { x: 596px; y: 54px; text: "Manual public host[:port]"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 596px; y: 68px; width: 184px; label: "Config manual public host"; placeholder: "blank, IP or IP:port"; text <=> root.cfg-host-input; }
-        Text { x: 20px; y: 94px; text: "NTCP2 enabled"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        BoolField { x: 20px; y: 108px; width: 184px; label: "Config NTCP2 enabled"; value <=> root.cfg-ntcp2-enabled-input; }
-        Text { x: 212px; y: 94px; text: "NTCP2 published"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        BoolField { x: 212px; y: 108px; width: 184px; label: "Config NTCP2 published"; value <=> root.cfg-ntcp2-published-input; }
-        Text { x: 404px; y: 94px; text: "NTCP2 port (0 = 51777)"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 404px; y: 108px; width: 184px; label: "Config NTCP2 port"; placeholder: "51777"; text <=> root.cfg-ntcp2-port-input; }
-        Text { x: 596px; y: 94px; text: "SSU2 enabled"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        BoolField { x: 596px; y: 108px; width: 184px; label: "Config SSU2 enabled"; value <=> root.cfg-ssu2-enabled-input; }
-        Text { x: 20px; y: 134px; text: "SSU2 published"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        BoolField { x: 20px; y: 148px; width: 184px; label: "Config SSU2 published"; value <=> root.cfg-ssu2-published-input; }
-        Text { x: 212px; y: 134px; text: "SSU2 port (0 = 51777)"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 212px; y: 148px; width: 184px; label: "Config SSU2 port"; placeholder: "51777"; text <=> root.cfg-ssu2-port-input; }
-        Text { x: 404px; y: 134px; text: "Web console address"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 404px; y: 148px; width: 184px; label: "Config web console address"; placeholder: "127.0.0.1"; text <=> root.cfg-http-address-input; }
-        Text { x: 596px; y: 134px; text: "Web console port"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; }
-        FieldInput { x: 596px; y: 148px; width: 184px; label: "Config web console port"; placeholder: "17070"; text <=> root.cfg-http-port-input; }
+        heading: "Network, NAT & transports";
+        hint: "NAT, UPnP, NTCP2/SSU2 transports and web console listener address.";
+
+        // Row 1: NAT, UPnP and public address.
+        FieldLabel {
+            x: 20px; y: 72px; width: 176px; text: "NAT enabled";
+            tip: "Lets Ghosts work behind a home router. It publishes your forwarded public address and can ask your router to open the port through UPnP or NAT-PMP.";
+        }
+        BoolField {
+            x: 20px; y: 98px; width: 176px;
+            label: "Config NAT enabled";
+            value <=> root.cfg-nat-input;
+        }
+        FieldLabel {
+            x: 212px; y: 72px; width: 176px; text: "UPnP enabled";
+            tip: "Try to open the router port automatically with UPnP. Off by default; turn it on only if your router supports UPnP and you trust it.";
+        }
+        BoolField {
+            x: 212px; y: 98px; width: 176px;
+            label: "Config UPnP enabled";
+            value <=> root.cfg-upnp-enabled-input;
+        }
+        FieldLabel {
+            x: 404px; y: 72px; width: 176px; text: "UPnP mapping name";
+            tip: "The name shown in your router's UPnP port-forwarding list for Ghosts.";
+        }
+        FieldInput {
+            x: 404px; y: 98px; width: 176px;
+            label: "Config UPnP mapping name";
+            placeholder: "Ghosts-I2P";
+            text <=> root.cfg-upnp-name-input;
+        }
+        FieldLabel {
+            x: 596px; y: 72px; width: 176px; text: "Public host[:port]";
+            tip: "Your public IP address, optionally with the external port (for example 185.248.14.220:51777). Leave blank if UPnP handles it. If you give a port, Ghosts uses it locally too unless you set a separate port.";
+        }
+        FieldInput {
+            x: 596px; y: 98px; width: 176px;
+            label: "Config manual public host";
+            placeholder: "blank, IP or IP:port";
+            text <=> root.cfg-host-input;
+        }
+
+        // Row 2: NTCP2 and SSU2 main switches.
+        FieldLabel {
+            x: 20px; y: 144px; width: 176px; text: "NTCP2 enabled";
+            tip: "Turn on the encrypted TCP connection method used for direct router links. Keep it on for normal I2P operation.";
+        }
+        BoolField {
+            x: 20px; y: 170px; width: 176px;
+            label: "Config NTCP2 enabled";
+            value <=> root.cfg-ntcp2-enabled-input;
+        }
+        FieldLabel {
+            x: 212px; y: 144px; width: 176px; text: "NTCP2 published";
+            tip: "Tell other routers your NTCP2 address so they can connect to you. Keep it on when your TCP port forwarding is set up.";
+        }
+        BoolField {
+            x: 212px; y: 170px; width: 176px;
+            label: "Config NTCP2 published";
+            value <=> root.cfg-ntcp2-published-input;
+        }
+        FieldLabel {
+            x: 404px; y: 144px; width: 176px; text: "NTCP2 port (0 = 51777)";
+            tip: "Local TCP port for NTCP2 connections. 0 uses the main port, 51777 by default. Change it only if another program needs the port.";
+        }
+        FieldInput {
+            x: 404px; y: 170px; width: 176px;
+            label: "Config NTCP2 port";
+            placeholder: "51777";
+            text <=> root.cfg-ntcp2-port-input;
+        }
+        FieldLabel {
+            x: 596px; y: 144px; width: 176px; text: "SSU2 enabled";
+            tip: "Turn on the encrypted UDP connection method. It can be faster and works better through some home routers.";
+        }
+        BoolField {
+            x: 596px; y: 170px; width: 176px;
+            label: "Config SSU2 enabled";
+            value <=> root.cfg-ssu2-enabled-input;
+        }
+
+        // Row 3: SSU2 details and web console listener.
+        FieldLabel {
+            x: 20px; y: 216px; width: 176px; text: "SSU2 published";
+            tip: "Tell other routers your SSU2 address so they can reach you over UDP. Keep it on if UDP port forwarding is configured.";
+        }
+        BoolField {
+            x: 20px; y: 242px; width: 176px;
+            label: "Config SSU2 published";
+            value <=> root.cfg-ssu2-published-input;
+        }
+        FieldLabel {
+            x: 212px; y: 216px; width: 176px; text: "SSU2 port (0 = 51777)";
+            tip: "Local UDP port for SSU2. 0 uses the main port, 51777 by default. Forward the same UDP port on your router.";
+        }
+        FieldInput {
+            x: 212px; y: 242px; width: 176px;
+            label: "Config SSU2 port";
+            placeholder: "51777";
+            text <=> root.cfg-ssu2-port-input;
+        }
+        FieldLabel {
+            x: 404px; y: 216px; width: 176px; text: "Web console address";
+            tip: "Local address for the optional web dashboard. 127.0.0.1 keeps it private to this computer.";
+        }
+        FieldInput {
+            x: 404px; y: 242px; width: 176px;
+            label: "Config web console address";
+            placeholder: "127.0.0.1";
+            text <=> root.cfg-http-address-input;
+        }
+        FieldLabel {
+            x: 596px; y: 216px; width: 176px; text: "Web console port";
+            tip: "Local port for the optional web dashboard. The web console is disabled by default.";
+        }
+        FieldInput {
+            x: 596px; y: 242px; width: 176px;
+            label: "Config web console port";
+            placeholder: "17070";
+            text <=> root.cfg-http-port-input;
+        }
     }
 }

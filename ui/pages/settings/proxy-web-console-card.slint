@@ -2,15 +2,25 @@
 //
 // Extracted from SettingsPage so each configuration group can be read and
 // edited independently. All values are projected from the page/root; this
-// component never talks to the daemon directly.
+// component never talks to the daemon directly. Labels include hover help
+// markers with plain-language explanations.
 import { Theme } from "../../theme.slint";
 import { Card } from "../../components/display.slint";
-import { BoolField, FieldInput, SelectField } from "../../components/controls.slint";
+import {
+    BoolField,
+    FieldInput,
+    FieldLabel,
+    SelectField,
+} from "../../components/controls.slint";
 
 export component ProxyWebConsoleCard inherits Rectangle {
     // Collapsed height with reserved space for the optional Read more panel.
     in-out property <bool> details-open: false;
-    private property <length> card-height: root.details-open ? 310px : 244px;
+    private property <length> collapsed-height: 360px;
+    private property <length> details-height: 132px;
+    private property <length> card-height: root.details-open
+        ? root.collapsed-height + root.details-height + 14px
+        : root.collapsed-height;
     min-height: root.card-height;
     preferred-height: root.card-height;
     max-height: root.card-height;
@@ -35,25 +45,166 @@ export component ProxyWebConsoleCard inherits Rectangle {
     // the shared surface, heading, InfoTip and hint styling.
     Card {
         details-open <=> root.details-open;
-        details-offset: 226px;
-        details: "Restart-required listener addresses, ports and web console options (authentication, Host header checks, hostname, webroot, language and theme). The web console is disabled by default. Console authentication requires a configured web console password in the Write-only credentials section.";
+        details-offset: root.collapsed-height;
+        details-height: root.details-height;
+        details: "These settings control the local HTTP and SOCKS proxies that let browsers and apps use I2P, plus the optional built-in web console. All listeners bind to a local address; keeping 127.0.0.1 means only this computer can connect. The web console is off by default. If you enable its login, set a password in Write-only credentials first. Changes here need a Ghosts restart before they take effect.";
+        tip: "Local HTTP/SOCKS proxy listeners and the optional web console. Hover the i icons beside each label for plain-language explanations.";
         width: 100%; height: 100%;
-        heading: "Proxy listeners & web console"; hint: "Local HTTP/SOCKS proxy listeners and web console settings (web console disabled by default).";
-        Text { x: 20px; y: 54px; text: "HTTP proxy enabled"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } BoolField { x: 20px; y: 68px; width: 184px; label: "HTTP proxy enabled"; value <=> root.cfg-httpproxy-enabled-input; }
-        Text { x: 212px; y: 54px; text: "HTTP proxy address"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 212px; y: 68px; width: 184px; label: "HTTP proxy listen address"; placeholder: "127.0.0.1"; text <=> root.cfg-httpproxy-address-input; }
-        Text { x: 404px; y: 54px; text: "HTTP proxy port"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 404px; y: 68px; width: 184px; label: "HTTP proxy listen port"; placeholder: "14444"; text <=> root.cfg-httpproxy-port-input; }
-        Text { x: 596px; y: 54px; text: "SOCKS proxy enabled"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } BoolField { x: 596px; y: 68px; width: 184px; label: "SOCKS proxy enabled"; value <=> root.cfg-socksproxy-enabled-input; }
-        Text { x: 20px; y: 94px; text: "SOCKS proxy address"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 20px; y: 108px; width: 184px; label: "SOCKS proxy listen address"; placeholder: "127.0.0.1"; text <=> root.cfg-socksproxy-address-input; }
-        Text { x: 212px; y: 94px; text: "SOCKS proxy port"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 212px; y: 108px; width: 184px; label: "SOCKS proxy listen port"; placeholder: "14447"; text <=> root.cfg-socksproxy-port-input; }
-        Text { x: 404px; y: 94px; text: "Web console enabled"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } BoolField { x: 404px; y: 108px; width: 184px; label: "Web console enabled"; value <=> root.cfg-http-enabled-input; }
-        Text { x: 596px; y: 94px; text: "Web console auth"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } BoolField { x: 596px; y: 108px; width: 184px; label: "Web console authentication"; value <=> root.cfg-http-auth-input; }
-        Text { x: 20px; y: 134px; text: "Console user"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 20px; y: 148px; width: 184px; label: "Web console user"; placeholder: "i2pd"; text <=> root.cfg-http-user-input; }
-        Text { x: 212px; y: 134px; text: "Strict Host header"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } BoolField { x: 212px; y: 148px; width: 184px; label: "Web console strict headers"; value <=> root.cfg-http-strict-headers-input; }
-        Text { x: 404px; y: 134px; text: "Console hostname"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 404px; y: 148px; width: 184px; label: "Web console hostname"; placeholder: "localhost"; text <=> root.cfg-http-hostname-input; }
-        Text { x: 596px; y: 134px; text: "Console webroot"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } FieldInput { x: 596px; y: 148px; width: 184px; label: "Web console webroot"; placeholder: "/"; text <=> root.cfg-http-webroot-input; }
-        Text { x: 20px; y: 174px; text: "Console language"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } SelectField { x: 20px; y: 188px; width: 184px; label: "Web console language"; options: ["english", "german", "spanish", "french", "italian", "russian"]; value <=> root.cfg-http-lang-input; }
-        Text { x: 212px; y: 174px; text: "Console theme"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } SelectField { x: 212px; y: 188px; width: 184px; label: "Web console theme"; options: ["light", "dark"]; value <=> root.cfg-http-theme-input; }
-        Text { x: 404px; y: 174px; text: "Show total TCSR"; color: Theme.dim; font-size: 10px * Theme.font-scale; font-weight: 700; } BoolField { x: 404px; y: 188px; width: 184px; label: "Web console show total TCSR"; value <=> root.cfg-http-show-total-tcsr-input; }
-        Text { x: 596px; y: 188px; width: parent.width - 616px; height: 34px; text: "Auth needs http.pass in the daemon config."; color: Theme.muted; font-size: 11px * Theme.font-scale; vertical-alignment: center; wrap: word-wrap; }
+        heading: "Proxy listeners & web console";
+        hint: "Local HTTP/SOCKS proxy listeners and web console settings (web console disabled by default).";
+
+        FieldLabel {
+            x: 20px; y: 72px; width: 176px; text: "HTTP proxy enabled";
+            tip: "Turn on the local HTTP proxy so web browsers and apps can open .i2p sites through Ghosts.";
+        }
+        BoolField {
+            x: 20px; y: 98px; width: 176px;
+            label: "HTTP proxy enabled";
+            value <=> root.cfg-httpproxy-enabled-input;
+        }
+        FieldLabel {
+            x: 212px; y: 72px; width: 176px; text: "HTTP proxy address";
+            tip: "Local address the HTTP proxy listens on. 127.0.0.1 only accepts connections from this computer.";
+        }
+        FieldInput {
+            x: 212px; y: 98px; width: 176px;
+            label: "HTTP proxy listen address";
+            placeholder: "127.0.0.1";
+            text <=> root.cfg-httpproxy-address-input;
+        }
+        FieldLabel {
+            x: 404px; y: 72px; width: 176px; text: "HTTP proxy port";
+            tip: "Local port for the HTTP proxy. Default is 14444; change it only if another program uses it.";
+        }
+        FieldInput {
+            x: 404px; y: 98px; width: 176px;
+            label: "HTTP proxy listen port";
+            placeholder: "14444";
+            text <=> root.cfg-httpproxy-port-input;
+        }
+        FieldLabel {
+            x: 596px; y: 72px; width: 176px; text: "SOCKS proxy enabled";
+            tip: "Turn on the local SOCKS5 proxy for apps that support SOCKS. Use 127.0.0.1 and the port below.";
+        }
+        BoolField {
+            x: 596px; y: 98px; width: 176px;
+            label: "SOCKS proxy enabled";
+            value <=> root.cfg-socksproxy-enabled-input;
+        }
+
+        FieldLabel {
+            x: 20px; y: 144px; width: 176px; text: "SOCKS proxy address";
+            tip: "Local address the SOCKS proxy listens on. 127.0.0.1 keeps it private to this computer.";
+        }
+        FieldInput {
+            x: 20px; y: 170px; width: 176px;
+            label: "SOCKS proxy listen address";
+            placeholder: "127.0.0.1";
+            text <=> root.cfg-socksproxy-address-input;
+        }
+        FieldLabel {
+            x: 212px; y: 144px; width: 176px; text: "SOCKS proxy port";
+            tip: "Local port for the SOCKS5 proxy. Default is 14447; change it only if another program uses it.";
+        }
+        FieldInput {
+            x: 212px; y: 170px; width: 176px;
+            label: "SOCKS proxy listen port";
+            placeholder: "14447";
+            text <=> root.cfg-socksproxy-port-input;
+        }
+        FieldLabel {
+            x: 404px; y: 144px; width: 176px; text: "Web console enabled";
+            tip: "Turn on the optional built-in web dashboard. Off by default; it listens on the local address and port from the Network section.";
+        }
+        BoolField {
+            x: 404px; y: 170px; width: 176px;
+            label: "Web console enabled";
+            value <=> root.cfg-http-enabled-input;
+        }
+        FieldLabel {
+            x: 596px; y: 144px; width: 176px; text: "Web console auth";
+            tip: "Require a username and password for the web console. Set the password in Write-only credentials first.";
+        }
+        BoolField {
+            x: 596px; y: 170px; width: 176px;
+            label: "Web console authentication";
+            value <=> root.cfg-http-auth-input;
+        }
+
+        FieldLabel {
+            x: 20px; y: 216px; width: 176px; text: "Console user";
+            tip: "Username used when web console login is required. The password is set separately in Write-only credentials.";
+        }
+        FieldInput {
+            x: 20px; y: 242px; width: 176px;
+            label: "Web console user";
+            placeholder: "i2pd";
+            text <=> root.cfg-http-user-input;
+        }
+        FieldLabel {
+            x: 212px; y: 216px; width: 176px; text: "Strict Host header";
+            tip: "Only accept web console requests whose Host name matches the configured console hostname. Strongly recommended for safety.";
+        }
+        BoolField {
+            x: 212px; y: 242px; width: 176px;
+            label: "Web console strict headers";
+            value <=> root.cfg-http-strict-headers-input;
+        }
+        FieldLabel {
+            x: 404px; y: 216px; width: 176px; text: "Console hostname";
+            tip: "Host name the web console accepts from the browser. Default is localhost.";
+        }
+        FieldInput {
+            x: 404px; y: 242px; width: 176px;
+            label: "Web console hostname";
+            placeholder: "localhost";
+            text <=> root.cfg-http-hostname-input;
+        }
+        FieldLabel {
+            x: 596px; y: 216px; width: 176px; text: "Console webroot";
+            tip: "URL path prefix for the web console, for example / or /console.";
+        }
+        FieldInput {
+            x: 596px; y: 242px; width: 176px;
+            label: "Web console webroot";
+            placeholder: "/";
+            text <=> root.cfg-http-webroot-input;
+        }
+
+        FieldLabel {
+            x: 20px; y: 288px; width: 176px; text: "Console language";
+            tip: "Language used for the built-in web console pages.";
+        }
+        SelectField {
+            x: 20px; y: 314px; width: 176px;
+            label: "Web console language";
+            options: ["english", "german", "spanish", "french", "italian", "russian"];
+            value <=> root.cfg-http-lang-input;
+        }
+        FieldLabel {
+            x: 212px; y: 288px; width: 176px; text: "Console theme";
+            tip: "Light or dark colors for the built-in web console pages.";
+        }
+        SelectField {
+            x: 212px; y: 314px; width: 176px;
+            label: "Web console theme";
+            options: ["light", "dark"];
+            value <=> root.cfg-http-theme-input;
+        }
+        FieldLabel {
+            x: 404px; y: 288px; width: 176px; text: "Show total TCSR";
+            tip: "Show the overall tunnel creation success rate in the web console. Off keeps the console simpler.";
+        }
+        BoolField {
+            x: 404px; y: 314px; width: 176px;
+            label: "Web console show total TCSR";
+            value <=> root.cfg-http-show-total-tcsr-input;
+        }
+        Text {
+            x: 596px; y: 288px; width: 176px; height: 56px;
+            text: "Auth needs a password set in Write-only credentials.";
+            color: Theme.muted; font-size: 11px * Theme.font-scale;
+            vertical-alignment: center; wrap: word-wrap;
+        }
     }
 }
