@@ -1202,6 +1202,40 @@ fn live_iterative_router_lookup_uses_search_reply_hints() {
 }
 
 #[test]
+fn expired_outbound_enqueue_is_a_peer_error_not_a_daemon_error() {
+    let tmp = Fixture::new();
+    let mut a = live_node(&tmp, "expire-a", 2);
+    let mut b = live_node(&tmp, "expire-b", 2);
+    let a_id = a.identity();
+    let b_id = b.identity();
+    connect_pair(&mut a, &mut b, b_id, a_id);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        a.poll_once(Duration::from_millis(2)).unwrap();
+        b.poll_once(Duration::from_millis(2)).unwrap();
+        if a.established_peers().contains(&b_id) && b.established_peers().contains(&a_id) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "expiry test pair did not connect"
+        );
+    }
+    let expires = ghosts_i2p_core::time::Timestamp::from_seconds(1).unwrap();
+    let payload = database_store(0, a.descriptor(), None).unwrap();
+    let message = Message::new(Kind::DatabaseStore, MessageId::new(99), expires, &payload).unwrap();
+    assert!(matches!(
+        a.send_i2np(b_id, &message),
+        Err(ghosts_i2p::live::LiveError::NotConnected)
+    ));
+    // The live loop remains healthy after the dropped expired frame.
+    a.poll_once(Duration::from_millis(2)).unwrap();
+    b.poll_once(Duration::from_millis(2)).unwrap();
+    a.shutdown();
+    b.shutdown();
+}
+
+#[test]
 fn live_exploratory_reply_populates_netdb_from_discovered_router() {
     let tmp = Fixture::new();
     let floodfill_config = RouterConfig {

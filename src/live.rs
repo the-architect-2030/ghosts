@@ -11566,6 +11566,8 @@ impl LiveNode {
             .map(|(_, item)| item)
             .collect();
         pending.append(&mut self.pending_outbound);
+        let wall = self.wall()?;
+        pending.retain(|item| item.expires > wall);
         for item in pending {
             let result = {
                 let message = Message::new(item.kind, item.id, item.expires, &item.payload)?;
@@ -12254,6 +12256,9 @@ impl LiveNode {
                         self.close_connection(connection);
                     }
                 }
+                return Err(LiveError::NotConnected);
+            }
+            Err(EngineError::Transport(ManagerError::Expired)) => {
                 return Err(LiveError::NotConnected);
             }
             Err(error) => return Err(error.into()),

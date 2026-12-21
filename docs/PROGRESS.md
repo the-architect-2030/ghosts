@@ -5471,6 +5471,23 @@ environments/network authorization.
   `slint-viewer --project-root ui --check ui/dashboard.slint`; and
   `git diff --check`.
 
+## 2026-12-21 — Keep live daemon alive when queued frames expire
+
+- Observed the long-running development daemon exit with
+  `Engine(Transport(Expired))` after ~10 minutes while handling expanded peer
+  and NetDb traffic. `LiveNode::send_i2np` now maps transport `Expired` to a
+  peer-level `NotConnected` error, and `flush_pending_outbound` drops deferred
+  messages whose expiry passed before retrying, so an expired queued frame can
+  no longer terminate the event loop.
+- Added `expired_outbound_enqueue_is_a_peer_error_not_a_daemon_error` proving an
+  expired store frame returns a connection error while both live nodes remain
+  healthy and polling.
+- Validation: `cargo fmt --all -- --check`; workspace all-targets tests
+  (**792 passed, 3 ignored**); workspace doctests (**14 passed**); strict
+  Clippy; release workspace build; `cargo doc`; `mdbook build .`;
+  `slint-viewer --project-root ui --check ui/dashboard.slint`; and
+  `git diff --check`.
+
 ## Future session template
 
 Copy this structure for each bounded implementation task:
